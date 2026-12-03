@@ -1,0 +1,15 @@
+{
+  "name": "o4o-retail",
+  "version": "0.0.0",
+  "private": true,
+  "description": "O4O 플랫폼 위에서 운영할 일반 소매업(약국 외 업종) 서비스",
+  "type": "module",
+  "packageManager": "pnpm@10.25.0",
+  "engines": {
+    "node": ">=22.18.0",
+    "pnpm": ">=10.25.0"
+  },
+  "scripts": {
+    "env:check": "node scripts/check-env.mjs"
+  }
+}
