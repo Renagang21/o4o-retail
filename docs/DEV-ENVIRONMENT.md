@@ -2,17 +2,39 @@
 
 ## 1. 기준 버전
 
-| 항목 | 이 저장소 | O4O 본체(`o4o-platform` @ `61f456a0`) | 근거 |
-|---|---|---|---|
-| Node | 22.23.4 (`.nvmrc`), 최소 22.18 | 22.23.4 (`.nvmrc`), `engines.node >=22.18.0` | 본체 `.nvmrc`·`package.json` |
-| pnpm | 10.25.0 (`packageManager`), 최소 10.25.0 | `packageManager: pnpm@10.25.0` | 본체 `package.json` |
-| React·Vite·TS (본 개발 때 맞출 값) | 아직 없음 | React 19.2.0 · Vite 7 · TypeScript ~5.9.3 · Tailwind 3 | 본체 `services/web-store/package.json` |
+| 항목                               | 이 저장소                                | O4O 본체(`o4o-platform` @ `61f456a0`)                  | 근거                                   |
+| ---------------------------------- | ---------------------------------------- | ------------------------------------------------------ | -------------------------------------- |
+| Node                               | 22.23.4 (`.nvmrc`), 최소 22.18           | 22.23.4 (`.nvmrc`), `engines.node >=22.18.0`           | 본체 `.nvmrc`·`package.json`           |
+| pnpm                               | 10.25.0 (`packageManager`), 최소 10.25.0 | `packageManager: pnpm@10.25.0`                         | 본체 `package.json`                    |
+| React·Vite·TS (본 개발 때 맞출 값) | 아직 없음                                | React 19.2.0 · Vite 7 · TypeScript ~5.9.3 · Tailwind 3 | 본체 `services/web-store/package.json` |
 
 - 클라우드 컨테이너에는 Node 22.23.5, pnpm 10.28.0이 설치돼 있습니다. pnpm은 `packageManager`를 읽고 이 저장소 안에서 10.25.0으로 자동 전환합니다(확인함). Node 22.23.5는 패치 차이라 그대로 씁니다.
 - 이전 브랜치 README의 "pnpm 9 이상"은 본체 `engines` 하한을 옮긴 것으로, 실제 고정 버전(10.25.0)과 달라 고쳤습니다.
 - `.npmrc`의 `engine-strict=true`로 범위를 벗어난 Node·pnpm에서는 설치가 멈춥니다.
 
-## 2. 점검 명령
+## 2. 구성과 명령
+
+```
+apps/web        업종 웹 앱 (React 19.2.0 · Vite 7 · TypeScript 5.9 · Tailwind 3 · React Query · React Router 7)
+packages/       공용 코드가 생기면 둔다 (pnpm workspace)
+scripts/        환경 점검 등 보조 스크립트
+.github/        CI (PR·main push 때 pnpm run verify)
+```
+
+| 명령                 | 하는 일                                                                |
+| -------------------- | ---------------------------------------------------------------------- |
+| `pnpm install`       | 의존성 설치 (lockfile 고정, CI는 `--frozen-lockfile`)                  |
+| `pnpm dev`           | 개발 서버 `http://localhost:5180`. `/api`·`/health`는 O4O API로 프록시 |
+| `pnpm run verify`    | lint → format 검사 → typecheck → test → build (CI와 같음)              |
+| `pnpm run format`    | Prettier로 정리                                                        |
+| `pnpm run env:check` | 환경 점검 (아래)                                                       |
+
+- 스택 버전은 본체 `services/web-store`와 맞췄습니다. 테스트는 Vitest + Testing Library(jsdom), lint는 ESLint 9 flat config입니다.
+- API 호출은 `apps/web/src/lib/api.ts` 하나로 모읍니다. 주소는 `VITE_API_BASE_URL`(비우면 같은 출처), 개발 프록시 대상은 `O4O_API_PROXY_TARGET`(기본 운영 API)입니다. 예시는 `apps/web/.env.example`.
+- 개발 서버는 `localhost`라 `.neture.co.kr` 로그인 쿠키를 받지 못합니다. 로그인이 필요한 화면을 개발할 방법은 설계 문서에서 정합니다.
+- 첫 화면은 O4O API 상태만 보여 주는 자리 표시용입니다. 업종 화면은 설계 확인 후 만듭니다.
+
+### 환경 점검
 
 ```bash
 pnpm run env:check
@@ -23,7 +45,7 @@ Node·pnpm 버전, 옆 폴더의 `o4o-platform` 참고 저장소와 버전 일�
 ## 3. 클라우드 세션 구성
 
 - 저장소: `o4o-retail`(작업)과 `o4o-platform`(읽기 전용 참고)을 함께 선택합니다. 본체는 `/home/user/o4o-platform`에 놓입니다.
-- 환경 `o4o-platform`의 setup script는 본체가 있을 때만 `pnpm install`과 `build:packages`를 실행합니다. 이 저장소는 아직 설치할 의존성이 없어 setup script를 바꾸지 않았습니다.
+- 환경 `o4o-platform`의 setup script가 새 컨테이너마다 이 저장소의 `pnpm install`도 실행하도록 했습니다(본체 설치 단계는 그대로). 캐시된 설치가 lockfile보다 오래됐을 수 있으니, 세션 시작 뒤 실패가 보이면 `pnpm install`을 다시 실행합니다.
 - 네트워크: 패키지 레지스트리와 `*.neture.co.kr` 운영 호스트(api·store 등)가 허용돼 있습니다. `api.neture.co.kr/health` 응답 `alive`(production, 0.5.0)를 확인했습니다.
 - GitHub: 새 이름 `Renagang21/o4o-retail`로 저장소 조회, 브랜치·PR 목록 조회가 됩니다. 이 세션의 접근 범위는 `o4o-retail`, `o4o-platform`입니다.
 - 운영 DB 접속 수단(gcloud 인증, Cloud SQL Proxy)은 클라우드 세션에 없습니다. 본체 규칙(`o4o-platform/CLAUDE.md`)과 같습니다.
@@ -31,7 +53,7 @@ Node·pnpm 버전, 옆 폴더의 `o4o-platform` 참고 저장소와 버전 일�
 ## 4. 본체를 쓰는 방식에 대한 조사 결과 (설계 문서에서 결정)
 
 - 본체 `@o4o/*` 패키지는 npm에 배포되지 않고 `workspace:*`로만 연결됩니다. 별도 저장소인 이곳에서 그대로 `import`할 수 없습니다.
-- 가능한 선택지: (a) 운영 API를 HTTP로만 호출하고 UI는 자체 구현, (b) 본체를 git 서브모듈·경로 의존으로 끌어와 빌드, (c) 업종 화면을 본체 `services/` 아래에 두고 이 저장소는 설계·업무 문서만 관리. 결정은 설계 문서 PR에서 대표님 확인을 받습니다.
+- 가능한 선택지: (a) 운영 API를 HTTP로만 호출하고 UI는 자체 구현(현재 골격이 이 방식), (b) 본체를 git 서브모듈·경로 의존으로 끌어와 빌드, (c) 업종 화면을 본체 `services/` 아래에 두고 이 저장소는 설계·업무 문서만 관리. 결정은 설계 문서 PR에서 대표님 확인을 받습니다.
 - 로그인 쿠키는 `.neture.co.kr` 도메인에서만 동작하므로, (a)를 택하면 서비스 도메인도 `*.neture.co.kr` 아래여야 합니다.
 - 본체의 소비자 직접 결제 경로는 은퇴했습니다(`O4O-RETAIL-STABLE-V1` SUPERSEDED, 주문 생성 `410`). 소매 판매 흐름은 `O4O-STORE-COMMERCE-BOUNDARY-V1`을 먼저 확인해야 합니다.
 

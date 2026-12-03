@@ -18,25 +18,46 @@ const line = (ok, label, detail) => {
   console.log(`[${mark}] ${label}: ${detail}`);
 };
 const run = (cmd) => {
-  try { return execSync(cmd, { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); }
-  catch { return null; }
+  try {
+    return execSync(cmd, { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .trim();
+  } catch {
+    return null;
+  }
 };
 const major = (v) => Number(String(v).replace(/^v/, '').split('.')[0]);
 
 const node = process.versions.node;
 if (node === wantNode) line(true, 'Node', node);
-else if (major(node) === major(wantNode)) line(null, 'Node', `${node} (기준 ${wantNode}, 같은 메이저라 사용 가능)`);
+else if (major(node) === major(wantNode))
+  line(null, 'Node', `${node} (기준 ${wantNode}, 같은 메이저라 사용 가능)`);
 else line(false, 'Node', `${node} (기준 ${wantNode})`);
 
 const pnpm = run('pnpm -v');
 if (pnpm === wantPnpm) line(true, 'pnpm', pnpm);
-else line(pnpm ? null : false, 'pnpm', `${pnpm ?? '없음'} (기준 ${wantPnpm}; corepack enable 후 다시 실행)`);
+else
+  line(
+    pnpm ? null : false,
+    'pnpm',
+    `${pnpm ?? '없음'} (기준 ${wantPnpm}; corepack enable 후 다시 실행)`,
+  );
 
 const platformDir = process.env.O4O_PLATFORM_DIR ?? resolve(root, '..', 'o4o-platform');
-const platformHead = existsSync(platformDir) ? run(`git -C "${platformDir}" rev-parse --short HEAD`) : null;
-line(platformHead ? true : null, 'o4o-platform(참고용)', platformHead ? `${platformDir} @ ${platformHead}` : `${platformDir} 없음 — 세션에 o4o-platform 저장소를 함께 선택`);
+const platformHead = existsSync(platformDir)
+  ? run(`git -C "${platformDir}" rev-parse --short HEAD`)
+  : null;
+line(
+  platformHead ? true : null,
+  'o4o-platform(참고용)',
+  platformHead
+    ? `${platformDir} @ ${platformHead}`
+    : `${platformDir} 없음 — 세션에 o4o-platform 저장소를 함께 선택`,
+);
 if (platformHead) {
-  const pNvm = existsSync(resolve(platformDir, '.nvmrc')) ? readFileSync(resolve(platformDir, '.nvmrc'), 'utf8').trim() : null;
+  const pNvm = existsSync(resolve(platformDir, '.nvmrc'))
+    ? readFileSync(resolve(platformDir, '.nvmrc'), 'utf8').trim()
+    : null;
   const pPkg = JSON.parse(readFileSync(resolve(platformDir, 'package.json'), 'utf8'));
   const same = pNvm === wantNode && pPkg.packageManager === pkg.packageManager;
   line(same ? true : null, '본체와 버전 일치', `본체 Node ${pNvm} / ${pPkg.packageManager}`);
