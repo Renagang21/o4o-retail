@@ -16,9 +16,14 @@ function SupplierNav() {
         홈
       </NavLink>
       {supplier.status === 'ACTIVE' && (
-        <NavLink to="/products" className={navClass}>
-          상품
-        </NavLink>
+        <>
+          <NavLink to="/products" className={navClass}>
+            상품
+          </NavLink>
+          <NavLink to="/orders" className={navClass}>
+            주문
+          </NavLink>
+        </>
       )}
     </nav>
   );

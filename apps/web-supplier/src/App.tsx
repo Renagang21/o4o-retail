@@ -3,7 +3,10 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { LoginPage } from '@o4o-retail/web-shared/LoginPage';
 import { AuthCard, TextLink } from '@o4o-retail/web-shared/ui';
 import { SupplierLayout } from '@/components/SupplierLayout';
+import { CosmeticInfoPage } from '@/pages/CosmeticInfoPage';
 import { NewProductPage } from '@/pages/NewProductPage';
+import { OrderDetailPage } from '@/pages/OrderDetailPage';
+import { OrdersPage } from '@/pages/OrdersPage';
 import { ProductsPage } from '@/pages/ProductsPage';
 import { SupplierHomePage } from '@/pages/SupplierHomePage';
 
@@ -32,6 +35,9 @@ export function AppRoutes() {
         <Route path="/" element={<SupplierHomePage />} />
         <Route path="/products" element={<ProductsPage />} />
         <Route path="/products/new" element={<NewProductPage />} />
+        <Route path="/products/cosmetic/:masterId" element={<CosmeticInfoPage />} />
+        <Route path="/orders" element={<OrdersPage />} />
+        <Route path="/orders/:orderId" element={<OrderDetailPage />} />
         <Route
           path="*"
           element={
