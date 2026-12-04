@@ -2,6 +2,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { LoginPage } from '@o4o-retail/web-shared/LoginPage';
 import { AuthCard, TextLink } from '@o4o-retail/web-shared/ui';
+import { AdminLayout } from '@/components/AdminLayout';
+import { DashboardPage } from '@/pages/DashboardPage';
+import { OfferApprovalsPage } from '@/pages/OfferApprovalsPage';
+import { OrdersPage } from '@/pages/OrdersPage';
+import { StoreApplicationDetailPage } from '@/pages/StoreApplicationDetailPage';
+import { StoreApplicationsPage } from '@/pages/StoreApplicationsPage';
 
 const queryClient = new QueryClient();
 
@@ -24,16 +30,23 @@ export function AppRoutes() {
           </div>
         }
       />
-      <Route
-        path="*"
-        element={
-          <AuthCard title="K-Cosmetics 운영자">
-            <p className="text-sm text-gray-700">
-              운영자 화면을 준비하고 있습니다. <TextLink to="/login">로그인</TextLink>
-            </p>
-          </AuthCard>
-        }
-      />
+      <Route element={<AdminLayout />}>
+        <Route path="/" element={<DashboardPage />} />
+        <Route path="/store-applications" element={<StoreApplicationsPage />} />
+        <Route path="/store-applications/:id" element={<StoreApplicationDetailPage />} />
+        <Route path="/offer-approvals" element={<OfferApprovalsPage />} />
+        <Route path="/orders" element={<OrdersPage />} />
+        <Route
+          path="*"
+          element={
+            <AuthCard title="페이지를 찾을 수 없습니다">
+              <p className="text-sm text-gray-700">
+                주소를 확인해 주세요. <TextLink to="/">처음으로</TextLink>
+              </p>
+            </AuthCard>
+          }
+        />
+      </Route>
     </Routes>
   );
 }
