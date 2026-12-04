@@ -9,13 +9,7 @@ import {
   searchProductMasters,
   type ProductMaster,
 } from '@/lib/supplier';
-
-function parseWon(value: string): number | null {
-  const digits = value.replace(/[,\s원]/g, '');
-  if (!/^\d+$/.test(digits)) return null;
-  const n = Number(digits);
-  return Number.isSafeInteger(n) && n > 0 ? n : null;
-}
+import { parseWon } from '@/lib/format';
 
 /** 표준 제품을 골라 내 공급 상품으로 등록. 등록 승인 · 공급 신청은 다음 단계. */
 export function NewProductPage() {
@@ -60,6 +54,9 @@ export function NewProductPage() {
         <p className="mt-2 text-sm text-gray-700">
           공용 상품 DB 의 표준 제품을 골라 내 공급가를 정합니다. 등록 승인 뒤 화장품 매장에 공급
           신청할 수 있습니다.
+        </p>
+        <p className="mt-1 text-sm">
+          <TextLink to="/products/new/direct">공용 상품 DB 에 없는 제품 직접 등록</TextLink>
         </p>
       </div>
 
@@ -120,8 +117,8 @@ export function NewProductPage() {
             )}
             {masters.data && masters.data.length === 0 && (
               <p className="mt-3 text-sm text-gray-700">
-                찾는 제품이 없습니다. 공용 상품 DB 에 없는 제품은 지금은 O4O 공급자
-                화면(supplier.neture.co.kr)에서 직접 등록합니다.
+                찾는 제품이 없습니다.{' '}
+                <TextLink to="/products/new/direct">공용 상품 DB 에 없는 제품 직접 등록</TextLink>
               </p>
             )}
             {masters.data && masters.data.length > 0 && (
