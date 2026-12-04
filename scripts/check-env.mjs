@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 개발 환경 점검: Node·pnpm 버전과 O4O 본체 참고 저장소, 운영 API 연결을 확인한다.
+// 개발 환경 점검: Node·pnpm 버전과 o4o-약국 참고 저장소, 운영 API 연결을 확인한다.
 // 읽기만 하며 아무것도 설치하거나 바꾸지 않는다.
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -60,7 +60,11 @@ if (platformHead) {
     : null;
   const pPkg = JSON.parse(readFileSync(resolve(platformDir, 'package.json'), 'utf8'));
   const same = pNvm === wantNode && pPkg.packageManager === pkg.packageManager;
-  line(same ? true : null, '본체와 버전 일치', `본체 Node ${pNvm} / ${pPkg.packageManager}`);
+  line(
+    same ? true : null,
+    'o4o-약국와 버전 일치',
+    `o4o-약국 Node ${pNvm} / ${pPkg.packageManager}`,
+  );
 }
 
 try {

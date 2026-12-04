@@ -1,4 +1,4 @@
-# O4O 본체(o4o-platform/.editorconfig)와 같은 기준
+# o4o-약국(o4o-platform/.editorconfig)과 같은 기준
 root = true
 
 [*]
