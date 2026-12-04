@@ -1,5 +1,5 @@
 {
-  "name": "@o4o-retail/web",
+  "name": "@o4o-retail/web-main",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -11,6 +11,7 @@
     "test": "vitest run --maxWorkers=2"
   },
   "dependencies": {
+    "@o4o-retail/web-shared": "workspace:*",
     "@tanstack/react-query": "^5.0.0",
     "axios": "^1.10.0",
     "react": "19.2.0",

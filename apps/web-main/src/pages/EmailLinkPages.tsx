@@ -3,16 +3,21 @@
  * 1회용 토큰은 `#token=` 으로 받고, 읽은 즉시 주소창에서 지운다(`useOneTimeToken`).
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { AuthCard, Notice, PrimaryButton, TextField, TextLink } from '@/components/ui';
-import { authErrorOf, requestPasswordReset, resetPassword, verifyEmail } from '@/lib/auth';
-import { useOneTimeToken } from '@/lib/oneTimeToken';
+import { AuthCard, Notice, PrimaryButton, TextField, TextLink } from '@o4o-retail/web-shared/ui';
+import {
+  authErrorOf,
+  requestPasswordReset,
+  resetPassword,
+  verifyEmail,
+} from '@o4o-retail/web-shared/auth';
+import { useOneTimeToken } from '@o4o-retail/web-shared/oneTimeToken';
 import {
   PASSWORD_POLICY_HINT,
   PASSWORD_POLICY_MESSAGES,
   checkPasswordPolicy,
   isLoginEmailShapeValid,
   normalizeLoginEmail,
-} from '@/lib/password';
+} from '@o4o-retail/web-shared/password';
 
 type Result = { tone: 'success' | 'error'; text: string } | null;
 

@@ -14,8 +14,8 @@ const auth = vi.hoisted(() => ({
   logout: vi.fn(),
 }));
 
-vi.mock('@/lib/auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/auth')>();
+vi.mock('@o4o-retail/web-shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@o4o-retail/web-shared/auth')>();
   return { ...actual, ...auth };
 });
 

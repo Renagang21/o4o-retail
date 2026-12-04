@@ -6,7 +6,7 @@ import {
   passwordUtf8ByteLength,
 } from './password';
 import { readHashToken } from './oneTimeToken';
-import { safeReturnPath } from '@/pages/LoginPage';
+import { safeReturnPath } from './returnPath';
 
 describe('비밀번호 규칙(o4o-약국 정본 사본)', () => {
   it('8자 이상 · 영문 · 숫자 · 특수기호', () => {

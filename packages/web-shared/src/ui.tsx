@@ -101,9 +101,19 @@ export function Notice({
   );
 }
 
+const LINK_CLASS = 'font-medium text-brand-700 underline-offset-2 hover:underline';
+
+/** 사이트 안 경로(`/…`)는 router Link, 다른 영역 주소(`https://…`)는 일반 링크. */
 export function TextLink({ to, children }: { to: string; children: ReactNode }) {
+  if (/^https?:\/\//.test(to)) {
+    return (
+      <a href={to} className={LINK_CLASS}>
+        {children}
+      </a>
+    );
+  }
   return (
-    <Link to={to} className="font-medium text-brand-700 underline-offset-2 hover:underline">
+    <Link to={to} className={LINK_CLASS}>
       {children}
     </Link>
   );

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import { fetchCurrentUser, logout, type AuthUser } from '@/lib/auth';
+import { fetchCurrentUser, logout, type AuthUser } from './auth';
 
 export const SESSION_QUERY_KEY = ['auth', 'me'] as const;
 

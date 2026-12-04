@@ -1,16 +1,21 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router-dom';
-import { useSession } from '@/auth/session';
-import { AuthCard, Notice, PrimaryButton, TextField, TextLink } from '@/components/ui';
-import { authErrorOf, getSignupTerms, resendVerificationEmail, signupWithEmail } from '@/lib/auth';
+import { useSession } from '@o4o-retail/web-shared/session';
+import { AuthCard, Notice, PrimaryButton, TextField, TextLink } from '@o4o-retail/web-shared/ui';
+import {
+  authErrorOf,
+  getSignupTerms,
+  resendVerificationEmail,
+  signupWithEmail,
+} from '@o4o-retail/web-shared/auth';
 import {
   PASSWORD_POLICY_HINT,
   PASSWORD_POLICY_MESSAGES,
   checkPasswordPolicy,
   isLoginEmailShapeValid,
   normalizeLoginEmail,
-} from '@/lib/password';
+} from '@o4o-retail/web-shared/password';
 
 function CheckField({
   checked,

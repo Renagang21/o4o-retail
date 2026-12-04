@@ -76,7 +76,7 @@
 | `api.k-cosmetics.site`      | API (o4o-약국 API 서버에 도메인만 연결) | `apps/api-server`                                       | —                   |
 
 - 서브도메인이 모두 `.k-cosmetics.site` 아래라 로그인 쿠키 하나로 영역을 오갈 수 있다.
-- 지금 있는 `apps/web`(개발 환경 골격)은 `apps/web-main`의 시작점으로 쓴다.
+- 앱마다 `apps/web-*`, 공용 코드(계정 · 세션 · 로그인 · 화면 부품)는 `packages/web-shared`.
 - **가져온 파일에는 출처(o4o-약국 경로·커밋)를 적는다.** 나중에 모듈화할 때 원본과 비교하기 위해서다.
 - **서비스 구분값은 `k-cosmetics`를 쓰지 않는다.** o4o-약국에 옛 `k-cosmetics` 값·`cosmetics:*` 역할·데이터가 퇴역 잔여로 남아 있어 섞이면 안 된다. 새 값(예: `kcos-store`)을 쓴다.
 
@@ -150,7 +150,7 @@ o4o-약국 작업 순서(각각 별도 branch, PR 은 o4o-약국 통합 세션):
 | 0    | 개발 환경                                   | 완료 ([Renagang21/o4o-retail#1](https://github.com/Renagang21/o4o-retail/pull/1)) |
 | 1    | 이 기획안 확정                              | 완료 (2026-12-04)                                                                 |
 | 2    | o4o-약국 쪽 변경(§6)                        | o4o-약국 작업 branch                                                              |
-| 3    | 대표 진입: 소개·가입·로그인                 | `k-cosmetics.site` — 화면: `apps/web` (§9)                                        |
+| 3    | 대표 진입: 소개·가입·로그인                 | `k-cosmetics.site` — 화면: `apps/web-main` (§9)                                   |
 | 4    | 공급자: 제품 등록 · 홍보 콘텐츠             | `supplier.k-cosmetics.site`                                                       |
 | 5    | 매장: 상품·주문 · 콘텐츠 자료함·사이니지·QR | `store.k-cosmetics.site`                                                          |
 | 6    | 운영자 · 오픈 점검 · 공개 오픈              | `admin.k-cosmetics.site`                                                          |
@@ -166,9 +166,9 @@ o4o-약국 `main` 에 병합: 쿠키 · CORS(P1) · 서비스 · 역할 · 매�
 
 운영 적용(통합 담당): reference seed 적용(`seed-kcos-store-service-and-roles.ts`, dry-run 먼저) · DNS · Cloud Run 도메인 연결(`api.k-cosmetics.site` · 웹 호스트) · 서비스 약관 게시 · migration 적용(`promote.yml`).
 
-### 단계 3 — 대표 진입 화면 (`apps/web`)
+### 단계 3 — 대표 진입 화면 (`apps/web-main`)
 
 - 소개(`/`) · 로그인(`/login`) · 이메일 가입(`/signup`) · 이메일 확인(`/verify-email`) · 비밀번호 찾기 · 재설정(`/forgot-password` · `/reset-password`) · 내 계정(`/account`, K-Cosmetics 이용 상태).
 - 계정 API 는 o4o-약국 공통 계정 경로(`/api/v1/auth/*`)를 쿠키 세션으로 부른다. 가입은 공통 계정(Neture 계정 약관 — 서버가 origin 으로 고른 판)만 만든다. 매장 · 공급자 신청은 각 화면에서 따로(D2).
 - 비밀번호 · 이메일 규칙은 o4o-약국 `packages/auth-utils` 사본(안내용, 판정은 서버).
-- 남은 것: Google · 카카오 가입/로그인, 바뀐 약관 재동의 화면(지금은 안내만), 메일 링크를 `k-cosmetics.site` 로 돌리는 o4o-약국 변경(이 화면 배포 뒤 — 지금은 `neture.co.kr` 로 감), `apps/web` → `apps/web-main` 이름 정리.
+- 남은 것: Google · 카카오 가입/로그인, 바뀐 약관 재동의 화면(지금은 안내만), 메일 링크를 `k-cosmetics.site` 로 돌리는 o4o-약국 변경(이 화면 배포 뒤 — 지금은 `neture.co.kr` 로 감).

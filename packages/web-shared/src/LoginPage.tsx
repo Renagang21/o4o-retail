@@ -1,23 +1,31 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { useRefreshSession, useSession } from '@/auth/session';
-import { AuthCard, Notice, PrimaryButton, TextField, TextLink } from '@/components/ui';
-import { authErrorOf, loginWithEmail, resendVerificationEmail } from '@/lib/auth';
-import { normalizeLoginEmail } from '@/lib/password';
+import { useRefreshSession, useSession } from './session';
+import { AuthCard, Notice, PrimaryButton, TextField, TextLink } from './ui';
+import { authErrorOf, loginWithEmail, resendVerificationEmail } from './auth';
+import { normalizeLoginEmail } from './password';
+import { safeReturnPath } from './returnPath';
 
-/** 로그인 뒤 돌아갈 경로 — 이 사이트 안의 경로(`/…`)만 받는다. */
-export function safeReturnPath(raw: string | null): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\'))
-    return '/account';
-  return raw;
+export interface LoginPageProps {
+  /** 회원가입 주소 — 대표 진입은 `/signup`, 다른 영역은 `https://k-cosmetics.site/signup`. */
+  signupHref?: string;
+  forgotPasswordHref?: string;
+  description?: string;
+  /** 돌아갈 경로가 없을 때 */
+  defaultReturnPath?: string;
 }
 
-export function LoginPage() {
+export function LoginPage({
+  signupHref = '/signup',
+  forgotPasswordHref = '/forgot-password',
+  description = 'K-Cosmetics 계정(이메일)으로 로그인합니다.',
+  defaultReturnPath = '/account',
+}: LoginPageProps = {}) {
   const { user, isLoading } = useSession();
   const refreshSession = useRefreshSession();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const returnTo = safeReturnPath(params.get('returnTo'));
+  const returnTo = safeReturnPath(params.get('returnTo'), defaultReturnPath);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -53,7 +61,7 @@ export function LoginPage() {
   }
 
   return (
-    <AuthCard title="로그인" description="K-Cosmetics 계정(이메일)으로 로그인합니다.">
+    <AuthCard title="로그인" description={description}>
       <form className="space-y-4" onSubmit={onSubmit} noValidate>
         <TextField
           label="이메일"
@@ -92,9 +100,9 @@ export function LoginPage() {
         </PrimaryButton>
       </form>
       <div className="mt-6 flex flex-wrap justify-between gap-2 text-sm">
-        <TextLink to="/forgot-password">비밀번호 찾기</TextLink>
+        <TextLink to={forgotPasswordHref}>비밀번호 찾기</TextLink>
         <span>
-          처음이신가요? <TextLink to="/signup">회원가입</TextLink>
+          처음이신가요? <TextLink to={signupHref}>회원가입</TextLink>
         </span>
       </div>
     </AuthCard>

@@ -1,7 +1,7 @@
 import { Navigate } from 'react-router-dom';
-import { useSession } from '@/auth/session';
-import { AuthCard, Notice } from '@/components/ui';
-import { serviceMembershipOf, type ServiceMembership } from '@/lib/auth';
+import { useSession } from '@o4o-retail/web-shared/session';
+import { AuthCard, Notice } from '@o4o-retail/web-shared/ui';
+import { serviceMembershipOf, type ServiceMembership } from '@o4o-retail/web-shared/auth';
 
 const MEMBERSHIP_LABEL: Record<string, string> = {
   active: '이용 중',

@@ -4,7 +4,7 @@ import { Layout } from '@/components/Layout';
 import { AccountPage } from '@/pages/AccountPage';
 import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from '@/pages/EmailLinkPages';
 import { HomePage } from '@/pages/HomePage';
-import { LoginPage } from '@/pages/LoginPage';
+import { LoginPage } from '@o4o-retail/web-shared/LoginPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { SignupPage } from '@/pages/SignupPage';
 

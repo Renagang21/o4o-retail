@@ -1,11 +1,11 @@
 import type { Config } from 'tailwindcss';
 
-export default {
-  content: ['./index.html', './src/**/*.{ts,tsx}'],
+/** o4o-화장품 웹 앱 공용 Tailwind 설정 — 장밋빛(rose) 기본 색. 본문 대비는 700 이상을 쓴다. */
+export const kcosTailwindPreset = {
+  content: [],
   theme: {
     extend: {
       colors: {
-        // o4o-화장품 기본 색 — 장밋빛(rose) 계열. 본문 대비는 700 이상을 쓴다.
         brand: {
           50: '#fff1f3',
           100: '#ffe4e8',
@@ -18,5 +18,4 @@ export default {
       },
     },
   },
-  plugins: [],
 } satisfies Config;

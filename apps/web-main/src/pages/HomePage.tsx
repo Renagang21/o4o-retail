@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { useSession } from '@/auth/session';
+import { useSession } from '@o4o-retail/web-shared/session';
 
 const STEPS = [
   {

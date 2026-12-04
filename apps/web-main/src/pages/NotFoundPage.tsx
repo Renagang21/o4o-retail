@@ -1,4 +1,4 @@
-import { AuthCard, TextLink } from '@/components/ui';
+import { AuthCard, TextLink } from '@o4o-retail/web-shared/ui';
 
 export function NotFoundPage() {
   return (
