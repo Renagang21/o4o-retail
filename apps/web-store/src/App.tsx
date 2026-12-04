@@ -2,6 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { LoginPage } from '@o4o-retail/web-shared/LoginPage';
 import { AuthCard, TextLink } from '@o4o-retail/web-shared/ui';
+import { StoreLayout } from '@/components/StoreLayout';
+import { CatalogPage } from '@/pages/CatalogPage';
+import { ProductDetailPage } from '@/pages/ProductDetailPage';
 
 const queryClient = new QueryClient();
 
@@ -24,16 +27,20 @@ export function AppRoutes() {
           </div>
         }
       />
-      <Route
-        path="*"
-        element={
-          <AuthCard title="K-Cosmetics 매장">
-            <p className="text-sm text-gray-700">
-              매장 화면을 준비하고 있습니다. <TextLink to="/login">로그인</TextLink>
-            </p>
-          </AuthCard>
-        }
-      />
+      <Route element={<StoreLayout />}>
+        <Route path="/" element={<CatalogPage />} />
+        <Route path="/products/:offerId" element={<ProductDetailPage />} />
+        <Route
+          path="*"
+          element={
+            <AuthCard title="페이지를 찾을 수 없습니다">
+              <p className="text-sm text-gray-700">
+                주소를 확인해 주세요. <TextLink to="/">처음으로</TextLink>
+              </p>
+            </AuthCard>
+          }
+        />
+      </Route>
     </Routes>
   );
 }
