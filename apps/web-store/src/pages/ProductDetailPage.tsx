@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { authErrorOf } from '@o4o-retail/web-shared/auth';
 import { AuthCard, Notice, TextLink } from '@o4o-retail/web-shared/ui';
 import {
@@ -7,9 +7,13 @@ import {
   SKIN_TYPE_LABEL,
   STORE_ERROR_MESSAGES,
   getProductMaterials,
+  pickDescription,
   type CosmeticInfo,
 } from '@/lib/store';
 import { htmlParagraphs } from '@/lib/text';
+
+const toolLink =
+  'inline-flex min-h-11 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-800 hover:border-brand-500';
 
 function Paragraphs({ html }: { html: string | null }) {
   return (
@@ -83,9 +87,7 @@ export function ProductDetailPage() {
   }
 
   const m = materials.data;
-  const korean = m.descriptions.filter((d) => (d.language ?? 'ko') === 'ko');
-  const description =
-    korean.find((d) => d.source === 'canonical') ?? korean[0] ?? m.descriptions[0] ?? null;
+  const description = pickDescription(m);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 px-4 py-8">
@@ -93,6 +95,16 @@ export function ProductDetailPage() {
         <TextLink to="/">← 공급 상품</TextLink>
       </p>
       <h1 className="text-2xl font-bold text-gray-900">{m.productName}</h1>
+      <nav aria-label="매장 자료 쓰기" className="flex flex-wrap gap-2">
+        {m.signage.length > 0 && (
+          <Link to={`/products/${encodeURIComponent(offerId)}/signage`} className={toolLink}>
+            매장 화면으로 재생
+          </Link>
+        )}
+        <Link to={`/products/${encodeURIComponent(offerId)}/pop`} className={toolLink}>
+          POP 만들기
+        </Link>
+      </nav>
 
       {m.cosmetic && <CosmeticSection info={m.cosmetic} />}
 

@@ -11,7 +11,7 @@ function Header({ inGate }: { inGate: boolean }) {
   const logout = useLogout();
   const navigate = useNavigate();
   return (
-    <header className="border-b border-gray-200 bg-white">
+    <header className="border-b border-gray-200 bg-white print:hidden">
       <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-2">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex min-h-11 items-center gap-2 font-bold text-gray-900">
@@ -49,7 +49,7 @@ function Header({ inGate }: { inGate: boolean }) {
 /** 로그인 · 매장 승인을 거친 화면 틀. */
 export function StoreLayout() {
   return (
-    <div className="flex min-h-screen flex-col bg-brand-50/40 text-gray-900">
+    <div className="flex min-h-screen flex-col bg-brand-50/40 text-gray-900 print:bg-white">
       <StoreGate fallbackHeader={<Header inGate={false} />}>
         <Header inGate />
         <main id="main" className="flex-1">
