@@ -10,6 +10,7 @@ import {
   setKcosSupply,
   type SupplierProduct,
 } from '@/lib/supplier';
+import { won } from '@/lib/format';
 import { useSupplier } from '@/supplier/supplierContext';
 
 const REGISTRATION_TEXT: Record<SupplierProduct['approvalStatus'], string> = {
@@ -24,9 +25,6 @@ const SUPPLY_TEXT: Record<string, { label: string; tone: string }> = {
   rejected: { label: '공급 반려', tone: 'bg-red-50 text-red-800' },
   cancelled: { label: '공급 철회', tone: 'bg-gray-100 text-gray-700' },
 };
-
-const won = (value: number | null | undefined) =>
-  value == null ? '—' : `${value.toLocaleString('ko-KR')}원`;
 
 function SupplyCell({ product }: { product: SupplierProduct }) {
   const client = useQueryClient();
@@ -183,7 +181,17 @@ export function ProductsPage() {
                   )}
                 </div>
               </div>
-              <SupplyCell product={product} />
+              <div className="space-y-2">
+                <SupplyCell product={product} />
+                {product.masterId && (
+                  <Link
+                    to={`/products/cosmetic/${product.masterId}?name=${encodeURIComponent(product.masterName ?? '')}`}
+                    className="inline-flex min-h-11 items-center text-sm font-medium text-brand-700 underline-offset-2 hover:underline"
+                  >
+                    화장품 상품 정보
+                  </Link>
+                )}
+              </div>
             </li>
           ))}
         </ul>
