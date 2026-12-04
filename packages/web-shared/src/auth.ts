@@ -60,28 +60,39 @@ function dataOf<T>(body: unknown): T {
   return ((body as { data?: T } | undefined)?.data ?? {}) as T;
 }
 
-/** 서버 오류 → 화면 문구 · 코드. 서버가 보낸 한국어 문구를 그대로 쓴다. */
-export function authErrorOf(error: unknown): { code: string | null; message: string } {
-  if (axios.isAxiosError(error)) {
-    const body = error.response?.data as
-      | { code?: string; error?: string; message?: string }
-      | undefined;
-    const code = body?.code ?? null;
-    const message = body?.error ?? body?.message;
-    if (message && typeof message === 'string') return { code, message };
-    if (!error.response)
-      return {
-        code: 'NETWORK',
-        message: '서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.',
-      };
-    if (error.response.status === 429)
-      return {
-        code: code ?? 'RATE_LIMITED',
-        message: '요청이 많습니다. 잠시 후 다시 시도해 주세요.',
-      };
-    return { code, message: '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.' };
+/**
+ * 서버 오류 → 화면 문구 · 코드. 서버가 보낸 한국어 문구를 그대로 쓴다.
+ * 응답 모양 세 가지를 모두 읽는다: `{code, error:'문구'}` · `{error:{code, message}}` · `{error:'CODE'}`(문구 없음).
+ * 문구가 없는 코드는 `messages` 에서 찾고, 없으면 일반 안내.
+ */
+export function authErrorOf(
+  error: unknown,
+  messages: Readonly<Record<string, string>> = {},
+): { code: string | null; message: string } {
+  const fallback = '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+  if (!axios.isAxiosError(error)) return { code: null, message: fallback };
+  if (!error.response)
+    return { code: 'NETWORK', message: '서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.' };
+  const body = error.response.data as
+    | { code?: string; error?: string | { code?: string; message?: string }; message?: string }
+    | undefined;
+  let code = body?.code ?? null;
+  let message: string | undefined;
+  if (body?.error && typeof body.error === 'object') {
+    code = body.error.code ?? code;
+    message = body.error.message;
+  } else if (typeof body?.error === 'string') {
+    if (/^[A-Z][A-Z0-9_]+$/.test(body.error)) code = code ?? body.error;
+    else message = body.error;
   }
-  return { code: null, message: '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.' };
+  message = (code && messages[code]) || message || body?.message;
+  if (message) return { code, message };
+  if (error.response.status === 429)
+    return {
+      code: code ?? 'RATE_LIMITED',
+      message: '요청이 많습니다. 잠시 후 다시 시도해 주세요.',
+    };
+  return { code, message: fallback };
 }
 
 export async function getSignupTerms(): Promise<SignupTerms> {

@@ -1,7 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { LoginPage } from '@o4o-retail/web-shared/LoginPage';
-import { AuthCard } from '@o4o-retail/web-shared/ui';
+import { AuthCard, TextLink } from '@o4o-retail/web-shared/ui';
+import { SupplierLayout } from '@/components/SupplierLayout';
+import { NewProductPage } from '@/pages/NewProductPage';
+import { ProductsPage } from '@/pages/ProductsPage';
+import { SupplierHomePage } from '@/pages/SupplierHomePage';
 
 const queryClient = new QueryClient();
 
@@ -14,22 +18,31 @@ export function AppRoutes() {
       <Route
         path="/login"
         element={
-          <LoginPage
-            signupHref={`${MAIN_SITE}/signup`}
-            forgotPasswordHref={`${MAIN_SITE}/forgot-password`}
-            description="K-Cosmetics 계정으로 공급자 화면에 로그인합니다."
-            defaultReturnPath="/"
-          />
+          <div className="min-h-screen bg-brand-50/40">
+            <LoginPage
+              signupHref={`${MAIN_SITE}/signup`}
+              forgotPasswordHref={`${MAIN_SITE}/forgot-password`}
+              description="K-Cosmetics 계정으로 공급자 화면에 로그인합니다."
+              defaultReturnPath="/"
+            />
+          </div>
         }
       />
-      <Route
-        path="*"
-        element={
-          <AuthCard title="K-Cosmetics 공급자">
-            <p className="text-sm text-gray-700">공급자 화면을 준비하고 있습니다.</p>
-          </AuthCard>
-        }
-      />
+      <Route element={<SupplierLayout />}>
+        <Route path="/" element={<SupplierHomePage />} />
+        <Route path="/products" element={<ProductsPage />} />
+        <Route path="/products/new" element={<NewProductPage />} />
+        <Route
+          path="*"
+          element={
+            <AuthCard title="페이지를 찾을 수 없습니다">
+              <p className="text-sm text-gray-700">
+                주소를 확인해 주세요. <TextLink to="/">처음으로</TextLink>
+              </p>
+            </AuthCard>
+          }
+        />
+      </Route>
     </Routes>
   );
 }

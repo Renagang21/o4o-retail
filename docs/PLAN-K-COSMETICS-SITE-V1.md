@@ -151,7 +151,7 @@ o4o-약국 작업 순서(각각 별도 branch, PR 은 o4o-약국 통합 세션):
 | 1    | 이 기획안 확정                              | 완료 (2026-12-04)                                                                 |
 | 2    | o4o-약국 쪽 변경(§6)                        | o4o-약국 작업 branch                                                              |
 | 3    | 대표 진입: 소개·가입·로그인                 | `k-cosmetics.site` — 화면: `apps/web-main` (§9)                                   |
-| 4    | 공급자: 제품 등록 · 홍보 콘텐츠             | `supplier.k-cosmetics.site`                                                       |
+| 4    | 공급자: 제품 등록 · 홍보 콘텐츠             | `supplier.k-cosmetics.site` — 화면: `apps/web-supplier` (§9)                      |
 | 5    | 매장: 상품·주문 · 콘텐츠 자료함·사이니지·QR | `store.k-cosmetics.site`                                                          |
 | 6    | 운영자 · 오픈 점검 · 공개 오픈              | `admin.k-cosmetics.site`                                                          |
 
@@ -172,3 +172,9 @@ o4o-약국 `main` 에 병합: 쿠키 · CORS(P1) · 서비스 · 역할 · 매�
 - 계정 API 는 o4o-약국 공통 계정 경로(`/api/v1/auth/*`)를 쿠키 세션으로 부른다. 가입은 공통 계정(Neture 계정 약관 — 서버가 origin 으로 고른 판)만 만든다. 매장 · 공급자 신청은 각 화면에서 따로(D2).
 - 비밀번호 · 이메일 규칙은 o4o-약국 `packages/auth-utils` 사본(안내용, 판정은 서버).
 - 남은 것: Google · 카카오 가입/로그인, 바뀐 약관 재동의 화면(지금은 안내만), 메일 링크를 `k-cosmetics.site` 로 돌리는 o4o-약국 변경(이 화면 배포 뒤 — 지금은 `neture.co.kr` 로 감).
+
+### 단계 4 — 공급자 화면 (`apps/web-supplier`)
+
+- 4-1: 로그인(공용) · 공급자 확인(여러 공급자면 선택 → `X-Organization-Id`) · 공급자 등록(O4O 공급자 공통 약관) · 홈(상태) · 상품 목록 · 화장품 매장 공급 신청/철회(다른 업종 공급 대상은 그대로) · 표준 제품으로 상품 등록.
+- 다음: 주문 처리(목록은 `service_key='kcos-store'` 만) · 매장용 설명 · 사이니지 영상 · 화장품 상품 정보 제안 · 공용 상품 DB 에 없는 제품 직접 등록(이미지 업로드).
+- 확인할 것: 공급자 등록은 O4O(Neture) 회원 가입 **승인**을 요구한다(`NETURE_MEMBERSHIP_REQUIRED`). `k-cosmetics.site` 에서 가입한 계정이 화장품 공급자로 등록하는 경로를 o4o-약국에서 정해야 한다.
