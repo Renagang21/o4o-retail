@@ -1,14 +1,42 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { authErrorOf } from '@o4o-retail/web-shared/auth';
 import { Notice } from '@o4o-retail/web-shared/ui';
+import { CART_ERROR_MESSAGES, CART_QUERY_KEY, addToCart } from '@/lib/cart';
 import { won } from '@/lib/format';
 import { STORE_ERROR_MESSAGES, listCatalog, type CatalogItem } from '@/lib/store';
 
 function stockText(item: CatalogItem) {
   if (!item.trackInventory || item.availableQuantity == null) return null;
   return item.availableQuantity > 0 ? `재고 ${item.availableQuantity}개` : '품절';
+}
+
+function AddButton({ item }: { item: CatalogItem }) {
+  const client = useQueryClient();
+  const add = useMutation({
+    mutationFn: () => addToCart(item),
+    onSuccess: () => client.invalidateQueries({ queryKey: CART_QUERY_KEY }),
+  });
+  const soldOut = item.trackInventory && item.availableQuantity === 0;
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <button
+        type="button"
+        className="inline-flex min-h-11 items-center rounded-lg bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+        disabled={soldOut || add.isPending}
+        aria-label={`${item.productName} 담기`}
+        onClick={() => add.mutate()}
+      >
+        {add.isSuccess ? '담았습니다' : '담기'}
+      </button>
+      {add.isError && (
+        <span className="text-xs text-red-700">
+          {authErrorOf(add.error, CART_ERROR_MESSAGES).message}
+        </span>
+      )}
+    </div>
+  );
 }
 
 /** 공급 상품 — 화장품 매장 운영자가 승인한 공급자 상품. */
@@ -72,10 +100,10 @@ export function CatalogPage() {
           {catalog.data.items.map((item) => {
             const stock = stockText(item);
             return (
-              <li key={item.offerId}>
+              <li key={item.offerId} className="flex items-center gap-3 px-5 py-4">
                 <Link
                   to={`/products/${item.offerId}`}
-                  className="flex min-h-11 flex-wrap items-center justify-between gap-3 px-5 py-4 hover:bg-brand-50"
+                  className="flex min-h-11 flex-1 flex-wrap items-center justify-between gap-3 hover:text-brand-700"
                 >
                   <span className="min-w-0">
                     <span className="block font-medium text-gray-900">{item.productName}</span>
@@ -88,6 +116,7 @@ export function CatalogPage() {
                     {won(item.unitPrice)}
                   </span>
                 </Link>
+                <AddButton item={item} />
               </li>
             );
           })}

@@ -23,6 +23,12 @@ function Header({ inGate }: { inGate: boolean }) {
               <NavLink to="/" end className={navClass}>
                 공급 상품
               </NavLink>
+              <NavLink to="/cart" className={navClass}>
+                장바구니
+              </NavLink>
+              <NavLink to="/orders" className={navClass}>
+                주문 내역
+              </NavLink>
             </nav>
           )}
         </div>
