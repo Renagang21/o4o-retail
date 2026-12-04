@@ -191,6 +191,14 @@ export function ProductsPage() {
                     화장품 상품 정보
                   </Link>
                 )}
+                {product.masterId && (
+                  <Link
+                    to={`/products/${product.id}/materials?masterId=${product.masterId}&name=${encodeURIComponent(product.masterName ?? '')}`}
+                    className="ml-3 inline-flex min-h-11 items-center text-sm font-medium text-brand-700 underline-offset-2 hover:underline"
+                  >
+                    매장 자료
+                  </Link>
+                )}
               </div>
             </li>
           ))}

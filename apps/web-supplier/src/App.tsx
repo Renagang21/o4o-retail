@@ -7,6 +7,7 @@ import { CosmeticInfoPage } from '@/pages/CosmeticInfoPage';
 import { NewProductPage } from '@/pages/NewProductPage';
 import { OrderDetailPage } from '@/pages/OrderDetailPage';
 import { OrdersPage } from '@/pages/OrdersPage';
+import { ProductMaterialsPage } from '@/pages/ProductMaterialsPage';
 import { ProductsPage } from '@/pages/ProductsPage';
 import { SupplierHomePage } from '@/pages/SupplierHomePage';
 
@@ -36,6 +37,7 @@ export function AppRoutes() {
         <Route path="/products" element={<ProductsPage />} />
         <Route path="/products/new" element={<NewProductPage />} />
         <Route path="/products/cosmetic/:masterId" element={<CosmeticInfoPage />} />
+        <Route path="/products/:offerId/materials" element={<ProductMaterialsPage />} />
         <Route path="/orders" element={<OrdersPage />} />
         <Route path="/orders/:orderId" element={<OrderDetailPage />} />
         <Route
