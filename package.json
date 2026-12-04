@@ -10,7 +10,8 @@
     "pnpm": ">=10.25.0"
   },
   "scripts": {
-    "dev": "pnpm --filter @o4o-retail/web dev",
+    "dev": "pnpm --filter @o4o-retail/web-main dev",
+    "dev:supplier": "pnpm --filter @o4o-retail/web-supplier dev",
     "build": "pnpm -r run build",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",

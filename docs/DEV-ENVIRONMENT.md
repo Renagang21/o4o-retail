@@ -15,24 +15,25 @@
 ## 2. 구성과 명령
 
 ```
-apps/web        업종 웹 앱 (React 19.2.0 · Vite 7 · TypeScript 5.9 · Tailwind 3 · React Query · React Router 7)
-packages/       공용 코드가 생기면 둔다 (pnpm workspace)
+apps/web-main       k-cosmetics.site 대표 진입 (React 19.2.0 · Vite 7 · TypeScript 5.9 · Tailwind 3 · React Query · React Router 7)
+apps/web-supplier   supplier.k-cosmetics.site 공급자 화면 (같은 스택)
+packages/web-shared 웹 앱 공용 — 계정 API · 세션 · 로그인 화면 · 화면 부품 · Tailwind preset (빌드 없이 소스로 쓴다)
 scripts/        환경 점검 등 보조 스크립트
 .github/        CI (PR·main push 때 pnpm run verify)
 ```
 
-| 명령                 | 하는 일                                                                |
-| -------------------- | ---------------------------------------------------------------------- |
-| `pnpm install`       | 의존성 설치 (lockfile 고정, CI는 `--frozen-lockfile`)                  |
-| `pnpm dev`           | 개발 서버 `http://localhost:5180`. `/api`·`/health`는 O4O API로 프록시 |
-| `pnpm run verify`    | lint → format 검사 → typecheck → test → build (CI와 같음)              |
-| `pnpm run format`    | Prettier로 정리                                                        |
-| `pnpm run env:check` | 환경 점검 (아래)                                                       |
+| 명령                 | 하는 일                                                                          |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `pnpm install`       | 의존성 설치 (lockfile 고정, CI는 `--frozen-lockfile`)                            |
+| `pnpm dev`           | 대표 진입 개발 서버 `http://localhost:5180`. `/api`·`/health`는 O4O API로 프록시 |
+| `pnpm dev:supplier`  | 공급자 화면 개발 서버 `http://localhost:5181`                                    |
+| `pnpm run verify`    | lint → format 검사 → typecheck → test → build (CI와 같음)                        |
+| `pnpm run format`    | Prettier로 정리                                                                  |
+| `pnpm run env:check` | 환경 점검 (아래)                                                                 |
 
 - 스택 버전은 o4o-약국 `services/web-store`와 맞췄습니다. 테스트는 Vitest + Testing Library(jsdom), lint는 ESLint 9 flat config입니다.
-- API 호출은 `apps/web/src/lib/api.ts` 하나로 모읍니다. 주소는 `VITE_API_BASE_URL`(비우면 같은 출처), 개발 프록시 대상은 `O4O_API_PROXY_TARGET`(기본 운영 API)입니다. 예시는 `apps/web/.env.example`.
+- API 호출은 `packages/web-shared/src/api.ts` 하나로 모읍니다. 주소는 각 앱의 `VITE_API_BASE_URL`(비우면 같은 출처), 개발 프록시 대상은 `O4O_API_PROXY_TARGET`(기본 운영 API)입니다. 예시는 `apps/web-main/.env.example`.
 - 개발 서버는 `localhost`라 `.neture.co.kr` 로그인 쿠키를 받지 못합니다. 로그인이 필요한 화면을 개발할 방법은 설계 문서에서 정합니다.
-- 첫 화면은 O4O API 상태만 보여 주는 자리 표시용입니다. 업종 화면은 설계 확인 후 만듭니다.
 
 ### 환경 점검
 
