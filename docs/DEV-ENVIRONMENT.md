@@ -17,6 +17,7 @@
 ```
 apps/web-main       k-cosmetics.site 대표 진입 (React 19.2.0 · Vite 7 · TypeScript 5.9 · Tailwind 3 · React Query · React Router 7)
 apps/web-supplier   supplier.k-cosmetics.site 공급자 화면 (같은 스택)
+apps/web-store      store.k-cosmetics.site    매장 화면 (같은 스택)
 packages/web-shared 웹 앱 공용 — 계정 API · 세션 · 로그인 화면 · 화면 부품 · Tailwind preset (빌드 없이 소스로 쓴다)
 scripts/        환경 점검 등 보조 스크립트
 .github/        CI (PR·main push 때 pnpm run verify)
@@ -27,6 +28,7 @@ scripts/        환경 점검 등 보조 스크립트
 | `pnpm install`       | 의존성 설치 (lockfile 고정, CI는 `--frozen-lockfile`)                            |
 | `pnpm dev`           | 대표 진입 개발 서버 `http://localhost:5180`. `/api`·`/health`는 O4O API로 프록시 |
 | `pnpm dev:supplier`  | 공급자 화면 개발 서버 `http://localhost:5181`                                    |
+| `pnpm dev:store`     | 매장 화면 개발 서버 `http://localhost:5182`                                      |
 | `pnpm run verify`    | lint → format 검사 → typecheck → test → build (CI와 같음)                        |
 | `pnpm run format`    | Prettier로 정리                                                                  |
 | `pnpm run env:check` | 환경 점검 (아래)                                                                 |
