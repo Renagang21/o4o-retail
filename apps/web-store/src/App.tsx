@@ -8,7 +8,9 @@ import { CatalogPage } from '@/pages/CatalogPage';
 import { OrderDetailPage } from '@/pages/OrderDetailPage';
 import { OrdersPage } from '@/pages/OrdersPage';
 import { PaymentFailPage, PaymentSuccessPage } from '@/pages/PaymentResultPage';
+import { PopPage } from '@/pages/PopPage';
 import { ProductDetailPage } from '@/pages/ProductDetailPage';
+import { SignagePage } from '@/pages/SignagePage';
 
 const queryClient = new QueryClient();
 
@@ -34,6 +36,8 @@ export function AppRoutes() {
       <Route element={<StoreLayout />}>
         <Route path="/" element={<CatalogPage />} />
         <Route path="/products/:offerId" element={<ProductDetailPage />} />
+        <Route path="/products/:offerId/signage" element={<SignagePage />} />
+        <Route path="/products/:offerId/pop" element={<PopPage />} />
         <Route path="/cart" element={<CartPage />} />
         <Route path="/orders" element={<OrdersPage />} />
         <Route path="/orders/:orderId" element={<OrderDetailPage />} />

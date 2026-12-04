@@ -189,6 +189,12 @@ export interface ProductMaterials {
   }[];
 }
 
+/** 보일 매장용 설명 — 한국어, 그중 공급자 기본 설명을 먼저. */
+export function pickDescription(m: ProductMaterials) {
+  const korean = m.descriptions.filter((d) => (d.language ?? 'ko') === 'ko');
+  return korean.find((d) => d.source === 'canonical') ?? korean[0] ?? m.descriptions[0] ?? null;
+}
+
 export async function getProductMaterials(offerId: string): Promise<ProductMaterials> {
   const { data } = await api.get(`${BASE}/store/products/${encodeURIComponent(offerId)}/materials`);
   return dataOf<ProductMaterials>(data);
