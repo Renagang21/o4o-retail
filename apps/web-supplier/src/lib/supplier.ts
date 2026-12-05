@@ -218,17 +218,13 @@ export function kcosApprovalOf(product: SupplierProduct): ServiceApproval | null
   return product.serviceApprovals?.find((a) => a.serviceKey === SERVICE_KEY) ?? null;
 }
 
-/** 공급 신청 상태를 바꿀 수 있는 서비스 키(o4o-약국 `approval-service-keys.ts`). */
-const APPROVAL_SERVICE_KEYS = ['pharmacy-store', SERVICE_KEY];
-
 /**
- * 화장품 매장 공급 신청 · 철회. 서버는 `serviceKeys` 를 승인 대상 전체로 **교체**하므로,
- * 다른 업종(약국 매장) 공급 대상은 그대로 두고 `kcos-store` 만 더하거나 뺀다.
+ * 화장품 매장 공급 신청 · 철회. 서버는 승인 대상 서비스 키를 `serviceKeys` 로 **교체**하므로,
+ * 지금 공급 대상은 그대로 보내고 `kcos-store` 만 더하거나 뺀다.
+ * 어떤 키가 승인 대상인지는 서버가 정한다(승인 대상이 아닌 키는 서버가 거르고 기존 값을 지킨다).
  */
 export async function setKcosSupply(product: SupplierProduct, enabled: boolean) {
-  const others = (product.serviceKeys ?? []).filter(
-    (key) => APPROVAL_SERVICE_KEYS.includes(key) && key !== SERVICE_KEY,
-  );
+  const others = (product.serviceKeys ?? []).filter((key) => key !== SERVICE_KEY);
   const serviceKeys = enabled ? [...others, SERVICE_KEY] : others;
   const { data } = await api.patch(
     `${SUPPLIER}/products/${encodeURIComponent(product.id)}/distribution`,
