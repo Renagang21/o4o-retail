@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { LoginPage } from '@o4o-retail/web-shared/LoginPage';
 import { AuthCard, TextLink } from '@o4o-retail/web-shared/ui';
-import { siteUrl } from '@o4o-retail/web-shared/site';
 import { StoreLayout } from '@/components/StoreLayout';
 import { CartPage } from '@/pages/CartPage';
 import { CatalogPage } from '@/pages/CatalogPage';
@@ -16,7 +15,6 @@ import { SignagePage } from '@/pages/SignagePage';
 const queryClient = new QueryClient();
 
 /** 대표 진입 주소 — 회원가입 · 비밀번호 찾기는 그쪽 화면을 쓴다. */
-const MAIN_SITE = import.meta.env.VITE_MAIN_SITE_URL || siteUrl();
 
 export function AppRoutes() {
   return (
@@ -26,8 +24,6 @@ export function AppRoutes() {
         element={
           <div className="min-h-screen bg-brand-50/40">
             <LoginPage
-              signupHref={`${MAIN_SITE}/signup`}
-              forgotPasswordHref={`${MAIN_SITE}/forgot-password`}
               description="K-Cosmetics 계정으로 매장 화면에 로그인합니다."
               defaultReturnPath="/"
             />

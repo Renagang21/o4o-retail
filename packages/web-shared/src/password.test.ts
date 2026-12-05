@@ -5,7 +5,6 @@ import {
   normalizeLoginEmail,
   passwordUtf8ByteLength,
 } from './password';
-import { readHashToken } from './oneTimeToken';
 import { safeReturnPath } from './returnPath';
 
 describe('비밀번호 규칙(o4o-약국 정본 사본)', () => {
@@ -31,12 +30,7 @@ describe('비밀번호 규칙(o4o-약국 정본 사본)', () => {
   });
 });
 
-describe('메일 링크 토큰 · 돌아갈 경로', () => {
-  it('fragment 의 token 만 읽는다', () => {
-    expect(readHashToken('#token=abc')).toBe('abc');
-    expect(readHashToken('')).toBeNull();
-  });
-
+describe('돌아갈 경로', () => {
   it('사이트 안 경로만 돌아간다', () => {
     expect(safeReturnPath('/account')).toBe('/account');
     expect(safeReturnPath('//evil.example')).toBe('/account');
