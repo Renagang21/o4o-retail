@@ -38,12 +38,12 @@ beforeEach(() => {
 });
 
 describe('화장품 매장 공급 신청', () => {
-  it('다른 업종(약국 매장) 공급 대상은 그대로 두고 kcos-store 만 더한다', async () => {
+  it('지금 공급 대상은 그대로 두고 kcos-store 만 더한다(거르기는 서버가 한다)', async () => {
     http.patch.mockResolvedValue({ data: { data: { serviceKeys: [], serviceApprovals: [] } } });
     await setKcosSupply(product({ serviceKeys: ['pharmacy-store', 'neture'] }), true);
     expect(http.patch).toHaveBeenCalledWith(
       '/api/v1/neture/supplier/products/offer-1/distribution',
-      { serviceKeys: ['pharmacy-store', 'kcos-store'] },
+      { serviceKeys: ['pharmacy-store', 'neture', 'kcos-store'] },
       { headers: {} },
     );
   });
