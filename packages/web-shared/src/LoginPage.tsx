@@ -7,7 +7,7 @@ import { normalizeLoginEmail } from './password';
 import { safeReturnPath } from './returnPath';
 
 export interface LoginPageProps {
-  /** 회원가입 주소 — 대표 진입은 `/signup`, 다른 영역은 `https://k-cosmetics.site/signup`. */
+  /** 회원가입 주소 — 대표 진입은 `/signup`, 다른 영역은 `https://cosmecare.co.kr/signup`. */
   signupHref?: string;
   forgotPasswordHref?: string;
   description?: string;

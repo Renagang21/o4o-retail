@@ -46,7 +46,7 @@ describe('로그인', () => {
     renderAt('/products');
     expect(await screen.findByRole('link', { name: '회원가입' })).toHaveAttribute(
       'href',
-      'https://k-cosmetics.site/signup',
+      'https://cosmecare.co.kr/signup',
     );
   });
 });

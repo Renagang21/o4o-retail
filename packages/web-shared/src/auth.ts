@@ -2,7 +2,7 @@
  * 계정 API — o4o-약국 API 서버의 공통 계정 경로(`/api/v1/auth/*`)를 쿠키 세션으로 부른다.
  *
  * 출처: o4o-약국 `packages/auth-client/src/client.ts` @ 0471cc5f 의 이메일 경로 부분(필요한 것만).
- * - 운영에서는 `api.k-cosmetics.site`(같은 사이트) 를 불러 로그인 쿠키가 `Domain=.k-cosmetics.site` 로 발급된다.
+ * - 운영에서는 `api.cosmecare.co.kr`(같은 사이트) 를 불러 로그인 쿠키가 `Domain=.cosmecare.co.kr` 로 발급된다.
  * - 가입은 공통 계정(Neture 계정 약관)을 만든다. 화장품 서비스 가입 · 매장 신청은 따로다(기획 D2).
  * - 토큰을 JS 저장소에 두지 않는다(HttpOnly 쿠키만).
  */
