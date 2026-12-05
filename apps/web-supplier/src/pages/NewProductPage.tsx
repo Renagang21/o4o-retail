@@ -97,7 +97,7 @@ export function NewProductPage() {
               </label>
               <input
                 id="master-search"
-                className="min-h-11 flex-1 rounded-lg border border-gray-300 px-3"
+                className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3"
                 placeholder="제품명 · 바코드 (2자 이상)"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}

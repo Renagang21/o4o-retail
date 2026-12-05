@@ -49,7 +49,8 @@ export async function getMyStoreApplication(): Promise<StoreApplication | null> 
   return dataOf<StoreApplication | null>(data) ?? null;
 }
 
-export const DOCUMENT_MAX_BYTES = 8 * 1024 * 1024;
+/** 서버 업로드 한도(8,000,000 바이트)와 같게 맞춘다. */
+export const DOCUMENT_MAX_BYTES = 8_000_000;
 export const DOCUMENT_TYPES = ['application/pdf', 'image/png', 'image/jpeg'] as const;
 
 export function documentProblem(file: File): string | null {
@@ -133,6 +134,8 @@ export interface CatalogItem {
   trackInventory: boolean;
   availableQuantity: number | null;
   approvedAt: string | null;
+  /** 대표 사진 — o4o-약국이 아직 주지 않을 수 있다. */
+  primaryImageUrl?: string | null;
 }
 
 export interface Pagination {
@@ -171,6 +174,8 @@ export interface ProductMaterials {
   offerId: string;
   productName: string;
   productMasterId: string | null;
+  /** 대표 사진 — o4o-약국이 아직 주지 않을 수 있다. */
+  primaryImageUrl?: string | null;
   descriptions: {
     language: string | null;
     summary: string | null;
@@ -187,6 +192,17 @@ export interface ProductMaterials {
     embedId: string | null;
     thumbnailUrl: string | null;
   }[];
+}
+
+/** https 사진 주소만 쓴다(그 밖의 값은 무시). */
+export function safeImageUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
 /** 보일 매장용 설명 — 한국어, 그중 공급자 기본 설명을 먼저. */

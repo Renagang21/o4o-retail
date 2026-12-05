@@ -1,6 +1,6 @@
 # STAGE-1 — 배포 기반 (+ 인증 · 관리자 설계를 o4o-약국과 맞춤)
 
-- 시작: 2026-12-05 · 상태: 개발(로그인 · 계정 센터 · 배포 구성 완료, 1회 설정 · 운영 검증 남음)
+- 시작: 2026-12-05 · 상태: 개발(로그인 · 계정 센터 · 배포 구성 완료, 1회 설정 완료, 콘솔 등록 · API 반영 · 운영 검증 남음)
 - 원칙(사용자 지시 2026-12-05): **인증 · 관리자 같은 기본 설계는 o4o-약국과 같게 간다.** o4o-화장품도 Google 로그인을 쓴다.
 
 ## 조사 결과 (o4o-약국 `main`, 2026-12-05)
@@ -33,7 +33,7 @@
 - [ ] **카카오 교차 도메인**: 바인딩 쿠키가 `api.neture.co.kr` 콜백에서 우리 API 호스트(`api.cosmecare.co.kr`)로 시작한 요청과 맞물리는지 확인(실패 가능성 — 미검증). 필요하면 o4o-약국 수정.
 - [ ] **Google 콘솔**: 승인된 JavaScript 원본에 `cosmecare.co.kr` · `store.` · `supplier.` · `admin.` 추가, 승인된 도메인 · 소유 확인 · 브랜드 확인(사용자 — 콘솔).
 - [x] **배포 구성**(2026-12-05 결정: 프로젝트는 o4o-약국과 같이, 웹서버는 따로 — Cloud Run 서비스 하나 `cosmecare-web` 이 주소별로 화면 네 개를 서빙): `deploy/web/`(Dockerfile · nginx) · `.github/workflows/deploy.yml`(main CI 통과 → 배포, Secrets 없으면 건너뜀). 로컬 이미지로 주소별 화면 · www 이동 · 없는 파일 404 · 보안 헤더 · API 주소 확인.
-- [~] **1회 설정**(통합 담당 · GCP): `docs/deploy/CLOUD-RUN-SETUP.md` 1~6 완료(2026-12-05, 첫 실제 배포 성공), 7 DNS · 인증서 발급 대기. 1~7 — 서비스 계정 · WIF provider · 첫 배포 · Secrets · 로드밸런서 · 인증서 · Gabia DNS.
+- [x] **1회 설정**(통합 담당 · GCP): `docs/deploy/CLOUD-RUN-SETUP.md` 1~7 완료(2026-12-05). 인증서 ACTIVE, 네 주소 모두 `/health` 응답 확인. 1~7 — 서비스 계정 · WIF provider · 첫 배포 · Secrets · 로드밸런서 · 인증서 · Gabia DNS.
 - [ ] API: 도메인 변경(o4o-약국 #1669) 병합 · 배포 확인, seed · migration · 약관 · 이메일 인증 화면 목록(통합 담당 로컬).
 
 ## 결정 (2026-12-05)

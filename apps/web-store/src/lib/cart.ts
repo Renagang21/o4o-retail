@@ -230,6 +230,10 @@ export const CART_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   DUPLICATE_PAYMENT: '이미 결제된 주문입니다.',
   PAYMENT_CONFIRM_ERROR: '결제를 확정하지 못했습니다. 주문 내역에서 다시 결제해 주세요.',
   PAYMENT_NOT_FOUND: '결제 정보를 찾을 수 없습니다.',
+  NOT_B2B_CHECKOUT_ORDER: '매장 발주로 만든 주문만 여기서 결제할 수 있습니다.',
+  PAYMENT_AMOUNT_NOT_INTEGER: '결제 금액이 올바르지 않습니다. 다시 결제해 주세요.',
+  PAYMENT_TARGET_MISMATCH: '결제 대상이 주문과 맞지 않습니다. 주문 내역에서 다시 결제해 주세요.',
+  INSUFFICIENT_STOCK: '재고가 모자란 상품이 있습니다. 수량을 줄여 주세요.',
 };
 
 export const FAILED_ITEM_TEXT: Readonly<Record<string, string>> = {
@@ -238,4 +242,11 @@ export const FAILED_ITEM_TEXT: Readonly<Record<string, string>> = {
   UNSUPPORTED_CART_ITEM_SOURCE: '주문할 수 없는 상품',
   GROUP_PARTIAL_FAILURE: '같은 공급자 상품 중 문제가 있어 함께 빠짐',
   ORDER_CREATE_FAILED: '주문을 만들지 못함',
+  INSUFFICIENT_STOCK: '재고가 모자람',
+  INVALID_PRICE: '공급가가 올바르지 않음',
+  INVALID_QUANTITY: '수량이 올바르지 않음',
+  PRODUCT_INACTIVE: '판매를 멈춘 상품',
+  SUPPLIER_INACTIVE: '공급을 멈춘 공급자 상품',
+  SUPPLIER_MISMATCH: '공급자 정보가 맞지 않는 상품',
+  MISSING_SUPPLIER: '공급자 정보가 없는 상품',
 };

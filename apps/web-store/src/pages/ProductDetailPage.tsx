@@ -10,6 +10,7 @@ import {
   pickDescription,
   type CosmeticInfo,
 } from '@/lib/store';
+import { ProductImage } from '@/components/ProductImage';
 import { htmlParagraphs } from '@/lib/text';
 
 const toolLink =
@@ -94,6 +95,11 @@ export function ProductDetailPage() {
       <p className="text-sm">
         <TextLink to="/">← 공급 상품</TextLink>
       </p>
+      <ProductImage
+        url={m.primaryImageUrl}
+        alt={`${m.productName} 사진`}
+        className="aspect-square w-full max-w-xs"
+      />
       <h1 className="text-2xl font-bold text-gray-900">{m.productName}</h1>
       <nav aria-label="매장 자료 쓰기" className="flex flex-wrap gap-2">
         {m.signage.length > 0 && (

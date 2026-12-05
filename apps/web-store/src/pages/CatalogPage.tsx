@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { authErrorOf } from '@o4o-retail/web-shared/auth';
 import { Notice } from '@o4o-retail/web-shared/ui';
 import { CART_ERROR_MESSAGES, CART_QUERY_KEY, addToCart } from '@/lib/cart';
+import { ProductImage } from '@/components/ProductImage';
 import { won } from '@/lib/format';
 import { STORE_ERROR_MESSAGES, listCatalog, type CatalogItem } from '@/lib/store';
 
@@ -72,7 +73,7 @@ export function CatalogPage() {
         </label>
         <input
           id="catalog-search"
-          className="min-h-11 flex-1 rounded-lg border border-gray-300 px-3"
+          className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3"
           placeholder="상품명"
           maxLength={100}
           value={q}
@@ -105,7 +106,8 @@ export function CatalogPage() {
                   to={`/products/${item.offerId}`}
                   className="flex min-h-11 flex-1 flex-wrap items-center justify-between gap-3 hover:text-brand-700"
                 >
-                  <span className="min-w-0">
+                  <ProductImage url={item.primaryImageUrl} alt="" className="h-14 w-14" />
+                  <span className="min-w-0 flex-1">
                     <span className="block font-medium text-gray-900">{item.productName}</span>
                     <span className="mt-1 block text-sm text-gray-600">
                       {item.supplierName ?? '공급자'}
