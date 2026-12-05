@@ -15,3 +15,16 @@ export function siteHost(area?: SiteArea): string {
 export function siteUrl(area?: SiteArea): string {
   return `https://${siteHost(area)}`;
 }
+
+/**
+ * 계정 센터(Neture) — 계정 만들기 · 아이디 찾기 · 비밀번호 찾기는 서비스마다 만들지 않고 여기로 보낸다
+ * (o4o-약국 설계와 같다. 확인 · 재설정 메일 링크도 계정 센터로 간다).
+ */
+export const ACCOUNT_CENTER = {
+  home: 'https://neture.co.kr',
+  signup: 'https://neture.co.kr/signup',
+  findId: 'https://neture.co.kr/find-id',
+  forgotPassword: 'https://neture.co.kr/forgot-password',
+  terms: 'https://neture.co.kr/terms',
+  privacy: 'https://neture.co.kr/privacy',
+} as const;

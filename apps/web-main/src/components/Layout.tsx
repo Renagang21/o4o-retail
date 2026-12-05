@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useLogout, useSession } from '@o4o-retail/web-shared/session';
+import { ACCOUNT_CENTER } from '@o4o-retail/web-shared/site';
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   `inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium ${
@@ -17,12 +18,12 @@ function AccountNav() {
         <NavLink to="/login" className={navClass}>
           로그인
         </NavLink>
-        <Link
-          to="/signup"
+        <a
+          href={ACCOUNT_CENTER.signup}
           className="inline-flex min-h-11 items-center rounded-lg bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700"
         >
           회원가입
-        </Link>
+        </a>
       </>
     );
   }

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('./api', () => ({ api: http }));
 
-import { fetchCurrentUser, serviceMembershipOf, signupWithEmail } from './auth';
+import { fetchCurrentUser, serviceMembershipOf } from './auth';
 
 function status(code: number) {
   return Object.assign(new Error(String(code)), {
@@ -33,37 +33,6 @@ describe('세션 읽기', () => {
   it('서버 오류는 로그인하지 않은 것으로 덮지 않는다', async () => {
     http.get.mockRejectedValueOnce(status(500));
     await expect(fetchCurrentUser()).rejects.toThrow();
-  });
-});
-
-describe('가입 요청', () => {
-  it('보여 준 약관 · 개인정보 판을 동의 근거로 보낸다', async () => {
-    http.post.mockResolvedValueOnce({ data: { data: { mailSent: true } } });
-    await signupWithEmail({
-      email: 'a@b.co',
-      password: 'abcd123!',
-      nickname: 'n',
-      marketing: true,
-      terms: {
-        policyDocumentId: 't',
-        version: 1,
-        title: 'T',
-        termsHref: '/t',
-        privacyPolicy: { policyDocumentId: 'p', version: 2, title: 'P' },
-      },
-    });
-    expect(http.post).toHaveBeenCalledWith('/api/v1/auth/email/signup', {
-      email: 'a@b.co',
-      password: 'abcd123!',
-      nickname: 'n',
-      consents: {
-        terms: true,
-        privacy: true,
-        marketing: true,
-        termsPolicy: { policyDocumentId: 't', version: 1 },
-        privacyPolicy: { policyDocumentId: 'p', version: 2 },
-      },
-    });
   });
 });
 

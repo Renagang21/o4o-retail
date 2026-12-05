@@ -7,17 +7,36 @@ import { AppRoutes } from '@/App';
 const auth = vi.hoisted(() => ({
   fetchCurrentUser: vi.fn(),
   getSignupTerms: vi.fn(),
-  signupWithEmail: vi.fn(),
   loginWithEmail: vi.fn(),
   resendVerificationEmail: vi.fn(),
-  verifyEmail: vi.fn(),
   logout: vi.fn(),
 }));
+const social = vi.hoisted(() => ({
+  getGoogleConfig: vi.fn(),
+  renderGoogleButton: vi.fn(),
+  loginWithGoogle: vi.fn(),
+  signupWithGoogle: vi.fn(),
+  getKakaoEnabled: vi.fn(),
+  startKakaoLogin: vi.fn(),
+  takeKakaoCallback: vi.fn(),
+  completeKakaoLogin: vi.fn(),
+  signupWithKakao: vi.fn(),
+}));
+const leave = vi.hoisted(() => ({ leaveTo: vi.fn() }));
 
 vi.mock('@o4o-retail/web-shared/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@o4o-retail/web-shared/auth')>();
   return { ...actual, ...auth };
 });
+
+vi.mock('@o4o-retail/web-shared/social', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@o4o-retail/web-shared/social')>();
+  return { ...actual, ...social };
+});
+vi.mock('@/lib/leave', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/leave')>()),
+  ...leave,
+}));
 
 function serverError(status: number, code: string, error: string) {
   return Object.assign(new Error(error), {
@@ -54,13 +73,40 @@ beforeEach(() => {
   vi.clearAllMocks();
   auth.fetchCurrentUser.mockResolvedValue(null);
   auth.getSignupTerms.mockResolvedValue(TERMS);
+  social.getGoogleConfig.mockResolvedValue({ enabled: false, clientId: null });
+  social.getKakaoEnabled.mockResolvedValue(false);
+  social.takeKakaoCallback.mockReturnValue(null);
 });
 
+const ME = { id: 'u1', email: 'me@example.com', roles: [], memberships: [] };
+
+/** Google 버튼이 그려지면 콜백을 잡아 둔다. */
+async function googleCredential() {
+  let send: (idToken: string) => void = () => undefined;
+  social.getGoogleConfig.mockResolvedValue({ enabled: true, clientId: 'client-1' });
+  social.renderGoogleButton.mockImplementation(
+    async (_el: unknown, _id: string, cb: typeof send) => {
+      send = cb;
+    },
+  );
+  return { send: (t: string) => send(t) };
+}
+
+async function agreeRequired() {
+  await screen.findByRole('button', { name: '동의하고 가입하기' });
+  await waitFor(() => expect(screen.getAllByRole('checkbox')[0]).toBeEnabled());
+  const [terms, privacy] = screen.getAllByRole('checkbox');
+  fireEvent.click(terms);
+  fireEvent.click(privacy);
+}
+
 describe('대표 진입', () => {
-  it('로그인하지 않았으면 가입 · 로그인을 보여 준다', async () => {
+  it('로그인하지 않았으면 가입(계정 센터) · 로그인을 보여 준다', async () => {
     renderAt('/');
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('매장에서 바로');
-    expect(screen.getAllByRole('link', { name: '회원가입' }).length).toBeGreaterThan(0);
+    for (const link of screen.getAllByRole('link', { name: '회원가입' })) {
+      expect(link).toHaveAttribute('href', 'https://neture.co.kr/signup');
+    }
   });
 
   it('로그인했으면 내 계정에 K-Cosmetics 이용 상태를 보여 준다', async () => {
@@ -82,7 +128,7 @@ describe('대표 진입', () => {
   });
 });
 
-describe('로그인', () => {
+describe('로그인 — 이메일', () => {
   it('서버 거절 문구를 그대로 보여 주고, 메일 미확인이면 다시 받기를 연다', async () => {
     auth.loginWithEmail.mockRejectedValue(
       serverError(403, 'EMAIL_NOT_VERIFIED', '이메일 확인이 아직 끝나지 않았습니다.'),
@@ -93,77 +139,106 @@ describe('로그인', () => {
       target: { value: ' Me@Example.com ' },
     });
     fireEvent.change(screen.getByLabelText('비밀번호'), { target: { value: 'abcd123!' } });
-    fireEvent.click(screen.getByRole('button', { name: '로그인' }));
+    fireEvent.click(screen.getByRole('button', { name: '이메일로 로그인' }));
     expect(await screen.findByText('이메일 확인이 아직 끝나지 않았습니다.')).toBeInTheDocument();
     expect(auth.loginWithEmail).toHaveBeenCalledWith('me@example.com', 'abcd123!');
     fireEvent.click(screen.getByRole('button', { name: '확인 메일 다시 받기' }));
     expect(await screen.findByText('확인 메일을 다시 보냈습니다.')).toBeInTheDocument();
     expect(auth.resendVerificationEmail).toHaveBeenCalledWith('me@example.com');
   });
-});
 
-describe('회원가입', () => {
-  async function fillForm() {
-    fireEvent.change(await screen.findByLabelText('이메일(로그인 아이디)'), {
-      target: { value: 'New@Example.com' },
-    });
-    fireEvent.change(screen.getByLabelText('닉네임'), { target: { value: '뷰티매장' } });
-    fireEvent.change(screen.getByLabelText('비밀번호'), { target: { value: 'abcd123!' } });
-    fireEvent.change(screen.getByLabelText('비밀번호 확인'), { target: { value: 'abcd123!' } });
-    await screen.findByText('Neture 이용약관');
-  }
-
-  it('필수 동의 없이는 보내지 않는다', async () => {
-    renderAt('/signup');
-    await fillForm();
-    fireEvent.click(screen.getByRole('button', { name: '가입하기' }));
-    expect(await screen.findByText('필수 항목에 동의해 주세요.')).toBeInTheDocument();
-    expect(auth.signupWithEmail).not.toHaveBeenCalled();
-  });
-
-  it('보여 준 약관 판으로 가입하고 확인 메일 안내로 바뀐다', async () => {
-    auth.signupWithEmail.mockResolvedValue({ maskedEmail: 'n***@e***.com', mailSent: true });
-    renderAt('/signup');
-    await fillForm();
-    const [terms, privacy] = screen.getAllByRole('checkbox');
-    fireEvent.click(terms);
-    fireEvent.click(privacy);
-    fireEvent.click(screen.getByRole('button', { name: '가입하기' }));
-    expect(
-      await screen.findByRole('heading', { name: '확인 메일을 보냈습니다' }),
-    ).toBeInTheDocument();
-    expect(auth.signupWithEmail).toHaveBeenCalledWith({
-      email: 'new@example.com',
-      password: 'abcd123!',
-      nickname: '뷰티매장',
-      terms: TERMS,
-      marketing: false,
-    });
-  });
-
-  it('이미 가입된 이메일이면 로그인 · 비밀번호 찾기로 안내한다', async () => {
-    auth.signupWithEmail.mockRejectedValue(
-      serverError(409, 'EMAIL_IN_USE', '이미 가입된 이메일입니다.'),
+  it('계정 만들기 · 아이디 찾기 · 비밀번호 찾기는 Neture 계정 센터로', async () => {
+    renderAt('/login');
+    expect(await screen.findByRole('link', { name: '계정 만들기' })).toHaveAttribute(
+      'href',
+      'https://neture.co.kr/signup',
     );
-    renderAt('/signup');
-    await fillForm();
-    const [terms, privacy] = screen.getAllByRole('checkbox');
-    fireEvent.click(terms);
-    fireEvent.click(privacy);
-    fireEvent.click(screen.getByRole('button', { name: '가입하기' }));
-    expect(await screen.findByText('이미 가입된 이메일입니다.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '로그인으로 가기' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '아이디 찾기' })).toHaveAttribute(
+      'href',
+      'https://neture.co.kr/find-id',
+    );
+    expect(screen.getByRole('link', { name: '비밀번호 찾기' })).toHaveAttribute(
+      'href',
+      'https://neture.co.kr/forgot-password',
+    );
+    expect(await screen.findByText('Google 로그인은 준비 중입니다.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '카카오로 계속하기' })).not.toBeInTheDocument();
   });
 });
 
-describe('이메일 확인', () => {
-  it('fragment 토큰을 한 번만 보내고 주소창에서 지운다', async () => {
-    window.history.replaceState(null, '', '/verify-email#token=tok-1');
-    auth.verifyEmail.mockResolvedValue({ message: '이메일 확인을 마쳤습니다.' });
-    renderAt('/verify-email');
-    expect(await screen.findByText('이메일 확인을 마쳤습니다.')).toBeInTheDocument();
-    await waitFor(() => expect(window.location.hash).toBe(''));
-    expect(auth.verifyEmail).toHaveBeenCalledTimes(1);
-    expect(auth.verifyEmail).toHaveBeenCalledWith('tok-1');
+describe('로그인 — Google', () => {
+  it('처음 오는 계정이면 약관 동의 후 가입하고 돌아갈 곳으로 간다', async () => {
+    const google = await googleCredential();
+    social.loginWithGoogle.mockRejectedValue(
+      serverError(404, 'GOOGLE_SIGNUP_REQUIRED', '가입이 필요합니다.'),
+    );
+    social.signupWithGoogle.mockImplementation(async () => {
+      auth.fetchCurrentUser.mockResolvedValue(ME);
+    });
+    renderAt('/login');
+    await waitFor(() => expect(social.renderGoogleButton).toHaveBeenCalled());
+    google.send('id-token-1');
+    await agreeRequired();
+    fireEvent.click(screen.getByRole('button', { name: '동의하고 가입하기' }));
+    expect(await screen.findByRole('heading', { name: '내 계정' })).toBeInTheDocument();
+    expect(social.signupWithGoogle).toHaveBeenCalledWith('id-token-1', TERMS, false);
   });
+
+  it('필수 동의 전에는 가입할 수 없고, 취소하면 로그인 화면으로', async () => {
+    const google = await googleCredential();
+    social.loginWithGoogle.mockRejectedValue(
+      serverError(404, 'GOOGLE_SIGNUP_REQUIRED', '가입이 필요합니다.'),
+    );
+    renderAt('/login');
+    await waitFor(() => expect(social.renderGoogleButton).toHaveBeenCalled());
+    google.send('id-token-1');
+    expect(await screen.findByRole('button', { name: '동의하고 가입하기' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect(await screen.findByRole('heading', { name: '로그인' })).toBeInTheDocument();
+    expect(social.signupWithGoogle).not.toHaveBeenCalled();
+  });
+});
+
+describe('로그인 — 카카오', () => {
+  it('켜져 있으면 버튼을 보여 주고 돌아갈 곳을 넘긴다', async () => {
+    social.getKakaoEnabled.mockResolvedValue(true);
+    social.startKakaoLogin.mockResolvedValue(undefined);
+    renderAt('/login?returnTo=%2Faccount');
+    fireEvent.click(await screen.findByRole('button', { name: '카카오로 계속하기' }));
+    await waitFor(() => expect(social.startKakaoLogin).toHaveBeenCalledWith('/account'));
+  });
+
+  it('돌아온 결과가 가입 단계면 약관 동의 후 가입 티켓으로 가입한다', async () => {
+    social.takeKakaoCallback.mockReturnValue({ kind: 'proof', token: 'tk', code: 'c1' });
+    social.completeKakaoLogin.mockResolvedValue({ kind: 'signup', ticket: 'ticket-1' });
+    social.signupWithKakao.mockResolvedValue({ kind: 'verify-email', mailSent: true });
+    renderAt('/login');
+    await agreeRequired();
+    fireEvent.click(screen.getByRole('button', { name: '동의하고 가입하기' }));
+    expect(await screen.findByText(/확인 메일을 보냈습니다/)).toBeInTheDocument();
+    expect(social.completeKakaoLogin).toHaveBeenCalledTimes(1);
+    expect(social.completeKakaoLogin).toHaveBeenCalledWith('tk', 'c1');
+    expect(social.signupWithKakao).toHaveBeenCalledWith('ticket-1', TERMS, false);
+  });
+
+  it('만료되거나 다른 곳에서 시작한 결과는 다시 시작하라고 안내한다', async () => {
+    social.takeKakaoCallback.mockReturnValue({ kind: 'invalid' });
+    renderAt('/login');
+    expect(await screen.findByText(/카카오 인증이 만료되었거나/)).toBeInTheDocument();
+    expect(social.completeKakaoLogin).not.toHaveBeenCalled();
+  });
+});
+
+describe('예전 계정 주소', () => {
+  it.each(['/signup', '/forgot-password', '/verify-email', '/reset-password'])(
+    '%s 는 Neture 계정 센터 같은 경로로 넘긴다',
+    async (path) => {
+      renderAt(path);
+      await waitFor(() =>
+        expect(leave.leaveTo).toHaveBeenCalledWith(
+          expect.stringMatching(`^https://neture.co.kr${path}`),
+        ),
+      );
+    },
+  );
 });

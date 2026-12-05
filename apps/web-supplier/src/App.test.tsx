@@ -41,12 +41,12 @@ beforeEach(() => {
 });
 
 describe('로그인', () => {
-  it('로그인하지 않았으면 로그인 화면, 회원가입은 대표 진입으로', async () => {
+  it('로그인하지 않았으면 로그인 화면, 계정 만들기는 Neture 계정 센터로', async () => {
     auth.fetchCurrentUser.mockResolvedValue(null);
     renderAt('/products');
-    expect(await screen.findByRole('link', { name: '회원가입' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: '계정 만들기' })).toHaveAttribute(
       'href',
-      'https://cosmecare.co.kr/signup',
+      'https://neture.co.kr/signup',
     );
   });
 });

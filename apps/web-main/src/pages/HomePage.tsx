@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useSession } from '@o4o-retail/web-shared/session';
-import { siteHost } from '@o4o-retail/web-shared/site';
+import { ACCOUNT_CENTER, siteHost } from '@o4o-retail/web-shared/site';
 
 const STEPS = [
   {
@@ -54,12 +54,12 @@ export function HomePage() {
               </Link>
             ) : (
               <>
-                <Link
-                  to="/signup"
+                <a
+                  href={ACCOUNT_CENTER.signup}
                   className="inline-flex min-h-11 items-center rounded-lg bg-brand-600 px-5 font-semibold text-white hover:bg-brand-700"
                 >
                   회원가입
-                </Link>
+                </a>
                 <Link
                   to="/login"
                   className="inline-flex min-h-11 items-center rounded-lg border border-gray-300 bg-white px-5 font-semibold text-gray-800 hover:border-brand-500"

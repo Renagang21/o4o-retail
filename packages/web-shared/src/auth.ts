@@ -43,14 +43,6 @@ export interface EmailAuthNotice {
   mailSent?: boolean;
 }
 
-export interface EmailSignupInput {
-  email: string;
-  password: string;
-  nickname: string;
-  terms: SignupTerms;
-  marketing: boolean;
-}
-
 /** 이 서비스의 내부 구분값(o4o-약국 service-catalog `kcos-store`). */
 export const SERVICE_KEY = 'kcos-store';
 
@@ -100,34 +92,6 @@ export async function getSignupTerms(): Promise<SignupTerms> {
   return dataOf<SignupTerms>(data);
 }
 
-/** 계정 생성 + 확인 메일. 세션을 열지 않는다. */
-export async function signupWithEmail(input: EmailSignupInput): Promise<EmailAuthNotice> {
-  const { terms } = input;
-  const { data } = await api.post(`${AUTH}/email/signup`, {
-    email: input.email,
-    password: input.password,
-    nickname: input.nickname,
-    consents: {
-      terms: true,
-      privacy: true,
-      marketing: input.marketing,
-      termsPolicy: { policyDocumentId: terms.policyDocumentId, version: terms.version },
-      ...(terms.privacyPolicy && {
-        privacyPolicy: {
-          policyDocumentId: terms.privacyPolicy.policyDocumentId,
-          version: terms.privacyPolicy.version,
-        },
-      }),
-    },
-  });
-  return dataOf<EmailAuthNotice>(data);
-}
-
-export async function verifyEmail(token: string): Promise<EmailAuthNotice> {
-  const { data } = await api.post(`${AUTH}/email/verify`, { token });
-  return dataOf<EmailAuthNotice>(data);
-}
-
 export async function resendVerificationEmail(email: string): Promise<EmailAuthNotice> {
   const { data } = await api.post(`${AUTH}/email/resend`, { email });
   return dataOf<EmailAuthNotice>(data);
@@ -135,16 +99,6 @@ export async function resendVerificationEmail(email: string): Promise<EmailAuthN
 
 export async function loginWithEmail(email: string, password: string): Promise<void> {
   await api.post(`${AUTH}/email/login`, { email, password });
-}
-
-export async function requestPasswordReset(email: string): Promise<EmailAuthNotice> {
-  const { data } = await api.post(`${AUTH}/password/forgot`, { email });
-  return dataOf<EmailAuthNotice>(data);
-}
-
-export async function resetPassword(token: string, newPassword: string): Promise<EmailAuthNotice> {
-  const { data } = await api.post(`${AUTH}/password/reset`, { token, newPassword });
-  return dataOf<EmailAuthNotice>(data);
 }
 
 export async function logout(): Promise<void> {
