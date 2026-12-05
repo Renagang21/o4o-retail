@@ -36,10 +36,10 @@ jobs:
       - name: Host routing smoke
         run: |
           docker run -d --name web -p 8080:8080 cosmecare-web:ci
-          for i in 1 2 3 4 5; do curl -fsS localhost:8080/healthz && break; sleep 1; done
+          for i in 1 2 3 4 5; do curl -fsS localhost:8080/health && break; sleep 1; done
           for app in main store supplier admin; do
             host=$([ "$app" = main ] && echo cosmecare.co.kr || echo "$app.cosmecare.co.kr")
-            test "$(curl -fsS -H "Host: $host" localhost:8080/healthz)" = "ok $app"
+            test "$(curl -fsS -H "Host: $host" localhost:8080/health)" = "ok $app"
             curl -fsS -H "Host: $host" localhost:8080/any/screen | grep -q '<div id="root">'
           done
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/assets/missing.js)" = 404

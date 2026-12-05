@@ -116,12 +116,12 @@ jobs:
           PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
         run: |
           URL=$(gcloud run services describe "$SERVICE" --region="$REGION" --project="$PROJECT_ID" --format='value(status.url)')
-          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors "$URL/healthz"
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors "$URL/health"
           # 공개 주소는 로드밸런서 · DNS · 인증서가 준비된 뒤에만 확인된다 — 아직이면 경고만 남긴다.
           for u in $PUBLIC_URLS; do
-            if body=$(curl -fsS --max-time 10 "$u/healthz" 2>/dev/null); then
+            if body=$(curl -fsS --max-time 10 "$u/health" 2>/dev/null); then
               echo "$u → $body"
             else
-              echo "::warning title=공개 주소 미연결::$u/healthz 응답 없음(로드밸런서 · DNS · 인증서 설정 전이면 정상)"
+              echo "::warning title=공개 주소 미연결::$u/health 응답 없음(로드밸런서 · DNS · 인증서 설정 전이면 정상)"
             fi
           done
