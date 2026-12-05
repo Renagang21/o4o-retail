@@ -70,7 +70,7 @@ export function OrdersPage() {
           </label>
           <input
             id="order-search"
-            className="min-h-11 flex-1 rounded-lg border border-gray-300 px-3"
+            className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3"
             placeholder="주문 번호"
             maxLength={60}
             value={q}

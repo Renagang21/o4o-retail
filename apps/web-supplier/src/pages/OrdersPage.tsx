@@ -76,7 +76,7 @@ export function OrdersPage() {
         </label>
         <input
           id="order-search"
-          className="min-h-11 flex-1 rounded-lg border border-gray-300 px-3"
+          className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3"
           placeholder="주문번호 · 주문자 · 매장명"
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}

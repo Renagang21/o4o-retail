@@ -133,7 +133,7 @@ export function ProductsPage() {
         </label>
         <input
           id="product-search"
-          className="min-h-11 flex-1 rounded-lg border border-gray-300 px-3"
+          className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3"
           placeholder="상품명 검색"
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}

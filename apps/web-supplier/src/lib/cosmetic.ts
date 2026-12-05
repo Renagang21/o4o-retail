@@ -73,8 +73,12 @@ export async function getCosmeticInfo(
   masterId: string,
 ): Promise<{ extension: CosmeticExtension | null; proposals: CosmeticProposal[] }> {
   const { data } = await api.get(`${BASE}/${encodeURIComponent(masterId)}`, { headers: headers() });
-  return (data as { data: { extension: CosmeticExtension | null; proposals: CosmeticProposal[] } })
-    .data;
+  const body = (
+    data as {
+      data?: { extension?: CosmeticExtension | null; proposals?: CosmeticProposal[] } | null;
+    }
+  ).data;
+  return { extension: body?.extension ?? null, proposals: body?.proposals ?? [] };
 }
 
 export async function proposeCosmeticInfo(masterId: string, input: CosmeticExtensionInput) {

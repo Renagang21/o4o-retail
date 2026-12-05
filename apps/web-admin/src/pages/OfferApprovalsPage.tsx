@@ -179,7 +179,7 @@ export function OfferApprovalsPage() {
           </label>
           <input
             id="offer-search"
-            className="min-h-11 flex-1 rounded-lg border border-gray-300 px-3"
+            className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3"
             placeholder="상품명 · 바코드 · 공급자"
             maxLength={100}
             value={q}
