@@ -8,7 +8,7 @@ import { dateText, won } from '@/lib/format';
 import {
   ORDER_ERROR_MESSAGES,
   ORDER_STATUS_FILTERS,
-  ORDER_STATUS_LABEL,
+  orderStatusText,
   cancelStoreOrder,
   isAwaitingPayment,
   listStoreOrders,
@@ -113,7 +113,7 @@ export function OrdersPage() {
                   <span className="block font-medium text-gray-900">주문 {order.orderNumber}</span>
                   <span className="block text-sm text-gray-600">
                     {dateText(order.createdAt)} · 상품 {order.itemCount}개 ·{' '}
-                    {ORDER_STATUS_LABEL[order.status] ?? order.status}
+                    {orderStatusText(order)}
                   </span>
                 </span>
                 <span className="font-semibold">{won(order.totalAmount)}</span>

@@ -1,6 +1,7 @@
 /**
  * 내 매장 발주 내역 — o4o-약국 `modules/service-store/service-store.routes.ts` @ 0471cc5f
  *   (`/api/v1/kcos-store/store/orders*`, 활성 멤버십 필요). 결제 전 취소는 낸 사람만.
+ * 공급자 처리 상태(`fulfillmentStatus`) · 송장(`shipment`)은 o4o-약국 #1680 부터 온다 — 없으면 결제 상태만 보인다.
  */
 import { api } from '@o4o-retail/web-shared/api';
 import { SERVICE_KEY } from '@o4o-retail/web-shared/auth';
@@ -17,6 +18,16 @@ export interface StoreOrderRow {
   itemCount: number;
   createdAt: string;
   placedByMe: boolean;
+  fulfillmentStatus?: string | null;
+  shipment?: StoreOrderShipment | null;
+}
+
+export interface StoreOrderShipment {
+  status: string | null;
+  carrierName: string | null;
+  trackingNumber: string | null;
+  shippedAt: string | null;
+  deliveredAt: string | null;
 }
 
 export interface StoreOrderDetail {
@@ -38,6 +49,8 @@ export interface StoreOrderDetail {
   }[];
   paidAt: string | null;
   createdAt: string;
+  fulfillmentStatus?: string | null;
+  shipment?: StoreOrderShipment | null;
 }
 
 export const ORDER_STATUS_FILTERS = [
@@ -58,6 +71,18 @@ export const ORDER_STATUS_LABEL: Readonly<Record<string, string>> = {
   cancelled: '취소',
   refunded: '환불',
 };
+
+const FULFILLMENT_STEPS = new Set(['preparing', 'shipped', 'delivered']);
+
+/** 보일 상태 — 결제 완료 뒤에는 공급자 처리 단계(준비 · 배송 중 · 배송 완료)가 있으면 그것을, 아니면 주문 상태를. */
+export function orderStatusText(order: {
+  status: string;
+  fulfillmentStatus?: string | null;
+}): string {
+  const step = order.fulfillmentStatus;
+  const key = order.status === 'paid' && step && FULFILLMENT_STEPS.has(step) ? step : order.status;
+  return ORDER_STATUS_LABEL[key] ?? key;
+}
 
 /** 결제 전 주문 — 다시 결제하거나 취소할 수 있다. */
 export const isAwaitingPayment = (status: string) =>
