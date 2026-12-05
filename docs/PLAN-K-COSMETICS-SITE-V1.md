@@ -1,9 +1,9 @@
-# 기획안 — K-Cosmetics 매장 서비스 (`k-cosmetics.site`) v1
+# 기획안 — K-Cosmetics 매장 서비스 (`cosmecare.co.kr`) v1
 
 > 상태: **확정** (2026-12-04, 대표님과의 대화로 작성·확정) · 저장소: `Renagang21/o4o-retail`
 > 근거 코드: o4o-약국(`Renagang21/o4o-platform`) @ `61f456a0`
 >
-> **용어** — **o4o-약국**: 약국 서비스와 공통 API가 있는 저장소 `o4o-platform`(`*.neture.co.kr`). **o4o-화장품**: 이 저장소 `o4o-retail`(`*.k-cosmetics.site`).
+> **용어** — **o4o-약국**: 약국 서비스와 공통 API가 있는 저장소 `o4o-platform`(`*.neture.co.kr`). **o4o-화장품**: 이 저장소 `o4o-retail`(`*.cosmecare.co.kr`).
 
 ## 1. 한 줄 정의
 
@@ -24,8 +24,8 @@
 | 사업자 검증             | o4o-약국과 같은 방식                                                                                                                                                                                                                                                                         |
 | 주소 원칙               | 기능마다 **서브도메인** (서브디렉토리 아님)                                                                                                                                                                                                                                                  |
 | o4o-약국 변경           | 필요한 변경은 이 작업에서 직접 한다 (o4o-약국 작업 규칙을 따름, §6)                                                                                                                                                                                                                          |
-| 도메인                  | `k-cosmetics.site`                                                                                                                                                                                                                                                                           |
-| 운영자                  | 업종별 운영 화면 `admin.k-cosmetics.site` + 업종을 넘는 관리는 o4o-약국 플랫폼 관리자(`admin.neture.co.kr`) (§7-5)                                                                                                                                                                           |
+| 도메인                  | `cosmecare.co.kr` (2026-12-05 변경 — 처음 정한 `k-cosmetics.site` 는 연장비가 비싸 바꿨다. 화면 이름 K-Cosmetics 와 서비스 키 `kcos-store` 는 그대로). 코드는 `packages/web-shared/src/site.ts` 한 곳에서 정한다                                                                             |
+| 운영자                  | 업종별 운영 화면 `admin.cosmecare.co.kr` + 업종을 넘는 관리는 o4o-약국 플랫폼 관리자(`admin.neture.co.kr`) (§7-5)                                                                                                                                                                            |
 | ChatGPT 운영자 플러그인 | 업종 공통 하나. 호출 때마다 그 사람이 운영자인 업종만 열림 (§7-5)                                                                                                                                                                                                                            |
 | 공유 서비스             | 인플루언서(`campain.neture.co.kr`, 옛 파트너 — `partner.neture.co.kr` 는 없앤다) · 유통참여형 펀딩(`funding.neture.co.kr`) · 강의(`study.neture.co.kr`)는 o4o-화장품처럼 같은 구조를 가진 업종 서비스가 **모두 같이 쓰는** 서비스다. o4o-화장품은 이것들을 따로 만들지 않고 연결만 한다 (§4) |
 | 모듈화                  | 업종 서비스를 1~2곳 더 만든 뒤 공통 코드를 모듈로 묶는다                                                                                                                                                                                                                                     |
@@ -46,19 +46,19 @@
 
 ## 4. 첫 버전 기능 범위
 
-### 매장 — `store.k-cosmetics.site` (출처: `services/web-pharmacy-business`, `services/web-store`)
+### 매장 — `store.cosmecare.co.kr` (출처: `services/web-pharmacy-business`, `services/web-store`)
 
 - 공개 가입 · 로그인 · 매장 정보
 - 공급 상품 목록·상세 · 장바구니 · 주문 · 주문 내역
 - 콘텐츠 자료함(공급자 콘텐츠 받기) · 사이니지 · QR 제품 안내 · POP 출력
 
-### 공급자 — `supplier.k-cosmetics.site` (출처: `services/web-neture/src/pages/supplier`)
+### 공급자 — `supplier.cosmecare.co.kr` (출처: `services/web-neture/src/pages/supplier`)
 
 - 공급자 가입·프로필 · 일반 제품 등록(개별·일괄·이미지) · 공급 조건·노출
 - 주문 처리
 - 홍보 콘텐츠: 자료실 · 사이니지 · 태블릿 화면 · 매장용 제품 설명
 
-### 운영자 — `admin.k-cosmetics.site` (출처: `services/web-neture` operator)
+### 운영자 — `admin.cosmecare.co.kr` (출처: `services/web-neture` operator)
 
 - 공급자·제품 승인, 콘텐츠 점검, 매장·주문 현황
 
@@ -70,15 +70,15 @@
 
 ## 5. 구조
 
-| 주소                        | 영역                                    | 출처(o4o-약국)                                          | 저장소 위치         |
-| --------------------------- | --------------------------------------- | ------------------------------------------------------- | ------------------- |
-| `k-cosmetics.site`          | 대표 진입 · 소개 · 가입 · 로그인        | `services/web-neture`                                   | `apps/web-main`     |
-| `store.k-cosmetics.site`    | 화장품 매장 경영자                      | `services/web-pharmacy-business` · `services/web-store` | `apps/web-store`    |
-| `supplier.k-cosmetics.site` | 공급자                                  | `services/web-neture/src/pages/supplier`                | `apps/web-supplier` |
-| `admin.k-cosmetics.site`    | 운영자                                  | `services/web-neture` operator                          | `apps/web-admin`    |
-| `api.k-cosmetics.site`      | API (o4o-약국 API 서버에 도메인만 연결) | `apps/api-server`                                       | —                   |
+| 주소                       | 영역                                    | 출처(o4o-약국)                                          | 저장소 위치         |
+| -------------------------- | --------------------------------------- | ------------------------------------------------------- | ------------------- |
+| `cosmecare.co.kr`          | 대표 진입 · 소개 · 가입 · 로그인        | `services/web-neture`                                   | `apps/web-main`     |
+| `store.cosmecare.co.kr`    | 화장품 매장 경영자                      | `services/web-pharmacy-business` · `services/web-store` | `apps/web-store`    |
+| `supplier.cosmecare.co.kr` | 공급자                                  | `services/web-neture/src/pages/supplier`                | `apps/web-supplier` |
+| `admin.cosmecare.co.kr`    | 운영자                                  | `services/web-neture` operator                          | `apps/web-admin`    |
+| `api.cosmecare.co.kr`      | API (o4o-약국 API 서버에 도메인만 연결) | `apps/api-server`                                       | —                   |
 
-- 서브도메인이 모두 `.k-cosmetics.site` 아래라 로그인 쿠키 하나로 영역을 오갈 수 있다.
+- 서브도메인이 모두 `.cosmecare.co.kr` 아래라 로그인 쿠키 하나로 영역을 오갈 수 있다.
 - 앱마다 `apps/web-*`, 공용 코드(계정 · 세션 · 로그인 · 화면 부품)는 `packages/web-shared`.
 - **가져온 파일에는 출처(o4o-약국 경로·커밋)를 적는다.** 나중에 모듈화할 때 원본과 비교하기 위해서다.
 - **서비스 구분값은 `k-cosmetics`를 쓰지 않는다.** o4o-약국에 옛 `k-cosmetics` 값·`cosmetics:*` 역할·데이터가 퇴역 잔여로 남아 있어 섞이면 안 된다. 새 값(예: `kcos-store`)을 쓴다.
@@ -87,14 +87,14 @@
 
 o4o-약국 저장소의 작업 규칙(`AGENTS.md`·`CLAUDE.md`)을 따른다: 전용 `claude/*` branch에서 작업·push·인계 기록, PR 생성·병합·배포는 o4o-약국 통합 세션·통합 담당. Core 계약 경로(B 등급)를 바꾸는 항목은 그 규칙의 승인 절차를 거친다.
 
-| #   | 변경                                                                                                                     | 이유                                                                                      |
-| --- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| P1  | 로그인 쿠키 도메인에 `.k-cosmetics.site` 추가 (`apps/api-server/src/utils/cookie.utils.ts` `SERVICE_DOMAINS`), CORS 허용 | 지금은 `.neture.co.kr`에만 쿠키를 발급                                                    |
-| P2  | `api.k-cosmetics.site`를 API 서버에 연결 (Cloud Run 도메인 매핑·DNS)                                                     | 다른 도메인에서 `api.neture.co.kr` 쿠키는 제3자 쿠키로 막힘. 배포 설정이라 통합 담당 작업 |
-| P3  | 새 서비스 구분값·역할(매장 경영자·직원·일반 사용자·운영자) 등록, 공개 가입 경로                                          | serviceKey 경계, 지금 매장 신규 가입은 약국만 받음                                        |
-| P4  | 매장 주문 경로(장바구니 → `checkoutService.createOrder()`)를 새 서비스에 열기                                            | 현재 매장 장바구니는 약국용(`neture-pharmacy`) 하나                                       |
-| P5  | 공급자 배포 대상에 「화장품 매장」 추가                                                                                  | 공급자 상품·콘텐츠를 o4o-화장품 매장으로 보내기 위해                                      |
-| P6  | 화장품 상품 정보 확장 (§7-2)                                                                                             | 전성분·피부 타입 등 필드가 없음                                                           |
+| #   | 변경                                                                                                                    | 이유                                                                                      |
+| --- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| P1  | 로그인 쿠키 도메인에 `.cosmecare.co.kr` 추가 (`apps/api-server/src/utils/cookie.utils.ts` `SERVICE_DOMAINS`), CORS 허용 | 지금은 `.neture.co.kr`에만 쿠키를 발급                                                    |
+| P2  | `api.cosmecare.co.kr`를 API 서버에 연결 (Cloud Run 도메인 매핑·DNS)                                                     | 다른 도메인에서 `api.neture.co.kr` 쿠키는 제3자 쿠키로 막힘. 배포 설정이라 통합 담당 작업 |
+| P3  | 새 서비스 구분값·역할(매장 경영자·직원·일반 사용자·운영자) 등록, 공개 가입 경로                                         | serviceKey 경계, 지금 매장 신규 가입은 약국만 받음                                        |
+| P4  | 매장 주문 경로(장바구니 → `checkoutService.createOrder()`)를 새 서비스에 열기                                           | 현재 매장 장바구니는 약국용(`neture-pharmacy`) 하나                                       |
+| P5  | 공급자 배포 대상에 「화장품 매장」 추가                                                                                 | 공급자 상품·콘텐츠를 o4o-화장품 매장으로 보내기 위해                                      |
+| P6  | 화장품 상품 정보 확장 (§7-2)                                                                                            | 전성분·피부 타입 등 필드가 없음                                                           |
 
 ## 7. 확인 결과와 결정
 
@@ -108,7 +108,7 @@ o4o-약국 계정 구조 「사용자 1명(이메일 기준) + 서비스별 가�
   - 업종별 약관·개인정보 동의, 같은 계정이 여러 업종에 쓰인다는 안내
   - 업종별 탈퇴(서비스 가입 해지)와 전체 계정 탈퇴 구분
   - 비밀번호 찾기 등 계정 메일의 업종별 문구
-- 감수할 것: `neture.co.kr`과 `k-cosmetics.site`는 쿠키를 공유할 수 없어 도메인마다 로그인한다(비밀번호는 같음).
+- 감수할 것: `neture.co.kr`과 `cosmecare.co.kr`는 쿠키를 공유할 수 없어 도메인마다 로그인한다(비밀번호는 같음).
 
 ### 7-2. 상품 정보 (조사 완료)
 
@@ -128,7 +128,7 @@ o4o-약국과 같은 방식으로 한다. 약사 자격 확인만 뺀다.
 
 ### 7-5. 운영자 (확정)
 
-- **운영 화면은 업종별:** `admin.k-cosmetics.site`는 o4o-화장품만 다룬다. 권한 경계가 단순하고 업종별 담당자를 두기 쉽다. o4o-약국의 「서비스별 운영자 + 플랫폼 관리자 하나」 구조와 같다.
+- **운영 화면은 업종별:** `admin.cosmecare.co.kr`는 o4o-화장품만 다룬다. 권한 경계가 단순하고 업종별 담당자를 두기 쉽다. o4o-약국의 「서비스별 운영자 + 플랫폼 관리자 하나」 구조와 같다.
 - **업종을 넘는 관리**(여러 업종에 납품하는 공급자 확인 등)는 o4o-약국 플랫폼 관리자(`admin.neture.co.kr`)가 맡는다.
 - **ChatGPT 운영자 플러그인은 업종 공통 하나:** o4o-약국 ChatGPT 연결 설계(`docs/design/DESIGN-O4O-CHATGPT-LOGIN-ROLE-CONNECTION-V1.md`: 로그인 1회 위임, 호출 때마다 역할 판정)를 따른다. 도구는 업종을 인자로 받고, 그 사람이 운영자로 있는 업종만 연다. 업종이 늘어도 플러그인은 하나다. 플러그인 자체는 이 기획 범위 밖의 별도 작업이다.
 
@@ -137,7 +137,7 @@ o4o-약국과 같은 방식으로 한다. 약사 자격 확인만 뺀다.
 | #   | 항목                    | 결정                                                                                                                                                                                                                         |
 | --- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | D1  | 내부 서비스 코드        | `kcos-store` (서비스 목록 · 서비스 가입 · 역할 접두어 · 장바구니 구분값 공통). `k-cosmetics` · `cosmetics`는 퇴역 잔여에 쓰여 피함                                                                                           |
-| D2  | 가입과 약관             | 첫 버전은 o4o-약국 구조 그대로: `k-cosmetics.site` 가입 시 공통 계정(Neture 계정 약관) 생성 + 화장품 서비스 가입. **화장품 서비스 이용약관은 서비스 가입 때 별도 동의.** 업종별 계정 약관은 나중에                           |
+| D2  | 가입과 약관             | 첫 버전은 o4o-약국 구조 그대로: `cosmecare.co.kr` 가입 시 공통 계정(Neture 계정 약관) 생성 + 화장품 서비스 가입. **화장품 서비스 이용약관은 서비스 가입 때 별도 동의.** 업종별 계정 약관은 나중에                            |
 | D3  | 주문                    | o4o-약국의 「공급자 승인형 B2B 주문」 경로(결제 구분 `store-b2b`)에 `kcos-store`를 추가. 공급자가 공급 신청 → o4o-화장품 운영자 승인 → 매장 주문. 결제 경로를 새로 만들지 않음                                               |
 | D4  | 화장품 상품 정보 테이블 | **통합 담당 승인** — 퇴역 계약의 「화장품 전용 테이블 금지」는 옛 K-Cosmetics 부활을 막는 규칙이며, 새 서비스 o4o-화장품의 상품 확장 테이블은 승인함                                                                         |
 | D5  | 홍보 콘텐츠             | 첫 버전은 **상품에 붙는 매장용 자료**(공급자의 매장용 제품 설명 · 사이니지 화면 · 태블릿 화면)로 전달. 상품과 무관한 일반 홍보물 전달은 필요해지면 새로 만듦 (일반 공급자→운영자 콘텐츠 전달은 o4o-약국에서 2026-11-20 은퇴) |
@@ -153,10 +153,10 @@ o4o-약국 작업 순서(각각 별도 branch, PR 은 o4o-약국 통합 세션):
 | 0    | 개발 환경                                   | 완료 ([Renagang21/o4o-retail#1](https://github.com/Renagang21/o4o-retail/pull/1)) |
 | 1    | 이 기획안 확정                              | 완료 (2026-12-04)                                                                 |
 | 2    | o4o-약국 쪽 변경(§6)                        | o4o-약국 작업 branch                                                              |
-| 3    | 대표 진입: 소개·가입·로그인                 | `k-cosmetics.site` — 화면: `apps/web-main` (§9)                                   |
-| 4    | 공급자: 제품 등록 · 홍보 콘텐츠             | `supplier.k-cosmetics.site` — 화면: `apps/web-supplier` (§9)                      |
-| 5    | 매장: 상품·주문 · 콘텐츠 자료함·사이니지·QR | `store.k-cosmetics.site`                                                          |
-| 6    | 운영자 · 오픈 점검 · 공개 오픈              | `admin.k-cosmetics.site`                                                          |
+| 3    | 대표 진입: 소개·가입·로그인                 | `cosmecare.co.kr` — 화면: `apps/web-main` (§9)                                    |
+| 4    | 공급자: 제품 등록 · 홍보 콘텐츠             | `supplier.cosmecare.co.kr` — 화면: `apps/web-supplier` (§9)                       |
+| 5    | 매장: 상품·주문 · 콘텐츠 자료함·사이니지·QR | `store.cosmecare.co.kr`                                                           |
+| 6    | 운영자 · 오픈 점검 · 공개 오픈              | `admin.cosmecare.co.kr`                                                           |
 
 공급자를 매장보다 먼저 만든다. 상품과 콘텐츠가 있어야 매장 화면이 의미를 가진다.
 
@@ -167,14 +167,14 @@ o4o-약국 작업 순서(각각 별도 branch, PR 은 o4o-약국 통합 세션):
 o4o-약국 `main` 에 병합: 쿠키 · CORS(P1) · 서비스 · 역할 · 매장 가입(P3) · B2B 주문(P4, D3) · 공급 승인 · 매장 자료(P5, D5 — 매장용 설명 · 사이니지) · 화장품 상품 정보 확장과 공급자 제안 → 관리자 검토(P6, D4).
 태블릿 화면 세트는 o4o-화장품 매장 태블릿 화면이 생긴 뒤 상품 연결 방식을 정한다.
 
-운영 적용(통합 담당): reference seed 적용(`seed-kcos-store-service-and-roles.ts`, dry-run 먼저) · DNS · Cloud Run 도메인 연결(`api.k-cosmetics.site` · 웹 호스트) · 서비스 약관 게시 · migration 적용(`promote.yml`).
+운영 적용(통합 담당): reference seed 적용(`seed-kcos-store-service-and-roles.ts`, dry-run 먼저) · DNS · Cloud Run 도메인 연결(`api.cosmecare.co.kr` · 웹 호스트) · 서비스 약관 게시 · migration 적용(`promote.yml`).
 
 ### 단계 3 — 대표 진입 화면 (`apps/web-main`)
 
 - 소개(`/`) · 로그인(`/login`) · 이메일 가입(`/signup`) · 이메일 확인(`/verify-email`) · 비밀번호 찾기 · 재설정(`/forgot-password` · `/reset-password`) · 내 계정(`/account`, K-Cosmetics 이용 상태).
 - 계정 API 는 o4o-약국 공통 계정 경로(`/api/v1/auth/*`)를 쿠키 세션으로 부른다. 가입은 공통 계정(Neture 계정 약관 — 서버가 origin 으로 고른 판)만 만든다. 매장 · 공급자 신청은 각 화면에서 따로(D2).
 - 비밀번호 · 이메일 규칙은 o4o-약국 `packages/auth-utils` 사본(안내용, 판정은 서버).
-- 남은 것: Google · 카카오 가입/로그인, 바뀐 약관 재동의 화면(지금은 안내만), 메일 링크를 `k-cosmetics.site` 로 돌리는 o4o-약국 변경(이 화면 배포 뒤 — 지금은 `neture.co.kr` 로 감).
+- 남은 것: Google · 카카오 가입/로그인, 바뀐 약관 재동의 화면(지금은 안내만), 메일 링크를 `cosmecare.co.kr` 로 돌리는 o4o-약국 변경(이 화면 배포 뒤 — 지금은 `neture.co.kr` 로 감).
 
 ### 단계 4 — 공급자 화면 (`apps/web-supplier`)
 
@@ -201,4 +201,4 @@ o4o-약국 `main` 에 병합: 쿠키 · CORS(P1) · 서비스 · 역할 · 매�
   상품 정보 제안 검토 · 매장용 설명 검수 · 직접 등록 상품 승인은 플랫폼 관리자 전용 API 라 이번 범위에서 뺐다 — 화장품 운영자에게 넘길지 o4o-약국에서 정해야 한다.
 - 5-3(매장 자료 쓰기): 상품 상세에서 「매장 화면으로 재생」(공급자 영상을 소리 없이 반복 · 전체 화면 · 이전/다음, YouTube 는 `youtube-nocookie` 임베드) · 「POP 만들기」(상품명 · 기능성 · 피부 타입 · 한 줄 문구 · 사용법 · 매장 판매가 입력 · 인쇄). QR 은 화장품 공개 상품 페이지가 없어 **제품 영상 주소**로 보낸다(`qrcode` 로 화면에서 만든다).
 - 다음: 공개 상품 페이지(손님이 QR 로 보는 화면)와 여러 상품을 묶은 자료함 · 재생 목록은 o4o-약국 API 가 있어야 한다 — 필요해지면 정한다.
-- 확인할 것: 공급자 등록은 O4O(Neture) 회원 가입 **승인**을 요구한다(`NETURE_MEMBERSHIP_REQUIRED`). `k-cosmetics.site` 에서 가입한 계정이 화장품 공급자로 등록하는 경로를 o4o-약국에서 정해야 한다.
+- 확인할 것: 공급자 등록은 O4O(Neture) 회원 가입 **승인**을 요구한다(`NETURE_MEMBERSHIP_REQUIRED`). `cosmecare.co.kr` 에서 가입한 계정이 화장품 공급자로 등록하는 경로를 o4o-약국에서 정해야 한다.

@@ -15,10 +15,10 @@
 ## 2. 구성과 명령
 
 ```
-apps/web-main       k-cosmetics.site 대표 진입 (React 19.2.0 · Vite 7 · TypeScript 5.9 · Tailwind 3 · React Query · React Router 7)
-apps/web-supplier   supplier.k-cosmetics.site 공급자 화면 (같은 스택)
-apps/web-store      store.k-cosmetics.site    매장 화면 (같은 스택)
-apps/web-admin      admin.k-cosmetics.site    운영자 화면 (같은 스택)
+apps/web-main       cosmecare.co.kr 대표 진입 (React 19.2.0 · Vite 7 · TypeScript 5.9 · Tailwind 3 · React Query · React Router 7)
+apps/web-supplier   supplier.cosmecare.co.kr 공급자 화면 (같은 스택)
+apps/web-store      store.cosmecare.co.kr    매장 화면 (같은 스택)
+apps/web-admin      admin.cosmecare.co.kr    운영자 화면 (같은 스택)
 packages/web-shared 웹 앱 공용 — 계정 API · 세션 · 로그인 화면 · 화면 부품 · Tailwind preset (빌드 없이 소스로 쓴다)
 scripts/        환경 점검 등 보조 스크립트
 .github/        CI (PR·main push 때 pnpm run verify)

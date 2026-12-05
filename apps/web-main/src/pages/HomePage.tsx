@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useSession } from '@o4o-retail/web-shared/session';
+import { siteHost } from '@o4o-retail/web-shared/site';
 
 const STEPS = [
   {
@@ -17,10 +18,10 @@ const STEPS = [
 ];
 
 const AREAS = [
-  { name: '매장', host: 'store.k-cosmetics.site', body: '매장 가입 신청 · 상품 주문 · 홍보 자료' },
+  { name: '매장', host: siteHost('store'), body: '매장 가입 신청 · 상품 주문 · 홍보 자료' },
   {
     name: '공급자',
-    host: 'supplier.k-cosmetics.site',
+    host: siteHost('supplier'),
     body: '상품 등록 · 주문 처리 · 매장용 자료',
   },
 ];
@@ -90,17 +91,16 @@ export function HomePage() {
           역할별 화면
         </h2>
         <p className="mt-2 text-sm text-gray-700">
-          계정 하나로 가입한 뒤, 매장 또는 공급자 화면에서 따로 신청합니다. 각 화면은 차례로 엽니다.
+          계정 하나로 가입한 뒤, 매장 또는 공급자 화면에서 따로 신청합니다.
         </p>
         <ul className="mt-6 grid gap-4 sm:grid-cols-2">
           {AREAS.map((area) => (
             <li key={area.host} className="rounded-2xl border border-gray-200 bg-white p-5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-semibold text-gray-900">{area.name}</h3>
-                <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700">
-                  준비 중
-                </span>
-              </div>
+              <h3 className="font-semibold text-gray-900">
+                <a className="underline-offset-2 hover:underline" href={`https://${area.host}`}>
+                  {area.name} 화면
+                </a>
+              </h3>
               <p className="mt-1 text-xs text-gray-500">{area.host}</p>
               <p className="mt-2 text-sm text-gray-700">{area.body}</p>
             </li>

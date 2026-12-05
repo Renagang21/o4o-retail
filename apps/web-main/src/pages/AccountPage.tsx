@@ -2,6 +2,7 @@ import { Navigate } from 'react-router-dom';
 import { useSession } from '@o4o-retail/web-shared/session';
 import { AuthCard, Notice } from '@o4o-retail/web-shared/ui';
 import { serviceMembershipOf, type ServiceMembership } from '@o4o-retail/web-shared/auth';
+import { siteHost, siteUrl } from '@o4o-retail/web-shared/site';
 
 const MEMBERSHIP_LABEL: Record<string, string> = {
   active: '이용 중',
@@ -71,12 +72,18 @@ export function AccountPage() {
         </h2>
         <ul className="list-disc space-y-1 pl-5 text-sm text-gray-700">
           <li>
-            화장품 매장 경영자: 매장 화면(store.k-cosmetics.site)에서 매장 가입을 신청합니다. — 준비
-            중
+            화장품 매장 경영자:{' '}
+            <a className="font-medium underline" href={siteUrl('store')}>
+              매장 화면({siteHost('store')})
+            </a>
+            에서 매장 가입을 신청합니다.
           </li>
           <li>
-            화장품 공급자: 공급자 화면(supplier.k-cosmetics.site)에서 공급자 등록을 합니다. — 준비
-            중
+            화장품 공급자:{' '}
+            <a className="font-medium underline" href={siteUrl('supplier')}>
+              공급자 화면({siteHost('supplier')})
+            </a>
+            에서 공급자 등록을 합니다.
           </li>
         </ul>
       </section>
