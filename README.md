@@ -12,4 +12,5 @@ o4o-화장품 — 화장품·뷰티 매장 서비스(`cosmecare.co.kr`) 저장�
 - 세션 시작 시 저장소로 `o4o-retail`과 `o4o-platform`(읽기 전용 참고용)을 함께 선택합니다.
 - Node 22.23.4(`.nvmrc`, 최소 22.18), pnpm 10.25.0(`package.json`의 `packageManager`) — o4o-약국 고정 버전과 같습니다.
 - 시작: `pnpm install` → `pnpm dev`(http://localhost:5180). 전체 검사: `pnpm run verify`. 환경 점검: `pnpm run env:check`. 자세한 내용은 [`docs/DEV-ENVIRONMENT.md`](docs/DEV-ENVIRONMENT.md).
+- 배포: main 병합 → CI 통과 → Cloud Run `cosmecare-web`(화면 네 개를 주소별로 서빙). 1회 설정은 [`docs/deploy/CLOUD-RUN-SETUP.md`](docs/deploy/CLOUD-RUN-SETUP.md).
 - o4o-약국에 필요한 변경은 o4o-약국 작업 규칙(전용 `claude/*` branch, 인계 기록, PR·병합은 통합 세션)에 따라 직접 합니다. `main`에는 push하지 않습니다.
