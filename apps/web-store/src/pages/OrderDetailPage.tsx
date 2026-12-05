@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { authErrorOf } from '@o4o-retail/web-shared/auth';
 import { AuthCard, Notice, TextLink } from '@o4o-retail/web-shared/ui';
 import { dateText, won } from '@/lib/format';
-import { ORDER_ERROR_MESSAGES, ORDER_STATUS_LABEL, getStoreOrder } from '@/lib/orders';
+import { ORDER_ERROR_MESSAGES, getStoreOrder, orderStatusText } from '@/lib/orders';
 
 export function OrderDetailPage() {
   const { orderId = '' } = useParams();
@@ -41,13 +41,35 @@ export function OrderDetailPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="text-xl font-bold text-gray-900">주문 {o.orderNumber}</h1>
           <span className="rounded-full bg-brand-50 px-3 py-1 text-sm font-medium text-brand-700">
-            {ORDER_STATUS_LABEL[o.status] ?? o.status}
+            {orderStatusText(o)}
           </span>
         </div>
         <p className="mt-1 text-sm text-gray-600">
           {dateText(o.createdAt)}
           {o.paidAt && ` · 결제 ${dateText(o.paidAt)}`}
         </p>
+        {o.shipment && (o.shipment.trackingNumber || o.shipment.carrierName) && (
+          <dl aria-label="배송" className="mt-3 space-y-1 rounded-lg bg-gray-50 p-3 text-sm">
+            <div className="flex flex-wrap justify-between gap-2">
+              <dt className="text-gray-700">택배</dt>
+              <dd>
+                {[o.shipment.carrierName, o.shipment.trackingNumber].filter(Boolean).join(' · ')}
+              </dd>
+            </div>
+            {o.shipment.shippedAt && (
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="text-gray-700">출고</dt>
+                <dd>{dateText(o.shipment.shippedAt)}</dd>
+              </div>
+            )}
+            {o.shipment.deliveredAt && (
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="text-gray-700">배송 완료</dt>
+                <dd>{dateText(o.shipment.deliveredAt)}</dd>
+              </div>
+            )}
+          </dl>
+        )}
         <ul className="mt-4 divide-y divide-gray-100">
           {o.items.map((item) => (
             <li key={item.productId} className="flex justify-between gap-3 py-3 text-sm">
