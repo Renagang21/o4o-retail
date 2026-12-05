@@ -8,7 +8,7 @@ o4o-화장품 웹(대표 · 매장 · 공급자 · 운영자)은 **Cloud Run 서
 
 > **공개 저장소다.** 아래 `<…>` 자리의 실제 값(프로젝트 ID · 번호 · 로드밸런서 이름 · IP · 인증 값)은 이 문서나 PR 에 적지 않는다. 값은 통합 담당 PC 에서만 쓰고, workflow 가 쓰는 값은 GitHub Secrets 에만 넣는다.
 
-설정 순서: 1 → 2 → 3(첫 배포) → 4 → 5 → 6 → 7. 1~5 · 7 은 GCP 권한이 있는 통합 담당이 한 번만 한다.
+설정 순서: 1 → 2 → 3(첫 배포) → 4 → 5 → 6 → 7. **2026-12-05 1~6 완료**(7 DNS · 인증서 발급 대기). 1~5 · 7 은 GCP 권한이 있는 통합 담당이 한 번만 한다.
 
 ## 자리 표시
 
@@ -93,8 +93,9 @@ gcloud run services add-iam-policy-binding cosmecare-web --project=<PROJECT_ID> 
 gcloud compute network-endpoint-groups create neg-cosmecare-web --project=<PROJECT_ID> \
   --region=asia-northeast3 --network-endpoint-type=serverless --cloud-run-service=cosmecare-web
 
+# --port-name=http 필수: 빼면 gcloud 가 https 로 정하고, serverless NEG 는 그 값을 받지 않아 add-backend 가 실패한다.
 gcloud compute backend-services create backend-cosmecare-web --project=<PROJECT_ID> --global \
-  --load-balancing-scheme=EXTERNAL_MANAGED --protocol=HTTPS
+  --load-balancing-scheme=EXTERNAL_MANAGED --protocol=HTTPS --port-name=http
 gcloud compute backend-services add-backend backend-cosmecare-web --project=<PROJECT_ID> --global \
   --network-endpoint-group=neg-cosmecare-web --network-endpoint-group-region=asia-northeast3
 
@@ -103,7 +104,9 @@ gcloud compute url-maps add-path-matcher <URL_MAP> --project=<PROJECT_ID> \
   --path-matcher-name=path-matcher-cosmecare --default-service=backend-cosmecare-web \
   --new-hosts=cosmecare.co.kr,www.cosmecare.co.kr,store.cosmecare.co.kr,supplier.cosmecare.co.kr,admin.cosmecare.co.kr
 
-# API 주소 → 기존 API 서버(api.neture.co.kr 과 같은 path matcher)
+# API 주소 → 기존 API 서버(api.neture.co.kr 과 같은 path matcher). 그 이름 찾기:
+gcloud compute url-maps describe <URL_MAP> --project=<PROJECT_ID> --format=json \
+  | python3 -c "import json,sys; [print(r['pathMatcher'], r['hosts']) for r in json.load(sys.stdin)['hostRules'] if any('api' in h for h in r['hosts'])]"
 gcloud compute url-maps add-host-rule <URL_MAP> --project=<PROJECT_ID> \
   --hosts=api.cosmecare.co.kr --path-matcher-name=<API_PATH_MATCHER>
 
