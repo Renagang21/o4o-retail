@@ -156,9 +156,9 @@ done
 ## 확인
 
 ```bash
-for h in cosmecare.co.kr store.cosmecare.co.kr supplier.cosmecare.co.kr admin.cosmecare.co.kr; do curl -s "https://$h/healthz"; done   # ok main / ok store / ok supplier / ok admin
+for h in cosmecare.co.kr store.cosmecare.co.kr supplier.cosmecare.co.kr admin.cosmecare.co.kr; do curl -s "https://$h/health"; done   # ok main / ok store / ok supplier / ok admin
 curl -sI https://www.cosmecare.co.kr/ | grep -i location                                                                            # https://cosmecare.co.kr/
 curl -s https://api.cosmecare.co.kr/health
 ```
 
-배포 workflow 의 Smoke test 도 공개 주소 네 곳의 `/healthz` 를 확인한다(연결 전이면 경고만).
+배포 workflow 의 Smoke test 도 공개 주소 네 곳의 `/health` 를 확인한다(연결 전이면 경고만).

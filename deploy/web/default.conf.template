@@ -25,7 +25,8 @@ server {
 
     # 보안 헤더는 location 마다 둔다(nginx 는 location 에 add_header 가 있으면 위 단계 것을 물려받지 않는다).
 
-    location = /healthz {
+    # Cloud Run 은 끝이 z 인 경로(/healthz 등)를 예약해 앱까지 오지 않는다 — 그래서 /health.
+    location = /health {
         default_type text/plain;
         add_header Cache-Control "no-store" always;
         add_header X-Content-Type-Options "nosniff" always;
