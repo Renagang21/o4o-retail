@@ -1,0 +1,61 @@
+# 들어온 주소 → 화면. 모르는 주소(Cloud Run 기본 주소 · 상태 확인)는 대표 진입.
+map $host $app {
+    default             main;
+    cosmecare.co.kr     main;
+    store.cosmecare.co.kr    store;
+    supplier.cosmecare.co.kr supplier;
+    admin.cosmecare.co.kr    admin;
+}
+
+# www 는 대표 주소로 보낸다.
+server {
+    listen ${PORT};
+    server_name www.cosmecare.co.kr;
+    return 301 https://cosmecare.co.kr$request_uri;
+}
+
+server {
+    listen ${PORT} default_server;
+    server_name _;
+    root /usr/share/nginx/html/$app;
+    charset utf-8;
+    gzip on;
+    gzip_vary on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
+    # 보안 헤더는 location 마다 둔다(nginx 는 location 에 add_header 가 있으면 위 단계 것을 물려받지 않는다).
+
+    location = /healthz {
+        default_type text/plain;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        return 200 "ok $app\n";
+    }
+
+    # 해시가 붙은 빌드 산출물은 오래 캐시한다.
+    location ^~ /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Vary "Host" always;
+    }
+
+    # 없는 정적 파일은 화면 HTML 이 아니라 404 로.
+    location ~* \.(?:js|mjs|css|map|json|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|txt|xml|pdf)$ {
+        try_files $uri =404;
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Vary "Host" always;
+    }
+
+    # 화면 경로는 모두 index.html (SPA).
+    location / {
+        try_files $uri /index.html;
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Content-Security-Policy "frame-ancestors 'none'" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header Vary "Host" always;
+    }
+}

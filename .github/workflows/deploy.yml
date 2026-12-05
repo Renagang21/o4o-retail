@@ -1,0 +1,127 @@
+name: Deploy
+
+# main 의 CI 가 통과하면 웹 이미지(화면 네 개)를 만들어 Cloud Run `cosmecare-web` 에 배포한다.
+# 1회 설정(WIF · 서비스 계정 · 로드밸런서 · 인증서 · DNS)은 docs/deploy/CLOUD-RUN-SETUP.md.
+# 설정 값은 모두 저장소 Secrets 에 있다(공개 저장소라 프로젝트 · 계정 이름도 파일에 적지 않는다).
+# Secrets 가 아직 없으면 배포를 건너뛰고 안내만 남긴다.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # Workload Identity Federation
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  REGION: asia-northeast3
+  SERVICE: cosmecare-web
+  PUBLIC_URLS: https://cosmecare.co.kr https://store.cosmecare.co.kr https://supplier.cosmecare.co.kr https://admin.cosmecare.co.kr
+
+jobs:
+  deploy:
+    # CI 가 통과한 main push 만(수동 실행은 main 에서만).
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Check deploy settings
+        id: settings
+        env:
+          WIF_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          DEPLOY_SA: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          RUNTIME_SA: ${{ secrets.GCP_RUNTIME_SERVICE_ACCOUNT }}
+          PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+        run: |
+          missing=()
+          [ -n "$WIF_PROVIDER" ] || missing+=(GCP_WORKLOAD_IDENTITY_PROVIDER)
+          [ -n "$DEPLOY_SA" ] || missing+=(GCP_DEPLOY_SERVICE_ACCOUNT)
+          [ -n "$RUNTIME_SA" ] || missing+=(GCP_RUNTIME_SERVICE_ACCOUNT)
+          [ -n "$PROJECT_ID" ] || missing+=(GCP_PROJECT_ID)
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::notice title=배포 건너뜀::Secrets 가 아직 없습니다: ${missing[*]} (docs/deploy/CLOUD-RUN-SETUP.md)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.settings.outputs.ready == 'true'
+        with:
+          ref: ${{ env.SHA }}
+
+      - name: Authenticate to Google Cloud
+        if: steps.settings.outputs.ready == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        if: steps.settings.outputs.ready == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ secrets.GCP_PROJECT_ID }}
+          skip_install: true
+
+      - name: Build and push image
+        if: steps.settings.outputs.ready == 'true'
+        env:
+          PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+        run: |
+          gcloud auth configure-docker gcr.io --quiet
+          IMAGE="gcr.io/${PROJECT_ID}/${SERVICE}:${SHA}"
+          docker build --platform linux/amd64 -f deploy/web/Dockerfile -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Deploy to Cloud Run
+        if: steps.settings.outputs.ready == 'true'
+        env:
+          PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          RUNTIME_SA: ${{ secrets.GCP_RUNTIME_SERVICE_ACCOUNT }}
+        run: |
+          gcloud run deploy "$SERVICE" \
+            --image="$IMAGE" \
+            --region="$REGION" \
+            --project="$PROJECT_ID" \
+            --service-account="$RUNTIME_SA" \
+            --platform=managed \
+            --port=8080 \
+            --memory=256Mi \
+            --cpu=1 \
+            --min-instances=0 \
+            --max-instances=5 \
+            --update-labels="commit-sha=${SHA}" \
+            --quiet
+
+      - name: Smoke test
+        if: steps.settings.outputs.ready == 'true'
+        env:
+          PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+        run: |
+          URL=$(gcloud run services describe "$SERVICE" --region="$REGION" --project="$PROJECT_ID" --format='value(status.url)')
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors "$URL/healthz"
+          # 공개 주소는 로드밸런서 · DNS · 인증서가 준비된 뒤에만 확인된다 — 아직이면 경고만 남긴다.
+          for u in $PUBLIC_URLS; do
+            if body=$(curl -fsS --max-time 10 "$u/healthz" 2>/dev/null); then
+              echo "$u → $body"
+            else
+              echo "::warning title=공개 주소 미연결::$u/healthz 응답 없음(로드밸런서 · DNS · 인증서 설정 전이면 정상)"
+            fi
+          done
