@@ -3,9 +3,9 @@
 o4o-화장품 — 화장품·뷰티 매장 서비스(`cosmecare.co.kr`) 저장소입니다.
 
 - 저장소 이름: `Renagang21/o4o-retail` (이전 임시 이름 `o4o-retail-next`에서 변경. GitHub이 옛 주소를 새 주소로 넘겨 줌)
-- 운영 도메인: `cosmecare.co.kr`. 서비스 기획은 [`docs/PLAN-K-COSMETICS-SITE-V1.md`](docs/PLAN-K-COSMETICS-SITE-V1.md).
+- 운영 도메인: `cosmecare.co.kr`. 서비스 기획은 [`docs/PLAN-K-COSMETICS-SITE-V1.md`](docs/PLAN-K-COSMETICS-SITE-V1.md), 개발 일정은 [`docs/SCHEDULE-K-COSMETICS-V1.md`](docs/SCHEDULE-K-COSMETICS-V1.md).
 - 용어: **o4o-약국** = `Renagang21/o4o-platform`(`*.neture.co.kr`), **o4o-화장품** = 이 저장소(`*.cosmecare.co.kr`).
-- API 서버·상품 원본·주문 원장은 o4o-약국 것을 같이 쓰고, 화면은 o4o-약국 코드에서 필요한 부분만 가져와 만듭니다.
+- API 서버·상품 원본·주문 원장은 o4o-약국 것을 같이 쓰고, 화면은 o4o-약국 코드를 참고해 필요한 부분만 새로 씁니다.
 
 ## 개발 환경 (클라우드 세션)
 
