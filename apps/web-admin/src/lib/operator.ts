@@ -6,7 +6,8 @@
  *   공급 상품 승인: `modules/neture/controllers/service-scoped-offer-approval.controller.ts`
  *     공급자 상품 등록 승인(Neture 운영자)이 먼저다 — 아니면 409 PRODUCT_NOT_APPROVED. 오류는 `{error:'CODE'}`.
  *   주문 현황: `modules/service-store/service-operator-order.routes.ts` (조회만)
- * 화장품 상품 정보 제안 · 매장용 설명 검수 · 직접 등록 상품 승인은 플랫폼 관리자 화면에서 한다(이 역할로 못 부른다).
+ * 화장품 상품 정보 제안 검토(`lib/proposals.ts`) · 운영자 초대(`lib/staff.ts`, Admin)는 STAGE-3(o4o-약국 #1683 부터).
+ * 공급자 승인 · 매장용 설명 검수 · 직접 등록 상품 승인 · 표준 제품 연결은 Neture 중앙이 한다(2026-12-06 결정).
  */
 import { api } from '@o4o-retail/web-shared/api';
 import type { AuthUser } from '@o4o-retail/web-shared/auth';

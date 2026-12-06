@@ -164,7 +164,7 @@ export function CosmeticInfoPage() {
         <h1 className="text-2xl font-bold text-gray-900">화장품 상품 정보</h1>
         {productName && <p className="mt-1 text-gray-800">{productName}</p>}
         <p className="mt-2 text-sm text-gray-700">
-          전성분 · 피부 타입 · 기능성 · 사용기한을 제안합니다. 공용 상품 DB 관리자가 확인한 뒤
+          전성분 · 피부 타입 · 기능성 · 사용기한을 제안합니다. K-Cosmetics 운영자가 확인한 뒤
           적용하며, 적용되면 이 제품을 파는 모든 매장에 같은 정보가 보입니다.
         </p>
       </div>

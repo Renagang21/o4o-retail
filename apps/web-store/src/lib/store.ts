@@ -216,26 +216,7 @@ export async function getProductMaterials(offerId: string): Promise<ProductMater
   return dataOf<ProductMaterials>(data);
 }
 
-// 화장품 상품 정보 표시 이름 — o4o-약국 `product-cosmetic-extension.service.ts` 값 목록과 같다.
-export const SKIN_TYPE_LABEL: Readonly<Record<string, string>> = {
-  dry: '건성',
-  oily: '지성',
-  combination: '복합성',
-  sensitive: '민감성',
-  normal: '중성',
-};
-
-export const FUNCTIONAL_TYPE_LABEL: Readonly<Record<string, string>> = {
-  whitening: '미백',
-  wrinkle: '주름 개선',
-  uv_protection: '자외선 차단',
-  hair_color: '염모',
-  hair_removal: '제모',
-  hair_loss: '탈모 증상 완화',
-  acne: '여드름성 피부 완화',
-  atopic_dryness: '아토피성 피부 건조 완화',
-  stretch_marks: '튼살 붉은 선 완화',
-};
+export { FUNCTIONAL_TYPE_LABEL, SKIN_TYPE_LABEL } from '@o4o-retail/web-shared/cosmetic';
 
 export const STORE_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   INVALID_STORE_APPLICATION_INPUT: '입력 값을 확인해 주세요.',

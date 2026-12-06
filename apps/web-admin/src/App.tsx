@@ -6,6 +6,8 @@ import { AdminLayout } from '@/components/AdminLayout';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { OfferApprovalsPage } from '@/pages/OfferApprovalsPage';
 import { OrdersPage } from '@/pages/OrdersPage';
+import { ProposalsPage } from '@/pages/ProposalsPage';
+import { StaffPage } from '@/pages/StaffPage';
 import { StoreApplicationDetailPage } from '@/pages/StoreApplicationDetailPage';
 import { StoreApplicationsPage } from '@/pages/StoreApplicationsPage';
 
@@ -33,6 +35,8 @@ export function AppRoutes() {
         <Route path="/store-applications/:id" element={<StoreApplicationDetailPage />} />
         <Route path="/offer-approvals" element={<OfferApprovalsPage />} />
         <Route path="/orders" element={<OrdersPage />} />
+        <Route path="/proposals" element={<ProposalsPage />} />
+        <Route path="/staff" element={<StaffPage />} />
         <Route
           path="*"
           element={

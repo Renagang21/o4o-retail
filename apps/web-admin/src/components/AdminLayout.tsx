@@ -3,6 +3,7 @@ import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-route
 import { useLogout, useSession } from '@o4o-retail/web-shared/session';
 import { AuthCard, Notice } from '@o4o-retail/web-shared/ui';
 import { operatorAccessOf } from '@/lib/operator';
+import { canManageOperators } from '@/lib/staff';
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   `inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium ${
@@ -10,6 +11,7 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
   }`;
 
 function Header({ withNav }: { withNav: boolean }) {
+  const { user } = useSession();
   const logout = useLogout();
   const navigate = useNavigate();
   return (
@@ -34,6 +36,14 @@ function Header({ withNav }: { withNav: boolean }) {
               <NavLink to="/orders" className={navClass}>
                 주문
               </NavLink>
+              <NavLink to="/proposals" className={navClass}>
+                상품 정보 제안
+              </NavLink>
+              {canManageOperators(user) && (
+                <NavLink to="/staff" className={navClass}>
+                  운영자 관리
+                </NavLink>
+              )}
             </nav>
           )}
         </div>

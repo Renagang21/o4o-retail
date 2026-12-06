@@ -14,7 +14,8 @@
     "./tailwind-preset": "./src/tailwind-preset.ts",
     "./returnPath": "./src/returnPath.ts",
     "./site": "./src/site.ts",
-    "./social": "./src/social.ts"
+    "./social": "./src/social.ts",
+    "./cosmetic": "./src/cosmetic.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

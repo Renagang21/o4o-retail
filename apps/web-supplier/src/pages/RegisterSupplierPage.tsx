@@ -11,6 +11,14 @@ import { SUPPLIER_STATE_KEY } from '@/supplier/supplierContext';
 
 const SLUG_RE = /^[a-z0-9-]+$/;
 
+/** 승인 단계 — 누가 승인하는지(STAGE-3, 2026-12-06 결정: 공급자 · 상품 등록은 중앙, 화장품 공급은 화장품 운영자). */
+export const APPROVAL_STEPS = [
+  ['O4O 회원 가입 승인', 'Neture 운영'],
+  ['공급자 등록 승인', 'O4O 공급자 운영'],
+  ['상품 등록 승인', 'O4O 공급자 운영'],
+  ['화장품 매장 공급 승인', 'K-Cosmetics 운영자'],
+] as const;
+
 /** 공급자 등록 — o4o 공급자 공통(업종과 무관). 승인은 O4O 공급자 운영자가 한다. */
 export function RegisterSupplierPage() {
   const client = useQueryClient();
@@ -128,6 +136,22 @@ export function RegisterSupplierPage() {
           공급자 등록 신청
         </PrimaryButton>
       </form>
+      <section aria-labelledby="approval-steps" className="mt-6 border-t border-gray-100 pt-4">
+        <h2 id="approval-steps" className="text-sm font-semibold text-gray-900">
+          매장에 보이기까지 승인 순서
+        </h2>
+        <ol className="mt-2 space-y-1 text-sm text-gray-700">
+          {APPROVAL_STEPS.map(([step, by], i) => (
+            <li key={step}>
+              {i + 1}. {step} <span className="text-gray-500">— {by}</span>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-2 text-xs text-gray-600">
+          회원 가입 승인이 끝나지 않았으면 등록 신청이 거절됩니다. 승인 상태는 Neture 계정 센터에서
+          확인할 수 있습니다.
+        </p>
+      </section>
     </AuthCard>
   );
 }

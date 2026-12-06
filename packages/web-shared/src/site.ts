@@ -27,4 +27,6 @@ export const ACCOUNT_CENTER = {
   forgotPassword: 'https://neture.co.kr/forgot-password',
   terms: 'https://neture.co.kr/terms',
   privacy: 'https://neture.co.kr/privacy',
+  /** 운영자 초대 수락 */
+  operatorInvite: 'https://neture.co.kr/operator-invite',
 } as const;

@@ -1,9 +1,10 @@
 /**
  * 화장품 상품 정보 제안 — o4o-약국 `controllers/supplier-cosmetic-extension.controller.ts` @ 0471cc5f.
- * 공급자는 제안만 한다. 적용은 공용 상품 DB 관리자 검토(승인 = 전체 교체).
+ * 공급자는 제안만 한다. 적용은 K-Cosmetics 운영자(화장품 승인 상품) 또는 공용 상품 DB 관리자 검토(승인 = 전체 교체).
  * 입력 규칙 출처: `services/product-cosmetic-extension.service.ts` (cosmeticExtensionInput · strict).
  */
 import { api } from '@o4o-retail/web-shared/api';
+import type { CosmeticExtensionInput } from '@o4o-retail/web-shared/cosmetic';
 import { getSupplierOrganizationId } from './supplier';
 
 const BASE = '/api/v1/kcos-store/supplier/cosmetic-extensions';
@@ -13,36 +14,8 @@ function headers(): Record<string, string> {
   return id ? { 'X-Organization-Id': id } : {};
 }
 
-export const SKIN_TYPES = [
-  ['dry', '건성'],
-  ['oily', '지성'],
-  ['combination', '복합성'],
-  ['sensitive', '민감성'],
-  ['normal', '중성'],
-] as const;
-
-export const FUNCTIONAL_TYPES = [
-  ['whitening', '미백'],
-  ['wrinkle', '주름 개선'],
-  ['uv_protection', '자외선 차단'],
-  ['hair_color', '염모'],
-  ['hair_removal', '제모'],
-  ['hair_loss', '탈모 증상 완화'],
-  ['acne', '여드름성 피부 완화'],
-  ['atopic_dryness', '아토피성 피부 건조 완화'],
-  ['stretch_marks', '튼살 붉은 선 완화'],
-] as const;
-
-export interface CosmeticExtensionInput {
-  fullIngredients: string | null;
-  skinTypes: string[];
-  functionalTypes: string[];
-  shelfLifeMonths: number | null;
-  periodAfterOpeningMonths: number | null;
-  usageInstructions: string | null;
-  cautions: string | null;
-}
-
+export { FUNCTIONAL_TYPES, SKIN_TYPES } from '@o4o-retail/web-shared/cosmetic';
+export type { CosmeticExtensionInput } from '@o4o-retail/web-shared/cosmetic';
 export type CosmeticExtension = Partial<CosmeticExtensionInput> & { updatedAt?: string | null };
 
 export interface CosmeticProposal {
