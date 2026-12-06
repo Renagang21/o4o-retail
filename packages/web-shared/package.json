@@ -15,7 +15,10 @@
     "./returnPath": "./src/returnPath.ts",
     "./site": "./src/site.ts",
     "./social": "./src/social.ts",
-    "./cosmetic": "./src/cosmetic.ts"
+    "./cosmetic": "./src/cosmetic.ts",
+    "./video": "./src/video.ts",
+    "./text": "./src/text.ts",
+    "./SharedServices": "./src/SharedServices.tsx"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

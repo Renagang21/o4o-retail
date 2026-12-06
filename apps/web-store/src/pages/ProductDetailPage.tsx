@@ -10,7 +10,9 @@ import {
   pickDescription,
   type CosmeticInfo,
 } from '@/lib/store';
+import { AddToPlaylist } from '@/components/AddToPlaylist';
 import { ProductImage } from '@/components/ProductImage';
+import { ProductQrSection } from '@/components/ProductQrSection';
 import { htmlParagraphs } from '@/lib/text';
 
 const toolLink =
@@ -112,6 +114,8 @@ export function ProductDetailPage() {
         </Link>
       </nav>
 
+      <ProductQrSection offerId={offerId} productName={m.productName} />
+
       {m.cosmetic && <CosmeticSection info={m.cosmetic} />}
 
       <section
@@ -165,6 +169,7 @@ export function ProductDetailPage() {
                 >
                   영상 보기
                 </a>
+                <AddToPlaylist offerId={offerId} mediaId={video.id} videoName={video.name} />
               </li>
             ))}
           </ul>

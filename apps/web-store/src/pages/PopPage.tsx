@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import QRCode from 'qrcode';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { authErrorOf } from '@o4o-retail/web-shared/auth';
 import { Notice, TextLink } from '@o4o-retail/web-shared/ui';
+import { publicProductUrl } from '@o4o-retail/web-shared/site';
+import { useQrDataUrl } from '@/components/QrImage';
+import { getProductQr } from '@/lib/content';
 import { won } from '@/lib/format';
 import { parsePrice } from '@/lib/signage';
 import {
@@ -16,26 +18,7 @@ import {
 
 const input = 'block min-h-11 w-full rounded-lg border border-gray-300 px-3';
 
-/** 영상 주소 QR — 손님이 휴대폰으로 찍어 제품 영상을 본다. */
-function useQrDataUrl(url: string | null) {
-  const [dataUrl, setDataUrl] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    if (!url) {
-      setDataUrl(null);
-      return;
-    }
-    QRCode.toDataURL(url, { margin: 1, width: 240 })
-      .then((value) => alive && setDataUrl(value))
-      .catch(() => alive && setDataUrl(null));
-    return () => {
-      alive = false;
-    };
-  }, [url]);
-  return dataUrl;
-}
-
-/** POP 만들기 — 공급자 자료(설명 · 화장품 정보 · 영상 QR)에 매장 판매가를 넣어 인쇄한다. */
+/** POP 만들기 — 공급자 자료(설명 · 화장품 정보 · QR)에 매장 판매가를 넣어 인쇄한다. QR 은 손님용 상품 화면(기본) 또는 제품 영상. */
 export function PopPage() {
   const { offerId = '' } = useParams();
   const materials = useQuery({
@@ -45,10 +28,23 @@ export function PopPage() {
   });
   const [price, setPrice] = useState('');
   const [headline, setHeadline] = useState<string | null>(null);
-  const [qrVideoId, setQrVideoId] = useState<string>('');
+  const [qrTarget, setQrTarget] = useState<string>('product');
   const videos = materials.data?.signage ?? [];
-  const qrVideo = videos.find((v) => v.id === qrVideoId) ?? null;
-  const qr = useQrDataUrl(qrVideo?.sourceUrl ?? null);
+  const qrVideo = videos.find((v) => v.id === qrTarget) ?? null;
+  const productQr = useQuery({
+    queryKey: ['store', 'product-qr', offerId],
+    queryFn: () => getProductQr(offerId),
+    enabled: qrTarget === 'product' && materials.isSuccess,
+    retry: false,
+    staleTime: Infinity,
+  });
+  const qrUrl =
+    qrTarget === 'product'
+      ? productQr.data
+        ? publicProductUrl(productQr.data.slug)
+        : null
+      : (qrVideo?.sourceUrl ?? null);
+  const qr = useQrDataUrl(qrUrl);
 
   const back = <TextLink to={`/products/${encodeURIComponent(offerId)}`}>← 상품으로</TextLink>;
   if (materials.isPending) {
@@ -110,26 +106,28 @@ export function PopPage() {
               onChange={(e) => setHeadline(e.target.value)}
             />
           </div>
-          {videos.length > 0 && (
-            <div className="space-y-1">
-              <label htmlFor="pop-qr" className="block text-sm font-medium text-gray-800">
-                QR(제품 영상)
-              </label>
-              <select
-                id="pop-qr"
-                className={input}
-                value={qrVideoId}
-                onChange={(e) => setQrVideoId(e.target.value)}
-              >
-                <option value="">넣지 않음</option>
-                {videos.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+          <div className="space-y-1">
+            <label htmlFor="pop-qr" className="block text-sm font-medium text-gray-800">
+              QR
+            </label>
+            <select
+              id="pop-qr"
+              className={input}
+              value={qrTarget}
+              onChange={(e) => setQrTarget(e.target.value)}
+            >
+              <option value="product">손님용 상품 화면</option>
+              {videos.map((v) => (
+                <option key={v.id} value={v.id}>
+                  제품 영상 — {v.name}
+                </option>
+              ))}
+              <option value="">넣지 않음</option>
+            </select>
+            {qrTarget === 'product' && productQr.isError && (
+              <p className="text-sm text-red-700">QR 을 만들지 못했습니다. 다시 시도해 주세요.</p>
+            )}
+          </div>
         </div>
         <button
           type="button"
@@ -173,8 +171,14 @@ export function PopPage() {
           )}
           {qr && (
             <figure className="text-center">
-              <img src={qr} alt="제품 영상 QR" className="h-32 w-32" />
-              <figcaption className="mt-1 text-xs text-gray-600">찍으면 영상이 나와요</figcaption>
+              <img
+                src={qr}
+                alt={qrTarget === 'product' ? '손님용 상품 화면 QR' : '제품 영상 QR'}
+                className="h-32 w-32"
+              />
+              <figcaption className="mt-1 text-xs text-gray-600">
+                {qrTarget === 'product' ? '찍으면 상품 정보가 나와요' : '찍으면 영상이 나와요'}
+              </figcaption>
             </figure>
           )}
         </div>

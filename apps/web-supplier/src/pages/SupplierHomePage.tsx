@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { SUPPLIER_SHARED_SERVICES, SharedServiceList } from '@o4o-retail/web-shared/SharedServices';
 import { Notice } from '@o4o-retail/web-shared/ui';
 import type { SupplierStatus } from '@/lib/supplier';
 import { useSupplier } from '@/supplier/supplierContext';
@@ -77,6 +78,13 @@ export function SupplierHomePage() {
             </li>
           ))}
         </ol>
+      </section>
+
+      <section aria-labelledby="shared" className="space-y-3">
+        <h2 id="shared" className="text-lg font-bold text-gray-900">
+          함께 쓰는 서비스
+        </h2>
+        <SharedServiceList services={SUPPLIER_SHARED_SERVICES} />
       </section>
     </div>
   );
