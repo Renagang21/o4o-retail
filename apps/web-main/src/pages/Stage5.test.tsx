@@ -61,9 +61,10 @@ describe('이용 안내 · 소개', () => {
   it('이용 안내는 로그인 없이 역할별 순서 · 자주 묻는 질문 · 문의를 보인다', async () => {
     renderAt('/guide');
     expect(await screen.findByRole('heading', { name: '이용 안내', level: 1 })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '매장 경영자' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '공급자' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '화장품 관련자(일반 회원)' })).toBeInTheDocument();
+    const start = within(screen.getByRole('region', { name: '이렇게 시작합니다' }));
+    expect(start.getByRole('heading', { name: '매장 경영자' })).toBeInTheDocument();
+    expect(start.getByRole('heading', { name: '공급자' })).toBeInTheDocument();
+    expect(start.getByRole('heading', { name: '화장품 관련자(일반 회원)' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '매장 화면으로' })).toHaveAttribute(
       'href',
       'https://store.cosmecare.co.kr',

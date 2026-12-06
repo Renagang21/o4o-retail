@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Layout } from '@/components/Layout';
 import { AccountPage } from '@/pages/AccountPage';
 import { AccountCenterRedirect } from '@/pages/AccountCenterRedirect';
+import { ChatgptConnectPage } from '@/pages/ChatgptConnectPage';
 import { GuidePage } from '@/pages/GuidePage';
 import { HomePage } from '@/pages/HomePage';
 import { LoginPage } from '@o4o-retail/web-shared/LoginPage';
@@ -22,6 +23,7 @@ export function AppRoutes() {
       <Route element={<Layout />}>
         <Route path="/" element={<HomePage />} />
         <Route path="/guide" element={<GuidePage />} />
+        <Route path="/chatgpt/connect" element={<ChatgptConnectPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<AccountCenterRedirect path="/signup" />} />
         <Route path="/verify-email" element={<AccountCenterRedirect path="/verify-email" />} />

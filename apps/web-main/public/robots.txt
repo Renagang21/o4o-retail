@@ -5,6 +5,7 @@ Allow: /
 Disallow: /q/
 Disallow: /play/
 Disallow: /account
+Disallow: /chatgpt/
 Disallow: /login
 Disallow: /signup
 Disallow: /verify-email

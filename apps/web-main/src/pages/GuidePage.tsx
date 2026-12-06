@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ACCOUNT_CENTER, siteHost, siteUrl } from '@o4o-retail/web-shared/site';
 import { hasContact, telHref, useSiteInfo } from '@o4o-retail/web-shared/siteInfo';
+import { CHATGPT_ABILITIES, CHATGPT_MCP_URL } from '@/lib/chatgpt';
 
 interface Track {
   id: string;
@@ -146,6 +147,39 @@ export function GuidePage() {
             </details>
           ))}
         </div>
+      </section>
+
+      <section aria-labelledby="chatgpt-title" id="chatgpt" className="space-y-3">
+        <h2 id="chatgpt-title" className="text-xl font-bold text-gray-900">
+          ChatGPT 로 쓰기
+        </h2>
+        <p className="text-sm text-gray-700">
+          K-Cosmetics 는 화장품 전용 ChatGPT 연결을 둡니다(o4o-약국 연결과 따로). 계정 하나로
+          연결하고, ChatGPT 는 그때그때 내 화장품 역할 안에서만 일합니다.
+        </p>
+        <ul className="grid gap-3 sm:grid-cols-3">
+          {CHATGPT_ABILITIES.map((group) => (
+            <li key={group.role} className="rounded-2xl border border-gray-200 bg-white p-4">
+              <h3 className="font-semibold text-gray-900">{group.role}</h3>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-700">
+                {group.items.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+        <ol className="list-decimal space-y-1 pl-5 text-sm text-gray-700">
+          <li>ChatGPT 설정의 앱 · 커넥터에서 아래 주소로 K-Cosmetics 를 추가합니다.</li>
+          <li>K-Cosmetics 로그인 · 동의 화면이 열리면 허용합니다.</li>
+          <li>연결은 내 계정에서 언제든 끊을 수 있습니다.</li>
+        </ol>
+        <p className="break-all rounded-lg bg-gray-100 px-3 py-2 font-mono text-sm text-gray-900">
+          {CHATGPT_MCP_URL}
+        </p>
+        <p className="text-xs text-gray-600">
+          ChatGPT 화장품 연결은 준비 중입니다. 열리면 이 안내대로 쓰면 됩니다.
+        </p>
       </section>
 
       <section aria-labelledby="contact" className="space-y-2">

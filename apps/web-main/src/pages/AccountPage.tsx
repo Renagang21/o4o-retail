@@ -7,6 +7,7 @@ import {
   serviceMembershipOf,
   type ServiceMembership,
 } from '@o4o-retail/web-shared/auth';
+import { ChatgptConnections } from '@/components/ChatgptConnections';
 import { JOIN_ERROR_MESSAGES, requestServiceJoin } from '@/lib/membership';
 import { siteHost, siteUrl } from '@o4o-retail/web-shared/site';
 
@@ -133,6 +134,7 @@ export function AccountPage() {
           <JoinRequest membership={membership} />
         </div>
       </section>
+      <ChatgptConnections />
     </AuthCard>
   );
 }
