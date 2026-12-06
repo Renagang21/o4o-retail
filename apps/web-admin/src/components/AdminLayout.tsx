@@ -47,6 +47,9 @@ function Header({ withNav }: { withNav: boolean }) {
                   운영자 관리
                 </NavLink>
               )}
+              <NavLink to="/site-settings" className={navClass}>
+                사이트 정보
+              </NavLink>
             </nav>
           )}
         </div>

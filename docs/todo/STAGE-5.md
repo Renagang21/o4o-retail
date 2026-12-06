@@ -42,8 +42,10 @@
 
 1. 공개 순서 — **화면 먼저, 공개는 나중**. o4o-화장품 안내 · 검색 설정을 지금 만들고, 가입 열기는 2~4단계 배포 검증 · 결제 대행사가 정해진 뒤 o4o-약국에 요청한다.
 2. 화장품 관련자(일반 회원) — **공개 때 함께 연다**. 내 계정에서 이용 신청 → 화장품 운영자가 승인.
-3. 문의 창구 — **배포 설정 값으로 표시**. 저장소 변수 `KCOS_CONTACT_EMAIL` · `KCOS_CONTACT_PHONE` · `KCOS_CONTACT_HOURS`(값은 사용자가 넣는다, 없으면 숨김).
-4. 사업자 정보 — **배포 설정 값으로 표시**. 저장소 변수 `KCOS_BIZ_NAME` · `KCOS_BIZ_OWNER` · `KCOS_BIZ_REG_NO` · `KCOS_BIZ_MAIL_ORDER_NO` · `KCOS_BIZ_ADDRESS`.
+3. · 4. 문의 창구 · 사업자 정보 — **화장품 운영자 화면에서 설정**(2026-12-06 변경, 처음의 「배포 설정 값」안은 버림). 화장품과 o4o-약국은 서비스 주소가 달라 값도 화장품 서비스 몫으로 따로 둔다.
+   - o4o-약국에 이미 있는 서비스별 법정정보(`modules/service-legal`, 대상에 `kcos-store` 포함)를 쓴다 — o4o-약국 변경 없음.
+   - 운영자 「사이트 정보」(`/site-settings`): 화장품 Admin 이 저장(`PUT /api/v1/admin/services/kcos-store/legal-profile`), 운영자는 보기만.
+   - 바닥글 · 이용 안내가 `GET /api/v1/public/services/kcos-store/footer-legal` 로 읽는다. 비운 칸은 숨긴다.
 
 ## o4o-약국 요청 (이 저장소에서 하지 않음 — 사용자에게 전달)
 
@@ -58,10 +60,10 @@
 
 ## 할 일 (이 저장소)
 
-- [x] 결정 1 · 2 · 3 · 4
+- [x] 결정 1 · 2 · 3 · 4 (3 · 4 는 운영자 화면 설정으로 변경)
 - [x] 대표 진입: 「이렇게 시작합니다」 4단계 · 이용 안내(`/guide` — 역할별 순서 · 자주 묻는 질문 · 문의) · 머리글 「이용 안내」
 - [x] 공통 바닥글(`web-shared/SiteFooter`) — 대표 · 매장 · 공급자: 이용 안내 · 약관 · 개인정보 · 문의 · 사업자 정보(값 없으면 숨김)
-- [x] 운영 정보 값 경로: 저장소 변수 `vars.KCOS_*` → deploy.yml → Dockerfile ARG → `VITE_*` (`web-shared/siteInfo` 가 메일 · 전화 꼴을 거른다)
+- [x] 운영자 「사이트 정보」 — 사업자 정보 · 고객센터 · 개인정보 보호책임자 · 추가 문구(배포 설정 · GitHub 변수 경로는 지움)
 - [x] 검색: 대표 진입 og · `robots.txt`(`/q` · `/play` · 계정 화면 제외) · `sitemap.xml`, 매장 · 공급자 · 운영자는 `noindex` · `Disallow: /`
 - [x] 내 계정: 일반 회원 「K-Cosmetics 이용 신청」(반려 · 정지면 다시 신청, 아직 닫혀 있으면 안내)
 - [x] 운영자: 「회원 신청」(`/members` — 승인 대기 · 이용 중 · 반려 · 전체, 검색, 승인 · 사유 붙여 반려)

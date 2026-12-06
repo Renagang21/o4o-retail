@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '@/App';
 import { SiteFooter } from '@o4o-retail/web-shared/SiteFooter';
-import { readSiteInfo } from '@o4o-retail/web-shared/siteInfo';
+import { toSiteInfo } from '@o4o-retail/web-shared/siteInfo';
 
 const auth = vi.hoisted(() => ({ fetchCurrentUser: vi.fn() }));
 vi.mock('@o4o-retail/web-shared/auth', async (importOriginal) => ({
@@ -16,6 +16,10 @@ vi.mock('@/lib/membership', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/membership')>()),
   ...membership,
 }));
+
+vi.unmock('@o4o-retail/web-shared/SiteFooter');
+const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+vi.mock('@o4o-retail/web-shared/api', () => ({ api: http }));
 
 function serverError(status: number, code: string, error: string) {
   return Object.assign(new Error(error), {
@@ -40,6 +44,7 @@ const USER = { id: 'u1', email: 'member@example.com', displayName: '김회원', 
 beforeEach(() => {
   vi.clearAllMocks();
   auth.fetchCurrentUser.mockResolvedValue(null);
+  http.get.mockResolvedValue({ data: { success: true, data: null } });
 });
 
 describe('이용 안내 · 소개', () => {
@@ -64,30 +69,45 @@ describe('이용 안내 · 소개', () => {
       'https://store.cosmecare.co.kr',
     );
     expect(screen.getByText('배송지는 어디로 가나요?')).toBeInTheDocument();
-    // 배포 설정 값이 없으면 문의는 준비 중
-    expect(screen.getByText('문의 창구는 준비 중입니다.')).toBeInTheDocument();
+    // 사이트 정보가 없으면 고객센터는 준비 중
+    expect(screen.getByText('고객센터 안내는 준비 중입니다.')).toBeInTheDocument();
+  });
+});
+
+describe('사이트 정보 읽기', () => {
+  it('이용 안내 · 바닥글이 화장품 서비스 법정정보를 읽어 고객센터를 보인다', async () => {
+    http.get.mockResolvedValue({
+      data: {
+        success: true,
+        data: { customerServicePhone: '02-000-0000', companyName: '예시 상호' },
+      },
+    });
+    renderAt('/guide');
+    expect(await screen.findAllByRole('link', { name: '02-000-0000' })).toHaveLength(2);
+    expect(http.get).toHaveBeenCalledWith('/api/v1/public/services/kcos-store/footer-legal');
+    expect(screen.getByText('상호 예시 상호')).toBeInTheDocument();
   });
 });
 
 describe('바닥글', () => {
   it('값이 없으면 문의 · 사업자 줄을 숨긴다', () => {
-    render(<SiteFooter info={readSiteInfo({})} />);
+    render(<SiteFooter info={toSiteInfo(null)} />);
     expect(screen.getByRole('link', { name: '이용약관' })).toHaveAttribute(
       'href',
       'https://neture.co.kr/terms',
     );
-    expect(screen.queryByText('문의')).not.toBeInTheDocument();
+    expect(screen.queryByText('고객센터')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('사업자 정보')).not.toBeInTheDocument();
   });
 
-  it('배포 설정 값이 있으면 문의 · 사업자 정보를 보인다', () => {
+  it('사이트 정보가 있으면 고객센터 · 사업자 정보를 보인다', () => {
     render(
       <SiteFooter
-        info={readSiteInfo({
-          VITE_CONTACT_EMAIL: 'help@example.com',
-          VITE_CONTACT_PHONE: '02-000-0000',
-          VITE_BIZ_NAME: '예시 상호',
-          VITE_BIZ_REG_NO: '000-00-00000',
+        info={toSiteInfo({
+          customerServiceEmail: 'help@example.com',
+          customerServicePhone: '02-000-0000',
+          companyName: '예시 상호',
+          businessRegistrationNumber: '000-00-00000',
         })}
       />,
     );

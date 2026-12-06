@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ACCOUNT_CENTER, siteHost, siteUrl } from '@o4o-retail/web-shared/site';
-import { SITE_INFO, hasContact, telHref } from '@o4o-retail/web-shared/siteInfo';
+import { hasContact, telHref, useSiteInfo } from '@o4o-retail/web-shared/siteInfo';
 
 interface Track {
   id: string;
@@ -76,7 +76,8 @@ const FAQ: { q: string; a: string }[] = [
 
 /** 이용 안내 — 역할별 시작 순서 · 자주 묻는 질문 · 문의. 로그인 없이 본다. */
 export function GuidePage() {
-  const { contact } = SITE_INFO;
+  const info = useSiteInfo();
+  const { contact } = info;
   return (
     <div className="mx-auto max-w-3xl space-y-10 px-4 py-10">
       <div>
@@ -151,7 +152,7 @@ export function GuidePage() {
         <h2 id="contact" className="text-xl font-bold text-gray-900">
           문의
         </h2>
-        {hasContact() ? (
+        {hasContact(info) ? (
           <ul className="space-y-1 text-sm text-gray-700">
             {contact.email && (
               <li>
@@ -169,10 +170,9 @@ export function GuidePage() {
                 </a>
               </li>
             )}
-            {contact.hours && <li>응대 시간: {contact.hours}</li>}
           </ul>
         ) : (
-          <p className="text-sm text-gray-700">문의 창구는 준비 중입니다.</p>
+          <p className="text-sm text-gray-700">고객센터 안내는 준비 중입니다.</p>
         )}
       </section>
     </div>

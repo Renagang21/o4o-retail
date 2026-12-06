@@ -7,6 +7,7 @@ import { DashboardPage } from '@/pages/DashboardPage';
 import { OfferApprovalsPage } from '@/pages/OfferApprovalsPage';
 import { OrdersPage } from '@/pages/OrdersPage';
 import { MembersPage } from '@/pages/MembersPage';
+import { SiteSettingsPage } from '@/pages/SiteSettingsPage';
 import { ProposalsPage } from '@/pages/ProposalsPage';
 import { StaffPage } from '@/pages/StaffPage';
 import { StoreApplicationDetailPage } from '@/pages/StoreApplicationDetailPage';
@@ -37,6 +38,7 @@ export function AppRoutes() {
         <Route path="/offer-approvals" element={<OfferApprovalsPage />} />
         <Route path="/orders" element={<OrdersPage />} />
         <Route path="/members" element={<MembersPage />} />
+        <Route path="/site-settings" element={<SiteSettingsPage />} />
         <Route path="/proposals" element={<ProposalsPage />} />
         <Route path="/staff" element={<StaffPage />} />
         <Route
