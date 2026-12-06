@@ -26,6 +26,24 @@ COPY . .
 # 브라우저가 부를 API 주소. 운영은 같은 사이트의 api 호스트(로그인 쿠키 1st-party).
 ARG VITE_API_BASE_URL=https://api.cosmecare.co.kr
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+# 문의 창구 · 사업자 정보(바닥글 · 이용 안내). 값은 저장소에 두지 않고 배포 때 GitHub 저장소 변수로 넣는다.
+# 비어 있으면 화면에서 그 줄을 숨긴다. 화면에 그대로 공개되는 값만 넣는다(비밀값 금지).
+ARG VITE_CONTACT_EMAIL=""
+ARG VITE_CONTACT_PHONE=""
+ARG VITE_CONTACT_HOURS=""
+ARG VITE_BIZ_NAME=""
+ARG VITE_BIZ_OWNER=""
+ARG VITE_BIZ_REG_NO=""
+ARG VITE_BIZ_MAIL_ORDER_NO=""
+ARG VITE_BIZ_ADDRESS=""
+ENV VITE_CONTACT_EMAIL=$VITE_CONTACT_EMAIL \
+    VITE_CONTACT_PHONE=$VITE_CONTACT_PHONE \
+    VITE_CONTACT_HOURS=$VITE_CONTACT_HOURS \
+    VITE_BIZ_NAME=$VITE_BIZ_NAME \
+    VITE_BIZ_OWNER=$VITE_BIZ_OWNER \
+    VITE_BIZ_REG_NO=$VITE_BIZ_REG_NO \
+    VITE_BIZ_MAIL_ORDER_NO=$VITE_BIZ_MAIL_ORDER_NO \
+    VITE_BIZ_ADDRESS=$VITE_BIZ_ADDRESS
 RUN pnpm -r run build \
     && mkdir -p /out \
     && cp -r apps/web-main/dist /out/main \

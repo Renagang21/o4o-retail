@@ -30,6 +30,9 @@ function Header({ withNav }: { withNav: boolean }) {
               <NavLink to="/store-applications" className={navClass}>
                 매장 가입
               </NavLink>
+              <NavLink to="/members" className={navClass}>
+                회원 신청
+              </NavLink>
               <NavLink to="/offer-approvals" className={navClass}>
                 공급 상품
               </NavLink>

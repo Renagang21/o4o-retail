@@ -18,7 +18,9 @@
     "./cosmetic": "./src/cosmetic.ts",
     "./video": "./src/video.ts",
     "./text": "./src/text.ts",
-    "./SharedServices": "./src/SharedServices.tsx"
+    "./SharedServices": "./src/SharedServices.tsx",
+    "./siteInfo": "./src/siteInfo.ts",
+    "./SiteFooter": "./src/SiteFooter.tsx"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

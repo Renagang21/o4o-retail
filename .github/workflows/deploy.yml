@@ -83,10 +83,23 @@ jobs:
         if: steps.settings.outputs.ready == 'true'
         env:
           PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          # 화면에 공개되는 운영 정보(문의 · 사업자). 저장소 변수(Settings → Variables)로 넣는다. 없으면 숨긴다.
+          VITE_CONTACT_EMAIL: ${{ vars.KCOS_CONTACT_EMAIL }}
+          VITE_CONTACT_PHONE: ${{ vars.KCOS_CONTACT_PHONE }}
+          VITE_CONTACT_HOURS: ${{ vars.KCOS_CONTACT_HOURS }}
+          VITE_BIZ_NAME: ${{ vars.KCOS_BIZ_NAME }}
+          VITE_BIZ_OWNER: ${{ vars.KCOS_BIZ_OWNER }}
+          VITE_BIZ_REG_NO: ${{ vars.KCOS_BIZ_REG_NO }}
+          VITE_BIZ_MAIL_ORDER_NO: ${{ vars.KCOS_BIZ_MAIL_ORDER_NO }}
+          VITE_BIZ_ADDRESS: ${{ vars.KCOS_BIZ_ADDRESS }}
         run: |
           gcloud auth configure-docker gcr.io --quiet
           IMAGE="gcr.io/${PROJECT_ID}/${SERVICE}:${SHA}"
-          docker build --platform linux/amd64 -f deploy/web/Dockerfile -t "$IMAGE" .
+          docker build --platform linux/amd64 -f deploy/web/Dockerfile \
+            --build-arg VITE_CONTACT_EMAIL --build-arg VITE_CONTACT_PHONE --build-arg VITE_CONTACT_HOURS \
+            --build-arg VITE_BIZ_NAME --build-arg VITE_BIZ_OWNER --build-arg VITE_BIZ_REG_NO \
+            --build-arg VITE_BIZ_MAIL_ORDER_NO --build-arg VITE_BIZ_ADDRESS \
+            -t "$IMAGE" .
           docker push "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
 

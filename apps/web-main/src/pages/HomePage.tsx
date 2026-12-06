@@ -17,6 +17,25 @@ const STEPS = [
   },
 ];
 
+const START = [
+  {
+    title: '계정 만들기',
+    body: '회원가입 · 이메일 확인. O4O(Neture) 계정이 있으면 그대로 로그인합니다.',
+  },
+  {
+    title: '매장 · 공급자 신청',
+    body: '매장 화면에서 매장 가입을, 공급자 화면에서 공급자 등록을 합니다.',
+  },
+  {
+    title: '운영자 승인',
+    body: 'K-Cosmetics 운영자가 확인한 뒤 승인합니다. 결과는 각 화면에서 봅니다.',
+  },
+  {
+    title: '주문 · 자료 쓰기',
+    body: '승인된 매장은 공급 상품을 주문하고 매장용 홍보 자료를 씁니다.',
+  },
+];
+
 const AREAS = [
   { name: '매장', host: siteHost('store'), body: '매장 가입 신청 · 상품 주문 · 홍보 자료' },
   {
@@ -84,6 +103,27 @@ export function HomePage() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section aria-labelledby="start" className="mx-auto max-w-5xl px-4 pb-12">
+        <h2 id="start" className="text-xl font-bold text-gray-900">
+          이렇게 시작합니다
+        </h2>
+        <ol className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {START.map((step, index) => (
+            <li key={step.title} className="rounded-2xl border border-gray-200 bg-white p-5">
+              <p className="text-sm font-semibold text-brand-700">{index + 1}단계</p>
+              <h3 className="mt-1 font-semibold text-gray-900">{step.title}</h3>
+              <p className="mt-2 text-sm text-gray-700">{step.body}</p>
+            </li>
+          ))}
+        </ol>
+        <Link
+          to="/guide"
+          className="mt-4 inline-flex min-h-11 items-center font-medium text-brand-700 underline"
+        >
+          역할별 안내 · 자주 묻는 질문 보기
+        </Link>
       </section>
 
       <section aria-labelledby="areas" className="mx-auto max-w-5xl px-4 pb-16">

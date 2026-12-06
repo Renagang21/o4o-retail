@@ -2,6 +2,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useLogout } from '@o4o-retail/web-shared/session';
 import { SupplierGate } from '@/supplier/SupplierGate';
 import { useSupplier } from '@/supplier/supplierContext';
+import { SiteFooter } from '@o4o-retail/web-shared/SiteFooter';
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   `inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium ${
@@ -66,6 +67,7 @@ export function SupplierLayout() {
           <Outlet />
         </main>
       </SupplierGate>
+      <SiteFooter />
     </div>
   );
 }

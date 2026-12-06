@@ -1,7 +1,13 @@
+import { useMutation } from '@tanstack/react-query';
 import { Navigate } from 'react-router-dom';
-import { useSession } from '@o4o-retail/web-shared/session';
+import { useRefreshSession, useSession } from '@o4o-retail/web-shared/session';
 import { AuthCard, Notice } from '@o4o-retail/web-shared/ui';
-import { serviceMembershipOf, type ServiceMembership } from '@o4o-retail/web-shared/auth';
+import {
+  authErrorOf,
+  serviceMembershipOf,
+  type ServiceMembership,
+} from '@o4o-retail/web-shared/auth';
+import { JOIN_ERROR_MESSAGES, requestServiceJoin } from '@/lib/membership';
 import { siteHost, siteUrl } from '@o4o-retail/web-shared/site';
 
 const MEMBERSHIP_LABEL: Record<string, string> = {
@@ -14,6 +20,43 @@ const MEMBERSHIP_LABEL: Record<string, string> = {
 function membershipText(membership: ServiceMembership | null): string {
   if (!membership) return '아직 신청하지 않았습니다';
   return MEMBERSHIP_LABEL[membership.status] ?? membership.status;
+}
+
+/** 일반 회원 이용 신청 — 아직 신청하지 않았거나 반려 · 정지된 경우만 버튼을 보인다. */
+function JoinRequest({ membership }: { membership: ServiceMembership | null }) {
+  const refreshSession = useRefreshSession();
+  const join = useMutation({
+    mutationFn: () => requestServiceJoin(),
+    onSuccess: () => void refreshSession(),
+  });
+  if (membership && (membership.status === 'active' || membership.status === 'pending')) {
+    return null;
+  }
+  return (
+    <div className="space-y-2">
+      <p>
+        화장품 관련자(일반 회원):{' '}
+        {membership ? '다시 신청할 수 있습니다.' : 'K-Cosmetics 이용을 신청합니다.'} 운영자 승인 뒤
+        이용할 수 있습니다.
+      </p>
+      <button
+        type="button"
+        className="inline-flex min-h-11 items-center rounded-lg border border-gray-300 bg-white px-4 font-medium text-gray-800 hover:border-brand-500 disabled:opacity-50"
+        disabled={join.isPending || join.isSuccess}
+        onClick={() => join.mutate()}
+      >
+        {membership ? '다시 이용 신청' : 'K-Cosmetics 이용 신청'}
+      </button>
+      {join.isSuccess && (
+        <Notice tone="success">
+          {join.data.message ?? '신청했습니다. 운영자 승인 뒤 이용할 수 있습니다.'}
+        </Notice>
+      )}
+      {join.isError && (
+        <Notice tone="error">{authErrorOf(join.error, JOIN_ERROR_MESSAGES).message}</Notice>
+      )}
+    </div>
+  );
 }
 
 export function AccountPage() {
@@ -86,6 +129,9 @@ export function AccountPage() {
             에서 공급자 등록을 합니다.
           </li>
         </ul>
+        <div className="pt-2 text-sm text-gray-700">
+          <JoinRequest membership={membership} />
+        </div>
       </section>
     </AuthCard>
   );

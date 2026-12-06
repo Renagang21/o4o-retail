@@ -1,6 +1,7 @@
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useLogout, useSession } from '@o4o-retail/web-shared/session';
 import { ACCOUNT_CENTER } from '@o4o-retail/web-shared/site';
+import { SiteFooter } from '@o4o-retail/web-shared/SiteFooter';
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   `inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium ${
@@ -61,6 +62,9 @@ export function Layout() {
             K-Cosmetics
           </Link>
           <nav aria-label="계정" className="flex items-center gap-1">
+            <NavLink to="/guide" className={navClass}>
+              이용 안내
+            </NavLink>
             <AccountNav />
           </nav>
         </div>
@@ -68,17 +72,7 @@ export function Layout() {
       <main id="main" className="flex-1">
         <Outlet />
       </main>
-      <footer className="border-t border-gray-200 bg-white">
-        <div className="mx-auto flex max-w-5xl flex-wrap gap-x-4 gap-y-1 px-4 py-6 text-xs text-gray-600">
-          <span>K-Cosmetics · 화장품 매장과 공급자를 잇는 서비스</span>
-          <a className="underline-offset-2 hover:underline" href="https://neture.co.kr/terms">
-            이용약관
-          </a>
-          <a className="underline-offset-2 hover:underline" href="https://neture.co.kr/privacy">
-            개인정보 처리방침
-          </a>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }
