@@ -71,8 +71,9 @@ export const saveQrInput = z
     targetType: z.enum(qrTargetTypes),
     contentId: z.uuid().optional(),
     productId: z.uuid().optional(),
+    /** 외부 링크는 https 만 (우리 주소를 거쳐 가는 경유지가 피싱에 쓰이지 않도록) */
     url: z
-      .url({ protocol: /^https?$/ })
+      .url({ protocol: /^https$/ })
       .max(500)
       .optional(),
     /** 끄면 QR 주소가 410(더 이상 제공하지 않음)을 돌려준다. 주소 자체는 바뀌지 않는다 */

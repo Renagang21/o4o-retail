@@ -199,6 +199,27 @@ describe('공개 채널', () => {
     list = await s.owner.request('GET', '/api/org/qr-codes', { org: s.id });
     expect(list.body.items[0].scans.total).toBe(3); // 꺼진 동안의 요청은 세지 않는다
 
+    // 외부 링크는 https 만
+    const http = await s.owner.request('POST', `/api/org/qr-codes/${qr.body.id}`, {
+      org: s.id,
+      body: { label: '계산대', targetType: 'link', url: 'http://example.com/x', active: true },
+    });
+    expect(http.status).toBe(400);
+    // 운영자가 막은 QR 은 매장이 다시 켜도 열리지 않는다
+    const blocked = await admin.request('POST', `/api/admin/qr-codes/${qr.body.code}/block`, { body: { reason: '피싱 신고' } });
+    expect(blocked.status).toBe(200);
+    expect((await pub(qr.body.path)).status).toBe(410);
+    expect((await s.owner.request('POST', `/api/admin/qr-codes/${qr.body.code}/unblock`)).status).toBe(403);
+    await s.owner.request('POST', `/api/org/qr-codes/${qr.body.id}`, {
+      org: s.id,
+      body: { label: '계산대', targetType: 'link', url: 'https://example.com/event', active: true },
+    });
+    expect((await pub(qr.body.path)).status).toBe(410);
+    list = await s.owner.request('GET', '/api/org/qr-codes', { org: s.id });
+    expect(list.body.items[0].blocked).toMatchObject({ reason: '피싱 신고' });
+    await admin.request('POST', `/api/admin/qr-codes/${qr.body.code}/unblock`);
+    expect((await pub(qr.body.path)).status).toBe(302);
+
     // 화면(TV): 켠 화면만, 보관한 콘텐츠는 빠진다
     const c2 = await save(s.owner, s.id, { title: '두 번째', body: '<p>둘</p>' });
     await s.owner.request('POST', `/api/org/contents/${c2.body.id}/status`, { org: s.id, body: { expectedVersion: 1, status: 'ready' } });
@@ -263,6 +284,16 @@ describe('공개 채널', () => {
     expect(pop.body).toContain('15,900원');
     expect(pop.body).toContain('<svg');
     expect(pop.headers['content-security-policy']).toContain('sandbox');
+    // 취급하지 않는 상품(다른 사업체 상품 포함)은 POP 에 넣을 수 없다
+    const other = await org('store', 'pop-other');
+    const op = await other.owner.request('POST', '/api/org/products', { org: other.id, body: { name: `남의 미검수 상품 ${randomUUID().slice(0, 4)}` } });
+    const leak = await t.app.inject({
+      method: 'GET',
+      url: `/api/org/contents/${c.body.id}/pop?org=${s.id}&productId=${op.body.product?.id ?? op.body.id}`,
+      headers: { cookie: s.owner.cookies },
+    });
+    expect(leak.statusCode).toBe(400);
+    expect(leak.body).not.toContain('남의 미검수 상품');
   });
 });
 
