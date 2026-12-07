@@ -7,6 +7,8 @@ const scopeLabel: Record<string, string> = {
   'retail:write': '취급상품 등록과 주문 초안 작성 (실제 발주·결제는 하지 않음)',
   'ledger:read': '매장 거래장(거래명세서 기록) 보기',
   'ledger:write': '거래명세서 사진을 읽어 거래장 초안 작성 (확정은 화면에서 직접)',
+  'content:read': '콘텐츠 자료함·공급자 공유 자료 보기',
+  'content:write': '콘텐츠 비공개 초안 저장 (공개·QR·TV·홈페이지는 화면에서 직접)',
   offline_access: '로그아웃 후에도 연결 유지',
   openid: '로그인 확인',
   profile: '이름 보기',

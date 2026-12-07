@@ -9,7 +9,8 @@
 
 ```
 apps/api         Fastify + Better Auth + Drizzle (Modular Monolith)
-  src/modules    업무 모듈 (사업체·구성원, 협동조합, 상품·취급·주문 초안, 상품 자료, 구독·결제)
+  src/modules    업무 모듈 (사업체·구성원, 협동조합, 상품·취급·주문 초안, 상품 자료, 사진 거래장, 콘텐츠·공개 채널, 구독·결제)
+  src/content    콘텐츠 본문 정제 (공개 페이지 /pub/* 는 CSP sandbox 로 격리)
   src/billing    토스페이먼츠 자동결제·갱신·웹훅
   src/mcp.ts     외부 AI 연결 (OAuth 2.1 + MCP)
   src/http       사업체 범위·역할 검증, 오류 형식
@@ -43,6 +44,8 @@ pnpm --filter @o4o-retail/api billing:renew
 ```
 
 외부 AI(Claude·ChatGPT 등)는 `{BETTER_AUTH_URL}/mcp` 를 MCP 커넥터로 등록하고, 로그인·동의 후 사용자 본인 권한으로만 도구를 쓴다.
+
+QR·TV 화면·매장 홈페이지 공개 페이지(`/pub/*`)는 API 서버가 낸다. QR 에 찍히는 주소는 `WEB_ORIGINS` 의 첫 주소이므로, 운영에서는 그 주소의 `/pub` 를 API 로 보내야 한다(개발 중에는 Vite 가 넘겨 준다).
 
 ## 검사
 

@@ -1,0 +1,276 @@
+import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { z } from 'zod';
+import type { Db } from '../db/client.js';
+import {
+  contentAssets,
+  contentItems,
+  contentProducts,
+  organizations,
+  products,
+  qrCodes,
+  qrScanDaily,
+  screens,
+  storeListings,
+  storeSites,
+} from '../db/schema/index.js';
+import type { PreviewPage } from './content.js';
+
+/*
+ * 공개 페이지 (/pub/*): QR·TV/태블릿 화면·매장 홈페이지·콘텐츠·이미지.
+ * 격리 (WO: 임의 HTML/JS 격리):
+ * 1) 본문은 저장할 때 정제된다(content/sanitize.ts).
+ * 2) 응답 CSP 가 스크립트·폼·외부 로딩·다른 사이트의 iframe 삽입을 막는다(default-src 'none').
+ * 3) 화면(TV) 외 페이지는 CSP sandbox 로 고유하지 않은(opaque) 출처에서 연다. 로그인 쿠키·API 에 닿지 못한다.
+ *    화면은 자동 넘김(meta refresh)이 sandbox 에서 막히므로 sandbox 없이 1)·2)로만 격리한다(스크립트 없음).
+ * 꺼진 채널·정지된 매장은 410 을 돌려준다. 캐시하지 않아 끄면 바로 반영된다.
+ */
+
+const esc = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+const BASE_CSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+const SANDBOX = 'sandbox allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation';
+
+type Mode = 'public' | 'screen' | 'preview' | 'print';
+function csp(mode: Mode) {
+  const ancestors = mode === 'preview' ? "frame-ancestors 'self'" : "frame-ancestors 'none'";
+  return [BASE_CSP, ancestors, ...(mode === 'screen' ? [] : [SANDBOX])].join('; ');
+}
+
+const STYLE = `
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#1f2933;background:#fff;line-height:1.6}
+main{max-width:720px;margin:0 auto;padding:20px 16px 48px}h1{font-size:1.5rem;line-height:1.3;margin:.2em 0 .4em}
+.summary{color:#52606d;margin:0 0 1.2em}.body img{max-width:100%;height:auto}.body table{border-collapse:collapse;max-width:100%}
+.body td,.body th{border:1px solid #d9e2ec;padding:4px 8px}a{color:#0b69a3}.store{font-size:.9rem;color:#52606d}
+.card{display:block;border:1px solid #d9e2ec;border-radius:10px;padding:14px 16px;margin:10px 0;text-decoration:none;color:inherit}
+.card b{display:block}.price{font-size:1.3rem;font-weight:700;margin:.4em 0}.notice{color:#52606d;padding:40px 0;text-align:center}
+hr.sep{border:0;border-top:1px solid #e4e7eb;margin:28px 0}footer{margin-top:40px;font-size:.8rem;color:#9aa5b1}
+.screen main{max-width:none;padding:4vh 5vw}.screen h1{font-size:5vh}.screen .summary{font-size:3vh}.screen .body{font-size:3vh}
+.screen .dots{position:fixed;bottom:2vh;right:3vw;color:#9aa5b1;font-size:2vh}
+@media print{@page{margin:10mm}main{padding:0}}
+.pop main{max-width:none}.pop.a4 main{width:190mm}.pop.a5 main{width:128mm}.pop.card main{width:85mm;font-size:.8rem}
+.pop h1{font-size:2rem}.pop.card h1{font-size:1.2rem}.pop .qr{width:32mm;float:right;margin:0 0 4mm 6mm}.pop.card .qr{width:22mm}
+.pop .pname{font-size:1.1rem;font-weight:600;margin:.2em 0 0}.pop .price{font-size:2.4rem;color:#c2410c;margin:0 0 .4em}.pop.card .price{font-size:1.4rem}
+`;
+
+function page(reply: FastifyReply, mode: Mode, opts: { title: string; html: string; status?: number; index?: boolean; bodyClass?: string; head?: string }) {
+  const doc = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(opts.title)}</title>${opts.head ?? ''}<style>${STYLE}</style></head><body class="${opts.bodyClass ?? ''}"><main>${opts.html}</main></body></html>`;
+  return reply
+    .status(opts.status ?? 200)
+    .header('content-type', 'text/html; charset=utf-8')
+    .header('content-security-policy', csp(mode))
+    .header('x-content-type-options', 'nosniff')
+    .header('referrer-policy', 'no-referrer')
+    .header('cache-control', mode === 'public' || mode === 'screen' ? 'no-store' : 'private, no-store')
+    .header('x-robots-tag', opts.index ? 'all' : 'noindex, nofollow')
+    .send(doc);
+}
+
+const gone = (reply: FastifyReply, mode: Mode = 'public') =>
+  page(reply, mode, { title: '안내 종료', status: 410, html: '<p class="notice">이 안내는 더 이상 제공하지 않습니다.</p>' });
+const missing = (reply: FastifyReply) =>
+  page(reply, 'public', { title: '찾을 수 없음', status: 404, html: '<p class="notice">페이지를 찾을 수 없습니다.</p>' });
+
+function contentBlock(c: { title: string; summary: string | null; body: string }, heading: 'h1' | 'h2' = 'h1') {
+  return `<${heading}>${esc(c.title)}</${heading}>${c.summary ? `<p class="summary">${esc(c.summary)}</p>` : ''}<div class="body">${c.body}</div>`;
+}
+
+/** 화면 미리보기·POP 인쇄 (로그인 사용자용, 같은 격리) */
+export function renderPreview(reply: FastifyReply, p: PreviewPage) {
+  if (p.kind === 'preview') return page(reply, 'preview', { title: p.title, html: contentBlock(p) });
+  const price = p.price
+    ? `<p class="pname">${esc(p.price.name)}</p>${p.price.priceWon != null ? `<p class="price">${p.price.priceWon.toLocaleString('ko-KR')}원</p>` : ''}`
+    : '';
+  const qr = p.qrSvg ? `<div class="qr">${p.qrSvg}</div>` : '';
+  return page(reply, 'print', {
+    title: p.title,
+    bodyClass: `pop ${p.layout ?? 'a4'}`,
+    html: `${qr}<h1>${esc(p.title)}</h1>${price}${p.summary ? `<p class="summary">${esc(p.summary)}</p>` : ''}<div class="body">${p.body}</div>`,
+  });
+}
+
+/** 매장 공개 콘텐츠가 지금 어느 채널로든 공개되어 있는가 */
+async function isPublished(db: Db, c: { id: string; orgId: string; onHomepage: boolean }) {
+  const [row] = await db.execute<{ ok: boolean }>(sql`
+    select (
+      (${c.onHomepage} and exists (select 1 from ${storeSites} where ${storeSites.orgId} = ${c.orgId} and ${storeSites.enabled}))
+      or exists (select 1 from ${qrCodes} where ${qrCodes.contentId} = ${c.id} and ${qrCodes.active})
+      or exists (select 1 from ${screens} where ${screens.orgId} = ${c.orgId} and ${screens.enabled}
+                 and ${screens.items} @> ${JSON.stringify([{ contentId: c.id }])}::jsonb)
+    ) as ok`).then((r) => r.rows);
+  return Boolean(row?.ok);
+}
+
+/** 공개해도 되는 매장 콘텐츠 조건: 매장 소유(원본 아님)·ready·매장 활성 */
+const publicContent = and(eq(contentItems.status, 'ready'), ne(contentItems.origin, 'original'), eq(organizations.status, 'active'), eq(organizations.kind, 'store'));
+
+export function publicRoutes(app: FastifyInstance, db: Db) {
+  const key = z.string().regex(/^[A-Za-z0-9_-]{8,40}$/);
+
+  app.get('/pub/m/:id', async (request, reply) => {
+    const parsed = z.object({ id: z.uuid() }).safeParse(request.params);
+    if (!parsed.success) return reply.status(404).send();
+    const [a] = await db
+      .select({ bytes: contentAssets.bytes, mimeType: contentAssets.mimeType })
+      .from(contentAssets)
+      .where(eq(contentAssets.id, parsed.data.id));
+    if (!a) return reply.status(404).send();
+    // 이미지 ID 는 내용이 바뀌지 않으므로 오래 캐시한다
+    return reply
+      .header('content-type', a.mimeType)
+      .header('x-content-type-options', 'nosniff')
+      .header('content-security-policy', "default-src 'none'")
+      // 격리된(opaque 출처) 공개·미리보기 문서에서도 불러야 하므로 cross-origin 으로 둔다
+      .header('cross-origin-resource-policy', 'cross-origin')
+      .header('cache-control', 'public, max-age=31536000, immutable')
+      .send(a.bytes);
+  });
+
+  app.get('/pub/c/:key', async (request, reply) => {
+    const parsed = z.object({ key }).safeParse(request.params);
+    if (!parsed.success) return missing(reply);
+    const [row] = await db
+      .select({ c: contentItems, storeName: organizations.name })
+      .from(contentItems)
+      .innerJoin(organizations, eq(organizations.id, contentItems.orgId))
+      .where(and(eq(contentItems.publicKey, parsed.data.key), publicContent));
+    if (!row || !(await isPublished(db, row.c))) return gone(reply);
+    return page(reply, 'public', {
+      title: row.c.title,
+      index: row.c.onHomepage,
+      html: `<p class="store">${esc(row.storeName)}</p>${contentBlock(row.c)}`,
+    });
+  });
+
+  app.get('/pub/q/:code', async (request, reply) => {
+    const parsed = z.object({ code: key }).safeParse(request.params);
+    if (!parsed.success) return missing(reply);
+    const [row] = await db
+      .select({ q: qrCodes, storeName: organizations.name, orgStatus: organizations.status })
+      .from(qrCodes)
+      .innerJoin(organizations, eq(organizations.id, qrCodes.orgId))
+      .where(eq(qrCodes.code, parsed.data.code));
+    if (!row) return missing(reply);
+    if (!row.q.active || row.orgStatus !== 'active') return gone(reply);
+    const q = row.q;
+    // 익명 스캔 수 (하루 합계). 방문자 정보는 남기지 않는다.
+    await db
+      .insert(qrScanDaily)
+      .values({ qrId: q.id, day: sql`current_date`, count: 1 })
+      .onConflictDoUpdate({ target: [qrScanDaily.qrId, qrScanDaily.day], set: { count: sql`${qrScanDaily.count} + 1` } });
+    const store = `<p class="store">${esc(row.storeName)}</p>`;
+
+    if (q.targetType === 'link' && q.url) {
+      return reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer').redirect(q.url, 302);
+    }
+    if (q.targetType === 'content' && q.contentId) {
+      const [c] = await db
+        .select({ c: contentItems })
+        .from(contentItems)
+        .innerJoin(organizations, eq(organizations.id, contentItems.orgId))
+        .where(and(eq(contentItems.id, q.contentId), eq(contentItems.orgId, q.orgId), publicContent));
+      if (!c) return gone(reply);
+      return page(reply, 'public', { title: c.c.title, html: store + contentBlock(c.c) });
+    }
+    if (q.targetType === 'product' && q.productId) {
+      const [p] = await db
+        .select({ name: products.name, info: products.info, priceWon: storeListings.priceWon })
+        .from(storeListings)
+        .innerJoin(products, eq(products.id, storeListings.productId))
+        .where(and(eq(storeListings.storeOrgId, q.orgId), eq(storeListings.productId, q.productId)));
+      if (!p) return gone(reply);
+      // 표시 순서: 매장이 연결한 콘텐츠 → 승인된 상품 자료 요약 → 없음 (약국 정책)
+      const linked = await db
+        .select({ title: contentItems.title, summary: contentItems.summary, body: contentItems.body })
+        .from(contentItems)
+        .innerJoin(organizations, eq(organizations.id, contentItems.orgId))
+        .where(
+          and(
+            eq(contentItems.orgId, q.orgId),
+            publicContent,
+            inArray(contentItems.id, db.select({ id: contentProducts.contentId }).from(contentProducts).where(eq(contentProducts.productId, q.productId))),
+          ),
+        )
+        .orderBy(desc(contentItems.updatedAt))
+        .limit(5);
+      const head = `${store}<h1>${esc(p.name)}</h1>${p.priceWon != null ? `<p class="price">${p.priceWon.toLocaleString('ko-KR')}원</p>` : ''}`;
+      const body = linked.length
+        ? linked.map((c) => contentBlock(c, 'h2')).join('<hr class="sep">')
+        : p.info?.summary
+          ? `<h2>상품 정보</h2><p>${esc(p.info.summary)}</p>`
+          : '<p class="notice">준비된 상품 안내가 없습니다. 매장 직원에게 문의해 주세요.</p>';
+      return page(reply, 'public', { title: p.name, html: head + body });
+    }
+    return gone(reply);
+  });
+
+  app.get('/pub/s/:key', async (request, reply) => {
+    const parsed = z.object({ key }).safeParse(request.params);
+    const { i } = z.object({ i: z.coerce.number().int().min(0).max(1000).catch(0).default(0) }).parse(request.query);
+    if (!parsed.success) return missing(reply);
+    const [row] = await db
+      .select({ s: screens, orgStatus: organizations.status })
+      .from(screens)
+      .innerJoin(organizations, eq(organizations.id, screens.orgId))
+      .where(eq(screens.key, parsed.data.key));
+    if (!row) return missing(reply);
+    if (!row.s.enabled || row.orgStatus !== 'active') return gone(reply, 'screen');
+    const ids = row.s.items.map((x) => x.contentId);
+    const ready = ids.length
+      ? await db
+          .select({ id: contentItems.id, title: contentItems.title, summary: contentItems.summary, body: contentItems.body })
+          .from(contentItems)
+          .innerJoin(organizations, eq(organizations.id, contentItems.orgId))
+          .where(and(eq(contentItems.orgId, row.s.orgId), inArray(contentItems.id, ids), publicContent))
+      : [];
+    const byId = new Map(ready.map((c) => [c.id, c]));
+    const slides = row.s.items.filter((x) => byId.has(x.contentId));
+    if (!slides.length) {
+      return page(reply, 'screen', {
+        title: row.s.name,
+        bodyClass: 'screen',
+        head: '<meta http-equiv="refresh" content="60">',
+        html: '<p class="notice">표시할 콘텐츠가 없습니다.</p>',
+      });
+    }
+    const n = i % slides.length;
+    const slide = slides[n]!;
+    return page(reply, 'screen', {
+      title: row.s.name,
+      bodyClass: 'screen',
+      head: `<meta http-equiv="refresh" content="${slide.seconds};url=?i=${(n + 1) % slides.length}">`,
+      html: `${contentBlock(byId.get(slide.contentId)!)}<div class="dots">${n + 1} / ${slides.length}</div>`,
+    });
+  });
+
+  app.get('/pub/h/:slug', async (request, reply) => {
+    const parsed = z.object({ slug: z.string().regex(/^[a-z0-9-]{3,40}$/) }).safeParse(request.params);
+    if (!parsed.success) return missing(reply);
+    const [row] = await db
+      .select({ site: storeSites, orgStatus: organizations.status, storeName: organizations.name })
+      .from(storeSites)
+      .innerJoin(organizations, eq(organizations.id, storeSites.orgId))
+      .where(eq(storeSites.slug, parsed.data.slug));
+    if (!row) return missing(reply);
+    if (!row.site.enabled || row.orgStatus !== 'active') return gone(reply);
+    const items = await db
+      .select({ title: contentItems.title, summary: contentItems.summary, publicKey: contentItems.publicKey })
+      .from(contentItems)
+      .innerJoin(organizations, eq(organizations.id, contentItems.orgId))
+      .where(and(eq(contentItems.orgId, row.site.orgId), eq(contentItems.onHomepage, true), publicContent))
+      .orderBy(desc(contentItems.updatedAt))
+      .limit(100);
+    const list = items.length
+      ? items
+          .map((c) => `<a class="card" href="/pub/c/${esc(c.publicKey)}"><b>${esc(c.title)}</b>${c.summary ? `<span>${esc(c.summary)}</span>` : ''}</a>`)
+          .join('')
+      : '<p class="notice">아직 올린 소식이 없습니다.</p>';
+    return page(reply, 'public', {
+      title: row.site.title,
+      index: true,
+      html: `<p class="store">${esc(row.storeName)}</p><h1>${esc(row.site.title)}</h1>${row.site.intro ? `<p class="summary">${esc(row.site.intro)}</p>` : ''}${list}<footer>O4O Retail</footer>`,
+    });
+  });
+}
