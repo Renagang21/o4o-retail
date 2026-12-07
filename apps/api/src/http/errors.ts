@@ -32,6 +32,7 @@ function body(code: string, message: string, nextAction?: string, details?: unkn
 /** 유일 제약별 안내. 동시 요청이 앞선 검사를 함께 통과해 DB 제약에 걸린 경우다. */
 const uniqueMessages: Record<string, [code: string, message: string, nextAction?: string]> = {
   products_verified_barcode_uq: ['PRODUCT_EXISTS', '같은 바코드의 검수 상품이 이미 있습니다.', '중복 등록이면 반려하세요.'],
+  store_sites_slug_uq: ['SITE_SLUG_TAKEN', '이미 다른 매장이 쓰는 홈페이지 주소입니다.', '다른 주소를 정하세요.'],
 };
 
 /** DB 유일 제약 위반(23505)을 409 로 바꾼다. 화면 API와 외부 AI 도구가 함께 쓴다. */

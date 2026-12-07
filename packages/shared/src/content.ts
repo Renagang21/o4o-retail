@@ -1,0 +1,117 @@
+import { z } from 'zod';
+
+/*
+ * 콘텐츠 자료함 (약국 O4O 콘텐츠·QR·태블릿 정책 계승, IR 2장·5장).
+ * - 공급자 원본(original) · 매장 사본(copy) · 매장 제작물(own) 을 구분한다.
+ *   사본은 가져온 시점의 복사본이다. 원본이 바뀌어도 사본은 바뀌지 않고, 사본을 고쳐도 원본은 그대로다.
+ * - 콘텐츠를 등록했다고 공개되지 않는다. QR·화면(TV/태블릿)·홈페이지는 채널마다 따로 켠다.
+ * - 외부 AI 는 자료 조회와 비공개 초안 저장만 한다. 공개·QR·화면 배치는 사람이 화면에서 한다.
+ * - 본문 HTML 은 저장할 때 서버에서 정제한다(스크립트·이벤트·외부 이미지 제거).
+ */
+
+export const CONTENT_FORMAT = 'retail-content-html-v1';
+export const CONTENT_BODY_MAX = 200_000;
+export const CONTENT_PRODUCTS_MAX = 20;
+export const CONTENT_ASSET_BYTES_MAX = 2 * 1024 * 1024;
+/** 사업체별 이미지 합계 상한 */
+export const CONTENT_ASSET_QUOTA_BYTES = 200 * 1024 * 1024;
+export const QR_CODES_MAX = 200;
+export const SCREENS_MAX = 20;
+export const SCREEN_ITEMS_MAX = 50;
+
+export const contentOrigins = ['own', 'copy', 'original'] as const;
+export type ContentOrigin = (typeof contentOrigins)[number];
+/** draft: 비공개 초안 · ready: 사용 가능(공급자는 매장에 공유) · archived: 보관 */
+export const contentStatuses = ['draft', 'ready', 'archived'] as const;
+export type ContentStatus = (typeof contentStatuses)[number];
+
+export const qrTargetTypes = ['content', 'product', 'link'] as const;
+export type QrTargetType = (typeof qrTargetTypes)[number];
+
+const title = z.string().trim().min(1).max(120);
+const summary = z.string().trim().max(300);
+
+export const saveContentInput = z
+  .object({
+    /** 같은 요청의 재전송을 하나로 처리하는 멱등성 키 */
+    requestId: z.uuid(),
+    /** 있으면 기존 자료 고치기 */
+    contentId: z.uuid().optional(),
+    expectedVersion: z.number().int().min(1).optional(),
+    title,
+    summary: summary.optional(),
+    /** 본문 HTML. 저장 시 정제되며, 정제로 지워진 것이 있으면 결과에 알린다 */
+    body: z.string().max(CONTENT_BODY_MAX),
+    productIds: z.array(z.uuid()).max(CONTENT_PRODUCTS_MAX).default([]),
+  })
+  .refine((v) => !v.contentId || v.expectedVersion, {
+    message: '고칠 때는 expectedVersion 이 필요합니다',
+    path: ['expectedVersion'],
+  });
+export type SaveContentInput = z.infer<typeof saveContentInput>;
+
+export const setContentStatusInput = z.object({
+  expectedVersion: z.number().int().min(1),
+  status: z.enum(contentStatuses),
+});
+
+export const setHomepageInput = z.object({ onHomepage: z.boolean() });
+
+export const listContentsInput = z.object({
+  status: z.enum(contentStatuses).optional(),
+  origin: z.enum(contentOrigins).optional(),
+  productId: z.uuid().optional(),
+});
+
+export const importContentInput = z.object({ requestId: z.uuid(), sourceId: z.uuid() });
+
+export const saveQrInput = z
+  .object({
+    label: z.string().trim().min(1).max(60),
+    targetType: z.enum(qrTargetTypes),
+    contentId: z.uuid().optional(),
+    productId: z.uuid().optional(),
+    url: z
+      .url({ protocol: /^https?$/ })
+      .max(500)
+      .optional(),
+    /** 끄면 QR 주소가 410(더 이상 제공하지 않음)을 돌려준다. 주소 자체는 바뀌지 않는다 */
+    active: z.boolean().default(true),
+  })
+  .superRefine((v, ctx) => {
+    const need = { content: 'contentId', product: 'productId', link: 'url' } as const;
+    const key = need[v.targetType];
+    if (!v[key]) ctx.addIssue({ code: 'custom', path: [key], message: '연결 대상이 필요합니다' });
+  });
+export type SaveQrInput = z.infer<typeof saveQrInput>;
+
+export const screenInput = z.object({
+  name: z.string().trim().min(1).max(60),
+  items: z
+    .array(z.object({ contentId: z.uuid(), seconds: z.number().int().min(5).max(300) }))
+    .max(SCREEN_ITEMS_MAX),
+  enabled: z.boolean(),
+});
+export type ScreenInput = z.infer<typeof screenInput>;
+
+export const siteSlug = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/, '영문 소문자·숫자·하이픈 3~40자');
+export const siteInput = z.object({
+  slug: siteSlug,
+  title: z.string().trim().min(1).max(80),
+  intro: z.string().trim().max(500).default(''),
+  enabled: z.boolean(),
+});
+export type SiteInput = z.infer<typeof siteInput>;
+
+/** 외부 AI·화면에 보여 줄 본문 작성 규칙 (서버 정제 규칙과 같다) */
+export const CONTENT_HTML_RULES = `본문은 HTML 조각입니다(<html>·<head>·<body> 없이).
+- 쓸 수 있는 태그: h1~h4, p, br, hr, strong, b, em, i, u, s, small, sup, sub, ul, ol, li, blockquote, a, img, figure, figcaption, table, thead, tbody, tr, th, td, div, section, span.
+- 스크립트·스타일 태그·이벤트 속성(onclick 등)·form·iframe 은 저장할 때 지워집니다.
+- style 속성은 글자색·배경색·정렬·글자 크기/굵기·여백·테두리·너비만 남습니다. url() 은 쓸 수 없습니다.
+- 이미지는 이 매장 자료함에 올린 이미지(/pub/m/{id})만 쓸 수 있습니다. 외부 이미지 주소는 지워집니다.
+- 링크는 https·http·tel·mailto 만 남습니다.
+- 효능·효과를 단정하거나 검증되지 않은 건강 주장을 쓰지 마세요. 공개 전에 사람이 확인합니다.`;

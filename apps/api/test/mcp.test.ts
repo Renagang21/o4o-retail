@@ -156,7 +156,7 @@ describe('OAuth 발견 문서', () => {
     expect(JSON.parse(pr.body)).toMatchObject({
       resource: RESOURCE,
       authorization_servers: ['http://localhost:3000/api/auth'],
-      scopes_supported: ['retail:read', 'retail:write', 'ledger:read', 'ledger:write'],
+      scopes_supported: ['retail:read', 'retail:write', 'ledger:read', 'ledger:write', 'content:read', 'content:write'],
     });
   });
 
@@ -190,7 +190,7 @@ describe('MCP 도구', () => {
     expect(init.body.result.instructions).toContain('workspace');
     const list = await rpc(rw, 'tools/list');
     expect(list.body.result.tools.map((x: { name: string }) => x.name).sort()).toEqual(
-      ['add_listing', 'check_supplier_products', 'create_order_draft', 'get_trade_document', 'list_trade_documents', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace'].sort(),
+      ['add_listing', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace'].sort(),
     );
   });
 
@@ -309,6 +309,32 @@ describe('MCP 도구', () => {
     expect((await tool(ledger, 'list_orders', { orgId: storeId })).ok).toBe(false);
     // 다른 매장의 거래장은 쓸 수 없다
     expect((await tool(ledger, 'list_trade_documents', { orgId: otherStoreId })).ok).toBe(false);
+  });
+
+  it('콘텐츠 도구는 별도 범위로 비공개 초안만 저장하고, 사용 중인 콘텐츠는 고치지 못한다', async () => {
+    const draft = { orgId: storeId, requestId: randomUUID(), title: 'AI 안내문', body: '<p onclick="x()">안내</p><script>1</script>', productIds: [productId] };
+    expect((await tool(rw, 'save_content_draft', draft)).ok).toBe(false);
+    const { accessToken: content } = await connect(owner, 'content:read content:write');
+    const made = await tool(content, 'save_content_draft', draft);
+    expect(made.ok && made.data).toMatchObject({ status: 'draft', origin: 'own', body: '<p>안내</p>', productIds: [productId] });
+    expect(made.ok && made.data.removed).toEqual(expect.arrayContaining(['<script>', '이벤트 속성(on…)']));
+    expect(made.ok && made.data.nextAction).toBeTruthy();
+    const id = made.ok && made.data.id;
+    const edit = await tool(content, 'save_content_draft', { ...draft, requestId: randomUUID(), contentId: id, expectedVersion: 1, title: 'AI 안내문 2' });
+    expect(edit.ok && edit.data.version).toBe(2);
+    // 사람이 화면에서 사용(ready)으로 바꾸면 AI 는 고칠 수 없다
+    await owner.request('POST', `/api/org/contents/${id}/status`, { org: storeId, body: { expectedVersion: 2, status: 'ready' } });
+    const locked = await tool(content, 'save_content_draft', { ...draft, requestId: randomUUID(), contentId: id, expectedVersion: 3 });
+    expect(!locked.ok && locked.error.code).toBe('CONTENT_NOT_DRAFT');
+    const got = await tool(content, 'get_content', { orgId: storeId, contentId: id });
+    expect(got.ok && got.data.title).toBe('AI 안내문 2');
+    const list = await tool(content, 'list_contents', { orgId: storeId, status: 'ready' });
+    expect(list.ok && list.data.items.some((i: { id: string }) => i.id === id)).toBe(true);
+    expect((await tool(content, 'list_supplier_contents', { orgId: storeId })).ok).toBe(true);
+    // 다른 매장 자료는 쓸 수 없다
+    expect((await tool(content, 'get_content', { orgId: otherStoreId, contentId: id })).ok).toBe(false);
+    // 감사 기록은 외부 AI 경로로 남는다
+    expect(made.ok && made.data.channel).toMatch(/^mcp:/);
   });
 
   it('읽기 전용 연결로는 쓰기 도구를 쓸 수 없다', async () => {

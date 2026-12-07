@@ -1,10 +1,12 @@
+import { contentRoutes } from './modules/content.js';
 import { ledgerRoutes } from './modules/ledger.js';
+import { publicRoutes, renderPreview } from './modules/public-pages.js';
 import { productDataRoutes } from './modules/product-data.js';
 import { mcpRoutes } from './mcp.js';
 import { sendWeb, toWebRequest } from './http/web.js';
 import cors from '@fastify/cors';
 import Fastify from 'fastify';
-import { createAuth, mcpResource } from './auth.js';
+import { createAuth, mcpResource, webOrigin } from './auth.js';
 import { createSecretBox } from './billing/crypto.js';
 import { createBilling } from './billing/service.js';
 import { createTossClient, type TossClient } from './billing/toss.js';
@@ -60,6 +62,8 @@ export async function buildApp(env: Env, opts: { logger?: boolean; toss?: TossCl
   billingRoutes(app, ctx, billing, env.TOSS_CLIENT_KEY ?? null);
   productDataRoutes(app, ctx);
   ledgerRoutes(app, ctx);
+  contentRoutes(app, ctx, { publicOrigin: webOrigin(env), renderPreview });
+  publicRoutes(app, db);
   mcpRoutes(app, { db, auth, env });
 
   return { app, db, auth, billing };

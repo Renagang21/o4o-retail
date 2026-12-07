@@ -1,0 +1,191 @@
+import { contentOrigins, contentStatuses, qrTargetTypes } from '@o4o-retail/shared';
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  check,
+  customType,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { user } from './auth.js';
+import { organizations, products } from './business.js';
+
+/*
+ * 콘텐츠 자료함과 공개 채널.
+ * - 사본은 원본을 외래키로 묶지 않는다(sourceContentId 는 기록일 뿐). 원본을 지워도 사본은 남는다.
+ * - 공개 여부는 채널마다 따로 둔다: 홈페이지(onHomepage), QR(qr_codes.active), 화면(screens.enabled).
+ */
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
+
+export const contentOrigin = pgEnum('content_origin', contentOrigins);
+export const contentStatus = pgEnum('content_status', contentStatuses);
+export const qrTargetType = pgEnum('qr_target_type', qrTargetTypes);
+
+export const contentItems = pgTable(
+  'content_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    origin: contentOrigin('origin').notNull(),
+    status: contentStatus('status').notNull().default('draft'),
+    version: integer('version').notNull().default(1),
+    title: text('title').notNull(),
+    summary: text('summary'),
+    /** 정제된 HTML */
+    body: text('body').notNull(),
+    /** 공개 주소용 추측하기 어려운 키 */
+    publicKey: text('public_key').notNull().unique(),
+    onHomepage: boolean('on_homepage').notNull().default(false),
+    // 사본이 어디서 왔는지 (기록용, 외래키 아님)
+    sourceContentId: uuid('source_content_id'),
+    sourceOrgId: uuid('source_org_id'),
+    sourceOrgName: text('source_org_name'),
+    sourceVersion: integer('source_version'),
+    /** 처음 만든 경로: web, mcp:{클라이언트} */
+    channel: text('channel').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    updatedBy: text('updated_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('content_items_org_idx').on(t.orgId, t.status, t.updatedAt),
+    index('content_items_shared_idx').on(t.origin, t.status),
+  ],
+);
+
+/** 콘텐츠 ↔ 공통 상품. 상품 자체는 바꾸지 않는다. */
+export const contentProducts = pgTable(
+  'content_products',
+  {
+    contentId: uuid('content_id')
+      .notNull()
+      .references(() => contentItems.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id),
+  },
+  (t) => [primaryKey({ columns: [t.contentId, t.productId] }), index('content_products_product_idx').on(t.productId)],
+);
+
+/** 본문 이미지. 사업체별로 소유하고, 사본을 만들 때 함께 복사한다. */
+export const contentAssets = pgTable(
+  'content_assets',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    size: integer('size').notNull(),
+    sha256: text('sha256').notNull(),
+    bytes: bytea('bytes').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('content_assets_org_idx').on(t.orgId)],
+);
+
+/** QR: 주소(code)는 바뀌지 않는다. 끄면 410. 대상은 콘텐츠·상품·외부 링크 */
+export const qrCodes = pgTable(
+  'qr_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    code: text('code').notNull().unique(),
+    label: text('label').notNull(),
+    targetType: qrTargetType('target_type').notNull(),
+    contentId: uuid('content_id').references(() => contentItems.id, { onDelete: 'set null' }),
+    productId: uuid('product_id').references(() => products.id),
+    url: text('url'),
+    active: boolean('active').notNull().default(true),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('qr_codes_org_idx').on(t.orgId)],
+);
+
+/** 익명 스캔 수 (하루 단위 합계만, 방문자 정보는 남기지 않는다) */
+export const qrScanDaily = pgTable(
+  'qr_scan_daily',
+  {
+    qrId: uuid('qr_id')
+      .notNull()
+      .references(() => qrCodes.id, { onDelete: 'cascade' }),
+    day: date('day').notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.qrId, t.day] })],
+);
+
+export interface ScreenItem {
+  contentId: string;
+  seconds: number;
+}
+
+/** TV·태블릿 화면: 콘텐츠를 차례로 보여 준다 */
+export const screens = pgTable(
+  'screens',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    key: text('key').notNull().unique(),
+    name: text('name').notNull(),
+    items: jsonb('items').$type<ScreenItem[]>().notNull(),
+    enabled: boolean('enabled').notNull().default(false),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('screens_org_idx').on(t.orgId)],
+);
+
+/** 매장 홈페이지 (매장당 하나) */
+export const storeSites = pgTable(
+  'store_sites',
+  {
+    orgId: uuid('org_id')
+      .primaryKey()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    slug: text('slug').notNull(),
+    title: text('title').notNull(),
+    intro: text('intro').notNull().default(''),
+    enabled: boolean('enabled').notNull().default(false),
+    updatedBy: text('updated_by')
+      .notNull()
+      .references(() => user.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('store_sites_slug_uq').on(t.slug),
+    check('store_sites_slug_ck', sql`${t.slug} ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'`),
+  ],
+);

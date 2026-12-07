@@ -3,6 +3,8 @@ import { useState, type ReactNode } from 'react';
 import { kindLabel, roleLabel, type MembershipView } from '../api';
 import { Badge } from '../ui';
 import { Billing } from './Billing';
+import { Channels } from './Channels';
+import { Contents } from './Content';
 import { ExcelImport } from './ExcelImport';
 import { Ledger } from './Ledger';
 import { CoopApplications, StoreCooperatives } from './Cooperatives';
@@ -24,8 +26,11 @@ const tabs: Tab[] = [
   { id: 'products', label: '취급상품', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Products m={m} /> },
   { id: 'excel', label: '엑셀로 추가', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <ExcelImport m={m} /> },
   { id: 'ledger', label: '거래장', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <Ledger m={m} /> },
+  { id: 'contents', label: '콘텐츠', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Contents m={m} /> },
+  { id: 'channels', label: '공개 채널', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Channels m={m} /> },
   { id: 'orders', label: '주문 초안', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Orders m={m} /> },
   { id: 'offers', label: '공급 상품', kinds: ['supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <SupplierImport m={m} /> },
+  { id: 'supplier-contents', label: '콘텐츠', kinds: ['supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <Contents m={m} /> },
   { id: 'supplier-products', label: '상품 등록', kinds: ['supplier'], roles: ['owner', 'manager'], render: (m) => <Products m={m} /> },
   { id: 'coops', label: '협동조합', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <StoreCooperatives m={m} /> },
   { id: 'coop-members', label: '참여 매장', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopApplications m={m} /> },

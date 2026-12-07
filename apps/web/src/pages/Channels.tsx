@@ -1,0 +1,492 @@
+import type { QrTargetType } from '@o4o-retail/shared';
+import { useState } from 'react';
+import { api, type MembershipView, type Product } from '../api';
+import { Badge, Empty, ErrorNote, Section, useAction, useLoad } from '../ui';
+import { statusLabel, type ContentSummary } from './Content';
+
+interface Qr {
+  id: string;
+  code: string;
+  path: string;
+  label: string;
+  targetType: QrTargetType;
+  contentId: string | null;
+  productId: string | null;
+  url: string | null;
+  active: boolean;
+  scans: { total: number; last30Days: number };
+}
+interface Screen {
+  id: string;
+  name: string;
+  items: { contentId: string; seconds: number }[];
+  enabled: boolean;
+  path: string;
+}
+interface Site {
+  slug: string;
+  title: string;
+  intro: string;
+  enabled: boolean;
+  path: string;
+}
+interface Listing {
+  id: string;
+  priceWon: number | null;
+  product: Product;
+}
+
+/**
+ * 공개 채널: QR · TV/태블릿 화면 · 홈페이지. 채널마다 따로 켜고 끈다.
+ * 사용 중(ready)인 매장 콘텐츠만 나가고, 끄면 공개 주소가 '제공하지 않음(410)'이 된다.
+ */
+export function Channels({ m }: { m: MembershipView }) {
+  const canManage = m.role !== 'staff';
+  const [tab, setTab] = useState<'qr' | 'screen' | 'site'>('qr');
+  const contents = useLoad(() => api<{ items: ContentSummary[] }>('/api/org/contents', { org: m.orgId }), [m.orgId]);
+  const usable = (contents.data?.items ?? []).filter((c) => c.origin !== 'original' && c.status !== 'archived');
+  return (
+    <div className="stack">
+      <div className="tabs tabs-sm" role="tablist">
+        {(
+          [
+            ['qr', 'QR'],
+            ['screen', 'TV·태블릿 화면'],
+            ['site', '홈페이지'],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'is-active' : ''} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <ErrorNote error={contents.error} />
+      {tab === 'qr' && <QrCodes m={m} canManage={canManage} contents={usable} />}
+      {tab === 'screen' && <Screens m={m} canManage={canManage} contents={usable} />}
+      {tab === 'site' && <Homepage m={m} canManage={canManage} contents={usable} reloadContents={contents.reload} />}
+    </div>
+  );
+}
+
+const absolute = (path: string) => `${window.location.origin}${path}`;
+
+function PublicLink({ path }: { path: string }) {
+  return (
+    <a className="mono small" href={path} target="_blank" rel="noopener noreferrer">
+      {absolute(path)}
+    </a>
+  );
+}
+
+const notReady = (c: ContentSummary | undefined) => c && c.status !== 'ready';
+
+// ── QR ───────────────────────────────────────────
+
+const emptyQr = { label: '', targetType: 'content' as QrTargetType, contentId: '', productId: '', url: '', active: true };
+
+function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boolean; contents: ContentSummary[] }) {
+  const list = useLoad(() => api<{ items: Qr[]; max: number }>('/api/org/qr-codes', { org: m.orgId }), [m.orgId]);
+  const listings = useLoad(() => api<Listing[]>('/api/org/listings', { org: m.orgId }), [m.orgId]);
+  const [editing, setEditing] = useState<{ id: string | null; form: typeof emptyQr } | null>(null);
+  const action = useAction();
+  const byId = new Map(contents.map((c) => [c.id, c]));
+
+  const save = () =>
+    action.run(async () => {
+      if (!editing) return;
+      const f = editing.form;
+      const body = {
+        label: f.label,
+        targetType: f.targetType,
+        active: f.active,
+        ...(f.targetType === 'content' ? { contentId: f.contentId } : f.targetType === 'product' ? { productId: f.productId } : { url: f.url }),
+      };
+      await api(editing.id ? `/api/org/qr-codes/${editing.id}` : '/api/org/qr-codes', { method: 'POST', org: m.orgId, body });
+      setEditing(null);
+      await list.reload();
+    });
+
+  const target = (q: Qr) => {
+    if (q.targetType === 'link') return `링크 · ${q.url}`;
+    if (q.targetType === 'product') return `상품 · ${listings.data?.find((l) => l.product.id === q.productId)?.product.name ?? '취급상품'}`;
+    const c = q.contentId ? byId.get(q.contentId) : undefined;
+    return `콘텐츠 · ${c?.title ?? '(지워졌거나 보관됨)'}`;
+  };
+
+  return (
+    <Section
+      title="QR"
+      aside={
+        canManage && (
+          <button className="btn btn-primary btn-sm" onClick={() => setEditing({ id: null, form: { ...emptyQr } })}>
+            새 QR
+          </button>
+        )
+      }
+    >
+      <p className="lead">QR 주소는 한 번 만들면 바뀌지 않습니다. 인쇄한 뒤에도 연결 대상을 바꾸거나 끌 수 있습니다. 스캔 수는 익명 합계만 셉니다.</p>
+      <ErrorNote error={list.error ?? action.error} />
+      {editing && (
+        <div className="review">
+          <h3>{editing.id ? 'QR 고치기' : '새 QR'}</h3>
+          <div className="form">
+            <label>
+              이름 <small>붙일 자리 (예: 계산대, 2번 진열대)</small>
+              <input value={editing.form.label} maxLength={60} onChange={(e) => setEditing({ ...editing, form: { ...editing.form, label: e.target.value } })} />
+            </label>
+            <label>
+              연결 대상
+              <select
+                value={editing.form.targetType}
+                onChange={(e) => setEditing({ ...editing, form: { ...editing.form, targetType: e.target.value as QrTargetType } })}
+              >
+                <option value="content">콘텐츠</option>
+                <option value="product">취급상품 (판매가·연결 콘텐츠)</option>
+                <option value="link">외부 링크</option>
+              </select>
+            </label>
+            {editing.form.targetType === 'content' && (
+              <label>
+                콘텐츠
+                <select value={editing.form.contentId} onChange={(e) => setEditing({ ...editing, form: { ...editing.form, contentId: e.target.value } })}>
+                  <option value="">고르세요</option>
+                  {contents.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.title}
+                      {c.status !== 'ready' ? ` (${statusLabel[c.status][0]})` : ''}
+                    </option>
+                  ))}
+                </select>
+                {notReady(byId.get(editing.form.contentId)) && <small className="text-warn">사용 중이 아닌 콘텐츠는 스캔해도 보이지 않습니다.</small>}
+              </label>
+            )}
+            {editing.form.targetType === 'product' && (
+              <label>
+                취급상품
+                <select value={editing.form.productId} onChange={(e) => setEditing({ ...editing, form: { ...editing.form, productId: e.target.value } })}>
+                  <option value="">고르세요</option>
+                  {listings.data?.map((l) => (
+                    <option key={l.product.id} value={l.product.id}>
+                      {l.product.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {editing.form.targetType === 'link' && (
+              <label>
+                주소
+                <input type="url" placeholder="https://" value={editing.form.url} onChange={(e) => setEditing({ ...editing, form: { ...editing.form, url: e.target.value } })} />
+              </label>
+            )}
+            <label className="check">
+              <input type="checkbox" checked={editing.form.active} onChange={(e) => setEditing({ ...editing, form: { ...editing.form, active: e.target.checked } })} />
+              켜기
+            </label>
+          </div>
+          <div className="row-actions">
+            <button className="btn btn-primary" disabled={action.busy || !editing.form.label.trim()} onClick={() => void save()}>
+              저장
+            </button>
+            <button className="btn" onClick={() => setEditing(null)}>
+              취소
+            </button>
+          </div>
+        </div>
+      )}
+      {list.data && !list.data.items.length && <Empty>아직 만든 QR 이 없습니다.</Empty>}
+      {!!list.data?.items.length && (
+        <div className="table-scroll">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>이름 · 주소</th>
+                <th>연결</th>
+                <th>상태</th>
+                <th className="num">스캔(30일/전체)</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {list.data.items.map((q) => (
+                <tr key={q.id}>
+                  <td>
+                    <strong>{q.label}</strong>
+                    <div>
+                      <PublicLink path={q.path} />
+                    </div>
+                  </td>
+                  <td className="small">{target(q)}</td>
+                  <td>{q.active ? <Badge tone="ok">켜짐</Badge> : <Badge>꺼짐</Badge>}</td>
+                  <td className="num">
+                    {q.scans.last30Days} / {q.scans.total}
+                  </td>
+                  <td className="actions">
+                    <a className="btn btn-sm" href={`/api/org/qr-codes/${q.id}/svg?org=${m.orgId}`} target="_blank" rel="noopener">
+                      QR 이미지
+                    </a>
+                    {canManage && (
+                      <button
+                        className="btn btn-sm"
+                        onClick={() =>
+                          setEditing({
+                            id: q.id,
+                            form: { label: q.label, targetType: q.targetType, contentId: q.contentId ?? '', productId: q.productId ?? '', url: q.url ?? '', active: q.active },
+                          })
+                        }
+                      >
+                        고치기
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+// ── 화면 ─────────────────────────────────────────
+
+function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boolean; contents: ContentSummary[] }) {
+  const list = useLoad(() => api<{ items: Screen[] }>('/api/org/screens', { org: m.orgId }), [m.orgId]);
+  const [editing, setEditing] = useState<{ id: string | null; name: string; enabled: boolean; items: Screen['items'] } | null>(null);
+  const [add, setAdd] = useState('');
+  const action = useAction();
+  const byId = new Map(contents.map((c) => [c.id, c]));
+
+  const save = () =>
+    action.run(async () => {
+      if (!editing) return;
+      const { id, ...body } = editing;
+      await api(id ? `/api/org/screens/${id}` : '/api/org/screens', { method: 'POST', org: m.orgId, body });
+      setEditing(null);
+      await list.reload();
+    });
+  const remove = (s: Screen) =>
+    action.run(async () => {
+      if (!window.confirm(`'${s.name}' 화면을 지울까요? 이 화면 주소는 더 이상 열리지 않습니다.`)) return;
+      await api(`/api/org/screens/${s.id}/delete`, { method: 'POST', org: m.orgId });
+      await list.reload();
+    });
+  const move = (i: number, d: -1 | 1) => {
+    if (!editing) return;
+    const items = [...editing.items];
+    const [x] = items.splice(i, 1);
+    items.splice(i + d, 0, x!);
+    setEditing({ ...editing, items });
+  };
+
+  return (
+    <Section
+      title="TV·태블릿 화면"
+      aside={
+        canManage && (
+          <button className="btn btn-primary btn-sm" onClick={() => setEditing({ id: null, name: '', enabled: true, items: [] })}>
+            새 화면
+          </button>
+        )
+      }
+    >
+      <p className="lead">화면 주소를 매장 TV·태블릿 브라우저에서 열어 두면 콘텐츠를 차례로 보여 줍니다. 바꾼 내용은 다음 넘김 때 반영됩니다.</p>
+      <ErrorNote error={list.error ?? action.error} />
+      {editing && (
+        <div className="review">
+          <h3>{editing.id ? '화면 고치기' : '새 화면'}</h3>
+          <div className="form">
+            <label>
+              이름
+              <input value={editing.name} maxLength={60} placeholder="입구 TV" onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={editing.enabled} onChange={(e) => setEditing({ ...editing, enabled: e.target.checked })} />
+              켜기
+            </label>
+          </div>
+          <ol className="plain">
+            {editing.items.map((it, i) => {
+              const c = byId.get(it.contentId);
+              return (
+                <li key={`${it.contentId}-${i}`} className="row-actions">
+                  <span className="grow">
+                    {i + 1}. {c?.title ?? '(지워진 콘텐츠)'} {notReady(c) && <span className="small text-warn">· {statusLabel[c!.status][0]}, 나가지 않음</span>}
+                  </span>
+                  <label className="check">
+                    <input
+                      className="input-sm"
+                      type="number"
+                      min={5}
+                      max={300}
+                      value={it.seconds}
+                      aria-label={`${i + 1}번 표시 시간(초)`}
+                      onChange={(e) =>
+                        setEditing({ ...editing, items: editing.items.map((x, j) => (j === i ? { ...x, seconds: Number(e.target.value) } : x)) })
+                      }
+                    />
+                    초
+                  </label>
+                  <button className="btn btn-sm" disabled={i === 0} onClick={() => move(i, -1)} aria-label="위로">
+                    ↑
+                  </button>
+                  <button className="btn btn-sm" disabled={i === editing.items.length - 1} onClick={() => move(i, 1)} aria-label="아래로">
+                    ↓
+                  </button>
+                  <button className="btn btn-sm" onClick={() => setEditing({ ...editing, items: editing.items.filter((_, j) => j !== i) })}>
+                    빼기
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <div className="form-inline">
+            <select aria-label="넣을 콘텐츠" value={add} onChange={(e) => setAdd(e.target.value)}>
+              <option value="">넣을 콘텐츠 고르기</option>
+              {contents.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                </option>
+              ))}
+            </select>
+            <button
+              className="btn btn-sm"
+              disabled={!add}
+              onClick={() => {
+                setEditing({ ...editing, items: [...editing.items, { contentId: add, seconds: 15 }] });
+                setAdd('');
+              }}
+            >
+              넣기
+            </button>
+          </div>
+          <div className="row-actions">
+            <button className="btn btn-primary" disabled={action.busy || !editing.name.trim()} onClick={() => void save()}>
+              저장
+            </button>
+            <button className="btn" onClick={() => setEditing(null)}>
+              취소
+            </button>
+          </div>
+        </div>
+      )}
+      {list.data && !list.data.items.length && <Empty>아직 만든 화면이 없습니다.</Empty>}
+      {!!list.data?.items.length && (
+        <table className="table">
+          <tbody>
+            {list.data.items.map((s) => (
+              <tr key={s.id}>
+                <td>
+                  <strong>{s.name}</strong> <span className="small muted">콘텐츠 {s.items.length}개</span>
+                  <div>
+                    <PublicLink path={s.path} />
+                  </div>
+                </td>
+                <td>{s.enabled ? <Badge tone="ok">켜짐</Badge> : <Badge>꺼짐</Badge>}</td>
+                <td className="actions">
+                  {canManage && (
+                    <>
+                      <button className="btn btn-sm" onClick={() => setEditing({ id: s.id, name: s.name, enabled: s.enabled, items: s.items })}>
+                        고치기
+                      </button>
+                      <button className="btn btn-sm" onClick={() => void remove(s)}>
+                        지우기
+                      </button>
+                    </>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Section>
+  );
+}
+
+// ── 홈페이지 ─────────────────────────────────────
+
+function Homepage({
+  m,
+  canManage,
+  contents,
+  reloadContents,
+}: {
+  m: MembershipView;
+  canManage: boolean;
+  contents: ContentSummary[];
+  reloadContents: () => Promise<void>;
+}) {
+  const site = useLoad(() => api<{ site: Site | null }>('/api/org/site', { org: m.orgId }), [m.orgId]);
+  const [form, setForm] = useState<{ slug: string; title: string; intro: string; enabled: boolean } | null>(null);
+  const action = useAction();
+  const current = site.data?.site;
+  const f = form ?? (site.data ? { slug: current?.slug ?? '', title: current?.title ?? m.name, intro: current?.intro ?? '', enabled: current?.enabled ?? false } : null);
+  const save = () =>
+    action.run(async () => {
+      await api('/api/org/site', { method: 'POST', org: m.orgId, body: f });
+      setForm(null);
+      await site.reload();
+    });
+  const toggle = (c: ContentSummary) =>
+    action.run(async () => {
+      await api(`/api/org/contents/${c.id}/homepage`, { method: 'POST', org: m.orgId, body: { onHomepage: !c.onHomepage } });
+      await reloadContents();
+    });
+  const on = contents.filter((c) => c.onHomepage);
+  return (
+    <>
+      <Section title="매장 홈페이지">
+        <p className="lead">홈페이지에 올린 사용 중 콘텐츠가 소식 목록으로 보입니다. 홈페이지를 끄면 그 경로로만 공개된 콘텐츠도 함께 닫힙니다.</p>
+        <ErrorNote error={site.error ?? action.error} />
+        {current && (
+          <p>
+            {current.enabled ? <Badge tone="ok">공개 중</Badge> : <Badge>꺼짐</Badge>} <PublicLink path={current.path} />
+          </p>
+        )}
+        {f && (
+          <div className="form">
+            <label>
+              주소 <small>영문 소문자·숫자·하이픈 3~40자 → {absolute(`/pub/h/${f.slug || '…'}`)}</small>
+              <input value={f.slug} disabled={!canManage} onChange={(e) => setForm({ ...f, slug: e.target.value.toLowerCase() })} />
+            </label>
+            <label>
+              제목
+              <input value={f.title} maxLength={80} disabled={!canManage} onChange={(e) => setForm({ ...f, title: e.target.value })} />
+            </label>
+            <label>
+              소개
+              <input value={f.intro} maxLength={500} disabled={!canManage} onChange={(e) => setForm({ ...f, intro: e.target.value })} />
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={f.enabled} disabled={!canManage} onChange={(e) => setForm({ ...f, enabled: e.target.checked })} />
+              홈페이지 공개
+            </label>
+            {canManage && (
+              <div className="row-actions">
+                <button className="btn btn-primary" disabled={action.busy || !form} onClick={() => void save()}>
+                  저장
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </Section>
+      <Section title="홈페이지에 올린 콘텐츠">
+        {!on.length && <Empty>콘텐츠 자료함에서 '홈페이지에 올리기'를 켜거나 아래 목록에서 고르세요.</Empty>}
+        <ul className="plain">
+          {contents.map((c) => (
+            <li key={c.id} className="row-actions">
+              <label className="check grow">
+                <input type="checkbox" checked={c.onHomepage} disabled={!canManage || action.busy} onChange={() => void toggle(c)} />
+                {c.title}
+              </label>
+              <Badge tone={statusLabel[c.status][1]}>{statusLabel[c.status][0]}</Badge>
+            </li>
+          ))}
+        </ul>
+      </Section>
+    </>
+  );
+}

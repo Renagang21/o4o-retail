@@ -976,7 +976,7 @@ function Photos({
 }
 
 /** 2MB 를 넘는 사진은 긴 변 2000px JPEG 으로 줄여 올린다. 원본 비율·내용은 그대로. */
-async function toUploadBase64(file: File): Promise<string> {
+export async function toUploadBase64(file: File): Promise<string> {
   let blob: Blob = file;
   if (file.size > TRADE_PHOTO_BYTES_MAX) {
     const bmp = await createImageBitmap(file);

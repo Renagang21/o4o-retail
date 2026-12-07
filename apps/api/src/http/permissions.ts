@@ -26,6 +26,12 @@ export const permissions = {
   /** 사진 거래장(거래명세서): 매장 경영자료라 직원은 제외 */
   'ledger.read': { kinds: ['store'], roles: ['owner', 'manager'] },
   'ledger.write': { kinds: ['store'], roles: ['owner', 'manager'] },
+  /** 콘텐츠 자료함: 공급자는 원본, 매장은 사본·제작물 */
+  'content.read': { kinds: ['store', 'supplier'], roles: ['owner', 'manager', 'staff'] },
+  'content.write': { kinds: ['store', 'supplier'], roles: ['owner', 'manager'] },
+  /** 공개 채널(QR·화면·홈페이지)은 매장 경영자·관리자가 켠다 */
+  'channels.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
+  'channels.manage': { kinds: ['store'], roles: ['owner', 'manager'] },
   'cooperatives.decide': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
 } as const satisfies Record<string, { kinds: readonly OrgKind[]; roles: readonly MemberRole[] }>;
 
