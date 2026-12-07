@@ -1,8 +1,10 @@
 # DEPLOY-O4O-RETAIL-V1 — 독립 운영환경 구성·최초 배포 준비
 
 - 작성: 2026-12-07 (WO-O4O-RETAIL-INITIAL-DEPLOYMENT-V1, 개발 세션)
-- 상태: **설계·코드 준비 완료, 클라우드 자원은 아직 만들지 않음**
-  - 자원 생성·도메인 연결·배포는 대표자 승인 후 병합·배포 세션이 진행한다(CLAUDE.md).
+- 상태: **첫 운영 배포 완료 (2026-12-07, A안 대표자 승인)**
+  - 병합·배포 세션이 대표자 계정의 Cloud Shell 구축 스크립트(저장소 밖)로 자원을 만들고, `deploy` #1(main 6c79339)을 전 단계 통과시켰다.
+  - 관리형 인증서 3개 도메인 ACTIVE, 정기 작업 2개 등록(04:10·04:40 KST).
+  - 실제 운영 검증(업무 통합 시험)은 아직 하지 않았다. 항목은 CHECK 4-2 에 쌓는다.
 - 관련 문서
   - [ADR-0003 도메인·출처 구성](../adr/ADR-0003-domain-and-origin-layout.md)
   - [CHECK](../checks/CHECK-O4O-RETAIL-SAAS-FOUNDATION-V1.md)
@@ -87,13 +89,14 @@ GitHub Actions(수동 실행·승인) ─WIF▶ Artifact Registry 이미지 → 
 | | Storage Object Admin | 두 버킷 각각(프로젝트 전체 아님) |
 | | Cloud Speech Client (`roles/speech.client`) | 음성 인식을 쓸 때만 |
 | `o4o-retail-deploy` | Artifact Registry Writer | 저장소 `o4o-retail` |
-| | Cloud Run Developer | 프로젝트 |
+| | Cloud Run Admin | 프로젝트 (첫 배포의 공개 설정에 서비스 IAM 정책 권한이 필요해 Developer 대신 사용, 실제 구축 반영) |
 | | Service Account User | `o4o-retail-run` 에만 |
 | `o4o-retail-scheduler` | Cloud Run Invoker | 두 정기 작업에만 |
 
-**WIF 제한**
-- 공급자 조건: `assertion.repository == 'Renagang21/o4o-retail' && assertion.ref == 'refs/heads/main'`
-- 위 조건으로 다른 저장소·브랜치·포크 PR 은 배포 계정을 쓸 수 없다.
+**WIF 제한 (실제 구축)**
+- 풀 `github`, 공급자 `o4o-retail`.
+- 공급자 조건: 저장소 숫자 ID(`assertion.repository_id`) + `ref == refs/heads/main` + `environment == production`.
+- 숫자 ID 를 써서 저장소 이름 변경·같은 이름 재생성으로 권한이 넘어가지 않는다. 다른 저장소·브랜치·포크 PR 은 배포 계정을 쓸 수 없다.
 - GitHub 환경 `production` 에 필수 승인자를 둔다.
 
 ## 3. 도메인·HTTPS — 서울 지역 제약과 선택
@@ -125,6 +128,14 @@ GitHub Actions(수동 실행·승인) ─WIF▶ Artifact Registry 이미지 → 
 - 인증서: Google 관리형 인증서 1개에 위 3개 도메인을 넣는다.
 - DNS 가 연결된 뒤 발급까지 보통 수십 분~수 시간 걸린다.
 - `/pub/*` POST(직원 호출)는 부하분산기에서 막지 않는다. 기본 설정 그대로면 허용된다.
+
+### 2-4. 실제 구축 때 더한 설정 (병합·배포 세션)
+- 부하분산기 TLS 정책 MODERN(최소 TLS 1.2).
+- Cloud SQL 삭제 보호.
+- Secret Manager 서울 복제.
+- Artifact Registry 정리 정책: 최근 10개 보존 + 30일 지난 것 삭제.
+- 배포 워크플로 외부 액션을 Node 24 대응 버전 커밋 SHA 로 고정(2026-12-07 후속).
+- 일회용 작업 `o4o-retail-ops` 정의를 배포 때 갱신(실행은 하지 않음). 운영자 지정·파일 점검에 쓴다.
 
 ## 4. 코드 준비 (이번 작업에서 완료)
 
@@ -204,7 +215,7 @@ GitHub Actions(수동 실행·승인) ─WIF▶ Artifact Registry 이미지 → 
 gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표자메일 --region asia-northeast3 --wait
 ```
 
-- `o4o-retail-ops` 는 마이그레이션 작업과 같은 설정의 일회용 작업이다. 실행 뒤 지워도 된다.
+- `o4o-retail-ops` 는 `deploy` 가 정의만 갱신하는 일회용 작업이다(기본 명령 `storage census`, 실행할 때 `--args` 로 바꾼다).
 
 ### 5-1. 자료 이전·확인
 - **DB**: 운영 DB 는 새로 시작한다. 옮길 기존 운영 자료는 없다. 스키마는 마이그레이션 Job 이 만든다.
