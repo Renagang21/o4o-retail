@@ -60,6 +60,10 @@ jobs:
         if: env.FULL == 'true'
         run: pnpm build
 
+      - name: Container image build
+        if: env.FULL == 'true'
+        run: docker build -t o4o-retail:ci .
+
       - name: Integration tests (PostgreSQL)
         if: env.FULL == 'true'
         run: pnpm test

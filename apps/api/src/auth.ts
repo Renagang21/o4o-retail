@@ -5,6 +5,7 @@ import { jwt } from 'better-auth/plugins';
 import type { Db } from './db/client.js';
 import * as schema from './db/schema/index.js';
 import type { Env } from './env.js';
+import { CLIENT_IP_HEADER } from './http/web.js';
 
 /**
  * Better Auth 설정 (ADR-0001 확정).
@@ -64,6 +65,8 @@ export function createAuth(db: Db, env: Env) {
     ],
     advanced: {
       database: { generateId: () => crypto.randomUUID() },
+      // 로그인 시도 제한·세션 기록용 접속자 IP (toWebRequest 가 신뢰할 수 있는 값만 넣는다)
+      ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
     },
   });
 }

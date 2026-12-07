@@ -36,6 +36,8 @@
 
 ## 4. 배포 준비 때 할 코드 작업 (배포 준비 묶음에서 함께)
 
+> 완료(2026-12-07): 1~4 를 구현했다. 등록되지 않은 호스트(Cloud Run 기본 주소)에는 `/health` 만 응답하고, 앱 주소로 온 공개 HTML GET 은 `pub.` 로 301 이동한다. 배포 구성은 [DEPLOY-O4O-RETAIL-V1](../operations/DEPLOY-O4O-RETAIL-V1.md).
+
 1. **`PUBLIC_ORIGIN` 추가**
    - QR·화면·홈페이지 주소에 쓴다. 비우면 지금처럼 앱 출처(`WEB_ORIGINS` 첫 값)를 쓴다.
    - 웹 앱 '공개 채널' 화면은 지금 `window.location.origin + path` 로 주소를 만든다. API 가 돌려주는 `publicOrigin` 을 쓰도록 고친다.

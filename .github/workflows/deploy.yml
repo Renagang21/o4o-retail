@@ -1,0 +1,125 @@
+# 운영 배포 (docs/operations/DEPLOY-O4O-RETAIL-V1.md).
+# - 손으로만 실행한다(workflow_dispatch). main 브랜치만 배포한다.
+# - GitHub 환경 'production' 의 승인자(대표자·병합 세션 담당)가 승인해야 진행된다.
+# - Google Cloud 인증은 키 파일 없이 Workload Identity Federation 으로 한다.
+# - 비밀값은 Secret Manager 에만 두고 이 파일·로그에는 이름만 나온다.
+# - 이 파일이 서비스·작업 설정의 기준(SSOT)이다. 콘솔에서 바꾼 설정은 다음 배포 때 덮어쓴다.
+name: deploy
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    env:
+      # 저장소 변수(Settings → Variables). 비밀값이 아니다.
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      SQL_INSTANCE: ${{ vars.GCP_SQL_INSTANCE }}
+      GCS_PRIVATE_BUCKET: ${{ vars.GCS_PRIVATE_BUCKET }}
+      GCS_PUBLIC_BUCKET: ${{ vars.GCS_PUBLIC_BUCKET }}
+      # 있으면 붙이는 비밀값(토스·Gemini 등), 예: TOSS_SECRET_KEY=retail-toss-secret-key:latest,...
+      OPTIONAL_SECRETS: ${{ vars.RUN_OPTIONAL_SECRETS }}
+      # 토스 클라이언트 키는 공개 값이라 변수로 둔다.
+      TOSS_CLIENT_KEY: ${{ vars.TOSS_CLIENT_KEY }}
+      APP_ORIGIN: https://o4o-retail.co.kr
+      PUBLIC_ORIGIN: https://pub.o4o-retail.co.kr
+      SERVICE: o4o-retail
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check settings
+        run: |
+          for v in PROJECT REGION SQL_INSTANCE GCS_PRIVATE_BUCKET GCS_PUBLIC_BUCKET; do
+            if [ -z "${!v}" ]; then echo "저장소 변수 $v 가 없습니다"; exit 1; fi
+          done
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build and push image
+        run: |
+          IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/o4o-retail/app:${GITHUB_SHA}"
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Common settings
+        run: |
+          RUN_SA="o4o-retail-run@${PROJECT}.iam.gserviceaccount.com"
+          SQL="${PROJECT}:${REGION}:${SQL_INSTANCE}"
+          ENV_VARS="NODE_ENV=production,BETTER_AUTH_URL=${APP_ORIGIN},WEB_ORIGINS=${APP_ORIGIN},PUBLIC_ORIGIN=${PUBLIC_ORIGIN}"
+          ENV_VARS="${ENV_VARS},TRUST_PROXY_HOPS=2,DB_POOL_MAX=5,GOOGLE_CLOUD_PROJECT=${PROJECT}"
+          ENV_VARS="${ENV_VARS},GCS_PRIVATE_BUCKET=${GCS_PRIVATE_BUCKET},GCS_PUBLIC_BUCKET=${GCS_PUBLIC_BUCKET}"
+          if [ -n "$TOSS_CLIENT_KEY" ]; then ENV_VARS="${ENV_VARS},TOSS_CLIENT_KEY=${TOSS_CLIENT_KEY}"; fi
+          SECRETS="DATABASE_URL=retail-database-url:latest,BETTER_AUTH_SECRET=retail-auth-secret:latest"
+          if [ -n "$OPTIONAL_SECRETS" ]; then SECRETS="${SECRETS},${OPTIONAL_SECRETS}"; fi
+          {
+            echo "RUN_SA=$RUN_SA"
+            echo "SQL=$SQL"
+            echo "ENV_VARS=$ENV_VARS"
+            echo "SECRETS=$SECRETS"
+          } >> "$GITHUB_ENV"
+
+      - name: Run database migrations (Cloud Run Job)
+        run: |
+          gcloud run jobs deploy o4o-retail-migrate --quiet \
+            --project "$PROJECT" --region "$REGION" --image "$IMAGE" \
+            --service-account "$RUN_SA" --set-cloudsql-instances "$SQL" \
+            --set-secrets "DATABASE_URL=retail-database-url:latest" \
+            --command node --args dist/db/migrate.js \
+            --tasks 1 --max-retries 0 --task-timeout 600s --memory 512Mi
+          gcloud run jobs execute o4o-retail-migrate --project "$PROJECT" --region "$REGION" --wait
+
+      - name: Deploy service
+        run: |
+          gcloud run deploy "$SERVICE" --quiet \
+            --project "$PROJECT" --region "$REGION" --image "$IMAGE" \
+            --service-account "$RUN_SA" \
+            --allow-unauthenticated \
+            --ingress internal-and-cloud-load-balancing \
+            --port 8080 --cpu 1 --memory 512Mi --cpu-boost \
+            --min-instances 0 --max-instances 3 --concurrency 80 --timeout 300 \
+            --set-cloudsql-instances "$SQL" \
+            --set-env-vars "$ENV_VARS" \
+            --set-secrets "$SECRETS"
+
+      - name: Update scheduled jobs
+        run: |
+          for spec in "o4o-retail-billing-renew|dist/scripts/billing-renew.js" "o4o-retail-storage-purge|dist/scripts/storage.js,purge-closed"; do
+            NAME="${spec%%|*}"; ARGS="${spec#*|}"
+            gcloud run jobs deploy "$NAME" --quiet \
+              --project "$PROJECT" --region "$REGION" --image "$IMAGE" \
+              --service-account "$RUN_SA" --set-cloudsql-instances "$SQL" \
+              --set-env-vars "$ENV_VARS" --set-secrets "$SECRETS" \
+              --command node --args "$ARGS" \
+              --tasks 1 --max-retries 1 --task-timeout 900s --memory 512Mi
+          done
+
+      - name: Smoke check (through the load balancer)
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if curl -sf "${APP_ORIGIN}/health/ready" > /dev/null; then break; fi
+            sleep 10
+          done
+          curl -sf "${APP_ORIGIN}/health/ready"
+          curl -sf -o /dev/null "${APP_ORIGIN}/"
+          curl -sf -o /dev/null "${APP_ORIGIN}/.well-known/oauth-authorization-server"
+          test "$(curl -s -o /dev/null -w '%{http_code}' "${PUBLIC_ORIGIN}/api/me")" = "404"

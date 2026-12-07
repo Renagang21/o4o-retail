@@ -74,12 +74,13 @@ export function Channels({ m }: { m: MembershipView }) {
   );
 }
 
-const absolute = (path: string) => `${window.location.origin}${path}`;
+// 공개 페이지는 공개 전용 출처(pub.)에서 열린다 (ADR-0003). 출처는 API 가 알려준다.
+const absolute = (path: string, origin: string | undefined) => `${origin ?? window.location.origin}${path}`;
 
-function PublicLink({ path }: { path: string }) {
+function PublicLink({ path, origin }: { path: string; origin: string | undefined }) {
   return (
-    <a className="mono small" href={path} target="_blank" rel="noopener noreferrer">
-      {absolute(path)}
+    <a className="mono small" href={absolute(path, origin)} target="_blank" rel="noopener noreferrer">
+      {absolute(path, origin)}
     </a>
   );
 }
@@ -91,7 +92,7 @@ const notReady = (c: ContentSummary | undefined) => c && c.status !== 'ready';
 const emptyQr = { label: '', targetType: 'content' as QrTargetType, contentId: '', productId: '', url: '', active: true };
 
 function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boolean; contents: ContentSummary[] }) {
-  const list = useLoad(() => api<{ items: Qr[]; max: number }>('/api/org/qr-codes', { org: m.orgId }), [m.orgId]);
+  const list = useLoad(() => api<{ items: Qr[]; max: number; publicOrigin: string }>('/api/org/qr-codes', { org: m.orgId }), [m.orgId]);
   const listings = useLoad(() => api<Listing[]>('/api/org/listings', { org: m.orgId }), [m.orgId]);
   const [editing, setEditing] = useState<{ id: string | null; form: typeof emptyQr } | null>(null);
   const action = useAction();
@@ -219,7 +220,7 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
                   <td>
                     <strong>{q.label}</strong>
                     <div>
-                      <PublicLink path={q.path} />
+                      <PublicLink path={q.path} origin={list.data?.publicOrigin} />
                     </div>
                   </td>
                   <td className="small">{target(q)}</td>
@@ -269,7 +270,7 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
 // ── 화면 ─────────────────────────────────────────
 
 function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boolean; contents: ContentSummary[] }) {
-  const list = useLoad(() => api<{ items: Screen[] }>('/api/org/screens', { org: m.orgId }), [m.orgId]);
+  const list = useLoad(() => api<{ items: Screen[]; publicOrigin: string }>('/api/org/screens', { org: m.orgId }), [m.orgId]);
   const [editing, setEditing] = useState<{ id: string | null; name: string; enabled: boolean; consultEnabled: boolean; items: Screen['items'] } | null>(null);
   const [add, setAdd] = useState('');
   const action = useAction();
@@ -401,7 +402,7 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
                 <td>
                   <strong>{s.name}</strong> <span className="small muted">콘텐츠 {s.items.length}개</span>
                   <div>
-                    <PublicLink path={s.path} />
+                    <PublicLink path={s.path} origin={list.data?.publicOrigin} />
                   </div>
                 </td>
                 <td>
@@ -441,7 +442,7 @@ function Homepage({
   contents: ContentSummary[];
   reloadContents: () => Promise<void>;
 }) {
-  const site = useLoad(() => api<{ site: Site | null }>('/api/org/site', { org: m.orgId }), [m.orgId]);
+  const site = useLoad(() => api<{ site: Site | null; publicOrigin: string }>('/api/org/site', { org: m.orgId }), [m.orgId]);
   const [form, setForm] = useState<{ slug: string; title: string; intro: string; enabled: boolean } | null>(null);
   const action = useAction();
   const current = site.data?.site;
@@ -465,13 +466,13 @@ function Homepage({
         <ErrorNote error={site.error ?? action.error} />
         {current && (
           <p>
-            {current.enabled ? <Badge tone="ok">공개 중</Badge> : <Badge>꺼짐</Badge>} <PublicLink path={current.path} />
+            {current.enabled ? <Badge tone="ok">공개 중</Badge> : <Badge>꺼짐</Badge>} <PublicLink path={current.path} origin={site.data?.publicOrigin} />
           </p>
         )}
         {f && (
           <div className="form">
             <label>
-              주소 <small>영문 소문자·숫자·하이픈 3~40자 → {absolute(`/pub/h/${f.slug || '…'}`)}</small>
+              주소 <small>영문 소문자·숫자·하이픈 3~40자 → {absolute(`/pub/h/${f.slug || '…'}`, site.data?.publicOrigin)}</small>
               <input value={f.slug} disabled={!canManage} onChange={(e) => setForm({ ...f, slug: e.target.value.toLowerCase() })} />
             </label>
             <label>
