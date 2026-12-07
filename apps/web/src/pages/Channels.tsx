@@ -14,6 +14,7 @@ interface Qr {
   productId: string | null;
   url: string | null;
   active: boolean;
+  blocked: { at: string; reason: string | null } | null;
   scans: { total: number; last30Days: number };
 }
 interface Screen {
@@ -175,7 +176,7 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
             )}
             {editing.form.targetType === 'link' && (
               <label>
-                주소
+                주소 <small>https 주소만 쓸 수 있습니다</small>
                 <input type="url" placeholder="https://" value={editing.form.url} onChange={(e) => setEditing({ ...editing, form: { ...editing.form, url: e.target.value } })} />
               </label>
             )}
@@ -217,7 +218,18 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
                     </div>
                   </td>
                   <td className="small">{target(q)}</td>
-                  <td>{q.active ? <Badge tone="ok">켜짐</Badge> : <Badge>꺼짐</Badge>}</td>
+                  <td>
+                    {q.blocked ? (
+                      <>
+                        <Badge tone="bad">운영자가 막음</Badge>
+                        <div className="small muted">{q.blocked.reason}</div>
+                      </>
+                    ) : q.active ? (
+                      <Badge tone="ok">켜짐</Badge>
+                    ) : (
+                      <Badge>꺼짐</Badge>
+                    )}
+                  </td>
                   <td className="num">
                     {q.scans.last30Days} / {q.scans.total}
                   </td>

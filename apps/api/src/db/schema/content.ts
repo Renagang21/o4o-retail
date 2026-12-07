@@ -120,6 +120,9 @@ export const qrCodes = pgTable(
     productId: uuid('product_id').references(() => products.id),
     url: text('url'),
     active: boolean('active').notNull().default(true),
+    /** 운영자가 신고 등으로 막은 QR. 매장이 다시 켤 수 없다 */
+    blockedAt: timestamp('blocked_at', { withTimezone: true }),
+    blockedReason: text('blocked_reason'),
     createdBy: text('created_by')
       .notNull()
       .references(() => user.id),

@@ -37,7 +37,7 @@ import {
   storeListings,
   storeSites,
 } from '../db/schema/index.js';
-import { requireActor, requireOrg, resolveOrgScope, type OrgScope, type RequestContext } from '../http/context.js';
+import { requireActor, requireOrg, requirePlatformAdmin, resolveOrgScope, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import type { Permission } from '../http/permissions.js';
 import { sniffImage } from './ledger.js';
@@ -449,6 +449,7 @@ async function listQr(db: Db, scope: OrgScope) {
     productId: q.productId,
     url: q.url,
     active: q.active,
+    blocked: q.blockedAt ? { at: q.blockedAt, reason: q.blockedReason } : null,
     scans: { total, last30Days: recent },
     createdAt: q.createdAt,
   }));
@@ -539,12 +540,14 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
     const row = await load(db, scope.org.id, id);
     let price: { name: string; priceWon: number | null } | undefined;
     if (q.productId) {
+      // 이 매장 취급상품만 (다른 사업체의 미검수 상품명이 새지 않도록)
       const [p] = await db
         .select({ name: products.name, priceWon: storeListings.priceWon })
-        .from(products)
-        .leftJoin(storeListings, and(eq(storeListings.productId, products.id), eq(storeListings.storeOrgId, scope.org.id)))
-        .where(eq(products.id, q.productId));
-      if (p) price = p;
+        .from(storeListings)
+        .innerJoin(products, eq(products.id, storeListings.productId))
+        .where(and(eq(storeListings.productId, q.productId), eq(storeListings.storeOrgId, scope.org.id)));
+      if (!p) throw badRequest('POP_PRODUCT', '매장 취급상품만 POP 에 넣을 수 있습니다.', '먼저 상품을 취급상품에 추가하세요.');
+      price = p;
     }
     let qrSvg: string | undefined;
     if (q.qrId) {
@@ -679,6 +682,22 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
       .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'")
       .header('cache-control', 'private, no-store')
       .send(svg);
+  });
+
+  /** 운영자: 신고된 QR 막기·풀기 (주소 코드로 찾는다) */
+  app.post('/api/admin/qr-codes/:code/:decision', async (request) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    const { code, decision } = z.object({ code: z.string().regex(/^[A-Za-z0-9_-]{8,40}$/), decision: z.enum(['block', 'unblock']) }).parse(request.params);
+    const { reason } = z.object({ reason: z.string().trim().min(2).max(200).optional() }).parse(request.body ?? {});
+    if (decision === 'block' && !reason) throw badRequest('REASON_REQUIRED', '막는 이유를 적어 주세요.');
+    const [row] = await db
+      .update(qrCodes)
+      .set(decision === 'block' ? { blockedAt: new Date(), blockedReason: reason! } : { blockedAt: null, blockedReason: null })
+      .where(eq(qrCodes.code, code))
+      .returning({ id: qrCodes.id, orgId: qrCodes.orgId });
+    if (!row) throw notFound('QR');
+    await audit(db, { actorUserId: actor.userId, orgId: row.orgId, action: `qr.${decision}`, targetType: 'qr', targetId: row.id, detail: { reason } });
+    return { code, blocked: decision === 'block' };
   });
 
   // 화면 (TV·태블릿)

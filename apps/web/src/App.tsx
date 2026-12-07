@@ -4,6 +4,7 @@ import { AdminPage } from './pages/AdminPage';
 import { AiConnections } from './pages/AiConnections';
 import { AuthPage } from './pages/AuthPage';
 import { ConsentPage } from './pages/Consent';
+import { CreatorPage } from './pages/Creator';
 import { InviteAccept } from './pages/InviteAccept';
 import { NewOrgForm } from './pages/NewOrgForm';
 import { OrgWorkspace } from './pages/OrgWorkspace';
@@ -12,6 +13,7 @@ import { Badge, ErrorNote, useLoad } from './ui';
 const ORG_KEY = 'o4o-retail.activeOrg';
 const ADMIN = 'admin';
 const AI = 'ai';
+const CREATOR = 'creator';
 
 export function App() {
   const session = authClient.useSession();
@@ -37,7 +39,7 @@ function Signed() {
 
   useEffect(() => {
     if (!me.data) return;
-    if (active === AI || (active === ADMIN && me.data.isPlatformAdmin)) return;
+    if (active === AI || active === CREATOR || (active === ADMIN && me.data.isPlatformAdmin)) return;
     if (!current) {
       const first = memberships.find((m) => m.memberStatus === 'active') ?? memberships[0] ?? null;
       setActive(first?.orgId ?? null);
@@ -81,6 +83,10 @@ function Signed() {
             <span className="org-name">AI 연결</span>
             <span className="org-meta">Claude·ChatGPT 등</span>
           </button>
+          <button className={`org-btn ${active === CREATOR ? 'is-active' : ''}`} onClick={() => choose(CREATOR)}>
+            <span className="org-name">크리에이터</span>
+            <span className="org-meta">캠페인 지원·납품</span>
+          </button>
           <button className={`org-btn org-new ${active === null ? 'is-active' : ''}`} onClick={() => choose(null)}>
             + 사업체 신청
           </button>
@@ -95,7 +101,9 @@ function Signed() {
       <main className="main">
         <ErrorNote error={me.error} />
         {inviteToken && <InviteAccept token={inviteToken} onDone={(orgId) => choose(orgId)} />}
-        {active === AI && me.data ? (
+        {active === CREATOR ? (
+          <CreatorPage />
+        ) : active === AI && me.data ? (
           <AiConnections mcpUrl={me.data.mcpUrl} />
         ) : active === ADMIN && me.data?.isPlatformAdmin ? (
           <AdminPage />

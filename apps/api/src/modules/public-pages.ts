@@ -153,7 +153,7 @@ export function publicRoutes(app: FastifyInstance, db: Db) {
       .innerJoin(organizations, eq(organizations.id, qrCodes.orgId))
       .where(eq(qrCodes.code, parsed.data.code));
     if (!row) return missing(reply);
-    if (!row.q.active || row.orgStatus !== 'active') return gone(reply);
+    if (!row.q.active || row.q.blockedAt || row.orgStatus !== 'active') return gone(reply);
     const q = row.q;
     // 익명 스캔 수 (하루 합계). 방문자 정보는 남기지 않는다.
     await db
