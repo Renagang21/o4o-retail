@@ -2,6 +2,7 @@ import { applyCooperativeInput } from '@o4o-retail/shared';
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { notify } from '../notify.js';
 import { audit } from '../audit.js';
 import { cooperativeMemberships, organizations } from '../db/schema/index.js';
 import { requireActor, requireOrg, type RequestContext } from '../http/context.js';
@@ -84,6 +85,7 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
         targetType: 'organization',
         targetId: cooperativeOrgId,
       });
+      await notify(tx, { orgId: cooperativeOrgId, kind: 'cooperative.applied', audience: 'managers', message: `${scope.org.name}이(가) 협동조합 참여를 신청했습니다.`, targetType: 'organization', targetId: scope.org.id });
       return saved;
     });
     return reply.status(201).send(row);
@@ -134,6 +136,7 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
         targetType: 'organization',
         targetId: storeOrgId,
       });
+      await notify(tx, { orgId: storeOrgId, kind: 'cooperative.decided', audience: 'managers', message: `${scope.org.name} 협동조합 참여 신청이 ${decision === 'approve' ? '승인' : '반려'}되었습니다.`, targetType: 'organization', targetId: scope.org.id });
       return updated;
     });
   });

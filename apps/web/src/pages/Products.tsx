@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { api, ApiFailure, type MembershipView, type Product } from "../api";
+import { api, ApiFailure, downloadFile, type MembershipView, type Product } from "../api";
 import {
   Badge,
   Empty,
@@ -10,6 +10,7 @@ import {
   useLoad,
 } from "../ui";
 import { ProductInfoView, type ProductInfoData } from "./ProductInfo";
+import { ProductGuideEditor } from "./ProductGuide";
 
 interface Listing {
   id: string;
@@ -49,6 +50,7 @@ export function Products({ m }: { m: MembershipView }) {
     info: ProductInfoData | null;
   } | null>(null);
   const action = useAction();
+  const [openGuide, setOpenGuide] = useState<string | null>(null);
   const listedIds = new Set(listings.data?.map((l) => l.product.id));
 
   const search = () =>
@@ -78,7 +80,21 @@ export function Products({ m }: { m: MembershipView }) {
       {isStore && (
         <Section
           title="취급상품"
-          aside={<span className="muted">{listings.data?.length ?? 0}개</span>}
+          aside={
+            <span className="form-inline">
+              <span className="muted">{listings.data?.length ?? 0}개</span>
+              <button
+                className="btn btn-sm"
+                onClick={() =>
+                  action.run(() =>
+                    downloadFile("/api/org/listings/export", m.orgId, "취급상품.csv"),
+                  )
+                }
+              >
+                내려받기(CSV)
+              </button>
+            </span>
+          }
         >
           {listings.data?.length === 0 && (
             <Empty>
@@ -135,8 +151,26 @@ export function Products({ m }: { m: MembershipView }) {
                         >
                           AI 자료
                         </button>
+                        <button
+                          className="btn btn-sm"
+                          aria-expanded={openGuide === l.product.id}
+                          onClick={() =>
+                            setOpenGuide(
+                              openGuide === l.product.id ? null : l.product.id,
+                            )
+                          }
+                        >
+                          안내·영상
+                        </button>
                       </td>
                     </tr>
+                    {openGuide === l.product.id && (
+                      <tr className="info-row">
+                        <td colSpan={5}>
+                          <ProductGuideEditor m={m} productId={l.product.id} />
+                        </td>
+                      </tr>
+                    )}
                     {openInfo?.id === l.product.id && (
                       <tr className="info-row">
                         <td colSpan={5}>

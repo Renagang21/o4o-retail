@@ -8,6 +8,9 @@ export * from './cooperation.js';
 export * from './legal.js';
 export * from './pc.js';
 export * from './ai.js';
+export * from './ordering.js';
+export * from './support.js';
+export * from './channels.js';
 
 /**
  * API 계약: 서버(apps/api)와 화면(apps/web)이 함께 쓰는 입력 스키마와 상태 값.
@@ -38,8 +41,12 @@ export type CooperativeMembershipStatus = (typeof cooperativeMembershipStatuses)
 export const productStatuses = ['unverified', 'verified', 'rejected'] as const;
 export type ProductStatus = (typeof productStatuses)[number];
 
-/** 주문 초안은 실제 발주·결제가 아니다 (WO B: 전표 초안과 실제 발주 분리). */
-export const orderStatuses = ['draft', 'submitted', 'cancelled'] as const;
+/**
+ * 발주 상태. 초안(draft)은 매장 안에서만 보이고, 보내면(submitted) 공급자가 받는다.
+ * 공급자 접수(accepted) → 출고(shipped) → 받음(delivered). 접수 전 거절(rejected)·취소(cancelled).
+ * 대금은 O4O 밖에서 당사자끼리 주고받는다(O4O 는 돈을 받거나 옮기지 않음).
+ */
+export const orderStatuses = ['draft', 'submitted', 'accepted', 'shipped', 'delivered', 'rejected', 'cancelled'] as const;
 export type OrderStatus = (typeof orderStatuses)[number];
 
 const name = z.string().trim().min(1).max(120);

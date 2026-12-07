@@ -14,6 +14,11 @@ export const permissions = {
   'listings.write': { kinds: ['store'], roles: ['owner', 'manager'] },
   'orders.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
   'orders.write': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
+  /** 발주 보내기·취소·받음 확인: 직원은 초안까지만(약국: 직원은 장바구니, 경영자가 결정) */
+  'orders.submit': { kinds: ['store'], roles: ['owner', 'manager'] },
+  /** 공급자가 받은 발주 */
+  'supplier_orders.read': { kinds: ['supplier'], roles: ['owner', 'manager', 'staff'] },
+  'supplier_orders.manage': { kinds: ['supplier'], roles: ['owner', 'manager'] },
   'cooperatives.apply': { kinds: ['store'], roles: ['owner'] },
   'billing.read': { kinds: ['store'], roles: ['owner', 'manager'] },
   /** 결제수단 등록·해지는 경영자 전용 (WO 4장: 경영자 전용 결정/결제 보호) */
@@ -32,6 +37,8 @@ export const permissions = {
   /** 공개 채널(QR·화면·홈페이지)은 매장 경영자·관리자가 켠다 */
   'channels.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
   'channels.manage': { kinds: ['store'], roles: ['owner', 'manager'] },
+  /** 태블릿 직원 호출 처리: 매장 누구나 */
+  'consult.handle': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
   /** 판매 매장 모집: 공급자가 열고, 매장 경영자만 신청한다(약국과 같음) */
   'recruitments.read': { kinds: ['store', 'supplier'], roles: ['owner', 'manager', 'staff'] },
   'recruitments.manage': { kinds: ['supplier'], roles: ['owner', 'manager'] },
@@ -47,6 +54,12 @@ export const permissions = {
   /** 다른 구성원이 연결한 PC 보기·해제 */
   'pc.manage': { kinds: ['store', 'supplier'], roles: ['owner', 'manager'] },
   'cooperatives.decide': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
+  /** 협동조합 공지: 조합 운영진이 쓰고, 참여 매장 전원이 읽고, 경영자·관리자가 확인 표시 */
+  'coop_notices.manage': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
+  'coop_notices.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
+  'coop_notices.ack': { kinds: ['store'], roles: ['owner', 'manager'] },
+  /** 경영자 넘기기는 현재 경영자만 */
+  'org.transfer': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner'] },
 } as const satisfies Record<string, { kinds: readonly OrgKind[]; roles: readonly MemberRole[] }>;
 
 export type Permission = keyof typeof permissions;

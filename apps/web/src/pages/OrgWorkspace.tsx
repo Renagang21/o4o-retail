@@ -8,9 +8,11 @@ import { Contents } from './Content';
 import { StoreFundings, StoreRecruitments, SupplierCampaigns, SupplierFundings, SupplierRecruitments } from './Cooperation';
 import { ExcelImport } from './ExcelImport';
 import { Ledger } from './Ledger';
-import { CoopApplications, StoreCooperatives } from './Cooperatives';
+import { CoopApplications, CoopNotices, StoreCooperatives } from './Cooperatives';
 import { Members } from './Members';
 import { Orders } from './Orders';
+import { Notifications } from './Notifications';
+import { SupplierOrders } from './SupplierOrders';
 import { Assistant } from './Assistant';
 import { PcWork } from './Pc';
 import { Products } from './Products';
@@ -31,7 +33,8 @@ const tabs: Tab[] = [
   { id: 'ledger', label: '거래장', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <Ledger m={m} /> },
   { id: 'contents', label: '콘텐츠', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Contents m={m} /> },
   { id: 'channels', label: '공개 채널', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Channels m={m} /> },
-  { id: 'orders', label: '주문 초안', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Orders m={m} /> },
+  { id: 'orders', label: '발주', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Orders m={m} /> },
+  { id: 'supplier-orders', label: '받은 발주', kinds: ['supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <SupplierOrders m={m} /> },
   { id: 'offers', label: '공급 상품', kinds: ['supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <SupplierImport m={m} /> },
   { id: 'supplier-contents', label: '콘텐츠', kinds: ['supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <Contents m={m} /> },
   { id: 'supplier-products', label: '상품 등록', kinds: ['supplier'], roles: ['owner', 'manager'], render: (m) => <Products m={m} /> },
@@ -42,6 +45,7 @@ const tabs: Tab[] = [
   { id: 'campaigns', label: '크리에이터 캠페인', kinds: ['supplier'], roles: ['owner', 'manager'], render: (m) => <SupplierCampaigns m={m} /> },
   { id: 'coops', label: '협동조합', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <StoreCooperatives m={m} /> },
   { id: 'coop-members', label: '참여 매장', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopApplications m={m} /> },
+  { id: 'coop-notices', label: '공지', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopNotices m={m} /> },
   { id: 'billing', label: '구독·결제', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <Billing m={m} /> },
   { id: 'assistant', label: '업무 AI', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager', 'staff'], render: (m) => <Assistant m={m} /> },
   { id: 'pc', label: '매장 PC', kinds: ['store', 'supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <PcWork m={m} /> },
@@ -69,6 +73,7 @@ export function OrgWorkspace({ m }: { m: MembershipView }) {
         <h1>{m.name}</h1>
         <Badge>{kindLabel[m.kind]}</Badge>
         <Badge tone="ok">{roleLabel[m.role]}</Badge>
+        <Notifications m={m} />
       </header>
       {visible.length > 1 && (
         <div className="tabs" role="tablist">

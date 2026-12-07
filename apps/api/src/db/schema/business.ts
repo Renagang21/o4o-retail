@@ -196,6 +196,8 @@ export const storeListings = pgTable(
       .notNull()
       .references(() => products.id),
     priceWon: integer('price_won'),
+    /** 상품 영상 링크(허용된 영상 사이트 https) */
+    videoUrl: text('video_url'),
     createdBy: text('created_by')
       .notNull()
       .references(() => user.id),
@@ -205,7 +207,10 @@ export const storeListings = pgTable(
   (t) => [uniqueIndex('store_listings_store_product_uq').on(t.storeOrgId, t.productId)],
 );
 
-/** 주문 초안. 실제 발주·결제가 아니다. requestId로 재전송을 하나로 처리한다. */
+/**
+ * 매장 발주. 초안은 매장 안에서만 보이고, 보내면 공급자가 처리한다.
+ * 대금은 O4O 밖에서 주고받는다. requestId로 재전송을 하나로 처리한다.
+ */
 export const orders = pgTable(
   'orders',
   {
@@ -220,10 +225,26 @@ export const orders = pgTable(
     createdBy: text('created_by')
       .notNull()
       .references(() => user.id),
+    /** 보낼 때 고정한 공급가 합계(원) */
+    totalWon: integer('total_won'),
+    submittedBy: text('submitted_by').references(() => user.id),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    shippedAt: timestamp('shipped_at', { withTimezone: true }),
+    carrier: text('carrier'),
+    trackingNumber: text('tracking_number'),
+    deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+    /** 거절·취소 */
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    closedBy: text('closed_by').references(() => user.id),
+    closeReason: text('close_reason'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex('orders_store_request_uq').on(t.storeOrgId, t.requestId)],
+  (t) => [
+    uniqueIndex('orders_store_request_uq').on(t.storeOrgId, t.requestId),
+    index('orders_supplier_status_idx').on(t.supplierOrgId, t.status, t.submittedAt),
+  ],
 );
 
 export const orderItems = pgTable(
@@ -236,6 +257,8 @@ export const orderItems = pgTable(
       .notNull()
       .references(() => products.id),
     quantity: integer('quantity').notNull(),
+    /** 보낼 때 고정한 공급가(원). 초안에서는 비어 있다 */
+    unitPriceWon: integer('unit_price_won'),
   },
   (t) => [
     primaryKey({ columns: [t.orderId, t.productId] }),
@@ -257,4 +280,42 @@ export const auditLogs = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('audit_logs_org_created_idx').on(t.orgId, t.createdAt)],
+);
+
+/**
+ * 사업체 알림. 받는 사람은 사업체 구성원(audience: all | managers=경영자·관리자).
+ * 읽음은 사람마다 마지막으로 본 시각(notification_seen)으로 계산한다. 개인정보 원문은 넣지 않는다.
+ */
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    audience: text('audience').notNull().default('all'),
+    message: text('message').notNull(),
+    targetType: text('target_type'),
+    targetId: text('target_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('notifications_org_created_idx').on(t.orgId, t.createdAt),
+    check('notifications_audience_ck', sql`${t.audience} in ('all', 'managers')`),
+  ],
+);
+
+export const notificationSeen = pgTable(
+  'notification_seen',
+  {
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    seenAt: timestamp('seen_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.userId] })],
 );

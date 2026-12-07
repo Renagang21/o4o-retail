@@ -75,3 +75,18 @@ export const orgStatusLabel: Record<OrgStatus, string> = {
   suspended: '이용 정지',
   closed: '종료',
 };
+
+/** 로그인·사업체 헤더를 붙여 파일(CSV 등)을 내려받는다 */
+export async function downloadFile(path: string, org: string, filename: string) {
+  const res = await fetch(path, { headers: { [ORG_HEADER]: org }, credentials: 'include' });
+  if (!res.ok) throw new ApiFailure(res.status, 'HTTP_ERROR', `내려받기 실패 (${res.status})`);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  // 문서에 붙여야 브라우저가 파일 이름을 지킨다
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

@@ -25,6 +25,7 @@ import {
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { notify } from '../notify.js';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import {
@@ -179,7 +180,7 @@ export async function setRecruitmentStatus(db: Db, scope: OrgScope, id: string, 
 
 export async function applyRecruitment(db: Db, scope: OrgScope, id: string, message: string) {
   const [r] = await db
-    .select({ status: recruitments.status, orgStatus: organizations.status })
+    .select({ status: recruitments.status, orgStatus: organizations.status, supplierOrgId: recruitments.supplierOrgId, title: recruitments.title })
     .from(recruitments)
     .innerJoin(organizations, eq(organizations.id, recruitments.supplierOrgId))
     .where(eq(recruitments.id, id));
@@ -191,6 +192,7 @@ export async function applyRecruitment(db: Db, scope: OrgScope, id: string, mess
       .values({ recruitmentId: id, storeOrgId: scope.org.id, message, appliedBy: scope.actor.userId })
       .returning({ id: recruitmentApplications.id, status: recruitmentApplications.status });
     await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'recruitment.apply', targetType: 'recruitment_application', targetId: row!.id });
+    await notify(tx, { orgId: r.supplierOrgId, kind: 'recruitment.applied', audience: 'managers', message: `${scope.org.name}이(가) 판매 매장 모집 "${r.title}"에 신청했습니다.`, targetType: 'recruitment_application', targetId: row!.id });
     return row!;
   });
 }
@@ -290,6 +292,8 @@ export async function decideApplication(db: Db, scope: OrgScope, applicationId: 
       targetId: applicationId,
       detail: { storeOrgId: target.a.storeOrgId, ...(listing ? { listing } : {}) },
     });
+    const word = { approve: '승인', reject: '반려', terminate: '거래 종료' }[input.decision];
+    await notify(tx, { orgId: target.a.storeOrgId, kind: 'recruitment.decided', message: `${scope.org.name}이(가) 판매 매장 모집 "${target.r.title}" 신청을 ${word}했습니다.`, targetType: 'recruitment_application', targetId: applicationId });
     return { ...row, listing };
   });
 }

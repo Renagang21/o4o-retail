@@ -8,9 +8,21 @@ import { listRecruitments } from '../modules/cooperation.js';
 import { getTradeDocument, listTradeDocuments, tradeStats } from '../modules/ledger.js';
 import { createPcJob, getPcJob, getPcRun, listPcJobs, listPcProcedures, listPcRuns, pcOverview, runPcProcedure } from '../modules/pc.js';
 import { listOffers } from '../modules/product-data.js';
+import { loadSupplierOrder, listSupplierOrders, searchSupplyOffers, supplierSummary, updateOffers } from '../modules/ordering.js';
+import { supplierOrderQuery, supplyOfferQuery, updateOffersInput } from '@o4o-retail/shared';
+import { createInquiry, listStoreCoopNotices } from '../modules/support.js';
+import { getProductGuide, listConsultRequests, qrStats } from '../modules/store-channels.js';
+import { qrStatsQuery } from '@o4o-retail/shared';
 import { workGuides, workGuideTopics } from './knowledge.js';
 import type { MCP_SCOPES } from '../auth.js';
 import { AppError, notFound } from '../http/errors.js';
+
+/** AI 로 남기는 문의: 탈퇴 요청은 받지 않는다(계정 화면에서 본인이 직접) */
+export const improvementRequestInput = z.object({
+  category: z.enum(['improvement', 'error', 'question']),
+  title: z.string().trim().min(2).max(120),
+  body: z.string().trim().min(5).max(5000),
+});
 
 /*
  * 업무 도구 목록: 내장 AI 와 외부 AI(MCP) 가 같은 업무 함수·같은 권한(permission)을 쓴다.
@@ -44,7 +56,15 @@ export async function workSummary(db: Db, scope: OrgScope) {
   const monthStart = `${today.slice(0, 8)}01`;
   const out: Record<string, unknown> = { org: scope.org.name, kind: scope.org.kind, role: scope.role, today };
   if (can(scope, 'listings.read')) out.listings = (await listListings(db, scope)).length;
-  if (can(scope, 'orders.read')) out.orderDrafts = (await listOrders(db, scope)).filter((o) => o.status === 'draft').length;
+  if (can(scope, 'orders.read')) {
+    const o = await listOrders(db, scope);
+    out.orders = {
+      drafts: o.filter((x) => x.status === 'draft').length,
+      waitingSupplier: o.filter((x) => x.status === 'submitted').length,
+      inTransit: o.filter((x) => x.status === 'accepted' || x.status === 'shipped').length,
+    };
+  }
+  if (can(scope, 'supplier_orders.read')) out.supplierOrders = await supplierSummary(db, scope);
   if (can(scope, 'ledger.read')) {
     const s = await tradeStats(db, scope, { from: monthStart, to: today });
     const drafts = (await listTradeDocuments(db, scope, { state: 'draft' })).length;
@@ -81,7 +101,7 @@ const tradeQuery = listTradeDocumentsInput;
 export const bizTools: BizTool[] = [
   {
     name: 'get_work_summary',
-    description: '이 사업체의 오늘 운영 요약(취급상품 수, 주문 초안, 이번 달 확정 매입·반품, 공급 상품 재고 부족, 모집 신청 대기, PC 확인 대기)을 봅니다. 역할로 볼 수 있는 항목만 나옵니다.',
+    description: '이 사업체의 오늘 운영 요약(취급상품 수, 발주 진행, 공급자가 받은 발주, 이번 달 확정 매입·반품, 공급 상품 재고 부족, 모집 신청 대기, PC 확인 대기)을 봅니다. 역할로 볼 수 있는 항목만 나옵니다.',
     permission: 'org.read',
     mcpScope: 'retail:read',
     write: false,
@@ -111,7 +131,7 @@ export const bizTools: BizTool[] = [
   },
   {
     name: 'list_orders',
-    description: '매장 주문 초안 목록을 봅니다.',
+    description: '매장 발주 목록(작성 중·보냄·접수·출고·받음·거절·취소 상태와 공급자·합계)을 봅니다.',
     permission: 'orders.read',
     mcpScope: 'retail:read',
     write: false,
@@ -121,7 +141,7 @@ export const bizTools: BizTool[] = [
   },
   {
     name: 'get_order',
-    description: '주문 초안 상세(상품·수량)를 봅니다.',
+    description: '발주 상세(상품·수량·보낼 때 고정한 공급가·택배 정보)를 봅니다.',
     permission: 'orders.read',
     mcpScope: 'retail:read',
     write: false,
@@ -132,6 +152,102 @@ export const bizTools: BizTool[] = [
       if (!o) throw notFound('주문 초안');
       return o;
     },
+  },
+  {
+    name: 'search_supply_offers',
+    description: '매장: 공급자들이 파는 공급 상품(공급가·재고 상태·이미 취급 중인지)을 찾습니다. 발주 초안을 만들 상품과 공급자를 고를 때 씁니다.',
+    permission: 'orders.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: supplyOfferQuery.omit({ limit: true }),
+    run: (db, scope, input: Omit<z.infer<typeof supplyOfferQuery>, 'limit'>) => searchSupplyOffers(db, scope, { ...input, limit: 50 }),
+  },
+  {
+    name: 'list_supplier_orders',
+    description: '공급자: 매장에서 받은 발주 목록. status: submitted(접수 대기)|accepted(출고 대기)|shipped|delivered|rejected|cancelled, from·to: 보낸 날(YYYY-MM-DD). 처리할 건수 요약도 함께 줍니다.',
+    permission: 'supplier_orders.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: supplierOrderQuery,
+    run: async (db, scope, input: z.infer<typeof supplierOrderQuery>) => ({
+      summary: await supplierSummary(db, scope),
+      orders: await listSupplierOrders(db, scope, input),
+      nextAction: '접수·거절·출고 기록은 사용자가 공급자 화면의 ‘받은 발주’에서 합니다.',
+    }),
+  },
+  {
+    name: 'get_supplier_order',
+    description: '공급자: 받은 발주 상세(매장·상품·수량·공급가·공급자 코드·현재 재고)를 봅니다.',
+    permission: 'supplier_orders.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: z.object({ orderId: z.uuid() }),
+    run: (db, scope, input: { orderId: string }) => loadSupplierOrder(db, scope, input.orderId),
+  },
+  {
+    name: 'update_supplier_offers',
+    description: '공급자: 공급가·재고·판매 여부를 최대 50줄 한 번에 고칩니다(공급 상품 ID 또는 공급자 코드로 찾음). 사용자가 바꿀 내용을 확인한 뒤 새 requestId 로 호출하세요.',
+    permission: 'offers.write',
+    mcpScope: 'retail:write',
+    write: true,
+    mcp: false,
+    input: updateOffersInput.omit({ requestId: true }),
+    summarize: (i) => `공급 상품 ${(i.rows as unknown[] | undefined)?.length ?? 0}줄 수정`,
+    run: (db, scope, input: z.infer<typeof updateOffersInput>, channel) => updateOffers(db, scope, input, channel),
+  },
+  {
+    name: 'list_cooperative_notices',
+    description: '매장: 참여 중인 협동조합의 공지(확인이 필요한 공지와 우리 매장의 확인 여부 포함). 확인 표시는 사용자가 협동조합 화면에서 합니다.',
+    permission: 'coop_notices.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: z.object({}),
+    run: (db, scope) => listStoreCoopNotices(db, scope),
+  },
+  {
+    name: 'submit_improvement_request',
+    description: 'O4O 운영자에게 개선 요청·오류 신고·이용 문의를 남깁니다(이 사업체 업무로). 사용자가 남길 내용을 확인한 뒤 호출하세요. 답변은 계정 화면 문의함과 알림으로 옵니다.',
+    permission: 'org.read',
+    mcpScope: 'retail:write',
+    write: true,
+    mcp: false,
+    input: improvementRequestInput,
+    summarize: (i) => `운영자 문의 남기기: ${String(i.title ?? '')}`,
+    run: (db, scope, input: z.infer<typeof improvementRequestInput>) => createInquiry(db, scope.actor, { ...input, orgId: scope.org.id }),
+  },
+  {
+    name: 'get_qr_stats',
+    description: '매장: 최근 7·30·90일 QR 스캔 수(날짜별 합계)와 많이 찍힌 QR 10개. 방문자 정보는 없고 하루 합계만 있습니다.',
+    permission: 'channels.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: qrStatsQuery,
+    run: (db, scope, input: z.infer<typeof qrStatsQuery>) => qrStats(db, scope, input),
+  },
+  {
+    name: 'list_consult_requests',
+    description: '매장: 태블릿 화면에서 손님이 누른 직원 호출(처리 대기·처리됨). status: open|done.',
+    permission: 'consult.handle',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: z.object({ status: z.enum(['open', 'done']).optional() }),
+    run: (db, scope, input: { status?: 'open' | 'done' }) => listConsultRequests(db, scope, input.status),
+  },
+  {
+    name: 'get_product_guide',
+    description: '매장: 취급상품 하나의 언어별 안내(ko·en·zh·ja·vi)와 영상 링크. QR 상품 페이지에 보이는 내용입니다.',
+    permission: 'channels.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: z.object({ productId: z.uuid() }),
+    run: (db, scope, input: { productId: string }) => getProductGuide(db, scope, input.productId),
   },
   {
     name: 'list_trade_documents',

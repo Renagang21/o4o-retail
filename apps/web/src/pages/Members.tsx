@@ -105,6 +105,7 @@ export function Members({ m }: { m: MembershipView }) {
           </tbody>
         </table>
       </Section>
+      {isOwner && list.data && <TransferOwner m={m} members={list.data.members} />}
       {list.data && list.data.invitations.length > 0 && (
         <Section title="수락 대기 초대">
           <ul className="plain">
@@ -117,5 +118,49 @@ export function Members({ m }: { m: MembershipView }) {
         </Section>
       )}
     </div>
+  );
+}
+
+/** 경영자 넘기기: 받는 사람 이메일을 다시 적어 확인한다. 넘긴 사람은 관리자가 된다. */
+function TransferOwner({ m, members }: { m: MembershipView; members: MembersResponse['members'] }) {
+  const candidates = members.filter((x) => x.role !== 'owner' && x.status === 'active');
+  const [to, setTo] = useState('');
+  const [email, setEmail] = useState('');
+  const action = useAction();
+  const target = candidates.find((x) => x.id === to);
+  return (
+    <Section title="경영자 넘기기">
+      <p className="muted">
+        경영자 권한(구성원 최종 승인, 결제수단, 협동조합·모집 신청)이 받는 사람에게 넘어가고, 나는 관리자가 됩니다. 되돌리려면 새 경영자가 다시 넘겨야 합니다.
+      </p>
+      {candidates.length === 0 ? (
+        <Empty>넘길 수 있는 구성원이 없습니다. 최종 승인된 구성원에게만 넘길 수 있습니다.</Empty>
+      ) : (
+        <form
+          className="form-inline"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!target || !window.confirm(`${target.name}님에게 경영자를 넘길까요? 나는 관리자가 됩니다.`)) return;
+            if (await action.run(() => api('/api/org/transfer-owner', { method: 'POST', org: m.orgId, body: { membershipId: to, confirmEmail: email.trim() } }))) {
+              window.location.reload();
+            }
+          }}
+        >
+          <select value={to} onChange={(e) => setTo(e.target.value)} required aria-label="받는 구성원">
+            <option value="">받는 구성원</option>
+            {candidates.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name} ({roleLabel[x.role]})
+              </option>
+            ))}
+          </select>
+          <input type="email" placeholder="받는 사람 이메일 다시 적기" value={email} onChange={(e) => setEmail(e.target.value)} required aria-label="받는 사람 이메일 확인" />
+          <button className="btn" disabled={action.busy || !to}>
+            경영자 넘기기
+          </button>
+        </form>
+      )}
+      <ErrorNote error={action.error} />
+    </Section>
   );
 }

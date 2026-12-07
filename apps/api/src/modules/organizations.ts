@@ -8,6 +8,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { pendingPolicies } from './legal.js';
 import { z } from 'zod';
+import { notify } from '../notify.js';
 import { audit } from '../audit.js';
 import { invitations, memberships, organizations, platformAdmins, user } from '../db/schema/index.js';
 import type { Db } from '../db/client.js';
@@ -241,6 +242,7 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
         targetType: 'membership',
         targetId: membership.id,
       });
+      await notify(tx, { orgId: inv.orgId, kind: 'member.pending', audience: 'managers', message: '초대를 수락한 구성원이 최종 승인을 기다립니다. 구성원 화면에서 승인하세요.', targetType: 'membership', targetId: membership.id });
       return { membershipId: membership.id, orgId: inv.orgId, status: membership.status };
     });
   });

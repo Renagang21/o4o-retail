@@ -1,112 +1,197 @@
-import type { OrderStatus } from '@o4o-retail/shared';
+import { orderStatusLabel, stockStateLabel, type OrderStatus, type StockState } from '@o4o-retail/shared';
 import { useRef, useState } from 'react';
-import { api, type MembershipView, type Product } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { api, downloadFile, type MembershipView } from '../api';
+import { Badge, Empty, ErrorNote, Section, formatDate, formatWon, useAction, useLoad } from '../ui';
 
-interface Listing {
-  id: string;
-  product: Product;
+interface SupplyOffer {
+  offerId: string;
+  supplyPriceWon: number;
+  stockState: StockState;
+  listed: boolean;
+  supplier: { id: string; name: string };
+  product: { id: string; name: string; barcode: string | null; brand: string | null };
 }
 interface OrderSummary {
   id: string;
   status: OrderStatus;
   memo: string | null;
+  supplierOrgId: string | null;
+  supplierName: string | null;
+  totalWon: number | null;
+  itemCount: number;
+  submittedAt: string | null;
   createdAt: string;
 }
-interface OrderDetail extends OrderSummary {
-  items: { productId: string; name: string; quantity: number }[];
+export interface OrderDetail extends OrderSummary {
+  carrier: string | null;
+  trackingNumber: string | null;
+  shippedAt: string | null;
+  acceptedAt: string | null;
+  deliveredAt: string | null;
+  closedAt: string | null;
+  closeReason: string | null;
+  items: { productId: string; name: string; barcode: string | null; quantity: number; unitPriceWon: number | null }[];
 }
 
-const statusLabel: Record<OrderStatus, string> = { draft: '초안', submitted: '발주 요청', cancelled: '취소' };
+export const orderTone = (s: OrderStatus) =>
+  s === 'delivered' ? 'ok' : s === 'rejected' || s === 'cancelled' ? 'bad' : s === 'draft' ? 'neutral' : 'warn';
+const stockTone = (s: StockState) => (s === 'out' ? 'bad' : s === 'low' ? 'warn' : 'neutral');
 
-/** 주문 초안: 실제 발주·결제가 아니다. 취급상품만 담을 수 있다. */
+/**
+ * 발주: 공급 상품 찾기 → 공급자별 초안 → (경영자·관리자) 보내기 → 공급자 접수·출고 → 받음.
+ * 대금은 O4O 밖에서 공급자와 직접 주고받는다.
+ */
 export function Orders({ m }: { m: MembershipView }) {
-  // 반려된 상품은 주문할 수 없으므로 고를 목록에서 뺀다 (서버도 거부한다).
-  const listings = useLoad(
-    async () => (await api<Listing[]>('/api/org/listings', { org: m.orgId })).filter((l) => l.product.status !== 'rejected'),
-    [m.orgId],
+  const canSubmit = m.role !== 'staff';
+  const [q, setQ] = useState('');
+  const [query, setQuery] = useState('');
+  const offers = useLoad(
+    () => api<SupplyOffer[]>(`/api/org/supply-offers${query ? `?q=${encodeURIComponent(query)}` : ''}`, { org: m.orgId }),
+    [m.orgId, query],
   );
   const orders = useLoad(() => api<OrderSummary[]>('/api/org/orders', { org: m.orgId }), [m.orgId]);
   const [qty, setQty] = useState<Record<string, string>>({});
-  const [memo, setMemo] = useState('');
   const [detail, setDetail] = useState<OrderDetail | null>(null);
   const action = useAction();
-  // 같은 작성 내용의 재전송(이중 클릭·재시도)은 서버에서 하나로 처리된다.
-  const requestId = useRef(crypto.randomUUID());
+  const requestIds = useRef<Record<string, string>>({});
 
-  const items = Object.entries(qty)
-    .map(([productId, v]) => ({ productId, quantity: Number(v) }))
-    .filter((i) => Number.isInteger(i.quantity) && i.quantity > 0);
+  // 고른 상품을 공급자별로 묶는다 (발주는 공급자마다 하나)
+  const picked = (offers.data ?? []).filter((o) => Number(qty[o.offerId]) > 0);
+  const bySupplier = new Map<string, { name: string; items: SupplyOffer[] }>();
+  for (const o of picked) {
+    const g = bySupplier.get(o.supplier.id) ?? { name: o.supplier.name, items: [] };
+    g.items.push(o);
+    bySupplier.set(o.supplier.id, g);
+  }
 
-  const submit = () =>
+  const makeDrafts = () =>
     action.run(async () => {
-      const order = await api<OrderDetail>('/api/org/orders', {
-        method: 'POST',
-        org: m.orgId,
-        body: { requestId: requestId.current, items, ...(memo.trim() ? { memo: memo.trim() } : {}) },
-      });
-      requestId.current = crypto.randomUUID();
+      let last: OrderDetail | null = null;
+      for (const [supplierOrgId, g] of bySupplier) {
+        requestIds.current[supplierOrgId] ??= crypto.randomUUID();
+        last = await api<OrderDetail>('/api/org/orders', {
+          method: 'POST',
+          org: m.orgId,
+          body: {
+            requestId: requestIds.current[supplierOrgId],
+            supplierOrgId,
+            items: g.items.map((o) => ({ productId: o.product.id, quantity: Number(qty[o.offerId]) })),
+          },
+        });
+        delete requestIds.current[supplierOrgId];
+      }
       setQty({});
-      setMemo('');
-      setDetail(order);
+      show(last);
+      await orders.reload();
+    });
+
+  const [edit, setEdit] = useState<Record<string, string>>({});
+  const show = (d: OrderDetail | null) => {
+    setDetail(d);
+    setEdit({});
+  };
+  const open = (id: string) => action.run(async () => show(await api<OrderDetail>(`/api/org/orders/${id}`, { org: m.orgId })));
+  const draftItems = (detail?.items ?? [])
+    .map((i) => ({ productId: i.productId, quantity: Number(edit[i.productId] ?? i.quantity) }))
+    .filter((i) => Number.isInteger(i.quantity) && i.quantity > 0);
+  const saveDraft = () =>
+    action.run(async () => {
+      show(await api<OrderDetail>(`/api/org/orders/${detail!.id}/items`, { method: 'POST', org: m.orgId, body: { items: draftItems } }));
+      await orders.reload();
+    });
+  const act = (path: string, body: unknown = {}) =>
+    action.run(async () => {
+      show(await api<OrderDetail>(`/api/org/orders/${detail!.id}/${path}`, { method: 'POST', org: m.orgId, body }));
       await orders.reload();
     });
 
   return (
     <div className="stack">
-      <Section title="주문 초안 작성" aside={<span className="muted">실제 발주·결제는 하지 않습니다</span>}>
-        {listings.data?.length === 0 && <Empty>취급상품이 없습니다. "취급상품" 탭에서 먼저 추가하세요.</Empty>}
-        {listings.data && listings.data.length > 0 && (
-          <>
+      <Section title="공급 상품" aside={<span className="muted">대금은 공급자와 직접 주고받습니다</span>}>
+        <form
+          className="form-inline"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setQuery(q.trim());
+          }}
+        >
+          <input placeholder="상품명·브랜드·바코드" value={q} onChange={(e) => setQ(e.target.value)} maxLength={100} aria-label="공급 상품 검색" />
+          <button className="btn">찾기</button>
+        </form>
+        {offers.data?.length === 0 && <Empty>찾는 공급 상품이 없습니다. 승인된 공급자가 검수된 상품을 판매 중일 때 보입니다.</Empty>}
+        {offers.data && offers.data.length > 0 && (
+          <div className="table-scroll">
             <table className="table">
               <thead>
                 <tr>
-                  <th>상품</th>
+                  <th>상품 · 공급자</th>
+                  <th className="num">공급가 · 재고</th>
                   <th className="num">수량</th>
                 </tr>
               </thead>
               <tbody>
-                {listings.data.map((l) => (
-                  <tr key={l.id}>
-                    <td>{l.product.name}</td>
+                {offers.data.map((o) => (
+                  <tr key={o.offerId}>
+                    <td>
+                      {o.product.name} {o.listed && <Badge tone="ok">취급 중</Badge>}
+                      <div className="muted small">{[o.supplier.name, o.product.brand, o.product.barcode].filter(Boolean).join(' · ')}</div>
+                    </td>
+                    <td className="num">
+                      {formatWon(o.supplyPriceWon)}
+                      <div>
+                        <Badge tone={stockTone(o.stockState)}>{stockStateLabel[o.stockState]}</Badge>
+                      </div>
+                    </td>
                     <td className="num">
                       <input
-                        className="input-sm num"
+                        className="input-sm num input-qty"
                         type="number"
                         min={0}
                         max={100000}
-                        value={qty[l.product.id] ?? ''}
-                        onChange={(e) => setQty({ ...qty, [l.product.id]: e.target.value })}
-                        aria-label={`${l.product.name} 수량`}
+                        disabled={o.stockState === 'out'}
+                        value={qty[o.offerId] ?? ''}
+                        onChange={(e) => setQty({ ...qty, [o.offerId]: e.target.value })}
+                        aria-label={`${o.product.name} 수량`}
                       />
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <div className="form-inline">
-              <input placeholder="메모(선택)" value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={500} />
-              <button className="btn btn-primary" disabled={action.busy || items.length === 0} onClick={submit}>
-                초안 저장 ({items.length}개 상품)
-              </button>
-            </div>
-          </>
+          </div>
         )}
-        <ErrorNote error={action.error ?? listings.error} />
+        {bySupplier.size > 0 && (
+          <div className="form-inline">
+            <span>
+              {[...bySupplier.values()].map((g) => `${g.name} ${g.items.length}개`).join(', ')} — 공급자마다 초안을 하나씩 만듭니다.
+            </span>
+            <button className="btn btn-primary" disabled={action.busy} onClick={makeDrafts}>
+              발주 초안 만들기
+            </button>
+          </div>
+        )}
+        <ErrorNote error={offers.error} />
       </Section>
 
-      <Section title="저장된 초안">
-        {orders.data?.length === 0 && <Empty>저장된 주문 초안이 없습니다.</Empty>}
+      <Section
+        title="발주 목록"
+        aside={
+          <button className="btn btn-sm" onClick={() => action.run(() => downloadFile('/api/org/orders/export', m.orgId, '발주내역.csv'))}>
+            내려받기(CSV)
+          </button>
+        }
+      >
+        {orders.data?.length === 0 && <Empty>발주가 없습니다.</Empty>}
         <ul className="plain list-click">
           {orders.data?.map((o) => (
             <li key={o.id}>
-              <button
-                className="row-btn"
-                onClick={() => action.run(async () => setDetail(await api<OrderDetail>(`/api/org/orders/${o.id}`, { org: m.orgId })))}
-              >
-                <span>{formatDate(o.createdAt)}</span>
-                <Badge>{statusLabel[o.status]}</Badge>
-                <span className="muted">{o.memo}</span>
+              <button className="row-btn" onClick={() => open(o.id)}>
+                <span>{formatDate(o.submittedAt ?? o.createdAt)}</span>
+                <Badge tone={orderTone(o.status)}>{orderStatusLabel[o.status]}</Badge>
+                <span>{o.supplierName ?? '공급자 미정'}</span>
+                <span className="muted">
+                  {o.itemCount}개 품목{o.totalWon != null ? ` · ${formatWon(o.totalWon)}` : ''}
+                </span>
               </button>
             </li>
           ))}
@@ -114,17 +199,84 @@ export function Orders({ m }: { m: MembershipView }) {
         {detail && (
           <div className="detail">
             <h3>
-              {formatDate(detail.createdAt)} 초안 <Badge>{statusLabel[detail.status]}</Badge>
+              {detail.supplierName ?? '공급자 미정'} <Badge tone={orderTone(detail.status)}>{orderStatusLabel[detail.status]}</Badge>
             </h3>
-            <ul className="plain">
-              {detail.items.map((i) => (
-                <li key={i.productId}>
-                  {i.name} × {i.quantity}
-                </li>
-              ))}
-            </ul>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>상품</th>
+                  <th className="num">수량</th>
+                  <th className="num">공급가</th>
+                  <th className="num">금액</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detail.items.map((i) => (
+                  <tr key={i.productId}>
+                    <td>{i.name}</td>
+                    <td className="num">
+                      {detail.status === 'draft' ? (
+                        <input
+                          className="input-sm num"
+                          type="number"
+                          min={0}
+                          max={100000}
+                          value={edit[i.productId] ?? String(i.quantity)}
+                          onChange={(e) => setEdit({ ...edit, [i.productId]: e.target.value })}
+                          aria-label={`초안 ${i.name} 수량`}
+                        />
+                      ) : (
+                        i.quantity
+                      )}
+                    </td>
+                    <td className="num">{formatWon(i.unitPriceWon)}</td>
+                    <td className="num">{i.unitPriceWon == null ? '—' : formatWon(i.unitPriceWon * i.quantity)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {detail.status === 'draft' && Object.keys(edit).length > 0 && (
+              <div className="form-inline">
+                <span className="muted small">0 으로 두면 그 상품을 뺍니다.</span>
+                <button className="btn" disabled={action.busy || draftItems.length === 0} onClick={saveDraft}>
+                  수량 저장
+                </button>
+              </div>
+            )}
+            {detail.totalWon != null && <p>합계 {formatWon(detail.totalWon)} (보낼 때 공급가로 고정)</p>}
+            {detail.memo && <p className="muted">메모: {detail.memo}</p>}
+            {detail.carrier && (
+              <p>
+                출고: {detail.carrier} {detail.trackingNumber} {detail.shippedAt && `(${formatDate(detail.shippedAt)})`}
+              </p>
+            )}
+            {detail.closeReason && <p className="muted">사유: {detail.closeReason}</p>}
+            {detail.status === 'draft' && !canSubmit && <p className="muted">경영자·관리자가 확인하고 공급자에게 보냅니다.</p>}
+            {canSubmit && (
+              <div className="form-inline">
+                {detail.status === 'draft' && (
+                  <button className="btn btn-primary" disabled={action.busy || !detail.supplierOrgId} onClick={() => act('submit')}>
+                    공급자에게 보내기
+                  </button>
+                )}
+                {(detail.status === 'draft' || detail.status === 'submitted') && (
+                  <button className="btn" disabled={action.busy} onClick={() => act('cancel', {})}>
+                    {detail.status === 'draft' ? '초안 버리기' : '발주 취소'}
+                  </button>
+                )}
+                {detail.status === 'shipped' && (
+                  <button className="btn btn-primary" disabled={action.busy} onClick={() => act('received')}>
+                    받았어요
+                  </button>
+                )}
+              </div>
+            )}
+            {detail.status === 'draft' && !detail.supplierOrgId && (
+              <p className="muted">공급자를 정하지 않은 옛 초안입니다. 위 공급 상품에서 다시 담아 주세요.</p>
+            )}
           </div>
         )}
+        <ErrorNote error={action.error ?? orders.error} />
       </Section>
     </div>
   );
