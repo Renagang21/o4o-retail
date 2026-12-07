@@ -172,7 +172,7 @@ describe('매장 간 자료 격리', () => {
 
     const product = await ownerA.request('POST', '/api/org/products', {
       org: storeA,
-      body: { name: '매장A 전용 미검수 상품', barcode: '8800000000011' },
+      body: { name: '매장A 전용 미검수 상품', barcode: '8800000000015' },
     });
     expect(product.status).toBe(201);
     await ownerA.request('POST', '/api/org/listings', { org: storeA, body: { productId: product.body.id, priceWon: 1000 } });
@@ -189,7 +189,7 @@ describe('매장 간 자료 격리', () => {
     // B 자기 범위로 A의 주문 ID를 조회해도 없다
     expect((await ownerB.request('GET', `/api/org/orders/${order.body.id}`, { org: storeB })).status).toBe(404);
     // A의 미검수 상품은 B의 검색·취급등록에 보이지 않는다
-    const search = await ownerB.request('GET', '/api/products?barcode=8800000000011', { org: storeB });
+    const search = await ownerB.request('GET', '/api/products?barcode=8800000000015', { org: storeB });
     expect(search.body).toEqual([]);
     const list = await ownerB.request('POST', '/api/org/listings', { org: storeB, body: { productId: product.body.id } });
     expect(list.status).toBe(404);
@@ -243,7 +243,7 @@ describe('공통 상품 DB와 취급상품', () => {
 
     const p = await supplierOwner.request('POST', '/api/org/products', {
       org: supplier,
-      body: { name: '수분 크림 50ml', barcode: '8800000000028', brand: '예시브랜드' },
+      body: { name: '수분 크림 50ml', barcode: '8800000000022', brand: '예시브랜드' },
     });
     expect(p.status).toBe(201);
     expect(p.body.status).toBe('unverified');
@@ -252,12 +252,12 @@ describe('공통 상품 DB와 취급상품', () => {
 
     expect((await admin.request('POST', `/api/admin/products/${p.body.id}/review`, { body: { decision: 'verified' } })).status).toBe(200);
 
-    const found = await storeOwner.request('GET', '/api/products?barcode=8800000000028', { org: store });
+    const found = await storeOwner.request('GET', '/api/products?barcode=8800000000022', { org: store });
     expect(found.body).toEqual([expect.objectContaining({ id: p.body.id, status: 'verified' })]);
 
     const dup = await storeOwner.request('POST', '/api/org/products', {
       org: store,
-      body: { name: '같은 크림', barcode: '8800000000028' },
+      body: { name: '같은 크림', barcode: '8800000000022' },
     });
     expect(dup.status).toBe(409);
     expect(dup.body.error.nextAction).toContain(p.body.id);
@@ -274,8 +274,8 @@ describe('공통 상품 DB와 취급상품', () => {
     const b = await signUp(t, 'store-b');
     const sa = await activeOrg(admin, a, 'store', '동시 검수 A');
     const sb = await activeOrg(admin, b, 'store', '동시 검수 B');
-    const pa = await a.request('POST', '/api/org/products', { org: sa, body: { name: '동시 상품', barcode: '8800000000035' } });
-    const pb = await b.request('POST', '/api/org/products', { org: sb, body: { name: '동시 상품', barcode: '8800000000035' } });
+    const pa = await a.request('POST', '/api/org/products', { org: sa, body: { name: '동시 상품', barcode: '8800000000039' } });
+    const pb = await b.request('POST', '/api/org/products', { org: sb, body: { name: '동시 상품', barcode: '8800000000039' } });
     const results = await Promise.all(
       [pa.body.id, pb.body.id].map((id) => admin.request('POST', `/api/admin/products/${id}/review`, { body: { decision: 'verified' } })),
     );

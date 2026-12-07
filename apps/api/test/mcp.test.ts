@@ -117,7 +117,10 @@ async function tool(token: string, name: string, args: object = {}) {
   const res = await rpc(token, 'tools/call', { name, arguments: args });
   expect(res.status).toBe(200);
   const result = res.body.result;
-  const data = JSON.parse(result.content[0].text);
+  const text: string = result.content[0].text;
+  // 입력 형식 오류는 MCP SDK 가 글로 돌려준다.
+  if (result.isError && !text.startsWith('{')) return { ok: false as const, error: { code: 'INVALID_INPUT', message: text } };
+  const data = JSON.parse(text);
   return result.isError ? { ok: false as const, error: data.error } : { ok: true as const, data };
 }
 
@@ -131,7 +134,7 @@ beforeAll(async () => {
   otherStoreId = await activeOrg(admin, other, 'store', '다른 매장');
   const p = await owner.request('POST', '/api/org/products', {
     org: storeId,
-    body: { name: '테스트 비타민', barcode: '8800000000017' },
+    body: { name: '테스트 비타민', barcode: '8800000000046' },
   });
   expect(p.status).toBe(201);
   productId = p.body.id;
@@ -187,7 +190,7 @@ describe('MCP 도구', () => {
     expect(init.body.result.instructions).toContain('workspace');
     const list = await rpc(rw, 'tools/list');
     expect(list.body.result.tools.map((x: { name: string }) => x.name).sort()).toEqual(
-      ['add_listing', 'create_order_draft', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace'].sort(),
+      ['add_listing', 'check_supplier_products', 'create_order_draft', 'match_products', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace'].sort(),
     );
   });
 
@@ -195,7 +198,7 @@ describe('MCP 도구', () => {
     const ws = await tool(rw, 'workspace');
     expect(ws.ok && ws.data.memberships.map((m: { orgId: string }) => m.orgId)).toEqual([storeId]);
 
-    const found = await tool(rw, 'search_products', { orgId: storeId, barcode: '8800000000017' });
+    const found = await tool(rw, 'search_products', { orgId: storeId, barcode: '8800000000046' });
     expect(found.ok && found.data[0].id).toBe(productId);
 
     const listed = await tool(rw, 'add_listing', { orgId: storeId, productId, priceWon: 12000 });
@@ -240,6 +243,47 @@ describe('MCP 도구', () => {
       arguments: { orgId: storeId, requestId: 'x', items: [] },
     });
     expect(res.body.result?.isError ?? Boolean(res.body.error)).toBe(true);
+  });
+
+  it('상품 자료 도구: 대조, AI 자료 제출, 공급자 확인·등록', async () => {
+    const match = await tool(rw, 'match_products', {
+      orgId: storeId,
+      rows: [{ row: 1, barcode: '8800000000046' }, { row: 2, barcode: '8800000000047' }],
+    });
+    expect(match.ok && match.data.map((r: { status: string }) => r.status)).toEqual(['candidates', 'invalid']);
+
+    const item = {
+      name: '테스트 비타민',
+      barcode: '8800000000046',
+      sections: [{ title: '성분', kind: 'product-fact', text: '비타민C', referenceUrls: ['https://maker.example.test/v'] }],
+      evidence: [{ url: 'https://maker.example.test/v', checkedOn: '2026-12-01' }],
+    };
+    const info = await tool(rw, 'submit_product_info', { orgId: storeId, items: [item] });
+    expect(info.ok && info.data.results[0].outcome).toBe('submitted');
+    const noEvidence = await tool(rw, 'submit_product_info', {
+      orgId: storeId,
+      items: [{ ...item, sections: [{ ...item.sections[0], referenceUrls: ['https://elsewhere.example.test/'] }] }],
+    });
+    expect(noEvidence.ok).toBe(false);
+
+    // 매장으로는 공급자 도구를 쓸 수 없다
+    const rows = [{ name: 'AI 공급 상품', supplierCode: 'M-1', supplyPriceWon: '1,500' }];
+    expect((await tool(rw, 'check_supplier_products', { orgId: storeId, rows })).ok).toBe(false);
+
+    const supplierId = await activeOrg(admin, owner, 'supplier', 'AI 공급자');
+    const check = await tool(rw, 'check_supplier_products', { orgId: supplierId, rows });
+    expect(check.ok && check.data.summary).toMatchObject({ create: 1, error: 0 });
+    const requestId = randomUUID();
+    const sub = await tool(rw, 'submit_supplier_products', { orgId: supplierId, requestId, rows });
+    expect(sub.ok && sub.data.rows[0].outcome).toBe('created');
+    const again = await tool(rw, 'submit_supplier_products', { orgId: supplierId, requestId, rows });
+    expect(again.ok && again.data.replayed).toBe(true);
+    const logs = await t.db
+      .select()
+      .from(auditLogs)
+      .where(and(eq(auditLogs.orgId, supplierId), eq(auditLogs.action, 'supplier.import')));
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.detail).toMatchObject({ channel: `mcp:${clientId}` });
   });
 
   it('읽기 전용 연결로는 쓰기 도구를 쓸 수 없다', async () => {

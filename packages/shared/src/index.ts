@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { gtin } from './products.js';
+
+export * from './products.js';
 
 /**
  * API 계약: 서버(apps/api)와 화면(apps/web)이 함께 쓰는 입력 스키마와 상태 값.
@@ -34,10 +37,8 @@ export const orderStatuses = ['draft', 'submitted', 'cancelled'] as const;
 export type OrderStatus = (typeof orderStatuses)[number];
 
 const name = z.string().trim().min(1).max(120);
-const barcode = z
-  .string()
-  .trim()
-  .regex(/^[0-9]{8,14}$/, '바코드는 숫자 8~14자리입니다');
+/** 상품 등록 바코드는 표준 GTIN 으로 정규화해 저장한다 (엑셀 대조와 같은 기준). */
+const barcode = gtin;
 
 export const createOrganizationInput = z.object({
   kind: z.enum(orgKinds),
