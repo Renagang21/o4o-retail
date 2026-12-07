@@ -156,7 +156,7 @@ describe('OAuth 발견 문서', () => {
     expect(JSON.parse(pr.body)).toMatchObject({
       resource: RESOURCE,
       authorization_servers: ['http://localhost:3000/api/auth'],
-      scopes_supported: ['retail:read', 'retail:write'],
+      scopes_supported: ['retail:read', 'retail:write', 'ledger:read', 'ledger:write'],
     });
   });
 
@@ -190,7 +190,7 @@ describe('MCP 도구', () => {
     expect(init.body.result.instructions).toContain('workspace');
     const list = await rpc(rw, 'tools/list');
     expect(list.body.result.tools.map((x: { name: string }) => x.name).sort()).toEqual(
-      ['add_listing', 'check_supplier_products', 'create_order_draft', 'match_products', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace'].sort(),
+      ['add_listing', 'check_supplier_products', 'create_order_draft', 'get_trade_document', 'list_trade_documents', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace'].sort(),
     );
   });
 
@@ -284,6 +284,31 @@ describe('MCP 도구', () => {
       .where(and(eq(auditLogs.orgId, supplierId), eq(auditLogs.action, 'supplier.import')));
     expect(logs).toHaveLength(1);
     expect(logs[0]?.detail).toMatchObject({ channel: `mcp:${clientId}` });
+  });
+
+  it('거래장 도구는 별도 범위로만 쓰고, 초안만 만든다', async () => {
+    const document = {
+      sellerName: 'AI 유통',
+      issuedOn: '2026-12-01',
+      rows: [{ id: 'r1', productName: '테스트 비타민', quantity: '2', unit: '병', unitPrice: '5000', amount: '10000' }],
+      statedLineTotal: null,
+      unresolved: ['statedLineTotal'],
+    };
+    const denied = await tool(rw, 'prepare_trade_document', { orgId: storeId, requestId: randomUUID(), document });
+    expect(!denied.ok && denied.error.code).toBe('SCOPE_REQUIRED');
+
+    const { accessToken: ledger } = await connect(owner, 'ledger:read ledger:write');
+    const made = await tool(ledger, 'prepare_trade_document', { orgId: storeId, requestId: randomUUID(), document });
+    expect(made.ok && made.data).toMatchObject({ state: 'draft', version: 1, photos: [] });
+    expect(made.ok && made.data.inspection.issues).toEqual([]);
+    const got = await tool(ledger, 'get_trade_document', { orgId: storeId, documentId: made.ok && made.data.id });
+    expect(got.ok && got.data.document.sellerName).toBe('AI 유통');
+    const list = await tool(ledger, 'list_trade_documents', { orgId: storeId, state: 'draft' });
+    expect(list.ok && list.data.length).toBeGreaterThan(0);
+    // 거래장 범위만으로는 일반 업무 도구를 쓸 수 없다
+    expect((await tool(ledger, 'list_orders', { orgId: storeId })).ok).toBe(false);
+    // 다른 매장의 거래장은 쓸 수 없다
+    expect((await tool(ledger, 'list_trade_documents', { orgId: otherStoreId })).ok).toBe(false);
   });
 
   it('읽기 전용 연결로는 쓰기 도구를 쓸 수 없다', async () => {

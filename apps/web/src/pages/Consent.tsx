@@ -5,6 +5,8 @@ import { ErrorNote, useAction, useLoad } from '../ui';
 const scopeLabel: Record<string, string> = {
   'retail:read': '내 사업체의 상품·취급상품·주문 초안 보기',
   'retail:write': '취급상품 등록과 주문 초안 작성 (실제 발주·결제는 하지 않음)',
+  'ledger:read': '매장 거래장(거래명세서 기록) 보기',
+  'ledger:write': '거래명세서 사진을 읽어 거래장 초안 작성 (확정은 화면에서 직접)',
   offline_access: '로그아웃 후에도 연결 유지',
   openid: '로그인 확인',
   profile: '이름 보기',

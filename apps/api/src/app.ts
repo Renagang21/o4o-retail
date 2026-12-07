@@ -1,3 +1,4 @@
+import { ledgerRoutes } from './modules/ledger.js';
 import { productDataRoutes } from './modules/product-data.js';
 import { mcpRoutes } from './mcp.js';
 import { sendWeb, toWebRequest } from './http/web.js';
@@ -58,6 +59,7 @@ export async function buildApp(env: Env, opts: { logger?: boolean; toss?: TossCl
   catalogRoutes(app, ctx);
   billingRoutes(app, ctx, billing, env.TOSS_CLIENT_KEY ?? null);
   productDataRoutes(app, ctx);
+  ledgerRoutes(app, ctx);
   mcpRoutes(app, { db, auth, env });
 
   return { app, db, auth, billing };
