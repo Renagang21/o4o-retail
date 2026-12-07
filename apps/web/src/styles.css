@@ -219,3 +219,8 @@ textarea { font: inherit; border: 1px solid var(--line); border-radius: 8px; pad
 .photo-list figcaption { justify-content: space-between; }
 .form label.check { flex-direction: row; font-weight: 500; }
 a.btn { display: inline-block; text-decoration: none; color: inherit; }
+.messages { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.messages .row input { flex: 1; }
+.msg { padding: 8px 10px; border-radius: 8px; background: var(--bg); max-width: 80%; }
+.msg-me { align-self: flex-end; background: var(--accent-soft); }
+.chip-link { display: inline-block; margin-right: 6px; }

@@ -2,6 +2,7 @@ import type { OrgKind } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, kindLabel, type Product } from '../api';
 import { AdminBilling } from './AdminBilling';
+import { AdminCampaigns, AdminFundings } from './AdminCooperation';
 import { AdminProductInfo } from './AdminProductInfo';
 import { Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 
@@ -81,6 +82,8 @@ export function AdminPage() {
         </Section>
         <AdminProductInfo />
         <QrBlock />
+        <AdminFundings />
+        <AdminCampaigns />
         <AdminBilling />
       </div>
     </div>
