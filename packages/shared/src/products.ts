@@ -163,12 +163,16 @@ export type ReviewProductInfoInput = z.infer<typeof reviewProductInfoInput>;
 
 export const SUPPLIER_IMPORT_BATCH = 200;
 
-/** 엑셀 칸 값(숫자·"12,000" 같은 글자)을 정수로 */
+/** 엑셀 칸 값(숫자·"12,000" 같은 글자·빈칸)을 정수로. 빈칸은 undefined. */
+const blankToUndefined = (v: unknown) =>
+  v === null || v === undefined ? undefined : typeof v === 'string' ? (v.trim() === '' ? undefined : Number(v.replace(/[,\s원]/g, ''))) : v;
 const intCell = (min: number, max: number) =>
   z.preprocess(
-    (v) => (typeof v === 'string' ? (v.trim() === '' ? undefined : Number(v.replace(/[,\s원]/g, ''))) : v),
-    z.number({ error: '숫자여야 합니다' }).int('정수여야 합니다').min(min).max(max),
+    blankToUndefined,
+    z.number({ error: (iss) => (iss.input === undefined ? '값이 필요합니다' : '숫자여야 합니다') }).int('정수여야 합니다').min(min).max(max),
   );
+const optionalIntCell = (min: number, max: number) =>
+  z.preprocess(blankToUndefined, z.number({ error: '숫자여야 합니다' }).int('정수여야 합니다').min(min).max(max).optional());
 const textCell = (max: number) =>
   z.preprocess((v) => (v === null || v === undefined ? undefined : String(v).trim() || undefined), z.string().max(max).optional());
 
@@ -179,7 +183,7 @@ export const supplierProductRow = z.object({
   brand: textCell(120),
   supplierCode: textCell(100),
   supplyPriceWon: intCell(1, 1_000_000_000),
-  stock: intCell(0, 100_000_000).optional(),
+  stock: optionalIntCell(0, 100_000_000),
 });
 export type SupplierProductRow = z.infer<typeof supplierProductRow>;
 

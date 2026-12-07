@@ -3,10 +3,12 @@ import { useState, type ReactNode } from 'react';
 import { kindLabel, roleLabel, type MembershipView } from '../api';
 import { Badge } from '../ui';
 import { Billing } from './Billing';
+import { ExcelImport } from './ExcelImport';
 import { CoopApplications, StoreCooperatives } from './Cooperatives';
 import { Members } from './Members';
 import { Orders } from './Orders';
 import { Products } from './Products';
+import { SupplierImport } from './SupplierImport';
 
 interface Tab {
   id: string;
@@ -19,7 +21,9 @@ interface Tab {
 /** 권한 표(apps/api/src/http/permissions.ts)와 같은 기준으로 메뉴를 보인다. 서버가 최종 판단한다. */
 const tabs: Tab[] = [
   { id: 'products', label: '취급상품', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Products m={m} /> },
+  { id: 'excel', label: '엑셀로 추가', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <ExcelImport m={m} /> },
   { id: 'orders', label: '주문 초안', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Orders m={m} /> },
+  { id: 'offers', label: '공급 상품', kinds: ['supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <SupplierImport m={m} /> },
   { id: 'supplier-products', label: '상품 등록', kinds: ['supplier'], roles: ['owner', 'manager'], render: (m) => <Products m={m} /> },
   { id: 'coops', label: '협동조합', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <StoreCooperatives m={m} /> },
   { id: 'coop-members', label: '참여 매장', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopApplications m={m} /> },

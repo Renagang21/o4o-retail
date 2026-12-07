@@ -1,6 +1,7 @@
 import type { OrgKind } from '@o4o-retail/shared';
 import { api, kindLabel, type Product } from '../api';
 import { AdminBilling } from './AdminBilling';
+import { AdminProductInfo } from './AdminProductInfo';
 import { Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 
 /** 플랫폼 운영자: 사업 참여 승인·상품 검수·구독과 지원사업 */
@@ -77,6 +78,7 @@ export function AdminPage() {
             </tbody>
           </table>
         </Section>
+        <AdminProductInfo />
         <AdminBilling />
       </div>
     </div>

@@ -8,6 +8,7 @@ import {
   reviewProductInfoInput,
   supplierImportCheckInput,
   supplierImportSubmitInput,
+  supplierProductFields,
   supplierProductRow,
   updateOfferInput,
   type BulkListingsInput,
@@ -278,6 +279,7 @@ export async function submitProductInfo(db: Db, scope: OrgScope, items: ProductI
 // ── 공급자 일괄 등록 ─────────────────────────────
 
 type Issue = { code: string; message: string };
+const fieldLabel = (k: PropertyKey | undefined) => supplierProductFields.find((f) => f.key === k)?.label ?? String(k);
 type PlannedRow = {
   row: number;
   status: 'ok' | 'error';
@@ -297,7 +299,7 @@ export async function planSupplierRows(db: DbOrTx, scope: OrgScope, rawRows: Rec
       return {
         row,
         status: 'error',
-        issues: parsed.error.issues.map((x) => ({ code: 'INVALID_FIELD', message: `${x.path.join('.')}: ${x.message}` })),
+        issues: parsed.error.issues.map((x) => ({ code: 'INVALID_FIELD', message: `${fieldLabel(x.path[0])}: ${x.message}` })),
       };
     }
     return { row, status: 'ok', issues: [], data: parsed.data };

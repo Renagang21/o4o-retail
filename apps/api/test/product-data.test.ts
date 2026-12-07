@@ -324,3 +324,16 @@ describe('공급자 일괄 등록', () => {
     expect((await intruder.request('POST', `/api/org/offers/${offer.id}`, { org: other, body: { supplyPriceWon: 1 } })).status).toBe(404);
   });
 });
+
+describe('공급자 줄 검사 메시지', () => {
+  it('빈 재고는 허용하고, 빈 공급가는 열 이름으로 알려 준다', async () => {
+    const owner = await signUp(t, 'supplier');
+    const supplier = await activeOrg(admin, owner, 'supplier', '메시지 공급자');
+    const res = await owner.request('POST', '/api/org/supplier-import/check', {
+      org: supplier,
+      body: { rows: [{ name: '재고 빈칸', supplyPriceWon: 100, stock: null }, { name: '가격 빈칸', supplyPriceWon: null }] },
+    });
+    expect(res.body.rows[0].status).toBe('ok');
+    expect(res.body.rows[1].issues).toEqual([{ code: 'INVALID_FIELD', message: '공급가(원): 값이 필요합니다' }]);
+  });
+});
