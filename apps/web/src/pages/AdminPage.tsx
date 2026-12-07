@@ -1,8 +1,9 @@
 import type { OrgKind } from '@o4o-retail/shared';
 import { api, kindLabel, type Product } from '../api';
+import { AdminBilling } from './AdminBilling';
 import { Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 
-/** 플랫폼 운영자: 사업 참여 승인과 상품 검수 */
+/** 플랫폼 운영자: 사업 참여 승인·상품 검수·구독과 지원사업 */
 export function AdminPage() {
   const orgs = useLoad(() => api<{ id: string; kind: OrgKind; name: string; createdAt: string }[]>('/api/admin/organizations?status=pending'), []);
   const products = useLoad(() => api<(Product & { createdAt: string })[]>('/api/admin/products?status=unverified'), []);
@@ -76,6 +77,7 @@ export function AdminPage() {
             </tbody>
           </table>
         </Section>
+        <AdminBilling />
       </div>
     </div>
   );

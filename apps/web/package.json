@@ -12,6 +12,7 @@
     "test": "echo no tests"
   },
   "dependencies": {
+    "@better-auth/oauth-provider": "1.7.29",
     "@o4o-retail/shared": "workspace:*",
     "better-auth": "1.7.29",
     "react": "19.3.1",

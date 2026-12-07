@@ -1,0 +1,190 @@
+import type { PaymentStatus, SubscriptionStatus } from '@o4o-retail/shared';
+import { useEffect, useRef } from 'react';
+import { api, type MembershipView } from '../api';
+import { Badge, Empty, ErrorNote, Section, useAction, useLoad } from '../ui';
+
+interface BillingView {
+  configured: boolean;
+  clientKey: string | null;
+  priceWon: number | null;
+  subscription: {
+    status: SubscriptionStatus;
+    currentPeriodStart: string | null;
+    currentPeriodEnd: string | null;
+    cancelAtPeriodEnd: boolean;
+    cardSummary: string | null;
+    hasPaymentMethod: boolean;
+    customerKey: string | null;
+  };
+  payments: {
+    id: string;
+    status: PaymentStatus;
+    amountWon: number;
+    periodStart: string;
+    periodEnd: string;
+    failureMessage: string | null;
+  }[];
+  subsidies: { id: string; programName: string; startsOn: string; endsOn: string }[];
+}
+
+const statusView: Record<SubscriptionStatus, { label: string; tone: 'ok' | 'warn' | 'bad' | 'neutral' }> = {
+  pending: { label: '결제수단 등록 전', tone: 'warn' },
+  active: { label: '이용 중', tone: 'ok' },
+  past_due: { label: '결제 실패', tone: 'bad' },
+  canceled: { label: '해지 예약', tone: 'neutral' },
+  expired: { label: '기간 종료', tone: 'bad' },
+};
+const paymentLabel: Record<PaymentStatus, string> = {
+  pending: '처리 중',
+  done: '결제 완료',
+  failed: '실패',
+  canceled: '취소',
+  subsidized: '지원사업 부담',
+};
+const won = (n: number) => `${n.toLocaleString('ko-KR')}원`;
+const day = (s: string | null) => (s ? new Date(s).toLocaleDateString('ko-KR') : '—');
+
+/** 토스 결제창 SDK v2. 결제창을 열 때만 불러온다. */
+function loadToss(): Promise<(clientKey: string) => any> {
+  const w = window as unknown as { TossPayments?: (k: string) => any };
+  if (w.TossPayments) return Promise.resolve(w.TossPayments);
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://js.tosspayments.com/v2/standard';
+    s.onload = () => (w.TossPayments ? resolve(w.TossPayments) : reject(new Error('결제창을 불러오지 못했습니다.')));
+    s.onerror = () => reject(new Error('결제창을 불러오지 못했습니다. 네트워크를 확인하세요.'));
+    document.head.appendChild(s);
+  });
+}
+
+/**
+ * 매장 구독·결제 (단일 기본 상품, ADR-0001).
+ * 카드 등록창이 successUrl 로 돌려준 authKey 를 서버에 넘기면 서버가 빌링키를 발급·암호화 저장하고 첫 결제를 한다.
+ */
+export function Billing({ m }: { m: MembershipView }) {
+  const data = useLoad(() => api<BillingView>('/api/org/billing', { org: m.orgId }), [m.orgId]);
+  const action = useAction();
+  const isOwner = m.role === 'owner';
+  const handled = useRef(false);
+
+  // 카드 등록창에서 돌아온 경우
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (handled.current || q.get('billing') === null) return;
+    handled.current = true;
+    const clean = () => window.history.replaceState(null, '', '/');
+    if (q.get('billing') === 'fail') {
+      clean();
+      void action.run(async () => {
+        throw new Error(q.get('message') ?? '카드 등록을 완료하지 못했습니다.');
+      });
+      return;
+    }
+    const authKey = q.get('authKey');
+    const customerKey = q.get('customerKey');
+    clean();
+    if (!authKey || !customerKey) return;
+    void action.run(async () => {
+      await api('/api/org/billing/card', { method: 'POST', org: m.orgId, body: { authKey, customerKey } });
+      await data.reload();
+    });
+  }, []);
+
+  const registerCard = () =>
+    action.run(async () => {
+      const v = data.data;
+      if (!v?.clientKey || !v.subscription.customerKey) throw new Error('결제 설정이 준비되지 않았습니다.');
+      const TossPayments = await loadToss();
+      const back = (r: string) => `${window.location.origin}/?billing=${r}&org=${m.orgId}`;
+      await TossPayments(v.clientKey)
+        .payment({ customerKey: v.subscription.customerKey })
+        .requestBillingAuth({ method: 'CARD', successUrl: back('success'), failUrl: back('fail') });
+    });
+
+  const setCancel = (cancel: boolean) =>
+    action.run(async () => {
+      await api(`/api/org/billing/${cancel ? 'cancel' : 'resume'}`, { method: 'POST', org: m.orgId });
+      await data.reload();
+    });
+
+  const v = data.data;
+  if (!v) return <ErrorNote error={data.error} />;
+  const sub = v.subscription;
+  const st = statusView[sub.status];
+
+  return (
+    <div className="stack">
+      <ErrorNote error={action.error ?? data.error} />
+      <Section title="구독" aside={<Badge tone={st.tone}>{st.label}</Badge>}>
+        <dl className="facts">
+          <dt>월 이용료</dt>
+          <dd>{v.priceWon === null ? '가격 미정' : won(v.priceWon)}</dd>
+          <dt>이용기간</dt>
+          <dd>
+            {day(sub.currentPeriodStart)} ~ {day(sub.currentPeriodEnd)}
+            {sub.cancelAtPeriodEnd && <span className="muted"> · 기간 종료 후 해지</span>}
+          </dd>
+          <dt>결제수단</dt>
+          <dd>{sub.cardSummary ?? (sub.hasPaymentMethod ? '등록됨' : '없음')}</dd>
+        </dl>
+        {!v.configured && <p className="muted">결제 연동 설정 전입니다. 운영자에게 문의하세요.</p>}
+        {isOwner ? (
+          <div className="actions-left">
+            <button className="btn btn-primary" disabled={action.busy || !v.configured} onClick={registerCard}>
+              {sub.hasPaymentMethod ? '카드 변경' : '카드 등록'}
+            </button>
+            {sub.hasPaymentMethod &&
+              (sub.cancelAtPeriodEnd ? (
+                <button className="btn" disabled={action.busy} onClick={() => setCancel(false)}>
+                  해지 예약 취소
+                </button>
+              ) : (
+                <button className="btn" disabled={action.busy} onClick={() => setCancel(true)}>
+                  기간 종료 후 해지
+                </button>
+              ))}
+          </div>
+        ) : (
+          <p className="muted">결제수단 등록·해지는 경영자만 할 수 있습니다.</p>
+        )}
+      </Section>
+      {v.subsidies.length > 0 && (
+        <Section title="지원사업 기간">
+          <table className="table">
+            <tbody>
+              {v.subsidies.map((s) => (
+                <tr key={s.id}>
+                  <td>{s.programName}</td>
+                  <td>
+                    {s.startsOn} ~ {s.endsOn}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Section>
+      )}
+      <Section title="결제 내역">
+        {v.payments.length === 0 && <Empty>결제 내역이 없습니다.</Empty>}
+        <table className="table">
+          <tbody>
+            {v.payments.map((p) => (
+              <tr key={p.id}>
+                <td>
+                  {day(p.periodStart)} ~ {day(p.periodEnd)}
+                </td>
+                <td>{won(p.amountWon)}</td>
+                <td>
+                  <Badge tone={p.status === 'done' || p.status === 'subsidized' ? 'ok' : p.status === 'failed' ? 'bad' : 'neutral'}>
+                    {paymentLabel[p.status]}
+                  </Badge>
+                  {p.failureMessage && <span className="muted"> {p.failureMessage}</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+    </div>
+  );
+}

@@ -21,7 +21,11 @@ const statusLabel: Record<OrderStatus, string> = { draft: '초안', submitted: '
 
 /** 주문 초안: 실제 발주·결제가 아니다. 취급상품만 담을 수 있다. */
 export function Orders({ m }: { m: MembershipView }) {
-  const listings = useLoad(() => api<Listing[]>('/api/org/listings', { org: m.orgId }), [m.orgId]);
+  // 반려된 상품은 주문할 수 없으므로 고를 목록에서 뺀다 (서버도 거부한다).
+  const listings = useLoad(
+    async () => (await api<Listing[]>('/api/org/listings', { org: m.orgId })).filter((l) => l.product.status !== 'rejected'),
+    [m.orgId],
+  );
   const orders = useLoad(() => api<OrderSummary[]>('/api/org/orders', { org: m.orgId }), [m.orgId]);
   const [qty, setQty] = useState<Record<string, string>>({});
   const [memo, setMemo] = useState('');

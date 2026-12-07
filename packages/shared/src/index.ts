@@ -97,6 +97,38 @@ export const createOrderDraftInput = z.object({
 });
 export type CreateOrderDraftInput = z.infer<typeof createOrderDraftInput>;
 
+export const subscriptionStatuses = ['pending', 'active', 'past_due', 'canceled', 'expired'] as const;
+export type SubscriptionStatus = (typeof subscriptionStatuses)[number];
+
+export const paymentStatuses = ['pending', 'done', 'failed', 'canceled', 'subsidized'] as const;
+export type PaymentStatus = (typeof paymentStatuses)[number];
+
+/** 토스 카드 등록창 successUrl 로 돌아온 값 */
+export const registerCardInput = z.object({
+  authKey: z.string().min(1).max(300),
+  customerKey: z.string().min(2).max(300),
+});
+export type RegisterCardInput = z.infer<typeof registerCardInput>;
+
+export const setPriceInput = z.object({
+  amountWon: z.number().int().min(0).max(10_000_000),
+  /** 생략하면 즉시 적용 */
+  effectiveFrom: z.iso.datetime({ offset: true }).optional(),
+});
+export type SetPriceInput = z.infer<typeof setPriceInput>;
+
+const isoDate = z.iso.date();
+export const createSubsidyInput = z
+  .object({
+    orgId: z.uuid(),
+    programName: z.string().trim().min(1).max(120),
+    startsOn: isoDate,
+    endsOn: isoDate,
+    note: z.string().trim().max(500).optional(),
+  })
+  .refine((v) => v.endsOn >= v.startsOn, { message: '종료일은 시작일 이후여야 합니다', path: ['endsOn'] });
+export type CreateSubsidyInput = z.infer<typeof createSubsidyInput>;
+
 /** 오류 응답 형식. 외부 AI도 같은 형식을 받아 다음 조치를 안내한다. */
 export interface ApiError {
   error: {

@@ -15,6 +15,9 @@ export const permissions = {
   'orders.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
   'orders.write': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
   'cooperatives.apply': { kinds: ['store'], roles: ['owner'] },
+  'billing.read': { kinds: ['store'], roles: ['owner', 'manager'] },
+  /** 결제수단 등록·해지는 경영자 전용 (WO 4장: 경영자 전용 결정/결제 보호) */
+  'billing.manage': { kinds: ['store'], roles: ['owner'] },
   'cooperatives.decide': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
 } as const satisfies Record<string, { kinds: readonly OrgKind[]; roles: readonly MemberRole[] }>;
 

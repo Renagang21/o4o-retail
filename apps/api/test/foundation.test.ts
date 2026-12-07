@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { invitations } from '../src/db/schema/index.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
@@ -91,6 +92,38 @@ describe('직원 초대 → 수락 → 최종 승인', () => {
 
     expect((await owner.request('POST', `/api/org/members/${accepted.body.membershipId}/revoke`, { org })).status).toBe(200);
     expect((await staff.request('GET', '/api/org/orders', { org })).status).toBe(403);
+  });
+
+  it('다시 초대하면 이전 링크는 무효가 되고, 구성원 해제 시 남은 초대도 무효가 된다', async () => {
+    const owner = await signUp(t, 'owner');
+    const staff = await signUp(t, 'staff');
+    const org = await activeOrg(admin, owner, 'store', '재초대 매장');
+    const invite = () => owner.request('POST', '/api/org/invitations', { org, body: { email: staff.email, role: 'staff' } });
+
+    const first = await invite();
+    const second = await invite();
+    expect(second.status).toBe(201);
+    const pending = await owner.request('GET', '/api/org/members', { org });
+    expect(pending.body.invitations).toHaveLength(1);
+    expect((await staff.request('POST', '/api/invitations/accept', { body: { token: first.body.token } })).status).toBe(404);
+
+    const accepted = await staff.request('POST', '/api/invitations/accept', { body: { token: second.body.token } });
+    expect(accepted.status).toBe(200);
+    // 수락한 사람(승인 대기)을 다시 초대할 수는 없다
+    expect((await invite()).body.error.code).toBe('ALREADY_MEMBER');
+
+    // 해제 전에 남은 초대가 있어도 해제와 함께 무효가 된다
+    await t.db.insert(invitations).values({
+      orgId: org,
+      email: staff.email.toLowerCase(),
+      role: 'staff',
+      tokenHash: 'stale-'.padEnd(64, '0'),
+      invitedBy: owner.userId,
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+    expect((await owner.request('POST', `/api/org/members/${accepted.body.membershipId}/revoke`, { org })).status).toBe(200);
+    const after = await owner.request('GET', '/api/org/members', { org });
+    expect(after.body.invitations).toHaveLength(0);
   });
 
   it('다른 이메일 계정은 초대를 수락할 수 없다', async () => {
@@ -236,6 +269,20 @@ describe('공통 상품 DB와 취급상품', () => {
     expect((await supplierOwner.request('POST', '/api/org/listings', { org: supplier, body: { productId: p.body.id } })).status).toBe(403);
   });
 
+  it('같은 바코드 상품 두 개를 동시에 검수 승인해도 하나만 승인되고 나머지는 409 로 안내한다', async () => {
+    const a = await signUp(t, 'store-a');
+    const b = await signUp(t, 'store-b');
+    const sa = await activeOrg(admin, a, 'store', '동시 검수 A');
+    const sb = await activeOrg(admin, b, 'store', '동시 검수 B');
+    const pa = await a.request('POST', '/api/org/products', { org: sa, body: { name: '동시 상품', barcode: '8800000000035' } });
+    const pb = await b.request('POST', '/api/org/products', { org: sb, body: { name: '동시 상품', barcode: '8800000000035' } });
+    const results = await Promise.all(
+      [pa.body.id, pb.body.id].map((id) => admin.request('POST', `/api/admin/products/${id}/review`, { body: { decision: 'verified' } })),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(results.find((r) => r.status === 409)!.body.error.code).toBe('PRODUCT_EXISTS');
+  });
+
   it('상품명 검색어의 % 와 _ 는 글자 그대로 검색한다', async () => {
     const owner = await signUp(t, 'owner');
     const store = await activeOrg(admin, owner, 'store', '검색 매장');
@@ -288,6 +335,18 @@ describe('주문 초안', () => {
     );
     expect(results.filter((r) => r.status === 201)).toHaveLength(1);
     expect(new Set(results.map((r) => r.body.id)).size).toBe(1);
+  });
+
+  it('취급상품이라도 운영자가 반려한 상품은 주문 초안에 담을 수 없다', async () => {
+    const { owner, store, listed } = await storeWithListing();
+    expect((await admin.request('POST', `/api/admin/products/${listed}/review`, { body: { decision: 'rejected' } })).status).toBe(200);
+    const res = await owner.request('POST', '/api/org/orders', {
+      org: store,
+      body: { requestId: randomUUID(), items: [{ productId: listed, quantity: 1 }] },
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('PRODUCT_REJECTED');
+    expect(res.body.error.nextAction).toBeTruthy();
   });
 
   it('취급상품이 아니거나 같은 상품이 두 번 담기면 거부한다', async () => {

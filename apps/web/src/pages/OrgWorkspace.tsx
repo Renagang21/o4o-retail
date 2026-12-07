@@ -2,6 +2,7 @@ import type { MemberRole, OrgKind } from '@o4o-retail/shared';
 import { useState, type ReactNode } from 'react';
 import { kindLabel, roleLabel, type MembershipView } from '../api';
 import { Badge } from '../ui';
+import { Billing } from './Billing';
 import { CoopApplications, StoreCooperatives } from './Cooperatives';
 import { Members } from './Members';
 import { Orders } from './Orders';
@@ -22,12 +23,16 @@ const tabs: Tab[] = [
   { id: 'supplier-products', label: '상품 등록', kinds: ['supplier'], roles: ['owner', 'manager'], render: (m) => <Products m={m} /> },
   { id: 'coops', label: '협동조합', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <StoreCooperatives m={m} /> },
   { id: 'coop-members', label: '참여 매장', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopApplications m={m} /> },
+  { id: 'billing', label: '구독·결제', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <Billing m={m} /> },
   { id: 'members', label: '구성원', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'], render: (m) => <Members m={m} /> },
 ];
 
 export function OrgWorkspace({ m }: { m: MembershipView }) {
   const visible = tabs.filter((t) => t.kinds.includes(m.kind) && t.roles.includes(m.role));
-  const [tab, setTab] = useState(visible[0]?.id);
+  // 카드 등록창에서 돌아오면 구독·결제 화면을 연다.
+  const [tab, setTab] = useState(() =>
+    new URLSearchParams(window.location.search).has('billing') ? 'billing' : visible[0]?.id,
+  );
   const current = visible.find((t) => t.id === tab) ?? visible[0];
 
   return (

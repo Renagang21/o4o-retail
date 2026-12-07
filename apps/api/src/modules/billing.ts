@@ -1,0 +1,116 @@
+import { createSubsidyInput, registerCardInput, setPriceInput } from '@o4o-retail/shared';
+import { desc, eq, sql } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { audit } from '../audit.js';
+import type { Billing } from '../billing/service.js';
+import { organizations, subscriptionPrices, subsidyRecords } from '../db/schema/index.js';
+import { requireOrg, requirePlatformAdmin, type RequestContext } from '../http/context.js';
+import { notFound } from '../http/errors.js';
+
+/**
+ * 단일 기본 SaaS 구독·결제.
+ * 화면에 토스 clientKey(공개 키)만 내려주고, 시크릿 키·빌링키는 서버 밖으로 나가지 않는다.
+ */
+export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing: Billing, tossClientKey: string | null) {
+  const { db } = ctx;
+
+  app.get('/api/org/billing', async (request) => {
+    const scope = await requireOrg(ctx, request, 'billing.read');
+    const overview = await billing.overview(scope.org.id);
+    return {
+      ...overview,
+      clientKey: tossClientKey,
+      // customerKey 는 카드 등록창에 필요하므로 경영자에게만 준다.
+      subscription: { ...overview.subscription, customerKey: scope.role === 'owner' ? overview.subscription.customerKey : null },
+    };
+  });
+
+  app.post('/api/org/billing/card', async (request) => {
+    const scope = await requireOrg(ctx, request, 'billing.manage');
+    const input = registerCardInput.parse(request.body);
+    const { payment } = await billing.registerCard(scope.org.id, scope.actor.userId, input);
+    return { payment: payment && { status: payment.status, amountWon: payment.amountWon, failureMessage: payment.failureMessage } };
+  });
+
+  app.post('/api/org/billing/:action', async (request) => {
+    const scope = await requireOrg(ctx, request, 'billing.manage');
+    const { action } = z.object({ action: z.enum(['cancel', 'resume']) }).parse(request.params);
+    await billing.setCancelAtPeriodEnd(scope.org.id, scope.actor.userId, action === 'cancel');
+    return { ok: true };
+  });
+
+  /** 토스 웹훅: 인증 없이 들어오므로 본문을 믿지 않고 결제 조회로 다시 확인한다. */
+  app.post('/api/billing/toss/webhook', async (request) => billing.handleWebhook(request.body));
+
+  // ── 운영자 ─────────────────────────────────────────
+  app.get('/api/admin/billing', async (request) => {
+    await requirePlatformAdmin(ctx, request);
+    const [price, history, subs] = await Promise.all([
+      billing.currentPrice(),
+      db.query.subscriptionPrices.findMany({ orderBy: desc(subscriptionPrices.effectiveFrom), limit: 20 }),
+      billing.adminSubscriptions(),
+    ]);
+    return { priceWon: price?.amountWon ?? null, priceHistory: history, subscriptions: subs.rows };
+  });
+
+  app.post('/api/admin/billing/price', async (request, reply) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    const input = setPriceInput.parse(request.body);
+    const [row] = await db
+      .insert(subscriptionPrices)
+      .values({
+        amountWon: input.amountWon,
+        effectiveFrom: input.effectiveFrom ? new Date(input.effectiveFrom) : new Date(),
+        createdBy: actor.userId,
+      })
+      .returning();
+    await audit(db, { actorUserId: actor.userId, action: 'billing.price_set', targetType: 'price', targetId: row!.id, detail: { amountWon: input.amountWon } });
+    return reply.status(201).send(row);
+  });
+
+  app.get('/api/admin/subsidies', async (request) => {
+    await requirePlatformAdmin(ctx, request);
+    return db
+      .select({
+        id: subsidyRecords.id,
+        orgId: subsidyRecords.orgId,
+        orgName: organizations.name,
+        programName: subsidyRecords.programName,
+        startsOn: subsidyRecords.startsOn,
+        endsOn: subsidyRecords.endsOn,
+      })
+      .from(subsidyRecords)
+      .innerJoin(organizations, eq(organizations.id, subsidyRecords.orgId))
+      .orderBy(desc(subsidyRecords.startsOn))
+      .limit(200);
+  });
+
+  app.post('/api/admin/subsidies', async (request, reply) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    const input = createSubsidyInput.parse(request.body);
+    const org = await db.query.organizations.findFirst({ where: eq(organizations.id, input.orgId) });
+    if (!org || org.kind !== 'store') throw notFound('매장');
+    return reply.status(201).send(await billing.addSubsidy(actor.userId, input));
+  });
+
+  /**
+   * 이용실적: 감사로그 기준 사업체별 업무 기록 수와 마지막 이용일.
+   * 지원사업 실사용 증빙의 기초 자료이며, 가공·추정 값은 넣지 않는다.
+   */
+  app.get('/api/admin/usage', async (request) => {
+    await requirePlatformAdmin(ctx, request);
+    const { days } = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }).parse(request.query);
+    const res = await db.execute<{ org_id: string; name: string; kind: string; actions: number; active_days: number; last_at: string }>(sql`
+      select o.id as org_id, o.name, o.kind,
+        count(a.id)::int as actions,
+        count(distinct date_trunc('day', a.created_at at time zone 'Asia/Seoul'))::int as active_days,
+        max(a.created_at) as last_at
+      from organizations o
+      join audit_logs a on a.org_id = o.id and a.created_at >= now() - make_interval(days => ${days})
+      group by o.id
+      order by actions desc
+      limit 500`);
+    return { days, rows: res.rows };
+  });
+}

@@ -9,7 +9,9 @@
 
 ```
 apps/api         Fastify + Better Auth + Drizzle (Modular Monolith)
-  src/modules    업무 모듈 (사업체·구성원, 협동조합, 상품·취급·주문 초안)
+  src/modules    업무 모듈 (사업체·구성원, 협동조합, 상품·취급·주문 초안, 구독·결제)
+  src/billing    토스페이먼츠 자동결제·갱신·웹훅
+  src/mcp.ts     외부 AI 연결 (OAuth 2.1 + MCP)
   src/http       사업체 범위·역할 검증, 오류 형식
   drizzle/       마이그레이션 (이 폴더 하나만 사용)
 apps/web         React + Vite 화면
@@ -33,6 +35,14 @@ pnpm dev                      # API :3000, 화면 :5173
 ```bash
 pnpm --filter @o4o-retail/api admin:grant you@example.com
 ```
+
+구독 갱신 결제는 하루 한 번 실행한다 (토스에는 정기결제 예약 기능이 없다):
+
+```bash
+pnpm --filter @o4o-retail/api billing:renew
+```
+
+외부 AI(Claude·ChatGPT 등)는 `{BETTER_AUTH_URL}/mcp` 를 MCP 커넥터로 등록하고, 로그인·동의 후 사용자 본인 권한으로만 도구를 쓴다.
 
 ## 검사
 

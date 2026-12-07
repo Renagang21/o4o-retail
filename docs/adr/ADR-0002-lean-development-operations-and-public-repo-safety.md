@@ -44,7 +44,7 @@ Retail은 약국의 **업무정책·특화 기능·운영 경험**은 적극 활
 - 목표 실행시간은 **PR당 10분 이내**. 넘으면 원인을 측정한 뒤 개선한다.
 - 단계
   1. 의존성 설치(pnpm store 캐시)
-  2. typecheck · lint · unit test
+  2. typecheck · unit test (린트는 별도 도구 없이 typecheck로 대신한다. 필요가 측정되면 추가)
   3. PostgreSQL 서비스 컨테이너로 integration test와 빈 DB 마이그레이션 적용
   4. secret scan
 - Draft PR은 1·2·4단계만 실행하고, Ready for review와 main push에서 전체를 실행한다.

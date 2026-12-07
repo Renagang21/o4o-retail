@@ -66,12 +66,24 @@ export async function requireOrg(
 ): Promise<OrgScope> {
   const actor = await requireActor(ctx, request);
   const raw = request.headers[ORG_HEADER];
-  const parsed = orgIdSchema.safeParse(Array.isArray(raw) ? raw[0] : raw);
+  return resolveOrgScope(ctx.db, actor, Array.isArray(raw) ? raw[0] : raw, permission);
+}
+
+/**
+ * 사업체 범위 검증의 본체. 화면(세션 쿠키)과 외부 AI(OAuth 토큰)가 같은 함수를 쓴다.
+ */
+export async function resolveOrgScope(
+  db: Db,
+  actor: Actor,
+  orgId: string | undefined,
+  permission: Permission,
+): Promise<OrgScope> {
+  const parsed = orgIdSchema.safeParse(orgId);
   if (!parsed.success) {
-    throw forbidden('작업할 사업체가 지정되지 않았습니다.', `${ORG_HEADER} 헤더에 사업체 ID를 지정하세요.`);
+    throw forbidden('작업할 사업체가 지정되지 않았습니다.', `${ORG_HEADER} 헤더(외부 AI는 orgId 인자)에 사업체 ID를 지정하세요.`);
   }
 
-  const [row] = await ctx.db
+  const [row] = await db
     .select({
       orgId: organizations.id,
       kind: organizations.kind,

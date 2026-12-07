@@ -3,12 +3,13 @@ import {
   createOrganizationInput,
   inviteMemberInput,
 } from '@o4o-retail/shared';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, ne } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import { invitations, memberships, organizations, platformAdmins, user } from '../db/schema/index.js';
+import type { Db } from '../db/client.js';
 import { requireActor, requireOrg, requirePlatformAdmin, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../http/errors.js';
 
@@ -16,30 +17,19 @@ const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 const idParam = z.object({ id: z.uuid() });
 
-export function organizationRoutes(app: FastifyInstance, ctx: RequestContext) {
+export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, opts: { mcpUrl: string }) {
   const { db } = ctx;
 
   /** 내 정보: 소속 사업체와 역할·상태. 화면의 사업체 선택에 쓴다. */
   app.get('/api/me', async (request) => {
     const actor = await requireActor(ctx, request);
-    const rows = await db
-      .select({
-        orgId: organizations.id,
-        kind: organizations.kind,
-        name: organizations.name,
-        orgStatus: organizations.status,
-        role: memberships.role,
-        memberStatus: memberships.status,
-      })
-      .from(memberships)
-      .innerJoin(organizations, eq(organizations.id, memberships.orgId))
-      .where(eq(memberships.userId, actor.userId))
-      .orderBy(organizations.name);
+    const rows = await listMemberships(db, actor.userId);
     const admin = await db.query.platformAdmins.findFirst({ where: eq(platformAdmins.userId, actor.userId) });
     return {
       user: actor,
       isPlatformAdmin: Boolean(admin),
-      memberships: rows.filter((r) => r.memberStatus !== 'revoked'),
+      memberships: rows,
+      mcpUrl: opts.mcpUrl,
     };
   });
 
@@ -159,6 +149,24 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext) {
     const email = input.email.toLowerCase();
     const token = randomBytes(32).toString('base64url');
     const created = await db.transaction(async (tx) => {
+      const [member] = await tx
+        .select({ status: memberships.status })
+        .from(memberships)
+        .innerJoin(user, eq(user.id, memberships.userId))
+        .where(and(eq(memberships.orgId, scope.org.id), eq(user.email, email), ne(memberships.status, 'revoked')))
+        .limit(1);
+      if (member) {
+        throw conflict(
+          'ALREADY_MEMBER',
+          member.status === 'active' ? '이미 이 사업체의 구성원입니다.' : '이미 초대를 수락하고 승인을 기다리는 구성원입니다.',
+          member.status === 'active' ? undefined : '구성원 목록에서 승인하세요.',
+        );
+      }
+      // 같은 이메일로 다시 초대하면 이전 링크는 무효로 하고 새 링크 하나만 남긴다.
+      await tx
+        .update(invitations)
+        .set({ status: 'revoked' })
+        .where(and(eq(invitations.orgId, scope.org.id), eq(invitations.email, email), eq(invitations.status, 'pending')));
       const [row] = await tx
         .insert(invitations)
         .values({
@@ -261,6 +269,22 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext) {
         )
         .where(eq(memberships.id, id))
         .returning();
+      if (decision === 'revoke') {
+        // 해제된 사람이 남은 초대 링크로 다시 들어오지 못하게 한다.
+        const target = await tx.query.user.findFirst({ where: eq(user.id, m.userId), columns: { email: true } });
+        if (target) {
+          await tx
+            .update(invitations)
+            .set({ status: 'revoked' })
+            .where(
+              and(
+                eq(invitations.orgId, scope.org.id),
+                eq(invitations.email, target.email.toLowerCase()),
+                eq(invitations.status, 'pending'),
+              ),
+            );
+        }
+      }
       await audit(tx, {
         actorUserId: scope.actor.userId,
         orgId: scope.org.id,
@@ -271,4 +295,21 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext) {
       return updated;
     });
   });
+}
+
+/** 사용자의 소속 사업체 (해제된 관계 제외). 화면과 외부 AI가 함께 쓴다. */
+export async function listMemberships(db: Db, userId: string) {
+  return db
+    .select({
+      orgId: organizations.id,
+      kind: organizations.kind,
+      name: organizations.name,
+      orgStatus: organizations.status,
+      role: memberships.role,
+      memberStatus: memberships.status,
+    })
+    .from(memberships)
+    .innerJoin(organizations, eq(organizations.id, memberships.orgId))
+    .where(and(eq(memberships.userId, userId), ne(memberships.status, 'revoked')))
+    .orderBy(organizations.name);
 }

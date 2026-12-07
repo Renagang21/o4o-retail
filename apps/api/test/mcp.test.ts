@@ -1,0 +1,337 @@
+import { and, eq } from 'drizzle-orm';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { auditLogs } from '../src/db/schema/index.js';
+import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
+
+/**
+ * 외부 AI 연결 수용시험 (ARCH 3장·WO 4장 "AI 호출 권한·승인·멱등성").
+ * 동적 등록 → 사용자 로그인·동의(PKCE) → 토큰 → /mcp 도구 호출을 실제 HTTP 경로로 확인한다.
+ */
+
+let t: Awaited<ReturnType<typeof createTestApp>>;
+let admin: Client;
+let owner: Client;
+let other: Client;
+let storeId: string;
+let otherStoreId: string;
+let productId: string;
+const REDIRECT = 'https://ai.example.test/callback';
+const RESOURCE = 'http://localhost:3000/mcp';
+
+async function registerClient() {
+  const res = await t.app.inject({
+    method: 'POST',
+    url: '/api/auth/oauth2/register',
+    payload: {
+      redirect_uris: [REDIRECT],
+      token_endpoint_auth_method: 'none',
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      client_name: 'Test AI',
+    },
+  });
+  expect(res.statusCode).toBe(201);
+  return JSON.parse(res.body).client_id as string;
+}
+
+/** 사용자 동의를 거쳐 토큰을 받는다. */
+async function connect(user: Client, scope: string, opts: { resource?: boolean } = {}) {
+  const clientId = await registerClient();
+  const verifier = randomBytes(32).toString('base64url');
+  const query = new URLSearchParams({
+    response_type: 'code',
+    client_id: clientId,
+    redirect_uri: REDIRECT,
+    scope,
+    state: 'st',
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    code_challenge_method: 'S256',
+    ...(opts.resource === false ? {} : { resource: RESOURCE }),
+  });
+  const authz = await t.app.inject({
+    method: 'GET',
+    url: `/api/auth/oauth2/authorize?${query}`,
+    headers: { cookie: user.cookies },
+  });
+  expect(authz.statusCode).toBe(302);
+  const consentPage = new URL(String(authz.headers.location));
+  expect(consentPage.origin + consentPage.pathname).toBe('http://localhost:5173/consent');
+
+  const consent = await t.app.inject({
+    method: 'POST',
+    url: '/api/auth/oauth2/consent',
+    headers: { cookie: user.cookies, origin: 'http://localhost:5173' },
+    payload: { accept: true, oauth_query: consentPage.search.slice(1) },
+  });
+  expect(consent.statusCode).toBe(200);
+  const code = new URL(JSON.parse(consent.body).url).searchParams.get('code')!;
+
+  const token = await t.app.inject({
+    method: 'POST',
+    url: '/api/auth/oauth2/token',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    payload: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: REDIRECT,
+      client_id: clientId,
+      code_verifier: verifier,
+      ...(opts.resource === false ? {} : { resource: RESOURCE }),
+    }).toString(),
+  });
+  expect(token.statusCode).toBe(200);
+  return { clientId, accessToken: JSON.parse(token.body).access_token as string };
+}
+
+/** 사용자의 ‘AI 연결’ 메뉴에서 그 AI 연결 하나를 해제한다. */
+async function revokeConsent(u: Client, clientId: string) {
+  const list = await t.app.inject({ method: 'GET', url: '/api/auth/oauth2/get-consents', headers: { cookie: u.cookies } });
+  const consent = (JSON.parse(list.body) as { id: string; clientId: string }[]).find((c) => c.clientId === clientId);
+  expect(consent).toBeTruthy();
+  const res = await t.app.inject({
+    method: 'POST',
+    url: '/api/auth/oauth2/delete-consent',
+    headers: { cookie: u.cookies, origin: 'http://localhost:5173' },
+    payload: { id: consent!.id },
+  });
+  expect(res.statusCode).toBe(200);
+}
+
+async function rpc(token: string | null, method: string, params: object = {}) {
+  const res = await t.app.inject({
+    method: 'POST',
+    url: '/mcp',
+    headers: {
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      accept: 'application/json, text/event-stream',
+      'content-type': 'application/json',
+    },
+    payload: { jsonrpc: '2.0', id: 1, method, params },
+  });
+  return { status: res.statusCode, headers: res.headers, body: res.body ? JSON.parse(res.body) : null };
+}
+
+/** 도구 호출 결과: { ok, data } 또는 { ok:false, error } */
+async function tool(token: string, name: string, args: object = {}) {
+  const res = await rpc(token, 'tools/call', { name, arguments: args });
+  expect(res.status).toBe(200);
+  const result = res.body.result;
+  const data = JSON.parse(result.content[0].text);
+  return result.isError ? { ok: false as const, error: data.error } : { ok: true as const, data };
+}
+
+beforeAll(async () => {
+  t = await createTestApp();
+  admin = await signUp(t, 'admin');
+  await makeAdmin(t, admin);
+  owner = await signUp(t, 'owner');
+  other = await signUp(t, 'other');
+  storeId = await activeOrg(admin, owner, 'store', 'AI 매장');
+  otherStoreId = await activeOrg(admin, other, 'store', '다른 매장');
+  const p = await owner.request('POST', '/api/org/products', {
+    org: storeId,
+    body: { name: '테스트 비타민', barcode: '8800000000017' },
+  });
+  expect(p.status).toBe(201);
+  productId = p.body.id;
+});
+afterAll(async () => {
+  await t.app.close();
+});
+
+describe('OAuth 발견 문서', () => {
+  it('인가 서버·보호 리소스 메타데이터를 제공한다', async () => {
+    const as = await t.app.inject({ method: 'GET', url: '/.well-known/oauth-authorization-server/api/auth' });
+    expect(as.statusCode).toBe(200);
+    const meta = JSON.parse(as.body);
+    expect(meta.issuer).toBe('http://localhost:3000/api/auth');
+    expect(meta.registration_endpoint).toBeTruthy();
+    expect(meta.code_challenge_methods_supported).toContain('S256');
+
+    const pr = await t.app.inject({ method: 'GET', url: '/.well-known/oauth-protected-resource/mcp' });
+    expect(JSON.parse(pr.body)).toMatchObject({
+      resource: RESOURCE,
+      authorization_servers: ['http://localhost:3000/api/auth'],
+      scopes_supported: ['retail:read', 'retail:write'],
+    });
+  });
+
+  it('토큰 없는 호출은 401 과 리소스 메타데이터 위치를 알려준다', async () => {
+    const res = await rpc(null, 'tools/list');
+    expect(res.status).toBe(401);
+    expect(String(res.headers['www-authenticate'])).toContain('resource_metadata=');
+  });
+
+  it('위조·다른 대상(audience) 토큰은 거부한다', async () => {
+    expect((await rpc('not-a-token', 'tools/list')).status).toBe(401);
+    // resource 없이 받은 토큰은 /mcp 용이 아니다.
+    const { accessToken } = await connect(owner, 'retail:read', { resource: false });
+    expect((await rpc(accessToken, 'tools/list')).status).toBe(401);
+  });
+});
+
+describe('MCP 도구', () => {
+  let rw: string;
+  let clientId: string;
+  beforeAll(async () => {
+    ({ accessToken: rw, clientId } = await connect(owner, 'retail:read retail:write'));
+  });
+
+  it('도구 목록과 사용 안내를 제공한다', async () => {
+    const init = await rpc(rw, 'initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'test', version: '1' },
+    });
+    expect(init.body.result.instructions).toContain('workspace');
+    const list = await rpc(rw, 'tools/list');
+    expect(list.body.result.tools.map((x: { name: string }) => x.name).sort()).toEqual(
+      ['add_listing', 'create_order_draft', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace'].sort(),
+    );
+  });
+
+  it('사용자 본인의 사업체만 보이고 그 범위에서 업무를 한다', async () => {
+    const ws = await tool(rw, 'workspace');
+    expect(ws.ok && ws.data.memberships.map((m: { orgId: string }) => m.orgId)).toEqual([storeId]);
+
+    const found = await tool(rw, 'search_products', { orgId: storeId, barcode: '8800000000017' });
+    expect(found.ok && found.data[0].id).toBe(productId);
+
+    const listed = await tool(rw, 'add_listing', { orgId: storeId, productId, priceWon: 12000 });
+    expect(listed.ok).toBe(true);
+
+    const requestId = randomUUID();
+    const draft = { orgId: storeId, requestId, items: [{ productId, quantity: 3 }] };
+    const first = await tool(rw, 'create_order_draft', draft);
+    expect(first.ok && first.data.created).toBe(true);
+    // 같은 requestId 재전송은 같은 초안 (AI 재시도 멱등성)
+    const again = await tool(rw, 'create_order_draft', draft);
+    expect(again.ok && again.data.created).toBe(false);
+    expect(again.ok && again.data.order.id).toBe(first.ok && first.data.order.id);
+    const changed = await tool(rw, 'create_order_draft', { ...draft, items: [{ productId, quantity: 4 }] });
+    expect(!changed.ok && changed.error.code).toBe('REQUEST_ID_REUSED');
+
+    const orders = await tool(rw, 'list_orders', { orgId: storeId });
+    expect(orders.ok && orders.data).toHaveLength(1);
+
+    // 감사로그에 외부 AI 경로가 남는다.
+    const logs = await t.db
+      .select()
+      .from(auditLogs)
+      .where(and(eq(auditLogs.orgId, storeId), eq(auditLogs.action, 'order.draft')));
+    expect(logs[0]?.detail).toMatchObject({ channel: `mcp:${clientId}` });
+  });
+
+  it('다른 매장 자료에는 접근할 수 없다', async () => {
+    const res = await tool(rw, 'list_listings', { orgId: otherStoreId });
+    expect(!res.ok && res.error.code).toBe('FORBIDDEN');
+    const order = await tool(rw, 'create_order_draft', {
+      orgId: otherStoreId,
+      requestId: randomUUID(),
+      items: [{ productId, quantity: 1 }],
+    });
+    expect(order.ok).toBe(false);
+  });
+
+  it('잘못된 입력은 도구 오류로 돌려준다', async () => {
+    const res = await rpc(rw, 'tools/call', {
+      name: 'create_order_draft',
+      arguments: { orgId: storeId, requestId: 'x', items: [] },
+    });
+    expect(res.body.result?.isError ?? Boolean(res.body.error)).toBe(true);
+  });
+
+  it('읽기 전용 연결로는 쓰기 도구를 쓸 수 없다', async () => {
+    const { accessToken: ro } = await connect(owner, 'retail:read');
+    expect((await tool(ro, 'list_listings', { orgId: storeId })).ok).toBe(true);
+    const res = await tool(ro, 'add_listing', { orgId: storeId, productId });
+    expect(!res.ok && res.error).toMatchObject({ code: 'SCOPE_REQUIRED' });
+    expect(!res.ok && res.error.nextAction).toBeTruthy();
+  });
+
+  it('사업체 정지는 발급된 토큰에도 바로 반영된다', async () => {
+    expect((await admin.request('POST', `/api/admin/organizations/${storeId}/suspend`)).status).toBe(200);
+    const res = await tool(rw, 'list_orders', { orgId: storeId });
+    expect(!res.ok && res.error.code).toBe('FORBIDDEN');
+    expect((await admin.request('POST', `/api/admin/organizations/${storeId}/reactivate`)).status).toBe(200);
+    expect((await tool(rw, 'list_orders', { orgId: storeId })).ok).toBe(true);
+  });
+});
+
+describe('AI 연결 해제와 리디렉션 주소 보호', () => {
+  it('해제한 AI의 발급된 토큰은 즉시 막히고, 같은 사용자의 다른 AI 연결은 그대로 쓴다', async () => {
+    const a = await connect(owner, 'retail:read');
+    const b = await connect(owner, 'retail:read');
+    const otherUser = await connect(other, 'retail:read');
+    await revokeConsent(owner, a.clientId);
+
+    const blocked = await rpc(a.accessToken, 'tools/list');
+    expect(blocked.status).toBe(401);
+    expect(String(blocked.headers['www-authenticate'])).toContain('invalid_token');
+
+    expect((await tool(b.accessToken, 'list_listings', { orgId: storeId })).ok).toBe(true);
+    expect((await tool(otherUser.accessToken, 'list_listings', { orgId: otherStoreId })).ok).toBe(true);
+  });
+
+  it('등록되지 않은 리디렉션 주소로는 코드를 보내지 않는다', async () => {
+    const clientId = await registerClient();
+    const query = new URLSearchParams({
+      response_type: 'code',
+      client_id: clientId,
+      redirect_uri: 'https://evil.example.test/steal',
+      scope: 'retail:read',
+      state: 'st',
+      code_challenge: createHash('sha256').update('v'.repeat(50)).digest('base64url'),
+      code_challenge_method: 'S256',
+      resource: RESOURCE,
+    });
+    const res = await t.app.inject({ method: 'GET', url: `/api/auth/oauth2/authorize?${query}`, headers: { cookie: owner.cookies } });
+    expect(String(res.headers.location ?? '')).not.toContain('evil.example.test');
+  });
+
+  it('동의 화면으로 넘긴 요청 값(리디렉션 주소)을 바꾸면 동의를 거부한다', async () => {
+    const clientId = await registerClient();
+    const query = new URLSearchParams({
+      response_type: 'code',
+      client_id: clientId,
+      redirect_uri: REDIRECT,
+      scope: 'retail:read',
+      state: 'st',
+      code_challenge: createHash('sha256').update('v'.repeat(50)).digest('base64url'),
+      code_challenge_method: 'S256',
+      resource: RESOURCE,
+    });
+    const authz = await t.app.inject({ method: 'GET', url: `/api/auth/oauth2/authorize?${query}`, headers: { cookie: owner.cookies } });
+    const signed = new URL(String(authz.headers.location)).search.slice(1);
+    const tampered = signed.replace(encodeURIComponent(REDIRECT), encodeURIComponent('https://evil.example.test/steal'));
+    expect(tampered).not.toBe(signed);
+    const consent = await t.app.inject({
+      method: 'POST',
+      url: '/api/auth/oauth2/consent',
+      headers: { cookie: owner.cookies, origin: 'http://localhost:5173' },
+      payload: { accept: true, oauth_query: tampered },
+    });
+    expect(consent.statusCode).toBeGreaterThanOrEqual(400);
+    expect(consent.body).not.toContain('evil.example.test/steal?code');
+  });
+
+  it('비암호화(http) 외부 주소로는 클라이언트를 등록할 수 없다', async () => {
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/api/auth/oauth2/register',
+      payload: { redirect_uris: ['http://evil.example.test/cb'], token_endpoint_auth_method: 'none', client_name: 'x' },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('폼 형식 본문은 인증 경로에서만 받는다', async () => {
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/api/org/products',
+      headers: { cookie: owner.cookies, 'x-org-id': storeId, 'content-type': 'application/x-www-form-urlencoded' },
+      payload: 'name=x',
+    });
+    expect(res.statusCode).toBe(415);
+  });
+});
