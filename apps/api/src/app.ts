@@ -1,6 +1,7 @@
 import { contentRoutes } from './modules/content.js';
 import { cooperationRoutes } from './modules/cooperation.js';
 import { legalRoutes } from './modules/legal.js';
+import { pcRoutes } from './modules/pc.js';
 import { ledgerRoutes } from './modules/ledger.js';
 import { publicRoutes, renderPreview } from './modules/public-pages.js';
 import { productDataRoutes } from './modules/product-data.js';
@@ -71,6 +72,7 @@ export async function buildApp(env: Env, opts: { logger?: boolean; toss?: TossCl
   publicRoutes(app, ctx);
   cooperationRoutes(app, ctx);
   legalRoutes(app, ctx);
+  pcRoutes(app, ctx);
   mcpRoutes(app, { db, auth, env });
 
   return { app, db, auth, billing, files };

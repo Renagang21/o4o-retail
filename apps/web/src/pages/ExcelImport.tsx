@@ -4,7 +4,7 @@ import {
   PRODUCT_INFO_FORMAT,
   normalizeGtin,
 } from "@o4o-retail/shared";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, type MembershipView, type Product } from "../api";
 import {
   LABELS,
@@ -14,6 +14,7 @@ import {
   download,
   guessColumn,
   readSpreadsheet,
+  takePcSheet,
   textOf,
   type SheetFile,
 } from "../sheet";
@@ -75,6 +76,15 @@ export function ExcelImport({ m }: { m: MembershipView }) {
       name: cols.name >= 0 ? textOf(cells[cols.name] ?? null) : undefined,
     };
   };
+
+  // 매장 PC 에서 읽어 온 엑셀(매장 PC 화면 → '취급상품 정리로 보내기')
+  useEffect(() => {
+    const s = takePcSheet();
+    if (!s) return;
+    setSheet(s);
+    setCols({ barcode: guessColumn(s.header, LABELS.barcode), name: guessColumn(s.header, LABELS.name) });
+    setNotice(`매장 PC 에서 읽은 ${s.fileName} 를 불러왔습니다.`);
+  }, []);
 
   const open = (file: File) =>
     action.run(async () => {

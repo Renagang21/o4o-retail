@@ -156,7 +156,7 @@ describe('OAuth 발견 문서', () => {
     expect(JSON.parse(pr.body)).toMatchObject({
       resource: RESOURCE,
       authorization_servers: ['http://localhost:3000/api/auth'],
-      scopes_supported: ['retail:read', 'retail:write', 'ledger:read', 'ledger:write', 'content:read', 'content:write'],
+      scopes_supported: ['retail:read', 'retail:write', 'ledger:read', 'ledger:write', 'content:read', 'content:write', 'pc:use'],
     });
   });
 
@@ -190,7 +190,7 @@ describe('MCP 도구', () => {
     expect(init.body.result.instructions).toContain('workspace');
     const list = await rpc(rw, 'tools/list');
     expect(list.body.result.tools.map((x: { name: string }) => x.name).sort()).toEqual(
-      ['add_listing', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace'].sort(),
+      ['add_listing', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace', 'get_pc_connection', 'request_pc_task', 'get_pc_task'].sort(),
     );
   });
 
@@ -428,5 +428,33 @@ describe('AI 연결 해제와 리디렉션 주소 보호', () => {
       payload: 'name=x',
     });
     expect(res.statusCode).toBe(415);
+  });
+});
+
+describe('MCP 매장 PC 도구', () => {
+  it('pc:use 동의가 있어야 쓰고, 위험 업무는 확인 대기로만 남는다 (AI 가 확인할 수 없다)', async () => {
+    const { accessToken: noPc } = await connect(owner, 'retail:read');
+    const denied = await tool(noPc, 'get_pc_connection', { orgId: storeId });
+    expect(denied.ok).toBe(false);
+    expect(!denied.ok && denied.error.code).toBe('SCOPE_REQUIRED');
+
+    const { accessToken: pc } = await connect(owner, 'pc:use');
+    const conn = await tool(pc, 'get_pc_connection', { orgId: storeId });
+    expect(conn.ok && conn.data.designated).toBeNull();
+    const noDevice = await tool(pc, 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'system.info' });
+    expect(!noDevice.ok && noDevice.error.code).toBe('PC_NOT_DESIGNATED');
+
+    // PC 연결 (화면에서 받은 코드 → 연결 프로그램)
+    const code = await owner.request('POST', '/api/org/pc/pairing-codes', { org: storeId });
+    const pair = await t.app.inject({ method: 'POST', url: '/api/pc-agent/pair', payload: { code: code.body.code, name: 'MCP 시험 PC', platform: 'windows', agentVersion: '0.1.0' } });
+    expect(pair.statusCode).toBe(200);
+
+    const web = await tool(pc, 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'web.open', input: { url: 'https://example.com/' } });
+    expect(web.ok && web.data).toMatchObject({ status: 'waiting_for_user', risk: 'confirm' });
+    expect(web.ok && web.data.nextAction).toContain('화면');
+    const list = await rpc(pc, 'tools/list');
+    expect(list.body.result.tools.some((x: { name: string }) => /confirm/.test(x.name))).toBe(false);
+    const got = await tool(pc, 'get_pc_task', { orgId: storeId, jobId: web.ok && web.data.id });
+    expect(got.ok && got.data.status).toBe('waiting_for_user');
   });
 });

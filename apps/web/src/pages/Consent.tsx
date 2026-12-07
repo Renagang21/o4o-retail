@@ -9,6 +9,7 @@ const scopeLabel: Record<string, string> = {
   'ledger:write': '거래명세서 사진을 읽어 거래장 초안 작성 (확정은 화면에서 직접)',
   'content:read': '콘텐츠 자료함·공급자 공유 자료 보기',
   'content:write': '콘텐츠 비공개 초안 저장 (공개·QR·TV·홈페이지는 화면에서 직접)',
+  'pc:use': '내 지정 매장 PC 에 업무 요청·결과 보기 (웹 열기·프로그램 실행은 화면에서 확인해야 실행)',
   offline_access: '로그아웃 후에도 연결 유지',
   openid: '로그인 확인',
   profile: '이름 보기',

@@ -144,3 +144,26 @@ export const LABELS = {
   supplyPriceWon: /공급\s*가|단가|납품\s*가|원가|price/i,
   stock: /재고|수량|stock|qty/i,
 };
+
+const PC_SHEET_KEY = "o4o:pc-sheet";
+/** 매장 PC 에서 읽은 표를 엑셀 화면으로 넘긴다 (이 탭 안에서만, 한 번만 읽힌다) */
+export function handOffPcSheet(fileName: string, header: Cell[], rows: Cell[][], truncated: boolean) {
+  const sheet: SheetFile = {
+    fileName,
+    header: header.map((h) => String(h ?? "")),
+    headerRow: 1,
+    rows: rows.map((cells, i) => ({ row: i + 2, cells })),
+    truncated,
+  };
+  sessionStorage.setItem(PC_SHEET_KEY, JSON.stringify(sheet));
+}
+export function takePcSheet(): SheetFile | null {
+  const raw = sessionStorage.getItem(PC_SHEET_KEY);
+  if (!raw) return null;
+  sessionStorage.removeItem(PC_SHEET_KEY);
+  try {
+    return JSON.parse(raw) as SheetFile;
+  } catch {
+    return null;
+  }
+}

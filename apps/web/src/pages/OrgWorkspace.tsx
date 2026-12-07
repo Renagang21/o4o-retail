@@ -1,5 +1,5 @@
 import type { MemberRole, OrgKind } from '@o4o-retail/shared';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { kindLabel, roleLabel, type MembershipView } from '../api';
 import { Badge } from '../ui';
 import { Billing } from './Billing';
@@ -11,6 +11,7 @@ import { Ledger } from './Ledger';
 import { CoopApplications, StoreCooperatives } from './Cooperatives';
 import { Members } from './Members';
 import { Orders } from './Orders';
+import { PcWork } from './Pc';
 import { Products } from './Products';
 import { SupplierImport } from './SupplierImport';
 
@@ -41,15 +42,23 @@ const tabs: Tab[] = [
   { id: 'coops', label: '협동조합', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <StoreCooperatives m={m} /> },
   { id: 'coop-members', label: '참여 매장', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopApplications m={m} /> },
   { id: 'billing', label: '구독·결제', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <Billing m={m} /> },
+  { id: 'pc', label: '매장 PC', kinds: ['store', 'supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <PcWork m={m} /> },
   { id: 'members', label: '구성원', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'], render: (m) => <Members m={m} /> },
 ];
 
 export function OrgWorkspace({ m }: { m: MembershipView }) {
   const visible = tabs.filter((t) => t.kinds.includes(m.kind) && t.roles.includes(m.role));
   // 카드 등록창에서 돌아오면 구독·결제 화면을 연다.
-  const [tab, setTab] = useState(() =>
-    new URLSearchParams(window.location.search).has('billing') ? 'billing' : visible[0]?.id,
-  );
+  const [tab, setTab] = useState(() => {
+    const q = new URLSearchParams(window.location.search);
+    return q.has('billing') ? 'billing' : (q.get('tab') ?? visible[0]?.id);
+  });
+  // 다른 화면에서 탭을 바꿔 달라고 할 때 (예: 매장 PC → 엑셀로 추가)
+  useEffect(() => {
+    const go = (e: Event) => setTab((e as CustomEvent<string>).detail);
+    window.addEventListener('o4o:tab', go);
+    return () => window.removeEventListener('o4o:tab', go);
+  }, []);
   const current = visible.find((t) => t.id === tab) ?? visible[0];
 
   return (
