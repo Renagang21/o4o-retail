@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { api, kindLabel, type Product } from '../api';
 import { AdminBilling } from './AdminBilling';
 import { AdminCampaigns, AdminFundings } from './AdminCooperation';
+import { AdminLegal } from './AdminLegal';
 import { AdminProductInfo } from './AdminProductInfo';
 import { Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 
@@ -84,6 +85,7 @@ export function AdminPage() {
         <QrBlock />
         <AdminFundings />
         <AdminCampaigns />
+        <AdminLegal />
         <AdminBilling />
       </div>
     </div>

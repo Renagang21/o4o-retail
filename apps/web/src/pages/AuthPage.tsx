@@ -1,8 +1,27 @@
-import { useState, type FormEvent } from 'react';
-import { authClient } from '../api';
+import { policyKindLabel, type PolicyKind } from '@o4o-retail/shared';
+import { useEffect, useState, type FormEvent } from 'react';
+import { api, authClient } from '../api';
 
-export function AuthPage() {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+interface PublishedPolicy {
+  id: string;
+  kind: PolicyKind;
+  version: number;
+  title: string;
+}
+
+/** 로그인·가입 뒤 갈 곳: 같은 사이트 안의 경로만 받는다 */
+const nextPath = () => {
+  const n = new URLSearchParams(window.location.search).get('next');
+  return n && n.startsWith('/') && !n.startsWith('//') ? n : '/';
+};
+
+export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup' }) {
+  const [mode, setMode] = useState<'signin' | 'signup'>(initial);
+  const [policies, setPolicies] = useState<PublishedPolicy[]>([]);
+  const [agreed, setAgreed] = useState(false);
+  useEffect(() => {
+    api<PublishedPolicy[]>('/api/public/policies').then(setPolicies, () => setPolicies([]));
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -17,11 +36,18 @@ export function AuthPage() {
       mode === 'signin'
         ? await authClient.signIn.email({ email, password })
         : await authClient.signUp.email({ email, password, name: String(f.get('name')) });
+    if (res.error) {
+      setBusy(false);
+      return setError(res.error.message ?? '처리하지 못했습니다.');
+    }
+    // 가입할 때 동의한 약관 판을 기록한다
+    if (mode === 'signup' && policies.length) {
+      await api('/api/me/policy-acceptances', { method: 'POST', body: { documentIds: policies.map((p) => p.id) } }).catch(() => undefined);
+    }
     setBusy(false);
-    if (res.error) return setError(res.error.message ?? '처리하지 못했습니다.');
     // 외부 AI 연결 중이면 서버가 { redirect, url } 로 동의 화면을 돌려주고 auth 클라이언트가 이동시킨다.
     const redirecting = (res.data as { redirect?: boolean } | null)?.redirect;
-    if (!redirecting && window.location.pathname === '/login') window.location.href = '/';
+    if (!redirecting && window.location.pathname !== '/') window.location.href = nextPath();
   };
 
   return (
@@ -30,7 +56,9 @@ export function AuthPage() {
         <div className="brand brand-lg">
           O4O <span>Retail</span>
         </div>
-        <p className="auth-sub">전문매장·공급자·협동조합을 위한 업무 공간</p>
+        <p className="auth-sub">
+          전문매장·공급자·협동조합을 위한 업무 공간 · <a href="/about">서비스 소개</a>
+        </p>
         <div className="tabs" role="tablist">
           <button role="tab" aria-selected={mode === 'signin'} className={mode === 'signin' ? 'is-active' : ''} onClick={() => setMode('signin')}>
             로그인
@@ -61,12 +89,28 @@ export function AuthPage() {
             />
             {mode === 'signup' && <small>10자 이상</small>}
           </label>
+          {mode === 'signup' && !!policies.length && (
+            <label className="check">
+              <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+              <span>
+                {policies.map((p, i) => (
+                  <span key={p.id}>
+                    {i > 0 && ', '}
+                    <a href={p.kind === 'terms' ? '/terms' : '/privacy'} target="_blank" rel="noopener">
+                      {policyKindLabel[p.kind]}
+                    </a>
+                  </span>
+                ))}
+                에 동의합니다 (필수)
+              </span>
+            </label>
+          )}
           {error && (
             <div className="note note-error" role="alert">
               <strong>{error}</strong>
             </div>
           )}
-          <button className="btn btn-primary" disabled={busy}>
+          <button className="btn btn-primary" disabled={busy || (mode === 'signup' && !!policies.length && !agreed)}>
             {mode === 'signin' ? '로그인' : '가입하기'}
           </button>
         </form>

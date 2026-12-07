@@ -55,6 +55,8 @@ export interface Me {
   memberships: MembershipView[];
   /** 외부 AI에 넣을 MCP 주소 */
   mcpUrl: string;
+  /** 동의가 필요한 약관 판. 있으면 작업공간 전에 동의를 받는다 */
+  pendingPolicies: { id: string; kind: 'terms' | 'privacy'; version: number; title: string; effectiveDate: string; changeReason: string }[];
 }
 
 export interface Product {

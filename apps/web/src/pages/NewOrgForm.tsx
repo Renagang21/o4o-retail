@@ -10,7 +10,11 @@ const kindHelp: Record<OrgKind, string> = {
 };
 
 export function NewOrgForm({ onCreated }: { onCreated: (id: string) => Promise<void> }) {
-  const [kind, setKind] = useState<OrgKind>('store');
+  const [kind, setKind] = useState<OrgKind>(() => {
+    // 공개 화면의 역할별 시작에서 넘어오면 그 종류를 미리 고른다
+    const want = new URLSearchParams(window.location.search).get('apply');
+    return (orgKinds as readonly string[]).includes(want ?? '') ? (want as OrgKind) : 'store';
+  });
   const [name, setName] = useState('');
   const action = useAction();
 

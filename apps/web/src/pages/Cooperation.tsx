@@ -395,6 +395,8 @@ interface StoreFunding {
   supplierName: string;
   totals: { participants: number; pledgedWon: number };
   mine: { id: string; pledgeWon: number; withdrawnAt: string | null; depositedWon: number; refundedWon: number }[];
+  depositAccount: { bankName: string; accountNumber: string; accountHolder: string; payeeName: string } | null;
+  notices: { id: string; kind: string; body: string; createdAt: string; ackedAt: string | null }[];
 }
 
 export function StoreFundings({ m }: { m: MembershipView }) {
@@ -407,6 +409,11 @@ export function StoreFundings({ m }: { m: MembershipView }) {
       if (!joining) return;
       await api(`/api/org/fundings/${joining.id}/join`, { method: 'POST', org: m.orgId, body: { pledgeWon: Number(joining.pledge), agreed: joining.agreed } });
       setJoining(null);
+      await list.reload();
+    });
+  const ack = (id: string) =>
+    action.run(async () => {
+      await api(`/api/org/funding-notices/${id}/ack`, { method: 'POST', org: m.orgId });
       await list.reload();
     });
   const withdraw = (id: string) =>
@@ -439,6 +446,28 @@ export function StoreFundings({ m }: { m: MembershipView }) {
               </div>
               {f.rewardText && <p className="small pre">참여 혜택: {f.rewardText}</p>}
               {f.operatorNote && <p className="small text-warn">운영자 안내: {f.operatorNote}</p>}
+              {active &&
+                f.notices
+                  .filter((n) => !n.ackedAt)
+                  .map((n) => (
+                    <div key={n.id} className="note note-error small">
+                      <strong>{n.body}</strong>
+                      {isOwner && (
+                        <button className="btn btn-sm" disabled={action.busy} onClick={() => void ack(n.id)}>
+                          확인했습니다
+                        </button>
+                      )}
+                    </div>
+                  ))}
+              {active && f.depositAccount && (
+                <div className="review-target small">
+                  <strong>입금 안내 (운영자 검토 계좌)</strong>
+                  <span>
+                    {f.depositAccount.bankName} {f.depositAccount.accountNumber} · 예금주 {f.depositAccount.accountHolder} · 수취 {f.depositAccount.payeeName}
+                  </span>
+                  <span className="muted">이 계좌 외의 곳으로 입금하지 마세요. 입금 확인은 운영자가 기록합니다.</span>
+                </div>
+              )}
               {active && (
                 <p className="small">
                   내 참여 의사 {formatWon(active.pledgeWon)} · 입금 확인 {formatWon(active.depositedWon)}
@@ -503,6 +532,73 @@ interface SupplierFunding {
   rewardText: string;
   operatorNote: string | null;
   totals: { participants: number; pledgedWon: number; depositedWon: number; refundedWon: number };
+  account: { bankName: string; accountNumber: string; accountHolder: string; payeeName: string } | null;
+  accountPending: boolean;
+}
+
+const emptyAccount = { bankName: '', accountNumber: '', accountHolder: '', payeeName: '', payeeBizNo: '', payeeRelation: '', changeReason: '' };
+
+function AccountForm({ m, fundingId, hasAccount, onDone }: { m: MembershipView; fundingId: string; hasAccount: boolean; onDone: () => void }) {
+  const [form, setForm] = useState({ ...emptyAccount, payeeName: m.name, accountHolder: m.name });
+  const action = useAction();
+  const set = (k: keyof typeof emptyAccount, v: string) => setForm({ ...form, [k]: v });
+  return (
+    <div className="review">
+      <h3>{hasAccount ? '입금 계좌 변경 요청' : '입금 계좌 지정'}</h3>
+      <p className="small muted">운영자가 계좌와 자금 수취 주체를 검토한 뒤 참여 매장에 안내됩니다. 변경하면 기존 참여 매장에 변경 안내가 갑니다.</p>
+      <div className="form grid-2">
+        <label>
+          은행
+          <input value={form.bankName} onChange={(e) => set('bankName', e.target.value)} />
+        </label>
+        <label>
+          계좌번호 <small>숫자·하이픈</small>
+          <input value={form.accountNumber} inputMode="numeric" onChange={(e) => set('accountNumber', e.target.value)} />
+        </label>
+        <label>
+          예금주
+          <input value={form.accountHolder} onChange={(e) => set('accountHolder', e.target.value)} />
+        </label>
+        <label>
+          자금 수취 주체 <small>상호·법인명</small>
+          <input value={form.payeeName} onChange={(e) => set('payeeName', e.target.value)} />
+        </label>
+        <label>
+          수취 주체 사업자등록번호 <small>선택</small>
+          <input value={form.payeeBizNo} onChange={(e) => set('payeeBizNo', e.target.value)} />
+        </label>
+        <label>
+          공급자와의 관계 <small>수취 주체가 다를 때</small>
+          <input value={form.payeeRelation} onChange={(e) => set('payeeRelation', e.target.value)} />
+        </label>
+        {hasAccount && (
+          <label>
+            변경 사유
+            <input value={form.changeReason} onChange={(e) => set('changeReason', e.target.value)} />
+          </label>
+        )}
+      </div>
+      <ErrorNote error={action.error} />
+      <div className="row-actions">
+        <button
+          className="btn btn-primary"
+          disabled={action.busy || !form.bankName || !form.accountNumber}
+          onClick={() =>
+            void action.run(async () => {
+              const { payeeBizNo, ...rest } = form;
+              await api(`/api/org/fundings/${fundingId}/account`, { method: 'POST', org: m.orgId, body: { ...rest, ...(payeeBizNo ? { payeeBizNo } : {}) } });
+              onDone();
+            })
+          }
+        >
+          검토 요청
+        </button>
+        <button className="btn" onClick={onDone}>
+          취소
+        </button>
+      </div>
+    </div>
+  );
 }
 
 const todayStr = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
@@ -524,6 +620,7 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
   const offers = useOffers(m.orgId);
   const action = useAction();
   const [editing, setEditing] = useState<{ id: string | null; version?: number; form: ReturnType<typeof emptyFunding> } | null>(null);
+  const [accountFor, setAccountFor] = useState<SupplierFunding | null>(null);
   const set = (k: keyof ReturnType<typeof emptyFunding>, v: string) => editing && setEditing({ ...editing, form: { ...editing.form, [k]: v } });
   const save = () =>
     action.run(async () => {
@@ -614,6 +711,17 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
           </div>
         </div>
       )}
+      {accountFor && (
+        <AccountForm
+          m={m}
+          fundingId={accountFor.id}
+          hasAccount={!!accountFor.account}
+          onDone={() => {
+            setAccountFor(null);
+            void list.reload();
+          }}
+        />
+      )}
       {list.data && !list.data.length && <Empty>아직 펀딩이 없습니다.</Empty>}
       {!!list.data?.length && (
         <div className="table-scroll">
@@ -621,6 +729,7 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
             <thead>
               <tr>
                 <th>펀딩</th>
+                <th>입금 계좌</th>
                 <th>상태</th>
                 <th className="num">참여 · 의사 합계</th>
                 <th className="num">입금 확인</th>
@@ -636,6 +745,21 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
                       {f.startsOn} ~ {f.endsOn} · 목표 {formatWon(f.targetAmountWon)}
                     </div>
                     {f.operatorNote && <div className="small text-warn">운영자: {f.operatorNote}</div>}
+                  </td>
+                  <td className="small">
+                    {f.account ? `${f.account.bankName} ${f.account.accountNumber}` : <span className="text-warn">미지정</span>}
+                    {f.accountPending && (
+                      <div>
+                        <Badge tone="warn">계좌 검토 중</Badge>
+                      </div>
+                    )}
+                    {!f.accountPending && f.status !== 'closed' && (
+                      <div>
+                        <button className="link small" onClick={() => setAccountFor(f)}>
+                          {f.account ? '계좌 변경' : '계좌 지정'}
+                        </button>
+                      </div>
+                    )}
                   </td>
                   <td>
                     <FundingBadge s={f.status} />

@@ -1,4 +1,7 @@
+import { policyKindLabel } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
+import { AiGuidePage, HomePage, PolicyPage, RoleStartPage } from './public/PublicSite';
+import type { RoleKey } from './public/content';
 import { api, authClient, kindLabel, orgStatusLabel, roleLabel, type Me, type MembershipView } from './api';
 import { AdminPage } from './pages/AdminPage';
 import { AiConnections } from './pages/AiConnections';
@@ -15,23 +18,98 @@ const ADMIN = 'admin';
 const AI = 'ai';
 const CREATOR = 'creator';
 
+const roleKeys: RoleKey[] = ['store', 'supplier', 'cooperative', 'creator'];
+
+/** 주소 바뀜(공개 화면 안의 이동)을 따라간다 */
+function usePath() {
+  const [path, setPath] = useState(window.location.pathname);
+  useEffect(() => {
+    const on = () => setPath(window.location.pathname);
+    window.addEventListener('popstate', on);
+    return () => window.removeEventListener('popstate', on);
+  }, []);
+  return path;
+}
+
 export function App() {
   const session = authClient.useSession();
-  const path = window.location.pathname;
+  const path = usePath();
   if (session.isPending) return <div className="boot">불러오는 중…</div>;
+  const signedIn = !!session.data;
+
+  // 대표 서비스 공개 화면: 로그인 여부와 관계없이 볼 수 있다
+  if (path === '/about') return <HomePage signedIn={signedIn} />;
+  if (path === '/ai') return <AiGuidePage signedIn={signedIn} />;
+  if (path === '/terms' || path === '/privacy') return <PolicyPage kind={path === '/terms' ? 'terms' : 'privacy'} signedIn={signedIn} />;
+  const start = path.match(/^\/start\/([a-z]+)$/)?.[1] as RoleKey | undefined;
+  if (start && roleKeys.includes(start)) return <RoleStartPage role={start} signedIn={signedIn} />;
+
   // 외부 AI 연결: 로그인 → 동의 화면. 로그인 후에는 서버가 동의 화면으로 이어 보낸다.
   if (path === '/login') return <AuthPage />;
-  if (!session.data) return <AuthPage />;
+  if (path === '/signup') return signedIn ? <Signed /> : <AuthPage initial="signup" />;
+  if (!signedIn) return <HomePage signedIn={false} />;
   if (path === '/consent') return <ConsentPage />;
   return <Signed />;
+}
+
+/** 새로 게시된 약관 판에 동의해야 작업공간을 쓸 수 있다 */
+function PolicyGate({ pending, onDone }: { pending: Me['pendingPolicies']; onDone: () => Promise<void> }) {
+  const [agreed, setAgreed] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  return (
+    <div className="auth">
+      <div className="auth-panel">
+        <h1>약관 동의</h1>
+        <p className="auth-sub">계속 이용하려면 아래 문서를 확인하고 동의해 주세요.</p>
+        <ul>
+          {pending.map((p) => (
+            <li key={p.id}>
+              <a href={p.kind === 'terms' ? '/terms' : '/privacy'} target="_blank" rel="noopener">
+                {policyKindLabel[p.kind]} 제{p.version}판
+              </a>{' '}
+              <small className="muted">시행 {p.effectiveDate}</small>
+              {p.changeReason && <div className="small">변경: {p.changeReason}</div>}
+            </li>
+          ))}
+        </ul>
+        <label className="check">
+          <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+          위 문서를 확인했고 동의합니다
+        </label>
+        <ErrorNote error={error} />
+        <button
+          className="btn btn-primary"
+          disabled={!agreed}
+          onClick={async () => {
+            try {
+              await api('/api/me/policy-acceptances', { method: 'POST', body: { documentIds: pending.map((p) => p.id) } });
+              await onDone();
+            } catch (e) {
+              setError(e);
+            }
+          }}
+        >
+          동의하고 계속
+        </button>
+        <button className="link" onClick={() => void authClient.signOut().then(() => (window.location.href = '/about'))}>
+          동의하지 않고 로그아웃
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function Signed() {
   const me = useLoad(() => api<Me>('/api/me'), []);
   // 결제창 등에서 돌아올 때는 주소의 org 를 우선한다.
-  const [active, setActive] = useState<string | null>(
-    () => new URLSearchParams(window.location.search).get('org') ?? localStorage.getItem(ORG_KEY),
-  );
+  const [active, setActive] = useState<string | null>(() => {
+    const q = new URLSearchParams(window.location.search);
+    // 공개 화면에서 넘어온 진입: 크리에이터·AI 연결·사업 참여 신청
+    if (q.get('go') === 'creator') return CREATOR;
+    if (q.get('go') === 'ai') return AI;
+    if (q.has('apply')) return null;
+    return q.get('org') ?? localStorage.getItem(ORG_KEY);
+  });
   const inviteToken = new URLSearchParams(window.location.search).get('invite');
 
   const memberships = me.data?.memberships ?? [];
@@ -39,6 +117,7 @@ function Signed() {
 
   useEffect(() => {
     if (!me.data) return;
+    if (active === null && new URLSearchParams(window.location.search).has('apply')) return;
     if (active === AI || active === CREATOR || (active === ADMIN && me.data.isPlatformAdmin)) return;
     if (!current) {
       const first = memberships.find((m) => m.memberStatus === 'active') ?? memberships[0] ?? null;
@@ -60,8 +139,10 @@ function Signed() {
   const signOut = async () => {
     await authClient.signOut();
     localStorage.removeItem(ORG_KEY);
-    window.location.href = '/';
+    window.location.href = '/about';
   };
+
+  if (me.data?.pendingPolicies?.length) return <PolicyGate pending={me.data.pendingPolicies} onDone={me.reload} />;
 
   return (
     <div className="shell">
@@ -90,6 +171,11 @@ function Signed() {
           <button className={`org-btn org-new ${active === null ? 'is-active' : ''}`} onClick={() => choose(null)}>
             + 사업체 신청
           </button>
+        </nav>
+        <nav className="side-links">
+          <a href="/about">서비스 안내</a>
+          <a href="/terms">이용약관</a>
+          <a href="/privacy">개인정보처리방침</a>
         </nav>
         <div className="side-foot">
           <span title={me.data?.user.email}>{me.data?.user.name}</span>

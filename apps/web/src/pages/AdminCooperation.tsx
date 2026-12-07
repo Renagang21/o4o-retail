@@ -14,7 +14,21 @@ interface AdminFunding {
   endsOn: string;
   operatorNote: string | null;
   totals: { participants: number; pledgedWon: number; depositedWon: number; refundedWon: number };
+  account: Account | null;
+  pendingAccount: Account | null;
 }
+interface Account {
+  id: string;
+  bankName: string;
+  accountNumber: string;
+  accountHolder: string;
+  payeeName: string;
+  payeeBizNo: string | null;
+  payeeRelation: string;
+  changeReason: string;
+}
+const accountText = (a: Account) =>
+  `${a.bankName} ${a.accountNumber} · 예금주 ${a.accountHolder} · 수취 ${a.payeeName}${a.payeeBizNo ? ` (${a.payeeBizNo})` : ''}${a.payeeRelation ? ` · 관계: ${a.payeeRelation}` : ''}`;
 interface Participant {
   id: string;
   storeName: string;
@@ -36,6 +50,11 @@ export function AdminFundings() {
       await api(`/api/admin/fundings/${id}/review`, { method: 'POST', body: { decision, note: note[id] ?? '' } });
       await list.reload();
     });
+  const reviewAccount = (id: string, decision: 'approve' | 'reject', key: string) =>
+    action.run(async () => {
+      await api(`/api/admin/funding-accounts/${id}/review`, { method: 'POST', body: { decision, note: note[key] ?? '' } });
+      await list.reload();
+    });
   const needNote = (d: string) => d !== 'open' && d !== 'met';
   const buttons: Record<string, [string, string][]> = {
     submitted: [
@@ -50,7 +69,7 @@ export function AdminFundings() {
     ],
   };
   return (
-    <Section title="유통참여형 펀딩" aside={<span className="muted">{list.data?.filter((f) => f.status === 'submitted').length ?? 0}건 검토 대기</span>}>
+    <Section title="유통참여형 펀딩" aside={<span className="muted">{list.data?.filter((f) => f.status === 'submitted' || f.pendingAccount).length ?? 0}건 검토 대기</span>}>
       <p className="lead">결과는 자동으로 판정하지 않습니다. 입금·환불은 계좌에서 확인한 뒤 기록하세요.</p>
       <ErrorNote error={list.error ?? action.error} />
       {list.data && !list.data.length && <Empty>펀딩이 없습니다.</Empty>}
@@ -66,6 +85,23 @@ export function AdminFundings() {
               {formatWon(f.totals.refundedWon)}
             </div>
             {f.operatorNote && <div className="small">메모: {f.operatorNote}</div>}
+            <div className="small">입금 계좌: {f.account ? accountText(f.account) : <span className="text-warn">검토된 계좌 없음 (열 수 없음)</span>}</div>
+            {f.pendingAccount && (
+              <div className="review-target small">
+                <strong>계좌 검토 요청{f.account ? ' (변경)' : ''}</strong>
+                <span>{accountText(f.pendingAccount)}</span>
+                {f.pendingAccount.changeReason && <span>변경 사유: {f.pendingAccount.changeReason}</span>}
+                <div className="row-actions">
+                  <input placeholder="검토 메모 (반려는 필수)" value={note[`acc:${f.id}`] ?? ''} onChange={(e) => setNote({ ...note, [`acc:${f.id}`]: e.target.value })} />
+                  <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => void reviewAccount(f.pendingAccount!.id, 'approve', `acc:${f.id}`)}>
+                    계좌 승인
+                  </button>
+                  <button className="btn btn-sm" disabled={action.busy || (note[`acc:${f.id}`] ?? '').trim().length < 2} onClick={() => void reviewAccount(f.pendingAccount!.id, 'reject', `acc:${f.id}`)}>
+                    반려
+                  </button>
+                </div>
+              </div>
+            )}
             {buttons[f.status] && (
               <div className="row-actions">
                 <input placeholder="메모 (돌려보내기·미달·중단은 필수)" maxLength={500} value={note[f.id] ?? ''} onChange={(e) => setNote({ ...note, [f.id]: e.target.value })} />
