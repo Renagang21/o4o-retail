@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { contentAssets, organizations, tradeDocumentPhotos } from '../src/db/schema/index.js';
 import { createMemoryStore } from '../src/storage.js';
-import { census, migrate, orphans, purgeClosed, verify } from '../src/storage-tasks.js';
+import { census, migrate, orphans, purgeClosed, purgeReplacedPhotos, verify } from '../src/storage-tasks.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
@@ -193,5 +193,58 @@ describe('기존 DB 파일 이전과 정리', () => {
     expect(o!.filesPurgedAt).not.toBeNull();
     // 두 번 돌려도 같은 사업체를 다시 처리하지 않는다
     expect((await purgeClosed(t.db, files, { now: later })).purged.find((p) => p.orgId === s.id)).toBeUndefined();
+  });
+
+  it('바뀐 거래장 사진은 30일 뒤 지우고(DB·저장소), 현재 사진은 남기며, 한 장당 교체는 10번까지다', async () => {
+    const s = await org('store', 'grepl');
+    const d = await s.owner.request('POST', '/api/org/trade-documents', { org: s.id, body: { requestId: randomUUID(), document: { documentType: 'purchase', sellerName: '예시 유통', issuedOn: '2026-12-01', documentNumber: `R-${randomUUID().slice(0, 6)}`, rows: [{ id: 'r1', productName: '수분크림', quantity: '1', unitPrice: '1000', amount: '1000' }] } } });
+    let version = d.body.version as number;
+    const up = async (body: Buffer) => {
+      const r = await s.owner.request('POST', `/api/org/trade-documents/${d.body.id}/photos`, { org: s.id, body: { expectedVersion: version, page: 1, dataBase64: body.toString('base64') } });
+      if (r.status < 300) version = r.body.version;
+      return r;
+    };
+    for (let i = 0; i <= 10; i++) expect((await up(i % 2 ? PNG2 : PNG)).status).toBeLessThan(300);
+    // 1번 장을 이미 10번 바꿨다 → 409 와 다음 할 일
+    const over = await up(PNG);
+    expect(over.status).toBe(409);
+    expect(over.body.error.code).toBe('PHOTO_REPLACE_LIMIT');
+    expect(over.body.error.nextAction).toBeTruthy();
+    // 다른 장은 올릴 수 있다
+    const other = await s.owner.request('POST', `/api/org/trade-documents/${d.body.id}/photos`, { org: s.id, body: { expectedVersion: version, dataBase64: PNG.toString('base64') } });
+    expect(other.status).toBeLessThan(300);
+    version = other.body.version;
+
+    const rows = () => t.db.select().from(tradeDocumentPhotos).where(eq(tradeDocumentPhotos.documentId, d.body.id));
+    expect((await rows()).length).toBe(12);
+    expect((await files.list('private', `orgs/${s.id}/`)).length).toBe(12);
+    // 한 행은 DB 에만 있는 옛 사진으로 바꿔 둔다 (저장소 이전 전 자료)
+    const [old] = await t.db.select().from(tradeDocumentPhotos).where(and(eq(tradeDocumentPhotos.documentId, d.body.id), isNotNull(tradeDocumentPhotos.replacedAt))).limit(1);
+    await files.remove('private', old!.storageKey!);
+    await t.db.update(tradeDocumentPhotos).set({ storageKey: null, bytes: PNG }).where(eq(tradeDocumentPhotos.id, old!.id));
+
+    // 30일 안: 지우지 않는다
+    expect((await purgeReplacedPhotos(t.db, files, { now: new Date(Date.now() + 29 * 86400_000) })).purged).toBe(0);
+    const later = new Date(Date.now() + 31 * 86400_000);
+    // 저장소 설정 없이: DB 에만 있는 1장만 지우고, 저장소 파일이 있는 행은 남긴다
+    const dbOnly = await purgeReplacedPhotos(t.db, null, { now: later });
+    expect(dbOnly.purged).toBeGreaterThanOrEqual(1);
+    expect((await rows()).length).toBe(11);
+    expect(await t.db.select().from(tradeDocumentPhotos).where(eq(tradeDocumentPhotos.id, old!.id))).toEqual([]);
+    // 저장소와 함께: 바뀐 나머지 9장을 지운다
+    const dry = await purgeReplacedPhotos(t.db, files, { now: later, dryRun: true });
+    expect(dry.dryRun).toBe(true);
+    expect((await rows()).length).toBe(11);
+    await purgeReplacedPhotos(t.db, files, { now: later });
+    const left = await rows();
+    expect(left.length).toBe(2);
+    expect(left.every((p) => p.replacedAt === null)).toBe(true);
+    expect((await files.list('private', `orgs/${s.id}/`)).length).toBe(2);
+    // 현재 사진은 그대로 열린다
+    const r = await t.app.inject({ method: 'GET', url: `/api/org/trade-documents/${d.body.id}/photos/1`, headers: { cookie: s.owner.cookies, 'x-org-id': s.id } });
+    expect(r.statusCode).toBe(200);
+    // 정리 후에는 다시 바꿀 수 있다
+    expect((await up(PNG2)).status).toBeLessThan(300);
+    expect((await t.db.select().from(tradeDocumentPhotos).where(and(eq(tradeDocumentPhotos.documentId, d.body.id), isNull(tradeDocumentPhotos.replacedAt)))).length).toBe(2);
   });
 });

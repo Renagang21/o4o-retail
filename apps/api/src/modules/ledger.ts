@@ -1,6 +1,7 @@
 import {
   TRADE_PHOTO_BYTES_MAX,
   TRADE_PHOTOS_MAX,
+  TRADE_PHOTO_REPLACEMENTS_MAX,
   confirmTradeDocumentInput,
   fromMicros,
   inspectTradeDocument,
@@ -13,7 +14,7 @@ import {
   type PrepareTradeDocumentInput,
   type TradeDocument,
 } from "@o4o-retail/shared";
-import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -771,6 +772,23 @@ export function ledgerRoutes(app: FastifyInstance, ctx: RequestContext) {
               "PHOTO_LIMIT",
               `사진은 ${TRADE_PHOTOS_MAX}장까지입니다.`,
               "필요 없는 사진을 빼고 올려 주세요.",
+            );
+          // 한 장(page)을 너무 자주 바꾸지 않게 한다 (바뀐 사진은 30일 보관 후 지워진다)
+          const [{ replaced }] = (await tx
+            .select({ replaced: sql<number>`count(*)::int` })
+            .from(tradeDocumentPhotos)
+            .where(
+              and(
+                eq(tradeDocumentPhotos.documentId, row.id),
+                eq(tradeDocumentPhotos.page, page),
+                isNotNull(tradeDocumentPhotos.replacedAt),
+              ),
+            )) as [{ replaced: number }];
+          if (replaced >= TRADE_PHOTO_REPLACEMENTS_MAX)
+            throw conflict(
+              "PHOTO_REPLACE_LIMIT",
+              `${page}번째 사진을 이미 ${replaced}번 바꿨습니다.`,
+              `한 장은 ${TRADE_PHOTO_REPLACEMENTS_MAX}번까지 바꿀 수 있습니다. 바꾼 사진은 30일 뒤 정리되면 다시 바꿀 수 있고, 급하면 다른 장 번호로 올리거나 새 거래장으로 올리세요.`,
             );
           await tx
             .update(tradeDocumentPhotos)
