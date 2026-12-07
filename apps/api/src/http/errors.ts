@@ -8,6 +8,8 @@ export class AppError extends Error {
     readonly code: string,
     message: string,
     readonly nextAction?: string,
+    /** 화면·외부 AI 가 다음 조치를 고르는 데 필요한 구조화된 정보 (예: 확정을 막는 항목) */
+    readonly details?: unknown,
   ) {
     super(message);
   }
@@ -23,8 +25,8 @@ export const conflict = (code: string, message: string, nextAction?: string) =>
 export const badRequest = (code: string, message: string, nextAction?: string) =>
   new AppError(400, code, message, nextAction);
 
-function body(code: string, message: string, nextAction?: string): ApiError {
-  return { error: nextAction ? { code, message, nextAction } : { code, message } };
+function body(code: string, message: string, nextAction?: string, details?: unknown): ApiError {
+  return { error: { code, message, ...(nextAction ? { nextAction } : {}), ...(details !== undefined ? { details } : {}) } };
 }
 
 /** 유일 제약별 안내. 동시 요청이 앞선 검사를 함께 통과해 DB 제약에 걸린 경우다. */
@@ -45,7 +47,7 @@ export function registerErrorHandler(app: FastifyInstance) {
   app.setErrorHandler((caught: FastifyError | Error, request, reply) => {
     const err = fromDbError(caught) ?? caught;
     if (err instanceof AppError) {
-      return reply.status(err.statusCode).send(body(err.code, err.message, err.nextAction));
+      return reply.status(err.statusCode).send(body(err.code, err.message, err.nextAction, err.details));
     }
     if (err instanceof ZodError) {
       const fields = err.issues.map((i) => `${i.path.join('.') || '(본문)'}: ${i.message}`).join('; ');

@@ -1,0 +1,115 @@
+import { tradeDocumentStates, tradeDocumentTypes, type TradeDocument } from '@o4o-retail/shared';
+import { sql } from 'drizzle-orm';
+import { boolean, check, customType, date, index, integer, jsonb, numeric, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { user } from './auth.js';
+import { organizations } from './business.js';
+
+/*
+ * 사진 거래장 (거래명세서·납품서). 매장 내부 기록이며 실제 발주·결제·재고와 분리된다.
+ * 원본 사진은 이 매장만 본다. 외부 AI 에 사진 바이트를 돌려주지 않는다.
+ */
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
+
+export const tradeDocumentState = pgEnum('trade_document_state', tradeDocumentStates);
+export const tradeDocumentType = pgEnum('trade_document_type', tradeDocumentTypes);
+
+export interface TradeLinks {
+  /** 확정 시 줄별로 연결(또는 등록 요청)한 공통 상품 */
+  [rowId: string]: string;
+}
+
+export const tradeDocuments = pgTable(
+  'trade_documents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    state: tradeDocumentState('state').notNull().default('draft'),
+    version: integer('version').notNull().default(1),
+    /** sha256(document, 사진 해시). 확정 요청이 본 판과 같은지 확인한다 */
+    revision: text('revision').notNull(),
+    document: jsonb('document').$type<TradeDocument>().notNull(),
+    // 목록·통계용으로 문서에서 뽑아 둔 값
+    documentType: tradeDocumentType('document_type').notNull(),
+    sellerName: text('seller_name'),
+    issuedOn: date('issued_on'),
+    /** 모든 줄 금액을 알 때만 값이 있다 */
+    lineTotal: numeric('line_total', { precision: 20, scale: 6 }),
+    // 중복 확인 지문 (확정된 기록끼리 비교)
+    documentFingerprint: text('document_fingerprint'),
+    contentFingerprint: text('content_fingerprint').notNull(),
+    links: jsonb('links').$type<TradeLinks>(),
+    duplicateOfId: uuid('duplicate_of_id'),
+    duplicateReason: text('duplicate_reason'),
+    missingOriginalAcknowledged: boolean('missing_original_acknowledged').notNull().default(false),
+    /** 처음 만든 경로: web, mcp:{클라이언트} */
+    channel: text('channel').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    updatedBy: text('updated_by')
+      .notNull()
+      .references(() => user.id),
+    confirmedBy: text('confirmed_by').references(() => user.id),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('trade_documents_org_idx').on(t.orgId, t.state, t.issuedOn),
+    index('trade_documents_doc_fp_idx').on(t.orgId, t.documentFingerprint),
+    index('trade_documents_content_fp_idx').on(t.orgId, t.contentFingerprint),
+  ],
+);
+
+/** 고칠 때마다 전체 사본을 남긴다 */
+export const tradeDocumentRevisions = pgTable(
+  'trade_document_revisions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    documentId: uuid('document_id')
+      .notNull()
+      .references(() => tradeDocuments.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    revision: text('revision').notNull(),
+    document: jsonb('document').$type<TradeDocument>().notNull(),
+    photoHashes: jsonb('photo_hashes').$type<string[]>().notNull(),
+    channel: text('channel').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('trade_document_revisions_uq').on(t.documentId, t.version)],
+);
+
+/** 원본 사진. 바꾼 사진도 지우지 않고 남긴다(replacedAt). */
+export const tradeDocumentPhotos = pgTable(
+  'trade_document_photos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    documentId: uuid('document_id')
+      .notNull()
+      .references(() => tradeDocuments.id, { onDelete: 'cascade' }),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    page: integer('page').notNull(),
+    sha256: text('sha256').notNull(),
+    mimeType: text('mime_type').notNull(),
+    size: integer('size').notNull(),
+    bytes: bytea('bytes').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    replacedAt: timestamp('replaced_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('trade_document_photos_page_uq').on(t.documentId, t.page).where(sql`${t.replacedAt} is null`),
+    index('trade_document_photos_hash_idx').on(t.orgId, t.sha256),
+    check('trade_document_photos_page_ck', sql`${t.page} between 1 and 8`),
+  ],
+);

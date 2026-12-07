@@ -23,6 +23,9 @@ export const permissions = {
   'offers.read': { kinds: ['supplier'], roles: ['owner', 'manager', 'staff'] },
   /** 공급자 상품 일괄 등록·공급가·재고 수정 */
   'offers.write': { kinds: ['supplier'], roles: ['owner', 'manager'] },
+  /** 사진 거래장(거래명세서): 매장 경영자료라 직원은 제외 */
+  'ledger.read': { kinds: ['store'], roles: ['owner', 'manager'] },
+  'ledger.write': { kinds: ['store'], roles: ['owner', 'manager'] },
   'cooperatives.decide': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
 } as const satisfies Record<string, { kinds: readonly OrgKind[]; roles: readonly MemberRole[] }>;
 

@@ -166,7 +166,12 @@ export async function bulkCreateListings(db: Db, scope: OrgScope, items: BulkLis
  * 검수 상품과 바코드가 같거나, 이미 요청한 것과 같으면 새로 만들지 않고 그 상품을 돌려준다.
  */
 export async function bulkRequestProducts(db: Db, scope: OrgScope, items: BulkProductRequestsInput['items']) {
-  return db.transaction(async (tx) => {
+  return db.transaction((tx) => requestProductsInTx(tx, scope, items, 'product.bulk_submit'));
+}
+
+/** 거래장 확정 등 다른 트랜잭션 안에서도 쓴다. */
+export async function requestProductsInTx(tx: DbOrTx, scope: OrgScope, items: BulkProductRequestsInput['items'], action: string) {
+  {
     // 같은 사업체의 동시 요청이 중복 상품을 만들지 않도록 직렬화한다.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`product-request:${scope.org.id}`}))`);
     const results: { index: number; outcome: 'requested' | 'exists'; productId: string; status: string }[] = [];
@@ -193,14 +198,14 @@ export async function bulkRequestProducts(db: Db, scope: OrgScope, items: BulkPr
       await audit(tx, {
         actorUserId: scope.actor.userId,
         orgId: scope.org.id,
-        action: 'product.bulk_submit',
+        action,
         targetType: 'product',
         targetId: scope.org.id,
         detail: { requested },
       });
     }
     return results;
-  });
+  }
 }
 
 /** 바코드가 있으면 바코드로(검수 상품 → 자기 요청 상품), 없으면 자기 요청 상품 중 같은 상품명 */
