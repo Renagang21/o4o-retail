@@ -14,6 +14,11 @@ export const permissions = {
   'listings.write': { kinds: ['store'], roles: ['owner', 'manager'] },
   'orders.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
   'orders.write': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
+  /** 발주 보내기·취소·받음 확인: 직원은 초안까지만(약국: 직원은 장바구니, 경영자가 결정) */
+  'orders.submit': { kinds: ['store'], roles: ['owner', 'manager'] },
+  /** 공급자가 받은 발주 */
+  'supplier_orders.read': { kinds: ['supplier'], roles: ['owner', 'manager', 'staff'] },
+  'supplier_orders.manage': { kinds: ['supplier'], roles: ['owner', 'manager'] },
   'cooperatives.apply': { kinds: ['store'], roles: ['owner'] },
   'billing.read': { kinds: ['store'], roles: ['owner', 'manager'] },
   /** 결제수단 등록·해지는 경영자 전용 (WO 4장: 경영자 전용 결정/결제 보호) */

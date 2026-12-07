@@ -22,6 +22,7 @@ import type { Env } from './env.js';
 import type { RequestContext } from './http/context.js';
 import { registerErrorHandler } from './http/errors.js';
 import { billingRoutes } from './modules/billing.js';
+import { orderingRoutes } from './modules/ordering.js';
 import { catalogRoutes } from './modules/catalog.js';
 import { cooperativeRoutes } from './modules/cooperatives.js';
 import { organizationRoutes } from './modules/organizations.js';
@@ -71,6 +72,7 @@ export async function buildApp(
   organizationRoutes(app, ctx, { mcpUrl: mcpResource(env) });
   cooperativeRoutes(app, ctx);
   catalogRoutes(app, ctx);
+  orderingRoutes(app, ctx);
   billingRoutes(app, ctx, billing, env.TOSS_CLIENT_KEY ?? null);
   productDataRoutes(app, ctx);
   ledgerRoutes(app, ctx);

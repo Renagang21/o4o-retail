@@ -287,3 +287,12 @@ a.btn { display: inline-block; text-decoration: none; color: inherit; }
 .chat-user .chat-bubble { background: var(--accent-soft, #e0ecff); }
 .chat-input { display: flex; gap: 0.5rem; }
 .chat-input input { flex: 1; min-width: 0; }
+
+/* 알림 */
+.notif { position: relative; margin-left: auto; }
+.notif-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(360px, 90vw); max-height: 60vh; overflow-y: auto; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 8px; }
+.notif-panel li button { text-align: left; width: 100%; background: none; border: 0; padding: 8px; border-radius: 6px; cursor: pointer; font: inherit; display: flex; flex-direction: column; gap: 2px; }
+.notif-panel li button:hover { background: var(--bg, #f5f6f8); }
+.notif-panel .is-unread { font-weight: 600; }
+.input-qty { width: 72px; }
+@media (max-width: 600px) { .table th, .table td { padding-left: 6px; padding-right: 6px; } .input-qty { width: 60px; } }

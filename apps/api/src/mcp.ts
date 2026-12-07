@@ -1,3 +1,4 @@
+import { updateOffersInput } from '@o4o-retail/shared';
 import { oauthProviderAuthServerMetadata, oauthProviderOpenIdConfigMetadata } from '@better-auth/oauth-provider';
 import { oauthProviderResourceClient } from '@better-auth/oauth-provider/resource-client';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -47,13 +48,14 @@ import { getTradeDocument, listTradeDocuments, prepareTradeDocument } from './mo
 import { listMemberships } from './modules/organizations.js';
 import { createPcJob, getPcJob, listPcProcedures, pcOverview, runPcProcedure } from './modules/pc.js';
 import { bizTools, runBizTool } from './ai/tools.js';
+import { updateOffers } from './modules/ordering.js';
 import { matchProducts, planSupplierRows, submitProductInfo, submitSupplierRows } from './modules/product-data.js';
 
 type McpScope = (typeof MCP_SCOPES)[number];
 
 const INSTRUCTIONS = `O4O Retail 업무 도구입니다. 연결한 사용자 본인의 권한으로만 동작합니다.
 1. 먼저 workspace 로 소속 사업체와 역할을 확인하고, 다른 도구에는 그 orgId 를 넘기세요.
-2. 주문은 초안만 만듭니다. 실제 발주·결제는 사용자가 화면에서 확인 후 진행합니다.
+2. 발주는 초안만 만듭니다. search_supply_offers 로 공급자와 상품을 고르고 create_order_draft 에 supplierOrgId 를 넣으세요. 공급자에게 보내기·취소·받음 확인과 공급자의 접수·거절·출고 기록은 사용자가 화면에서 합니다. 대금은 O4O 밖에서 당사자끼리 주고받습니다.
 3. create_order_draft 는 주문마다 새 requestId(UUID)를 쓰세요. 같은 requestId 재전송은 같은 초안을 돌려줍니다.
 4. 오류 응답의 nextAction 을 사용자에게 그대로 안내하세요. 처음 하는 업무는 get_work_guide 로 순서와 주의사항을 먼저 확인하세요. 하루 업무 점검은 get_work_summary 로 시작하세요.
 5. 상품 대조(match_products)는 바코드가 우선이고 상품명은 후보일 뿐입니다. 사용자가 고르기 전에는 연결하지 마세요.
@@ -232,13 +234,13 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
 
   server.registerTool(
     'list_orders',
-    { description: '매장 주문 초안 목록을 봅니다.', inputSchema: { orgId }, annotations: readOnly },
+    { description: '매장 발주 목록(상태·공급자·합계)을 봅니다.', inputSchema: { orgId }, annotations: readOnly },
     ({ orgId }) => run('retail:read', async () => listOrders(db, await scope(orgId, 'orders.read'))),
   );
 
   server.registerTool(
     'get_order',
-    { description: '주문 초안 상세(상품·수량)를 봅니다.', inputSchema: { orgId, orderId: z.uuid() }, annotations: readOnly },
+    { description: '발주 상세(상품·수량·고정된 공급가·택배 정보)를 봅니다.', inputSchema: { orgId, orderId: z.uuid() }, annotations: readOnly },
     ({ orgId, orderId }) =>
       run('retail:read', async () => loadOrder(db, (await scope(orgId, 'orders.read')).org.id, orderId)),
   );
@@ -258,14 +260,14 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
     'create_order_draft',
     {
       description:
-        '매장 취급상품으로 주문 초안을 만듭니다. 실제 발주·결제는 하지 않습니다. 주문마다 새 requestId(UUID)를 쓰세요.',
+        '발주 초안을 만듭니다. 매장 취급상품이나, supplierOrgId 를 넣으면 그 공급자의 공급 상품(search_supply_offers)을 담을 수 있습니다. 공급자에게 보내는 것은 사용자가 화면에서 합니다. 주문마다 새 requestId(UUID)를 쓰세요.',
       inputSchema: { orgId, ...createOrderDraftInput.shape },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     ({ orgId, ...input }) =>
       run('retail:write', async () => {
         const { order, created } = await createOrderDraft(db, await scope(orgId, 'orders.write'), input, channel);
-        return { created, order, nextAction: '사용자에게 화면의 주문 초안에서 내용을 확인하도록 안내하세요.' };
+        return { created, order, nextAction: '사용자에게 화면의 ‘발주’에서 내용을 확인하고 공급자에게 보내도록 안내하세요.' };
       }),
   );
 
@@ -543,6 +545,16 @@ ${CONTENT_HTML_RULES}
       annotations: readOnly,
     },
     ({ orgId, jobId }) => run('pc:use', async () => getPcJob(db, await scope(orgId, 'pc.use'), jobId)),
+  );
+  server.registerTool(
+    'update_supplier_offers',
+    {
+      description:
+        '공급자: 공급가·재고·판매 여부를 최대 50줄 한 번에 고칩니다. 줄마다 offerId(list_supplier_offers) 또는 supplierCode 중 하나와 바꿀 값만 넣으세요. 사용자가 바꿀 내용을 확인한 뒤 새 requestId 로 호출하세요. 같은 requestId 재전송은 같은 결과를 돌려줍니다.',
+      inputSchema: { orgId, ...updateOffersInput.shape },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ orgId, ...input }) => run('retail:write', async () => updateOffers(db, await scope(orgId, 'offers.write'), input, channel)),
   );
   server.registerTool(
     'run_pc_procedure',

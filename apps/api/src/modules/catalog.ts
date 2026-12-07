@@ -15,6 +15,7 @@ import { orderItems, orders, organizations, products, storeListings } from '../d
 import type { Db } from '../db/client.js';
 import { requireOrg, requirePlatformAdmin, type OrgScope, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
+import { checkDraftItems, listStoreOrders, loadStoreOrder } from './ordering.js';
 
 const productColumns = {
   id: products.id,
@@ -241,47 +242,22 @@ export async function createListing(db: Db, scope: OrgScope, input: CreateListin
   });
 }
 
-/** 주문 초안 목록 */
+/** 발주 목록 (초안 포함) */
 export async function listOrders(db: Db, scope: OrgScope) {
-  return db
-    .select({
-      id: orders.id,
-      status: orders.status,
-      supplierOrgId: orders.supplierOrgId,
-      memo: orders.memo,
-      createdAt: orders.createdAt,
-    })
-    .from(orders)
-    .where(eq(orders.storeOrgId, scope.org.id))
-    .orderBy(desc(orders.createdAt))
-    .limit(100);
+  return listStoreOrders(db, scope);
 }
 
 export async function loadOrder(db: Db, storeOrgId: string, id: string) {
-  const order = await db.query.orders.findFirst({
-    where: and(eq(orders.id, id), eq(orders.storeOrgId, storeOrgId)),
-  });
-  if (!order) throw notFound('주문 초안');
-  const items = await db
-    .select({ productId: orderItems.productId, quantity: orderItems.quantity, name: products.name })
-    .from(orderItems)
-    .innerJoin(products, eq(products.id, orderItems.productId))
-    .where(eq(orderItems.orderId, id))
-    .orderBy(products.name);
-  return { ...order, items };
+  return loadStoreOrder(db, storeOrgId, id);
 }
 
 /**
- * 주문 초안 작성. 실제 발주·결제는 하지 않는다.
- * - 매장 취급상품만 담을 수 있다.
+ * 발주 초안 작성. 보내기(공급자에게 전달)는 사람이 화면에서 한다(submitOrder).
+ * - 매장 취급상품이나, 고른 공급자의 공급 상품을 담을 수 있다.
  * - 같은 requestId 재전송은 같은 초안을 돌려준다(created=false). 내용이 다르면 거부한다.
  */
 export async function createOrderDraft(db: Db, scope: OrgScope, input: CreateOrderDraftInput, channel?: string) {
   const productIds = input.items.map((i) => i.productId);
-  if (new Set(productIds).size !== productIds.length) {
-    throw badRequest('DUPLICATE_ITEM', '같은 상품이 두 번 담겼습니다.', '수량을 합쳐 한 줄로 보내세요.');
-  }
-
   if (input.supplierOrgId) {
     const supplier = await db.query.organizations.findFirst({
       where: and(
@@ -293,28 +269,8 @@ export async function createOrderDraft(db: Db, scope: OrgScope, input: CreateOrd
     });
     if (!supplier) throw notFound('공급자');
   }
-
-  const listed = await db
-    .select({ productId: storeListings.productId, name: products.name, status: products.status })
-    .from(storeListings)
-    .innerJoin(products, eq(products.id, storeListings.productId))
-    .where(and(eq(storeListings.storeOrgId, scope.org.id), inArray(storeListings.productId, productIds)));
-  if (listed.length !== productIds.length) {
-    throw badRequest(
-      'NOT_LISTED',
-      '매장 취급상품이 아닌 상품이 있습니다.',
-      '먼저 취급상품으로 등록한 뒤 주문 초안에 담으세요.',
-    );
-  }
-  // 운영자가 반려한 상품은 취급상품에 남아 있어도 주문할 수 없다.
-  const rejected = listed.filter((l) => l.status === 'rejected');
-  if (rejected.length) {
-    throw badRequest(
-      'PRODUCT_REJECTED',
-      `검수에서 반려된 상품이 있습니다: ${rejected.map((r) => r.name).join(', ')}`,
-      '반려된 상품을 빼고 다시 작성하세요. 같은 상품이면 검수된 상품을 찾아 취급상품으로 등록하세요.',
-    );
-  }
+  // 취급상품이거나, 고른 공급자의 공급 상품이어야 한다. 반려 상품은 담을 수 없다.
+  await checkDraftItems(db, scope, input.supplierOrgId ?? null, productIds);
 
   const result = await db.transaction(async (tx) => {
     const [created] = await tx
