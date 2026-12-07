@@ -756,7 +756,7 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
   app.get('/api/org/screens', async (request) => {
     const scope = await requireOrg(ctx, request, 'channels.read');
     const rows = await db.select().from(screens).where(eq(screens.orgId, scope.org.id)).orderBy(screens.createdAt);
-    return { items: rows.map((s) => ({ id: s.id, name: s.name, items: s.items, enabled: s.enabled, path: `/pub/s/${s.key}` })), publicOrigin: opts.publicOrigin };
+    return { items: rows.map((s) => ({ id: s.id, name: s.name, items: s.items, enabled: s.enabled, consultEnabled: s.consultEnabled, path: `/pub/s/${s.key}` })), publicOrigin: opts.publicOrigin };
   });
   app.post('/api/org/screens', async (request) => {
     const scope = await requireOrg(ctx, request, 'channels.manage');
@@ -768,10 +768,10 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
       await assertScreenItems(tx, scope, input);
       const [row] = await tx
         .insert(screens)
-        .values({ orgId: scope.org.id, key: token(16), name: input.name, items: input.items, enabled: input.enabled, createdBy: scope.actor.userId })
+        .values({ orgId: scope.org.id, key: token(16), name: input.name, items: input.items, enabled: input.enabled, consultEnabled: input.consultEnabled, createdBy: scope.actor.userId })
         .returning();
       await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'screen.create', targetType: 'screen', targetId: row!.id });
-      return { id: row!.id, name: row!.name, items: row!.items, enabled: row!.enabled, path: `/pub/s/${row!.key}` };
+      return { id: row!.id, name: row!.name, items: row!.items, enabled: row!.enabled, consultEnabled: row!.consultEnabled, path: `/pub/s/${row!.key}` };
     });
   });
   app.post('/api/org/screens/:id', async (request) => {
@@ -781,12 +781,12 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
     await assertScreenItems(db, scope, input);
     const [row] = await db
       .update(screens)
-      .set({ name: input.name, items: input.items, enabled: input.enabled, updatedAt: new Date() })
+      .set({ name: input.name, items: input.items, enabled: input.enabled, consultEnabled: input.consultEnabled, updatedAt: new Date() })
       .where(and(eq(screens.id, id), eq(screens.orgId, scope.org.id)))
       .returning();
     if (!row) throw notFound('화면');
     await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'screen.update', targetType: 'screen', targetId: id, detail: { enabled: input.enabled, items: input.items.length } });
-    return { id: row.id, name: row.name, items: row.items, enabled: row.enabled, path: `/pub/s/${row.key}` };
+    return { id: row.id, name: row.name, items: row.items, enabled: row.enabled, consultEnabled: row.consultEnabled, path: `/pub/s/${row.key}` };
   });
   app.post('/api/org/screens/:id/delete', async (request) => {
     const scope = await requireOrg(ctx, request, 'channels.manage');

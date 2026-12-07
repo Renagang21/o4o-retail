@@ -196,6 +196,8 @@ export const storeListings = pgTable(
       .notNull()
       .references(() => products.id),
     priceWon: integer('price_won'),
+    /** 상품 영상 링크(허용된 영상 사이트 https) */
+    videoUrl: text('video_url'),
     createdBy: text('created_by')
       .notNull()
       .references(() => user.id),

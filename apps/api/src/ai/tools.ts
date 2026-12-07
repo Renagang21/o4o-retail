@@ -11,6 +11,8 @@ import { listOffers } from '../modules/product-data.js';
 import { loadSupplierOrder, listSupplierOrders, searchSupplyOffers, supplierSummary, updateOffers } from '../modules/ordering.js';
 import { supplierOrderQuery, supplyOfferQuery, updateOffersInput } from '@o4o-retail/shared';
 import { createInquiry, listStoreCoopNotices } from '../modules/support.js';
+import { getProductGuide, listConsultRequests, qrStats } from '../modules/store-channels.js';
+import { qrStatsQuery } from '@o4o-retail/shared';
 import { workGuides, workGuideTopics } from './knowledge.js';
 import type { MCP_SCOPES } from '../auth.js';
 import { AppError, notFound } from '../http/errors.js';
@@ -216,6 +218,36 @@ export const bizTools: BizTool[] = [
     input: improvementRequestInput,
     summarize: (i) => `운영자 문의 남기기: ${String(i.title ?? '')}`,
     run: (db, scope, input: z.infer<typeof improvementRequestInput>) => createInquiry(db, scope.actor, { ...input, orgId: scope.org.id }),
+  },
+  {
+    name: 'get_qr_stats',
+    description: '매장: 최근 7·30·90일 QR 스캔 수(날짜별 합계)와 많이 찍힌 QR 10개. 방문자 정보는 없고 하루 합계만 있습니다.',
+    permission: 'channels.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: qrStatsQuery,
+    run: (db, scope, input: z.infer<typeof qrStatsQuery>) => qrStats(db, scope, input),
+  },
+  {
+    name: 'list_consult_requests',
+    description: '매장: 태블릿 화면에서 손님이 누른 직원 호출(처리 대기·처리됨). status: open|done.',
+    permission: 'consult.handle',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: z.object({ status: z.enum(['open', 'done']).optional() }),
+    run: (db, scope, input: { status?: 'open' | 'done' }) => listConsultRequests(db, scope, input.status),
+  },
+  {
+    name: 'get_product_guide',
+    description: '매장: 취급상품 하나의 언어별 안내(ko·en·zh·ja·vi)와 영상 링크. QR 상품 페이지에 보이는 내용입니다.',
+    permission: 'channels.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: z.object({ productId: z.uuid() }),
+    run: (db, scope, input: { productId: string }) => getProductGuide(db, scope, input.productId),
   },
   {
     name: 'list_trade_documents',

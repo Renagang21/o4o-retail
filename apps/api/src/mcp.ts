@@ -49,6 +49,8 @@ import { listMemberships } from './modules/organizations.js';
 import { createPcJob, getPcJob, listPcProcedures, pcOverview, runPcProcedure } from './modules/pc.js';
 import { bizTools, improvementRequestInput, runBizTool } from './ai/tools.js';
 import { createInquiry } from './modules/support.js';
+import { saveProductGuide } from './modules/store-channels.js';
+import { productGuideInput } from '@o4o-retail/shared';
 import { updateOffers } from './modules/ordering.js';
 import { matchProducts, planSupplierRows, submitProductInfo, submitSupplierRows } from './modules/product-data.js';
 
@@ -566,6 +568,16 @@ ${CONTENT_HTML_RULES}
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     ({ orgId, ...input }) => run('retail:write', async () => createInquiry(db, (await scope(orgId, 'org.read')).actor, { ...input, orgId })),
+  );
+  server.registerTool(
+    'save_product_guide',
+    {
+      description:
+        '매장 취급상품의 한 언어 안내(ko·en·zh·ja·vi, 3000자까지 일반 글)를 저장합니다. QR 상품 페이지에서 손님이 언어를 골라 봅니다. 번역은 get_product_guide 의 한국어 안내를 바탕으로 하고, 사용자가 확인한 뒤 저장하세요. 빈 body 는 그 언어 안내를 지웁니다. 효능·효과를 지어내지 마세요.',
+      inputSchema: { orgId, productId: z.uuid(), ...productGuideInput.shape },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ orgId, ...input }) => run('retail:write', async () => saveProductGuide(db, await scope(orgId, 'channels.manage'), input, channel)),
   );
   server.registerTool(
     'run_pc_procedure',

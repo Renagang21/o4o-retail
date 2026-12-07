@@ -168,6 +168,8 @@ export const screens = pgTable(
     name: text('name').notNull(),
     items: jsonb('items').$type<ScreenItem[]>().notNull(),
     enabled: boolean('enabled').notNull().default(false),
+    /** 화면 아래 직원 호출 버튼 */
+    consultEnabled: boolean('consult_enabled').notNull().default(false),
     createdBy: text('created_by')
       .notNull()
       .references(() => user.id),
@@ -196,5 +198,50 @@ export const storeSites = pgTable(
   (t) => [
     uniqueIndex('store_sites_slug_uq').on(t.slug),
     check('store_sites_slug_ck', sql`${t.slug} ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'`),
+  ],
+);
+
+/** 매장 상품 안내(언어별). 공개 QR 상품 페이지에 언어를 골라 보인다 */
+export const productGuides = pgTable(
+  'product_guides',
+  {
+    storeOrgId: uuid('store_org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id),
+    lang: text('lang').notNull(),
+    body: text('body').notNull(),
+    updatedBy: text('updated_by')
+      .notNull()
+      .references(() => user.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.storeOrgId, t.productId, t.lang] }),
+    check('product_guides_lang_ck', sql`${t.lang} in ('ko', 'en', 'zh', 'ja', 'vi')`),
+  ],
+);
+
+/** 태블릿 화면의 직원 호출. 손님 정보는 남기지 않는다 */
+export const consultRequests = pgTable(
+  'consult_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    screenId: uuid('screen_id').references(() => screens.id, { onDelete: 'set null' }),
+    topic: text('topic').notNull(),
+    status: text('status').notNull().default('open'),
+    doneBy: text('done_by').references(() => user.id),
+    doneAt: timestamp('done_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('consult_requests_org_status_idx').on(t.orgId, t.status, t.createdAt),
+    check('consult_requests_topic_ck', sql`${t.topic} in ('find', 'ask', 'checkout', 'other')`),
+    check('consult_requests_status_ck', sql`${t.status} in ('open', 'done')`),
   ],
 );

@@ -1,7 +1,7 @@
-import type { QrTargetType } from '@o4o-retail/shared';
+import { consultTopicLabel, type ConsultStatus, type ConsultTopic, type QrTargetType } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, type MembershipView, type Product } from '../api';
-import { Badge, Empty, ErrorNote, Section, useAction, useLoad } from '../ui';
+import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 import { statusLabel, type ContentSummary } from './Content';
 
 interface Qr {
@@ -22,6 +22,7 @@ interface Screen {
   name: string;
   items: { contentId: string; seconds: number }[];
   enabled: boolean;
+  consultEnabled: boolean;
   path: string;
 }
 interface Site {
@@ -43,7 +44,7 @@ interface Listing {
  */
 export function Channels({ m }: { m: MembershipView }) {
   const canManage = m.role !== 'staff';
-  const [tab, setTab] = useState<'qr' | 'screen' | 'site'>('qr');
+  const [tab, setTab] = useState<'qr' | 'stats' | 'screen' | 'calls' | 'site'>('qr');
   const contents = useLoad(() => api<{ items: ContentSummary[] }>('/api/org/contents', { org: m.orgId }), [m.orgId]);
   const usable = (contents.data?.items ?? []).filter((c) => c.origin !== 'original' && c.status !== 'archived');
   return (
@@ -52,7 +53,9 @@ export function Channels({ m }: { m: MembershipView }) {
         {(
           [
             ['qr', 'QR'],
+            ['stats', 'QR 통계'],
             ['screen', 'TV·태블릿 화면'],
+            ['calls', '직원 호출'],
             ['site', '홈페이지'],
           ] as const
         ).map(([id, label]) => (
@@ -63,7 +66,9 @@ export function Channels({ m }: { m: MembershipView }) {
       </div>
       <ErrorNote error={contents.error} />
       {tab === 'qr' && <QrCodes m={m} canManage={canManage} contents={usable} />}
+      {tab === 'stats' && <QrStats m={m} />}
       {tab === 'screen' && <Screens m={m} canManage={canManage} contents={usable} />}
+      {tab === 'calls' && <ConsultRequests m={m} />}
       {tab === 'site' && <Homepage m={m} canManage={canManage} contents={usable} reloadContents={contents.reload} />}
     </div>
   );
@@ -265,7 +270,7 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
 
 function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boolean; contents: ContentSummary[] }) {
   const list = useLoad(() => api<{ items: Screen[] }>('/api/org/screens', { org: m.orgId }), [m.orgId]);
-  const [editing, setEditing] = useState<{ id: string | null; name: string; enabled: boolean; items: Screen['items'] } | null>(null);
+  const [editing, setEditing] = useState<{ id: string | null; name: string; enabled: boolean; consultEnabled: boolean; items: Screen['items'] } | null>(null);
   const [add, setAdd] = useState('');
   const action = useAction();
   const byId = new Map(contents.map((c) => [c.id, c]));
@@ -297,7 +302,7 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
       title="TV·태블릿 화면"
       aside={
         canManage && (
-          <button className="btn btn-primary btn-sm" onClick={() => setEditing({ id: null, name: '', enabled: true, items: [] })}>
+          <button className="btn btn-primary btn-sm" onClick={() => setEditing({ id: null, name: '', enabled: true, consultEnabled: false, items: [] })}>
             새 화면
           </button>
         )
@@ -316,6 +321,10 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
             <label className="check">
               <input type="checkbox" checked={editing.enabled} onChange={(e) => setEditing({ ...editing, enabled: e.target.checked })} />
               켜기
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={editing.consultEnabled} onChange={(e) => setEditing({ ...editing, consultEnabled: e.target.checked })} />
+              직원 호출 버튼 보이기 (매장 태블릿용 · 손님 정보는 받지 않음)
             </label>
           </div>
           <ol className="plain">
@@ -395,11 +404,13 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
                     <PublicLink path={s.path} />
                   </div>
                 </td>
-                <td>{s.enabled ? <Badge tone="ok">켜짐</Badge> : <Badge>꺼짐</Badge>}</td>
+                <td>
+                  {s.enabled ? <Badge tone="ok">켜짐</Badge> : <Badge>꺼짐</Badge>} {s.consultEnabled && <Badge tone="warn">직원 호출</Badge>}
+                </td>
                 <td className="actions">
                   {canManage && (
                     <>
-                      <button className="btn btn-sm" onClick={() => setEditing({ id: s.id, name: s.name, enabled: s.enabled, items: s.items })}>
+                      <button className="btn btn-sm" onClick={() => setEditing({ id: s.id, name: s.name, enabled: s.enabled, consultEnabled: s.consultEnabled, items: s.items })}>
                         고치기
                       </button>
                       <button className="btn btn-sm" onClick={() => void remove(s)}>
@@ -500,5 +511,147 @@ function Homepage({
         </ul>
       </Section>
     </>
+  );
+}
+
+// ── QR 통계 ─────────────────────────────────────
+
+interface QrStatsData {
+  days: number;
+  total: number;
+  daily: { day: string; count: number }[];
+  top: { qrId: string; label: string; code: string; active: boolean; count: number }[];
+}
+
+/** 익명 하루 합계만 있다(방문자 정보 없음) */
+function QrStats({ m }: { m: MembershipView }) {
+  const [days, setDays] = useState<7 | 30 | 90>(30);
+  const stats = useLoad(() => api<QrStatsData>(`/api/org/qr-stats?days=${days}`, { org: m.orgId }), [m.orgId, days]);
+  const active = stats.data?.daily.filter((d) => d.count > 0).reverse() ?? [];
+  return (
+    <Section
+      title="QR 스캔 통계"
+      aside={
+        <div className="tabs tabs-sm" role="tablist">
+          {([7, 30, 90] as const).map((d) => (
+            <button key={d} role="tab" aria-selected={days === d} className={days === d ? 'is-active' : ''} onClick={() => setDays(d)}>
+              {d}일
+            </button>
+          ))}
+        </div>
+      }
+    >
+      <ErrorNote error={stats.error} />
+      {stats.data && (
+        <>
+          <p className="summary-row">
+            최근 {stats.data.days}일 스캔 {stats.data.total.toLocaleString('ko-KR')}회 · 하루 평균 {(stats.data.total / stats.data.days).toFixed(1)}회
+          </p>
+          {stats.data.total === 0 ? (
+            <Empty>이 기간에 찍힌 QR 이 없습니다. 방문자 정보는 남기지 않고 하루 합계만 셉니다.</Empty>
+          ) : (
+            <div className="grid-2">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>많이 찍힌 QR</th>
+                    <th className="num">스캔</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {stats.data.top.map((q) => (
+                    <tr key={q.qrId} className={q.active ? '' : 'is-dim'}>
+                      <td>
+                        {q.label} {!q.active && <Badge>꺼짐</Badge>}
+                      </td>
+                      <td className="num">{q.count.toLocaleString('ko-KR')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>날짜</th>
+                    <th className="num">스캔</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {active.slice(0, 31).map((d) => (
+                    <tr key={d.day}>
+                      <td>{d.day}</td>
+                      <td className="num">{d.count.toLocaleString('ko-KR')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </Section>
+  );
+}
+
+// ── 직원 호출 ─────────────────────────────────────
+
+interface Consult {
+  id: string;
+  topic: ConsultTopic;
+  status: ConsultStatus;
+  createdAt: string;
+  doneAt: string | null;
+  screenName: string | null;
+}
+
+/** 태블릿 화면에서 손님이 누른 직원 호출. 매장 누구나 처리할 수 있다 */
+function ConsultRequests({ m }: { m: MembershipView }) {
+  const [status, setStatus] = useState<ConsultStatus>('open');
+  const list = useLoad(() => api<Consult[]>(`/api/org/consult-requests?status=${status}`, { org: m.orgId }), [m.orgId, status]);
+  const action = useAction();
+  return (
+    <Section
+      title="직원 호출"
+      aside={
+        <div className="tabs tabs-sm" role="tablist">
+          {(['open', 'done'] as const).map((s) => (
+            <button key={s} role="tab" aria-selected={status === s} className={status === s ? 'is-active' : ''} onClick={() => setStatus(s)}>
+              {s === 'open' ? '처리 대기' : '처리함'}
+            </button>
+          ))}
+          <button className="btn btn-sm" onClick={() => void list.reload()}>
+            새로 보기
+          </button>
+        </div>
+      }
+    >
+      <p className="muted small">‘TV·태블릿 화면’에서 직원 호출 버튼을 켠 화면에서 손님이 누르면 알림과 함께 여기에 쌓입니다.</p>
+      <ErrorNote error={action.error ?? list.error} />
+      {list.data?.length === 0 && <Empty>{status === 'open' ? '기다리는 호출이 없습니다.' : '처리한 호출이 없습니다.'}</Empty>}
+      <ul className="plain list-click">
+        {list.data?.map((c) => (
+          <li key={c.id} className="row-actions">
+            <span className="grow">
+              <Badge tone={c.status === 'open' ? 'warn' : 'ok'}>{consultTopicLabel[c.topic]}</Badge> {c.screenName ?? '지워진 화면'}{' '}
+              <span className="muted small">{formatDate(c.createdAt)}</span>
+            </span>
+            {c.status === 'open' && (
+              <button
+                className="btn btn-sm btn-primary"
+                disabled={action.busy}
+                onClick={() =>
+                  action.run(async () => {
+                    await api(`/api/org/consult-requests/${c.id}/done`, { method: 'POST', org: m.orgId });
+                    await list.reload();
+                  })
+                }
+              >
+                처리함
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }

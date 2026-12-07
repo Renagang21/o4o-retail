@@ -92,6 +92,8 @@ export const screenInput = z.object({
     .array(z.object({ contentId: z.uuid(), seconds: z.number().int().min(5).max(300) }))
     .max(SCREEN_ITEMS_MAX),
   enabled: z.boolean(),
+  /** 태블릿 화면 아래 직원 호출 버튼 */
+  consultEnabled: z.boolean().default(false),
 });
 export type ScreenInput = z.infer<typeof screenInput>;
 

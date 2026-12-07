@@ -1,3 +1,4 @@
+import { consultTopicLabel, consultTopics, guideLangLabel, guideLangs, type ConsultTopic, type GuideLang } from '@o4o-retail/shared';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
@@ -7,6 +8,7 @@ import {
   contentItems,
   contentProducts,
   organizations,
+  productGuides,
   products,
   qrCodes,
   qrScanDaily,
@@ -15,6 +17,7 @@ import {
   storeSites,
 } from '../db/schema/index.js';
 import { readAssetBytes, type PreviewPage } from './content.js';
+import { requestConsult } from './store-channels.js';
 import type { RequestContext } from '../http/context.js';
 
 /*
@@ -34,9 +37,11 @@ const BASE_CSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline';
 const SANDBOX = 'sandbox allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation';
 
 type Mode = 'public' | 'screen' | 'preview' | 'print';
-function csp(mode: Mode) {
+function csp(mode: Mode, allowForm = false) {
   const ancestors = mode === 'preview' ? "frame-ancestors 'self'" : "frame-ancestors 'none'";
-  return [BASE_CSP, ancestors, ...(mode === 'screen' ? [] : [SANDBOX])].join('; ');
+  // 직원 호출 버튼이 있는 화면만 같은 출처로 폼을 보낼 수 있다(스크립트는 여전히 막힘)
+  const base = allowForm ? BASE_CSP.replace("form-action 'none'", "form-action 'self'") : BASE_CSP;
+  return [base, ancestors, ...(mode === 'screen' ? [] : [SANDBOX])].join('; ');
 }
 
 const STYLE = `
@@ -49,19 +54,24 @@ main{max-width:720px;margin:0 auto;padding:20px 16px 48px}h1{font-size:1.5rem;li
 hr.sep{border:0;border-top:1px solid #e4e7eb;margin:28px 0}footer{margin-top:40px;font-size:.8rem;color:#9aa5b1}
 .screen main{max-width:none;padding:4vh 5vw}.screen h1{font-size:5vh}.screen .summary{font-size:3vh}.screen .body{font-size:3vh}
 .screen .dots{position:fixed;bottom:2vh;right:3vw;color:#9aa5b1;font-size:2vh}
+.langs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 1em}.langs a{border:1px solid #d9e2ec;border-radius:999px;padding:2px 10px;text-decoration:none;font-size:.9rem}
+.langs a.on{background:#1f2933;color:#fff;border-color:#1f2933}.guide{white-space:pre-wrap}.video{display:inline-block;margin:.6em 0;font-weight:600}
+.call{position:fixed;left:0;right:0;bottom:0;background:#f5f7fa;border-top:1px solid #d9e2ec;padding:1.5vh 3vw;display:flex;gap:1.5vw;align-items:center;flex-wrap:wrap}
+.call form{display:flex;gap:1.5vw;flex-wrap:wrap;margin:0}.call button{font-size:2.6vh;padding:1.2vh 2.4vw;border-radius:1vh;border:0;background:#0b69a3;color:#fff}
+.call .done{font-size:2.8vh;font-weight:700;color:#0b7a4b}.screen.has-call main{padding-bottom:16vh}
 @media print{@page{margin:10mm}main{padding:0}}
 .pop main{max-width:none}.pop.a4 main{width:190mm}.pop.a5 main{width:128mm}.pop.card main{width:85mm;font-size:.8rem}
 .pop h1{font-size:2rem}.pop.card h1{font-size:1.2rem}.pop .qr{width:32mm;float:right;margin:0 0 4mm 6mm}.pop.card .qr{width:22mm}
 .pop .pname{font-size:1.1rem;font-weight:600;margin:.2em 0 0}.pop .price{font-size:2.4rem;color:#c2410c;margin:0 0 .4em}.pop.card .price{font-size:1.4rem}
 `;
 
-function page(reply: FastifyReply, mode: Mode, opts: { title: string; html: string; status?: number; index?: boolean; bodyClass?: string; head?: string }) {
-  const doc = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+function page(reply: FastifyReply, mode: Mode, opts: { title: string; html: string; status?: number; index?: boolean; bodyClass?: string; head?: string; lang?: string; allowForm?: boolean }) {
+  const doc = `<!doctype html><html lang="${opts.lang ?? 'ko'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(opts.title)}</title>${opts.head ?? ''}<style>${STYLE}</style></head><body class="${opts.bodyClass ?? ''}"><main>${opts.html}</main></body></html>`;
   return reply
     .status(opts.status ?? 200)
     .header('content-type', 'text/html; charset=utf-8')
-    .header('content-security-policy', csp(mode))
+    .header('content-security-policy', csp(mode, opts.allowForm))
     .header('x-content-type-options', 'nosniff')
     .header('referrer-policy', 'no-referrer')
     .header('cache-control', mode === 'public' || mode === 'screen' ? 'no-store' : 'private, no-store')
@@ -180,11 +190,33 @@ export function publicRoutes(app: FastifyInstance, ctx: RequestContext) {
     }
     if (q.targetType === 'product' && q.productId) {
       const [p] = await db
-        .select({ name: products.name, info: products.info, priceWon: storeListings.priceWon })
+        .select({ name: products.name, info: products.info, priceWon: storeListings.priceWon, videoUrl: storeListings.videoUrl })
         .from(storeListings)
         .innerJoin(products, eq(products.id, storeListings.productId))
         .where(and(eq(storeListings.storeOrgId, q.orgId), eq(storeListings.productId, q.productId)));
       if (!p) return gone(reply);
+      // 언어별 안내: ?lang= 이 있으면 그 언어, 없으면 브라우저 언어, 안내가 없으면 한국어 본문
+      const guides = await db
+        .select({ lang: productGuides.lang, body: productGuides.body })
+        .from(productGuides)
+        .where(and(eq(productGuides.storeOrgId, q.orgId), eq(productGuides.productId, q.productId)));
+      const have = new Map(guides.map((g) => [g.lang as GuideLang, g.body]));
+      const asked = z.object({ lang: z.enum(guideLangs).optional().catch(undefined) }).parse(request.query).lang;
+      const browser = String(request.headers['accept-language'] ?? '').split(',').map((x) => x.trim().slice(0, 2).toLowerCase()).find((x) => have.has(x as GuideLang)) as GuideLang | undefined;
+      const lang: GuideLang = asked ?? browser ?? 'ko';
+      const langLinks = have.size
+        ? `<nav class="langs">${guideLangs
+            .filter((l) => l === 'ko' || have.has(l))
+            .map((l) => `<a href="?lang=${l}" class="${l === lang ? 'on' : ''}" hreflang="${l}">${esc(guideLangLabel[l])}</a>`)
+            .join('')}</nav>`
+        : '';
+      const videoLabel: Record<GuideLang, string> = { ko: '▶ 상품 영상 보기', en: '▶ Watch video', zh: '▶ 观看视频', ja: '▶ 動画を見る', vi: '▶ Xem video' };
+      const video = p.videoUrl ? `<p><a class="video" href="${esc(p.videoUrl)}" target="_blank" rel="noopener noreferrer">${videoLabel[lang]}</a></p>` : '';
+      const guide = have.get(lang);
+      if (lang !== 'ko' && guide) {
+        const head = `${store}<h1>${esc(p.name)}</h1>${p.priceWon != null ? `<p class="price">${p.priceWon.toLocaleString('ko-KR')}원</p>` : ''}`;
+        return page(reply, 'public', { title: p.name, lang, html: head + langLinks + video + `<div class="guide">${esc(guide)}</div>` });
+      }
       // 표시 순서: 매장이 연결한 콘텐츠 → 승인된 상품 자료 요약 → 없음 (약국 정책)
       const linked = await db
         .select({ title: contentItems.title, summary: contentItems.summary, body: contentItems.body })
@@ -200,19 +232,24 @@ export function publicRoutes(app: FastifyInstance, ctx: RequestContext) {
         .orderBy(desc(contentItems.updatedAt))
         .limit(5);
       const head = `${store}<h1>${esc(p.name)}</h1>${p.priceWon != null ? `<p class="price">${p.priceWon.toLocaleString('ko-KR')}원</p>` : ''}`;
-      const body = linked.length
+      const koGuide = have.get('ko');
+      const body = koGuide
+        ? `<div class="guide">${esc(koGuide)}</div>${linked.length ? '<hr class="sep">' + linked.map((c) => contentBlock(c, 'h2')).join('<hr class="sep">') : ''}`
+        : linked.length
         ? linked.map((c) => contentBlock(c, 'h2')).join('<hr class="sep">')
         : p.info?.summary
           ? `<h2>상품 정보</h2><p>${esc(p.info.summary)}</p>`
           : '<p class="notice">준비된 상품 안내가 없습니다. 매장 직원에게 문의해 주세요.</p>';
-      return page(reply, 'public', { title: p.name, html: head + body });
+      return page(reply, 'public', { title: p.name, html: head + langLinks + video + body });
     }
     return gone(reply);
   });
 
   app.get('/pub/s/:key', async (request, reply) => {
     const parsed = z.object({ key }).safeParse(request.params);
-    const { i } = z.object({ i: z.coerce.number().int().min(0).max(1000).catch(0).default(0) }).parse(request.query);
+    const { i, called } = z
+      .object({ i: z.coerce.number().int().min(0).max(1000).catch(0).default(0), called: z.literal('1').optional().catch(undefined) })
+      .parse(request.query);
     if (!parsed.success) return missing(reply);
     const [row] = await db
       .select({ s: screens, orgStatus: organizations.status })
@@ -231,21 +268,46 @@ export function publicRoutes(app: FastifyInstance, ctx: RequestContext) {
       : [];
     const byId = new Map(ready.map((c) => [c.id, c]));
     const slides = row.s.items.filter((x) => byId.has(x.contentId));
+    const consult = row.s.consultEnabled;
+    // 직원 호출 버튼(스크립트 없는 폼). 부른 뒤에는 안내 문구를 잠시 보인다
+    const call = consult
+      ? `<div class="call">${called ? '<span class="done">직원을 불렀습니다. 잠시만 기다려 주세요.</span>' : ''}<form method="post" action="/pub/s/${esc(parsed.data.key)}/call">${consultTopics
+          .map((t) => `<button name="topic" value="${t}">${esc(consultTopicLabel[t])}</button>`)
+          .join('')}</form></div>`
+      : '';
+    const bodyClass = consult ? 'screen has-call' : 'screen';
     if (!slides.length) {
       return page(reply, 'screen', {
         title: row.s.name,
-        bodyClass: 'screen',
-        head: '<meta http-equiv="refresh" content="60">',
-        html: '<p class="notice">표시할 콘텐츠가 없습니다.</p>',
+        bodyClass,
+        allowForm: consult,
+        head: '<meta http-equiv="refresh" content="60;url=?">',
+        html: `${consult ? '<p class="notice">도움이 필요하시면 아래 버튼을 눌러 주세요.</p>' : '<p class="notice">표시할 콘텐츠가 없습니다.</p>'}${call}`,
       });
     }
     const n = i % slides.length;
     const slide = slides[n]!;
     return page(reply, 'screen', {
       title: row.s.name,
-      bodyClass: 'screen',
-      head: `<meta http-equiv="refresh" content="${slide.seconds};url=?i=${(n + 1) % slides.length}">`,
-      html: `${contentBlock(byId.get(slide.contentId)!)}<div class="dots">${n + 1} / ${slides.length}</div>`,
+      bodyClass,
+      allowForm: consult,
+      head: `<meta http-equiv="refresh" content="${called ? Math.max(slide.seconds, 10) : slide.seconds};url=?i=${(n + 1) % slides.length}">`,
+      html: `${contentBlock(byId.get(slide.contentId)!)}<div class="dots">${n + 1} / ${slides.length}</div>${call}`,
+    });
+  });
+
+  // 화면의 직원 호출 (스크립트 없는 폼 → 303 으로 화면에 돌아감). 이 경로에서만 폼 본문을 받는다
+  app.register(async (scope) => {
+    scope.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 1024 }, (_req, body, done) =>
+      done(null, Object.fromEntries(new URLSearchParams(String(body)))),
+    );
+    scope.post('/pub/s/:key/call', async (request, reply) => {
+      const parsed = z.object({ key }).safeParse(request.params);
+      const topic = z.object({ topic: z.enum(consultTopics) }).safeParse(request.body);
+      if (!parsed.success) return missing(reply);
+      const res = topic.success ? await requestConsult(db, parsed.data.key, topic.data.topic as ConsultTopic) : null;
+      if (!res) return gone(reply, 'screen');
+      return reply.header('cache-control', 'no-store').redirect(`/pub/s/${parsed.data.key}?called=1`, 303);
     });
   });
 

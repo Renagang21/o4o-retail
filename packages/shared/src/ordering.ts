@@ -117,5 +117,6 @@ export const notificationKinds = [
   'cooperative.decided',
   'cooperative.notice',
   'inquiry.answered',
+  'consult.requested',
 ] as const;
 export type NotificationKind = (typeof notificationKinds)[number];

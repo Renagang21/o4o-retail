@@ -24,6 +24,7 @@ import { registerErrorHandler } from './http/errors.js';
 import { billingRoutes } from './modules/billing.js';
 import { orderingRoutes } from './modules/ordering.js';
 import { supportRoutes } from './modules/support.js';
+import { storeChannelRoutes } from './modules/store-channels.js';
 import { catalogRoutes } from './modules/catalog.js';
 import { cooperativeRoutes } from './modules/cooperatives.js';
 import { organizationRoutes } from './modules/organizations.js';
@@ -75,6 +76,7 @@ export async function buildApp(
   catalogRoutes(app, ctx);
   orderingRoutes(app, ctx);
   supportRoutes(app, ctx);
+  storeChannelRoutes(app, ctx);
   billingRoutes(app, ctx, billing, env.TOSS_CLIENT_KEY ?? null);
   productDataRoutes(app, ctx);
   ledgerRoutes(app, ctx);

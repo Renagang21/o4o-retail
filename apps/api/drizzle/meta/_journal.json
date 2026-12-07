@@ -120,6 +120,13 @@
       "when": 1796646161818,
       "tag": "0016_support",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796646657284,
+      "tag": "0017_store_channels",
+      "breakpoints": true
     }
   ]
 }
