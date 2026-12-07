@@ -1,0 +1,54 @@
+import { orgKinds, type OrgKind } from '@o4o-retail/shared';
+import { useState } from 'react';
+import { api, kindLabel } from '../api';
+import { ErrorNote, useAction } from '../ui';
+
+const kindHelp: Record<OrgKind, string> = {
+  store: '오프라인 전문매장. 한 매장이 여러 협동조합에 참여할 수 있습니다.',
+  supplier: '매장 또는 협동조합과 거래하는 공급자.',
+  cooperative: '업종별 협동조합. 가입 기준과 사업은 협동조합이 정합니다.',
+};
+
+export function NewOrgForm({ onCreated }: { onCreated: (id: string) => Promise<void> }) {
+  const [kind, setKind] = useState<OrgKind>('store');
+  const [name, setName] = useState('');
+  const action = useAction();
+
+  return (
+    <div className="page narrow">
+      <header className="page-head">
+        <h1>사업체 신청</h1>
+      </header>
+      <p className="lead">신청한 사업체는 운영자 승인 후 이용할 수 있습니다. 신청한 분이 경영자가 됩니다.</p>
+      <form
+        className="form card"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          await action.run(async () => {
+            const org = await api<{ id: string }>('/api/organizations', { method: 'POST', body: { kind, name } });
+            await onCreated(org.id);
+          });
+        }}
+      >
+        <fieldset className="choice">
+          <legend>사업체 종류</legend>
+          {orgKinds.map((k) => (
+            <label key={k} className={`choice-item ${kind === k ? 'is-active' : ''}`}>
+              <input type="radio" name="kind" value={k} checked={kind === k} onChange={() => setKind(k)} />
+              <strong>{kindLabel[k]}</strong>
+              <small>{kindHelp[k]}</small>
+            </label>
+          ))}
+        </fieldset>
+        <label>
+          사업체 이름
+          <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} />
+        </label>
+        <ErrorNote error={action.error} />
+        <button className="btn btn-primary" disabled={action.busy}>
+          신청하기
+        </button>
+      </form>
+    </div>
+  );
+}

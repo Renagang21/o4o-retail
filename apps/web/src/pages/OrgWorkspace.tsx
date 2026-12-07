@@ -1,0 +1,52 @@
+import type { MemberRole, OrgKind } from '@o4o-retail/shared';
+import { useState, type ReactNode } from 'react';
+import { kindLabel, roleLabel, type MembershipView } from '../api';
+import { Badge } from '../ui';
+import { CoopApplications, StoreCooperatives } from './Cooperatives';
+import { Members } from './Members';
+import { Orders } from './Orders';
+import { Products } from './Products';
+
+interface Tab {
+  id: string;
+  label: string;
+  kinds: OrgKind[];
+  roles: MemberRole[];
+  render: (m: MembershipView) => ReactNode;
+}
+
+/** 권한 표(apps/api/src/http/permissions.ts)와 같은 기준으로 메뉴를 보인다. 서버가 최종 판단한다. */
+const tabs: Tab[] = [
+  { id: 'products', label: '취급상품', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Products m={m} /> },
+  { id: 'orders', label: '주문 초안', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Orders m={m} /> },
+  { id: 'supplier-products', label: '상품 등록', kinds: ['supplier'], roles: ['owner', 'manager'], render: (m) => <Products m={m} /> },
+  { id: 'coops', label: '협동조합', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <StoreCooperatives m={m} /> },
+  { id: 'coop-members', label: '참여 매장', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopApplications m={m} /> },
+  { id: 'members', label: '구성원', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'], render: (m) => <Members m={m} /> },
+];
+
+export function OrgWorkspace({ m }: { m: MembershipView }) {
+  const visible = tabs.filter((t) => t.kinds.includes(m.kind) && t.roles.includes(m.role));
+  const [tab, setTab] = useState(visible[0]?.id);
+  const current = visible.find((t) => t.id === tab) ?? visible[0];
+
+  return (
+    <div className="page">
+      <header className="page-head">
+        <h1>{m.name}</h1>
+        <Badge>{kindLabel[m.kind]}</Badge>
+        <Badge tone="ok">{roleLabel[m.role]}</Badge>
+      </header>
+      {visible.length > 1 && (
+        <div className="tabs" role="tablist">
+          {visible.map((t) => (
+            <button key={t.id} role="tab" aria-selected={t.id === current?.id} className={t.id === current?.id ? 'is-active' : ''} onClick={() => setTab(t.id)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {current ? current.render(m) : <p className="lead">이 역할로 할 수 있는 업무가 아직 없습니다.</p>}
+    </div>
+  );
+}

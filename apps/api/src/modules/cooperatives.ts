@@ -1,0 +1,140 @@
+import { applyCooperativeInput } from '@o4o-retail/shared';
+import { and, eq } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { audit } from '../audit.js';
+import { cooperativeMemberships, organizations } from '../db/schema/index.js';
+import { requireActor, requireOrg, type RequestContext } from '../http/context.js';
+import { conflict, notFound } from '../http/errors.js';
+
+/**
+ * 매장 ↔ 협동조합 참여.
+ * 한 매장은 여러 협동조합에 참여할 수 있고, 매장의 업무공간과 Retail 구독은 하나로 유지된다.
+ * 협동조합 운영자는 자기 협동조합의 참여 신청만 결정할 수 있다.
+ */
+export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
+  const { db } = ctx;
+
+  /** 참여 가능한 협동조합 목록 (참여 승인된 협동조합만) */
+  app.get('/api/cooperatives', async (request) => {
+    await requireActor(ctx, request);
+    return db
+      .select({ id: organizations.id, name: organizations.name })
+      .from(organizations)
+      .where(and(eq(organizations.kind, 'cooperative'), eq(organizations.status, 'active')))
+      .orderBy(organizations.name);
+  });
+
+  /** 내 매장의 협동조합 참여 현황 */
+  app.get('/api/org/cooperatives', async (request) => {
+    const scope = await requireOrg(ctx, request, 'listings.read');
+    return db
+      .select({
+        cooperativeOrgId: cooperativeMemberships.cooperativeOrgId,
+        name: organizations.name,
+        status: cooperativeMemberships.status,
+        decidedAt: cooperativeMemberships.decidedAt,
+      })
+      .from(cooperativeMemberships)
+      .innerJoin(organizations, eq(organizations.id, cooperativeMemberships.cooperativeOrgId))
+      .where(eq(cooperativeMemberships.storeOrgId, scope.org.id));
+  });
+
+  app.post('/api/org/cooperatives', async (request, reply) => {
+    const scope = await requireOrg(ctx, request, 'cooperatives.apply');
+    const { cooperativeOrgId } = applyCooperativeInput.parse(request.body);
+    const coop = await db.query.organizations.findFirst({
+      where: and(
+        eq(organizations.id, cooperativeOrgId),
+        eq(organizations.kind, 'cooperative'),
+        eq(organizations.status, 'active'),
+      ),
+    });
+    if (!coop) throw notFound('협동조합');
+    const row = await db.transaction(async (tx) => {
+      const existing = await tx.query.cooperativeMemberships.findFirst({
+        where: and(
+          eq(cooperativeMemberships.cooperativeOrgId, cooperativeOrgId),
+          eq(cooperativeMemberships.storeOrgId, scope.org.id),
+        ),
+      });
+      if (existing && (existing.status === 'applied' || existing.status === 'approved')) {
+        throw conflict('ALREADY_APPLIED', '이미 신청했거나 참여 중인 협동조합입니다.');
+      }
+      const values = { status: 'applied' as const, decidedBy: null, decidedAt: null, updatedAt: new Date() };
+      const [saved] = existing
+        ? await tx
+            .update(cooperativeMemberships)
+            .set(values)
+            .where(
+              and(
+                eq(cooperativeMemberships.cooperativeOrgId, cooperativeOrgId),
+                eq(cooperativeMemberships.storeOrgId, scope.org.id),
+              ),
+            )
+            .returning()
+        : await tx
+            .insert(cooperativeMemberships)
+            .values({ ...values, cooperativeOrgId, storeOrgId: scope.org.id })
+            .returning();
+      await audit(tx, {
+        actorUserId: scope.actor.userId,
+        orgId: scope.org.id,
+        action: 'cooperative.apply',
+        targetType: 'organization',
+        targetId: cooperativeOrgId,
+      });
+      return saved;
+    });
+    return reply.status(201).send(row);
+  });
+
+  /** 협동조합 운영자: 참여 신청 매장 목록 */
+  app.get('/api/org/cooperative-members', async (request) => {
+    const scope = await requireOrg(ctx, request, 'cooperatives.decide');
+    return db
+      .select({
+        storeOrgId: cooperativeMemberships.storeOrgId,
+        name: organizations.name,
+        status: cooperativeMemberships.status,
+        appliedAt: cooperativeMemberships.updatedAt,
+      })
+      .from(cooperativeMemberships)
+      .innerJoin(organizations, eq(organizations.id, cooperativeMemberships.storeOrgId))
+      .where(eq(cooperativeMemberships.cooperativeOrgId, scope.org.id));
+  });
+
+  app.post('/api/org/cooperative-members/:storeOrgId/:decision', async (request) => {
+    const scope = await requireOrg(ctx, request, 'cooperatives.decide');
+    const { storeOrgId, decision } = z
+      .object({ storeOrgId: z.uuid(), decision: z.enum(['approve', 'reject']) })
+      .parse(request.params);
+    return db.transaction(async (tx) => {
+      const where = and(
+        eq(cooperativeMemberships.cooperativeOrgId, scope.org.id),
+        eq(cooperativeMemberships.storeOrgId, storeOrgId),
+      );
+      const existing = await tx.query.cooperativeMemberships.findFirst({ where });
+      if (!existing) throw notFound('참여 신청');
+      if (existing.status !== 'applied') throw conflict('INVALID_STATE', '결정 대기 중인 신청이 아닙니다.');
+      const [updated] = await tx
+        .update(cooperativeMemberships)
+        .set({
+          status: decision === 'approve' ? 'approved' : 'rejected',
+          decidedBy: scope.actor.userId,
+          decidedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(where)
+        .returning();
+      await audit(tx, {
+        actorUserId: scope.actor.userId,
+        orgId: scope.org.id,
+        action: `cooperative.${decision}`,
+        targetType: 'organization',
+        targetId: storeOrgId,
+      });
+      return updated;
+    });
+  });
+}

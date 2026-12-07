@@ -1,0 +1,242 @@
+import {
+  cooperativeMembershipStatuses,
+  invitationStatuses,
+  memberRoles,
+  memberStatuses,
+  orderStatuses,
+  orgKinds,
+  orgStatuses,
+  productStatuses,
+} from '@o4o-retail/shared';
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { user } from './auth.js';
+
+export const orgKind = pgEnum('org_kind', orgKinds);
+export const orgStatus = pgEnum('org_status', orgStatuses);
+export const memberRole = pgEnum('member_role', memberRoles);
+export const memberStatus = pgEnum('member_status', memberStatuses);
+export const invitationStatus = pgEnum('invitation_status', invitationStatuses);
+export const coopMembershipStatus = pgEnum('coop_membership_status', cooperativeMembershipStatuses);
+export const productStatus = pgEnum('product_status', productStatuses);
+export const orderStatus = pgEnum('order_status', orderStatuses);
+
+const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () => timestamp('updated_at', { withTimezone: true }).notNull().defaultNow();
+
+/** 플랫폼 운영자. 저장소 설정이 아니라 DB에서만 부여한다 (admin:grant 스크립트). */
+export const platformAdmins = pgTable('platform_admins', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  grantedAt: createdAt(),
+});
+
+/** 사업체: 매장·공급자·협동조합. 인증 라이브러리의 조직 기능과 별개인 단일 사업 원장. */
+export const organizations = pgTable(
+  'organizations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: orgKind('kind').notNull(),
+    name: text('name').notNull(),
+    status: orgStatus('status').notNull().default('pending'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    reviewedBy: text('reviewed_by').references(() => user.id),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('organizations_kind_status_idx').on(t.kind, t.status)],
+);
+
+/** 사업체 구성원. 한 사람이 여러 사업체에 속할 수 있고, 사업체마다 역할이 하나다. */
+export const memberships = pgTable(
+  'memberships',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    role: memberRole('role').notNull(),
+    status: memberStatus('status').notNull(),
+    approvedBy: text('approved_by').references(() => user.id),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('memberships_org_user_uq').on(t.orgId, t.userId),
+    index('memberships_user_idx').on(t.userId),
+  ],
+);
+
+/** 직원 초대. 토큰 원문은 저장하지 않고 해시만 저장한다. */
+export const invitations = pgTable(
+  'invitations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    role: memberRole('role').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    status: invitationStatus('status').notNull().default('pending'),
+    invitedBy: text('invited_by')
+      .notNull()
+      .references(() => user.id),
+    acceptedBy: text('accepted_by').references(() => user.id),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('invitations_org_idx').on(t.orgId),
+    check('invitations_role_not_owner', sql`${t.role} <> 'owner'`),
+  ],
+);
+
+/** 매장 ↔ 협동조합 참여. 한 매장이 여러 협동조합에 참여할 수 있다. */
+export const cooperativeMemberships = pgTable(
+  'cooperative_memberships',
+  {
+    cooperativeOrgId: uuid('cooperative_org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    storeOrgId: uuid('store_org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    status: coopMembershipStatus('status').notNull().default('applied'),
+    decidedBy: text('decided_by').references(() => user.id),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.cooperativeOrgId, t.storeOrgId] }),
+    index('coop_memberships_store_idx').on(t.storeOrgId),
+  ],
+);
+
+/**
+ * 공통 상품 DB. 매장 가격·재고 같은 경영자료는 여기에 두지 않는다 (IR 3장 제약).
+ * 바코드는 검수된 상품 사이에서만 유일하다: 미검수 등록은 중복 후보로 남을 수 있다.
+ */
+export const products = pgTable(
+  'products',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: text('name').notNull(),
+    barcode: text('barcode'),
+    brand: text('brand'),
+    status: productStatus('status').notNull().default('unverified'),
+    submittedByOrgId: uuid('submitted_by_org_id')
+      .notNull()
+      .references(() => organizations.id),
+    submittedBy: text('submitted_by')
+      .notNull()
+      .references(() => user.id),
+    reviewedBy: text('reviewed_by').references(() => user.id),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('products_verified_barcode_uq')
+      .on(t.barcode)
+      .where(sql`${t.status} = 'verified' and ${t.barcode} is not null`),
+    index('products_barcode_idx').on(t.barcode),
+  ],
+);
+
+/** 매장 취급상품. 판매가는 매장 경영자료. */
+export const storeListings = pgTable(
+  'store_listings',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    storeOrgId: uuid('store_org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id),
+    priceWon: integer('price_won'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('store_listings_store_product_uq').on(t.storeOrgId, t.productId)],
+);
+
+/** 주문 초안. 실제 발주·결제가 아니다. requestId로 재전송을 하나로 처리한다. */
+export const orders = pgTable(
+  'orders',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    storeOrgId: uuid('store_org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    supplierOrgId: uuid('supplier_org_id').references(() => organizations.id),
+    requestId: uuid('request_id').notNull(),
+    status: orderStatus('status').notNull().default('draft'),
+    memo: text('memo'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('orders_store_request_uq').on(t.storeOrgId, t.requestId)],
+);
+
+export const orderItems = pgTable(
+  'order_items',
+  {
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id),
+    quantity: integer('quantity').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orderId, t.productId] }),
+    check('order_items_quantity_positive', sql`${t.quantity} > 0`),
+  ],
+);
+
+/** 감사로그. 누가 어느 사업체 범위에서 무엇을 바꿨는지 남긴다. 개인정보 원문은 넣지 않는다. */
+export const auditLogs = pgTable(
+  'audit_logs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    actorUserId: text('actor_user_id').references(() => user.id, { onDelete: 'set null' }),
+    orgId: uuid('org_id').references(() => organizations.id, { onDelete: 'set null' }),
+    action: text('action').notNull(),
+    targetType: text('target_type').notNull(),
+    targetId: text('target_id').notNull(),
+    detail: jsonb('detail').$type<Record<string, unknown>>(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('audit_logs_org_created_idx').on(t.orgId, t.createdAt)],
+);

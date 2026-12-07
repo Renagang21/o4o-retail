@@ -1,0 +1,21 @@
+import type { MemberRole, OrgKind } from '@o4o-retail/shared';
+
+/**
+ * 역할별 업무 권한. 한 곳에서만 정의한다.
+ * 기능별 유료 권한(entitlement)은 두지 않는다 (ADR-0001 2장).
+ */
+export const permissions = {
+  'org.read': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager', 'staff'] },
+  'members.read': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'] },
+  'members.invite': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'] },
+  'members.approve': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner'] },
+  'products.submit': { kinds: ['store', 'supplier'], roles: ['owner', 'manager'] },
+  'listings.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
+  'listings.write': { kinds: ['store'], roles: ['owner', 'manager'] },
+  'orders.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
+  'orders.write': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
+  'cooperatives.apply': { kinds: ['store'], roles: ['owner'] },
+  'cooperatives.decide': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
+} as const satisfies Record<string, { kinds: readonly OrgKind[]; roles: readonly MemberRole[] }>;
+
+export type Permission = keyof typeof permissions;

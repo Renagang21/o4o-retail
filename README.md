@@ -1,0 +1,50 @@
+# O4O Retail
+
+전문매장·공급자·협동조합을 위한 독립 B2B 사업지원 SaaS.
+
+- 기준 문서: [아키텍처](docs/architecture/ARCH-O4O-RETAIL-SAAS-V1.md) · [ADR-0001 확정 기술](docs/adr/ADR-0001-retail-technology-and-policy-decisions.md) · [ADR-0002 개발운영·Public 보안](docs/adr/ADR-0002-lean-development-operations-and-public-repo-safety.md) · [통합 개발 요청서](docs/work-orders/WO-O4O-RETAIL-SAAS-FOUNDATION-V1.md)
+- 진행 상황: [CHECK 보고서](docs/checks/CHECK-O4O-RETAIL-SAAS-FOUNDATION-V1.md)
+
+## 구조
+
+```
+apps/api         Fastify + Better Auth + Drizzle (Modular Monolith)
+  src/modules    업무 모듈 (사업체·구성원, 협동조합, 상품·취급·주문 초안)
+  src/http       사업체 범위·역할 검증, 오류 형식
+  drizzle/       마이그레이션 (이 폴더 하나만 사용)
+apps/web         React + Vite 화면
+packages/shared  API 계약 (입력 스키마·상태 값)
+```
+
+## 로컬 실행
+
+필요: Node 22, pnpm 10, Docker(로컬 PostgreSQL용)
+
+```bash
+pnpm install
+cp .env.example .env          # BETTER_AUTH_SECRET 은 openssl rand -hex 32 로 바꾼다
+docker compose up -d db
+pnpm db:migrate
+pnpm dev                      # API :3000, 화면 :5173
+```
+
+운영자 권한은 저장소가 아니라 DB에서 부여한다. 회원가입한 뒤:
+
+```bash
+pnpm --filter @o4o-retail/api admin:grant you@example.com
+```
+
+## 검사
+
+```bash
+pnpm typecheck
+pnpm db:check                 # 스키마와 마이그레이션 일치
+pnpm test                     # 실제 PostgreSQL(TEST_DATABASE_URL)에 마이그레이션 적용 후 통합 테스트
+pnpm build
+```
+
+스키마를 바꾸면 `pnpm db:generate` 로 마이그레이션을 만든다. 다른 PR과 충돌하면 자기 마이그레이션을 지우고 main 반영 후 다시 생성한다 (ADR-0002 2.4).
+
+## Public 저장소 주의
+
+인증정보·운영자료·고객정보·실제 계정 목록·비공개 설정값을 커밋하지 않는다. 테스트 데이터는 가상 자료만 쓴다. CI가 비밀값 검사를 한다 (ADR-0002 2.7).

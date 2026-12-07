@@ -1,0 +1,72 @@
+import { ORG_HEADER } from '@o4o-retail/shared';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { buildApp } from '../src/app.js';
+import { platformAdmins } from '../src/db/schema/index.js';
+import { loadEnv } from '../src/env.js';
+
+export async function createTestApp() {
+  const env = loadEnv({
+    NODE_ENV: 'test',
+    DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://retail:retail@localhost:5432/retail_test',
+    // 테스트 실행마다 새로 만드는 값. 저장소에 비밀값을 두지 않는다.
+    BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
+    BETTER_AUTH_URL: 'http://localhost:3000',
+    WEB_ORIGINS: 'http://localhost:5173',
+  });
+  const built = await buildApp(env, { logger: false });
+  await built.app.ready();
+  return built;
+}
+
+type App = Awaited<ReturnType<typeof createTestApp>>;
+
+export interface Client {
+  userId: string;
+  email: string;
+  request: (
+    method: 'GET' | 'POST',
+    url: string,
+    opts?: { body?: unknown; org?: string },
+  ) => Promise<{ status: number; body: any }>;
+}
+
+/** 회원가입한 사용자의 세션 쿠키로 요청하는 클라이언트 */
+export async function signUp(t: App, label: string): Promise<Client> {
+  const email = `${label}-${randomUUID().slice(0, 8)}@example.test`;
+  const res = await t.app.inject({
+    method: 'POST',
+    url: '/api/auth/sign-up/email',
+    headers: { origin: 'http://localhost:5173' },
+    payload: { email, password: 'correct-horse-battery', name: label },
+  });
+  if (res.statusCode !== 200) throw new Error(`sign-up failed ${res.statusCode} ${res.body}`);
+  const setCookie = res.headers['set-cookie'];
+  const cookies = (Array.isArray(setCookie) ? setCookie : [setCookie ?? '']).map((c) => c.split(';')[0]).join('; ');
+  const userId = JSON.parse(res.body).user.id as string;
+  return {
+    userId,
+    email,
+    async request(method, url, opts = {}) {
+      const r = await t.app.inject({
+        method,
+        url,
+        headers: { cookie: cookies, ...(opts.org ? { [ORG_HEADER]: opts.org } : {}) },
+        ...(opts.body !== undefined ? { payload: opts.body as object } : {}),
+      });
+      return { status: r.statusCode, body: r.body ? JSON.parse(r.body) : null };
+    },
+  };
+}
+
+export async function makeAdmin(t: App, c: Client) {
+  await t.db.insert(platformAdmins).values({ userId: c.userId }).onConflictDoNothing();
+}
+
+/** 사업체 신청 → 운영자 승인까지 마친 사업체 ID */
+export async function activeOrg(admin: Client, owner: Client, kind: 'store' | 'supplier' | 'cooperative', name: string) {
+  const created = await owner.request('POST', '/api/organizations', { body: { kind, name } });
+  if (created.status !== 201) throw new Error(`org create failed ${JSON.stringify(created.body)}`);
+  const approved = await admin.request('POST', `/api/admin/organizations/${created.body.id}/approve`);
+  if (approved.status !== 200) throw new Error(`org approve failed ${JSON.stringify(approved.body)}`);
+  return created.body.id as string;
+}
