@@ -1,0 +1,311 @@
+# DEPLOY-O4O-RETAIL-V1 — 독립 운영환경 구성·최초 배포 준비
+
+- 작성: 2026-12-07 (WO-O4O-RETAIL-INITIAL-DEPLOYMENT-V1, 개발 세션)
+- 상태: **설계·코드 준비 완료, 클라우드 자원은 아직 만들지 않음**
+  - 자원 생성·도메인 연결·배포는 대표자 승인 후 병합·배포 세션이 진행한다(CLAUDE.md).
+- 관련 문서
+  - [ADR-0003 도메인·출처 구성](../adr/ADR-0003-domain-and-origin-layout.md)
+  - [CHECK](../checks/CHECK-O4O-RETAIL-SAAS-FOUNDATION-V1.md)
+- 관련 파일
+  - 배포 이미지: `Dockerfile`
+  - 배포 절차: `.github/workflows/deploy.yml`
+  - 환경변수 예시: `.env.example`
+
+## 1. 원칙
+
+- **약국과 완전 분리**
+  - Retail 전용 GCP 프로젝트·결제 계정 예산·DB·버킷·서비스 계정·도메인을 쓴다.
+  - 약국 프로젝트(`netureyoutube`)의 자원을 함께 쓰지 않는다. 약국 설정을 바꾸지도 않는다.
+  - 약국 구성(Cloud Run + Cloud Run Jobs 마이그레이션 + WIF 배포 + 부하분산기 전용 진입)은 참고만 했다.
+- **최소 비용**
+  - 서비스 1개와 DB 1개만 둔다.
+  - 요청이 없으면 0대로 줄인다(min-instances 0).
+  - 고가용성·읽기 복제본·VPC 커넥터·NAT·Redis 는 두지 않는다.
+- **공개 저장소 보안**
+  - 저장소에는 비밀값이 없다.
+  - 비밀값은 Secret Manager 에만 둔다. 배포는 키 파일 없이 WIF 로 인증한다.
+  - 버킷 이름·프로젝트 ID 같은 식별값도 저장소 변수(Variables)에 둔다.
+
+## 2. 전체 구성
+
+```
+사용자 ─ https://o4o-retail.co.kr ───┐
+QR·TV ─ https://pub.o4o-retail.co.kr ─┤→ 전역 외부 애플리케이션 부하분산기 (고정 IP 1개, Google 관리 인증서)
+www. ─ 301 → 대표 주소 ───────────────┘        │  (www 이동은 URL 맵에서 처리)
+                                               ▼
+                         Cloud Run 서비스 o4o-retail (asia-northeast3 서울)
+                           웹 화면 + /api + /mcp + /.well-known + /pub/*  (이미지 1개)
+                           진입: 부하분산기만 허용(run.app 직접 접속 차단)
+                             │ Cloud SQL 커넥터(유닉스 소켓)   │ ADC(서비스 계정)
+                             ▼                                  ▼
+                 Cloud SQL PostgreSQL 16           GCS 비공개 버킷(거래 자료)·공개 버킷(콘텐츠 이미지)
+                 db-f1-micro, 자동 백업+PITR        Secret Manager / Speech·TTS / (Gemini API 키)
+Cloud Scheduler ─▶ Cloud Run Jobs: 구독 갱신(매일), 파일 정리(매일)
+GitHub Actions(수동 실행·승인) ─WIF▶ Artifact Registry 이미지 → 마이그레이션 Job → 서비스 배포
+```
+
+### 2-1. 자원 목록 (이름 제안)
+
+| 자원 | 이름·설정 | 비고 |
+| --- | --- | --- |
+| GCP 프로젝트 | `o4o-retail-prod` (예시. 전역 고유라 생성 때 확정) | 결제 계정 연결·예산 알림 |
+| 지역 | `asia-northeast3`(서울) | DB·버킷·서비스 모두 같은 지역 |
+| Artifact Registry | 저장소 `o4o-retail` (Docker) | 최근 이미지 10개만 남기는 정리 정책 |
+| Cloud Run 서비스 | `o4o-retail` | 아래 2-2 |
+| Cloud Run Jobs | `o4o-retail-migrate`, `o4o-retail-billing-renew`, `o4o-retail-storage-purge` | 같은 이미지·다른 명령 |
+| Cloud Scheduler | 매일 04:10 KST 구독 갱신, 매일 04:40 KST 파일 정리 | 작업 3개까지 무료 |
+| Cloud SQL | 인스턴스 `o4o-retail-db`, PostgreSQL 16, Enterprise, `db-f1-micro`, SSD 10GB(자동 증가), 단일 영역 | DB `retail`, 사용자 `retail` |
+| GCS | `<프로젝트>-private`(비공개 거래 자료), `<프로젝트>-public`(공개 콘텐츠 이미지) | 둘 다 공개 접근 차단·균일 권한. 앱이 `/pub/m/*` 로 대신 내므로 공개 버킷도 인터넷에 직접 열지 않는다 |
+| Secret Manager | `retail-database-url`, `retail-auth-secret`, (선택) `retail-toss-secret-key`, `retail-billing-encryption-key`, `retail-gemini-api-key` | 값은 대표자·병합 세션만 입력 |
+| 서비스 계정 | `o4o-retail-run`(실행), `o4o-retail-deploy`(GitHub 배포), `o4o-retail-scheduler`(작업 실행) | 아래 2-3 |
+| 부하분산기 | 고정 IP 1개, 서버리스 NEG 1개, 백엔드 서비스 1개, URL 맵(www 이동 포함), 관리형 인증서 1개(3개 도메인), HTTPS 프록시, HTTP→HTTPS 이동 | 아래 3장 |
+
+### 2-2. Cloud Run 서비스 설정 (deploy.yml 이 기준)
+
+| 설정 | 값 | 이유 |
+| --- | --- | --- |
+| CPU·메모리 | 1 vCPU, 512MiB, 시작 가속(cpu-boost) | 로컬 컨테이너 기동 확인. 부족하면 1GiB |
+| 인스턴스 | 최소 0, 최대 3, 동시 요청 80 | 비용 최소. 첫 요청 지연(수 초)은 감수 |
+| 요청 시간 제한 | 300초 | 사진 거래장·AI 응답 대기 |
+| 진입 | `internal-and-cloud-load-balancing` | run.app 직접 접속 차단(약국 실측 교훈). 앱도 등록 안 된 호스트에는 `/health` 만 응답 |
+| 인증 | 공개(`allow-unauthenticated`) | 앱 자체 로그인 사용 |
+| 환경변수 | `NODE_ENV=production`, `BETTER_AUTH_URL`·`WEB_ORIGINS`=`https://o4o-retail.co.kr`, `PUBLIC_ORIGIN=https://pub.o4o-retail.co.kr`, `TRUST_PROXY_HOPS=2`, `DB_POOL_MAX=5`, 버킷 2개, `GOOGLE_CLOUD_PROJECT` | 비밀이 아닌 값 |
+| 비밀값 | `DATABASE_URL`, `BETTER_AUTH_SECRET` (+ 선택 토스·Gemini) | Secret Manager 참조 |
+| DB 연결 | `postgres://retail:비밀번호@/retail?host=/cloudsql/프로젝트:asia-northeast3:o4o-retail-db` | 커넥터 사용, 공인 IP 승인 네트워크 없음, VPC 커넥터 불필요 |
+
+- DB 연결 수
+  - db-f1-micro 의 연결 한도는 약 25개다.
+  - 서비스 최대 3대 × 5 = 15개, 작업 실행 때 5개를 더해도 한도 안이다.
+  - 인스턴스를 늘리려면 DB 등급을 먼저 올린다.
+
+### 2-3. 권한 (최소 권한)
+
+| 서비스 계정 | 역할 | 범위 |
+| --- | --- | --- |
+| `o4o-retail-run` | Cloud SQL Client | 프로젝트 |
+| | Secret Manager Secret Accessor | 위 비밀값 각각 |
+| | Storage Object Admin | 두 버킷 각각(프로젝트 전체 아님) |
+| | Cloud Speech Client (`roles/speech.client`) | 음성 인식을 쓸 때만 |
+| `o4o-retail-deploy` | Artifact Registry Writer | 저장소 `o4o-retail` |
+| | Cloud Run Developer | 프로젝트 |
+| | Service Account User | `o4o-retail-run` 에만 |
+| `o4o-retail-scheduler` | Cloud Run Invoker | 두 정기 작업에만 |
+
+**WIF 제한**
+- 공급자 조건: `assertion.repository == 'Renagang21/o4o-retail' && assertion.ref == 'refs/heads/main'`
+- 위 조건으로 다른 저장소·브랜치·포크 PR 은 배포 계정을 쓸 수 없다.
+- GitHub 환경 `production` 에 필수 승인자를 둔다.
+
+## 3. 도메인·HTTPS — 서울 지역 제약과 선택
+
+- Cloud Run 의 **도메인 직접 연결(domain mapping)은 서울(asia-northeast3)에서 지원되지 않는다.**
+  - 지원 지역은 도쿄·대만·싱가포르·미국·유럽 일부다.
+  - 이 기능은 Preview 이고, Google 문서가 운영용으로 권하지 않는다.
+- Firebase Hosting 을 앞에 두는 방법도 쓸 수 없다.
+  - Firebase Hosting 은 `__session` 쿠키만 넘긴다.
+  - 그래서 로그인 쿠키(Better Auth)가 끊긴다.
+
+| 안 | 구성 | 월 추가 비용 | 판단 |
+| --- | --- | --- | --- |
+| **A. 서울 + 전역 부하분산기 (권장)** | 2장 구성 | 약 $18~20 | 데이터가 국내에 머문다(개인정보 국외 이전 고지 불필요). 운영용 정식 방식, 약국과 같은 방식. www 이동·HTTP→HTTPS·run.app 차단·향후 Cloud Armor 가 한곳에서 된다 |
+| B. 도쿄 + 도메인 직접 연결 | 서비스·DB·버킷을 도쿄에 | 0 | Preview 기능(운영 비권장)이다. 고객 개인정보가 일본에 저장되어 처리방침에 국외 이전 고지가 필요하다. 왕복 지연이 수십 ms 늘어난다 |
+| C. 다른 CDN(Cloudflare 등) | 무료 요금제 | 0 | Cloud Run 은 호스트·SNI 가 run.app 이어야 해서 무료 요금제로는 안정적으로 연결되지 않는다 |
+
+**권장: A안.** 비용 차이는 월 약 $18 이다. 비용을 우선하면 B안도 가능하지만, 개인정보 국외 이전 고지와 Preview 기능 위험을 감수해야 한다. **대표자 결정 항목.**
+
+### 3-1. DNS 레코드 (A안)
+
+| 이름 | 종류 | 값 |
+| --- | --- | --- |
+| `o4o-retail.co.kr` | A | 부하분산기 고정 IP |
+| `www.o4o-retail.co.kr` | A | 같은 IP (URL 맵에서 대표 주소로 301) |
+| `pub.o4o-retail.co.kr` | A | 같은 IP |
+| (메일 발송 정해지면) | TXT·CNAME | SPF·DKIM·DMARC — 발송 업체 안내대로 |
+
+- 인증서: Google 관리형 인증서 1개에 위 3개 도메인을 넣는다.
+- DNS 가 연결된 뒤 발급까지 보통 수십 분~수 시간 걸린다.
+- `/pub/*` POST(직원 호출)는 부하분산기에서 막지 않는다. 기본 설정 그대로면 허용된다.
+
+## 4. 코드 준비 (이번 작업에서 완료)
+
+| 항목 | 내용 | 확인 |
+| --- | --- | --- |
+| 웹 화면 서빙 | `WEB_DIST_DIR` 가 있으면 API 서버가 빌드한 SPA 를 낸다(`src/http/static.ts`) | 시작 때 파일 목록을 메모리에 올리고 목록 밖 경로는 index.html. 해시 자산 1년 캐시·index.html no-cache. 앱 화면에 `frame-ancestors 'none'`. 없는 `/assets/*`·API 경로는 404 |
+| 앱·공개 출처 분리 | `PUBLIC_ORIGIN`, 호스트 검사(`src/http/hosts.ts`) | 아래 동작 목록 참고 |
+| 공개 채널 주소 | 웹 '공개 채널' 화면이 API 의 `publicOrigin` 으로 주소·링크를 만든다 | QR SVG 는 원래 서버 값 사용 |
+| 접속자 IP | `TRUST_PROXY_HOPS` 만큼만 X-Forwarded-For 를 믿는다 | Better Auth 에는 판정된 IP 만 별도 헤더로 넘기고, 접속자가 보낸 IP 헤더는 버린다. 운영에서 켜지는 로그인 시도 제한이 IP 위조로 우회되거나 모두 한 IP 로 묶이는 것을 막는다 |
+| 상태 확인 | `/health`(살아 있음), `/health/ready`(DB 연결 확인, 실패 시 503) | 배포 후 확인에 사용 |
+| 종료 처리 | SIGTERM 을 받으면 받던 요청을 마치고 DB 연결을 닫는다(8초 제한) | 컨테이너 정지 시 종료 코드 0 확인 |
+| 운영 로그 | production 에서 `severity`·`message` JSON | Cloud Logging 이 심각도를 인식한다. 요청 로그에 쿠키·인증 헤더는 넣지 않는다 |
+| DB 연결 | `DB_POOL_MAX`, 유휴 연결 30초 정리, Cloud SQL 소켓 주소 지원 | |
+| 환경변수 검사 | 빈 값은 미설정으로 본다. `PUBLIC_ORIGIN` 은 경로 없는 출처만 받는다. production 에서 http 주소를 거부한다 | |
+| 빌드 | 번들 진입점에 `scripts/storage.ts` 추가(파일 이전·정리 작업) | |
+| 배포 이미지 | `Dockerfile`: 다단계 빌드, node 22 slim, 비루트 사용자, `TZ=UTC`, `PORT=8080`, 실행용 의존성만 | CI 에서 이미지 빌드 시험 추가 |
+| 배포 절차 | `.github/workflows/deploy.yml`: 수동 실행·main 만·`production` 승인, WIF, 이미지 → 마이그레이션 Job → 서비스 → 정기 작업 갱신 → 부하분산기 경유 확인 | `pull_request_target` 미사용, 비밀값 출력 없음 |
+
+호스트 검사 동작은 다음과 같다.
+- 공개 HTML(`/pub/q·c·s·h`)과 직원 호출 POST 는 `pub.` 에서만 응답한다.
+  - 앱 주소로 GET 이 오면 `pub.` 로 301 이동한다.
+  - 앱 주소로 POST 가 오면 404 를 준다.
+- `pub.` 에서는 공개 페이지·이미지·상태 확인 외에는 404 를 준다.
+- 이미지 `/pub/m/*` 는 두 호스트 모두에서 응답한다.
+- 등록되지 않은 호스트에는 `/health` 만 응답한다.
+- `PUBLIC_ORIGIN` 을 비우면 검사하지 않는다(개발·시험).
+
+**로컬 기술 확인 (2026-12-07)**
+- 이미지 빌드 → 마이그레이션 Job 명령 → 서버 기동을 확인했다.
+- 확인한 응답
+  - `/health/ready` 200
+  - `/`·`/stores` index.html
+  - `pub.` 의 `/api/me` 404
+  - 앱 주소 `/pub/q/...` → `pub.` 301
+  - OAuth 메타데이터 200
+- 비루트 실행과 SIGTERM 정상 종료(코드 0)도 확인했다.
+- 자동 시험: `test/deploy.test.ts` 10개.
+
+## 5. 최초 구축 순서 (대표자 승인 후 병합·배포 세션)
+
+명령은 실행할 때 프로젝트 ID 등을 채운다. 비밀값은 명령 기록에 남지 않게 파일·표준입력으로 넣는다.
+
+1. **프로젝트**
+   - 프로젝트를 만들고 결제 계정을 연결한다.
+   - 예산 알림을 둔다(예: 월 ₩10만, 50%·90%·100%).
+   - API 를 켠다: run, sqladmin, artifactregistry, secretmanager, cloudscheduler, iamcredentials, compute, (speech, texttospeech).
+2. **Artifact Registry** 저장소 `o4o-retail` 을 만들고 정리 정책을 건다.
+3. **Cloud SQL**
+   - `db-f1-micro`·PG16·서울·SSD 10GB·자동 증가로 만든다.
+   - 매일 백업(7개 보관)과 PITR(7일)을 켠다. 유지보수 시간은 새벽(KST)으로 둔다.
+   - DB `retail` 과 사용자 `retail` 을 만든다. 비밀번호는 무작위로 만든다.
+4. **Secret Manager**
+   - `retail-database-url`(소켓 주소)을 넣는다.
+   - `retail-auth-secret` 을 넣는다(`openssl rand -hex 32`, **운영 중 변경 금지**).
+5. **GCS** 버킷 2개
+   - 서울, 균일 권한, 공개 접근 차단으로 만든다.
+   - 비공개 버킷은 버전 관리 없이 소프트 삭제(기본 7일)를 둔다.
+6. **서비스 계정 3개와 권한**(2-3)을 만든다.
+   - WIF 풀·공급자를 만든다(저장소·main 조건).
+7. **GitHub 설정**
+   - 저장소 변수: `GCP_PROJECT_ID`, `GCP_REGION=asia-northeast3`, `GCP_SQL_INSTANCE=o4o-retail-db`, `GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`, `GCS_PRIVATE_BUCKET`, `GCS_PUBLIC_BUCKET`. 선택: `RUN_OPTIONAL_SECRETS`, `TOSS_CLIENT_KEY`.
+   - 환경 `production` 에 필수 승인자를 둔다.
+8. **첫 배포**
+   - `deploy` 워크플로를 실행한다. 이미지 빌드 → 마이그레이션(0000~0017) → 서비스·작업 생성 순으로 진행된다.
+   - 부하분산기가 아직 없으므로 마지막 '부하분산기 경유 확인' 단계는 실패한다. 9 이후 다시 실행한다.
+9. **부하분산기**
+   - 고정 IP, 서버리스 NEG(`o4o-retail`), 백엔드 서비스, URL 맵을 만든다. URL 맵에서 `www` 는 대표 주소로 301 한다.
+   - 관리형 인증서(3개 도메인), HTTPS 프록시·전달 규칙, HTTP→HTTPS 이동 규칙을 만든다.
+10. **DNS**: 3-1 의 레코드를 넣고 인증서 발급(ACTIVE)을 기다린다.
+11. **Cloud Scheduler**: `o4o-retail-scheduler` 계정으로 두 정기 작업 실행을 등록한다.
+    - 구독 갱신 04:10 KST, 파일 정리 04:40 KST(`Asia/Seoul`).
+12. **확인과 운영자 지정**
+    - `deploy` 를 다시 실행해 부하분산기 경유 확인까지 통과시킨다.
+    - 대표자가 회원가입하면 운영자 권한을 준다(아래 명령).
+
+```bash
+gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표자메일 --region asia-northeast3 --wait
+```
+
+- `o4o-retail-ops` 는 마이그레이션 작업과 같은 설정의 일회용 작업이다. 실행 뒤 지워도 된다.
+
+### 5-1. 자료 이전·확인
+- **DB**: 운영 DB 는 새로 시작한다. 옮길 기존 운영 자료는 없다. 스키마는 마이그레이션 Job 이 만든다.
+- **파일**
+  - 처음부터 버킷을 쓰므로 DB 에서 옮길 파일이 없다.
+  - 첫 배포 뒤 `storage census`·`storage verify` 를 일회용 작업으로 한 번 실행해 0 건을 확인한다.
+  - 개발용 DB 에 쌓인 시험 파일은 옮기지 않는다.
+- **사진 정리 자동 실행**: 11 의 파일 정리 작업이다.
+  - 해지 7일 지난 사업체 파일과 바뀐 지 30일 지난 거래장 사진을 지운다.
+  - 처음 몇 번은 `--dry-run` 결과를 보고 켠다.
+
+### 5-2. 배포·마이그레이션 규칙
+- 마이그레이션은 서비스 배포 **전에** 실행된다.
+  - 그래서 새 마이그레이션은 이전 버전 코드와 함께 동작하도록 만든다. 열·표는 추가만 하고, 삭제·이름 변경은 다음 배포로 미룬다.
+- 되돌리기: Cloud Run 이전 리비전으로 트래픽을 돌린다(`gcloud run services update-traffic`).
+  - DB 는 되돌리지 않는다. 필요하면 PITR 로 새 인스턴스에 복원해 비교한다.
+
+## 6. 백업·복구·로그·비용 관리
+
+| 항목 | 설정 | 복구·확인 |
+| --- | --- | --- |
+| DB 백업 | 자동 일일 백업 7개 + PITR 7일 | 복구는 **새 인스턴스로 복제/복원** 후 확인하고 전환한다(운영 인스턴스 덮어쓰기 금지). 복원 연습은 통합 시험 때 1회 |
+| 파일 | GCS 소프트 삭제 7일 | 실수로 지운 객체를 7일 안에 되살린다 |
+| 비밀값 | Secret Manager 버전 관리 | `BETTER_AUTH_SECRET` 은 바꾸면 모든 로그인·외부 AI 토큰이 끊긴다. 유출 때만 교체 |
+| 로그 | Cloud Logging 기본 보관 30일, 무료 범위(월 50GiB) 안 | 오류는 `severity>=ERROR` 로 조회. 알림 정책: 5xx 증가·작업 실패 메일 |
+| 비용 | 결제 계정 예산 알림, Artifact Registry 정리 정책, 로그 무료 범위 유지 | 매달 청구서 확인 |
+
+## 7. 예상 비용 (서울, A안, 2026-12 공개 가격 기준 추정)
+
+생성 직전에 공식 가격표로 다시 확인한다. 환율은 $1 = ₩1,400 으로 계산했다.
+
+| 항목 | 월 추정 | 근거 |
+| --- | --- | --- |
+| 부하분산기 전달 규칙 | 약 $18.3 | 규칙 1개 시간당 약 $0.025. 처리 용량 GB당 약 $0.008~0.01 추가 |
+| Cloud SQL db-f1-micro | 약 $10~13 | 공유 코어 인스턴스, 24시간 |
+| Cloud SQL 저장·백업 | 약 $2~4 | SSD 10GB + 백업·PITR 로그 |
+| Cloud Run 서비스·작업 | $0~5 | 요청 기반 과금·월 무료 범위(vCPU 18만 초·2백만 요청) 안 예상 |
+| Artifact Registry | $0~1 | 0.5GB 무료, 정리 정책 |
+| GCS·전송 | $1~3 | 초기 수 GB, 이미지 전송량에 따라 증가 |
+| Secret Manager·Scheduler·Logging | $0~1 | 무료 범위 대부분 |
+| **합계** | **약 $32~45 (₩4.5~6.3만)** | B안(부하분산기 없음)은 약 $14~27 |
+
+**초기 비용**
+- 클라우드 설치비는 없다.
+- 도메인 등록비는 등록 신청 완료 상태다.
+
+**사용량 과금(별도)**
+- Gemini API(내장 AI): 토큰당 과금이다. 관리자 화면 사용량으로 확인하고, Google 결제 한도를 정한다.
+- Google 음성 인식·합성: 분·글자당 과금이다.
+- 토스페이먼츠: 결제 수수료와 가입·연관리비(계약 조건).
+- 메일·알림톡: 건당 과금(발송 업체 선정 후).
+
+## 8. 외부 서비스 점검표
+
+| 서비스 | 코드 상태 | 운영 설정 | 대표자 조치 |
+| --- | --- | --- | --- |
+| 토스페이먼츠 자동결제 | 구현(카드 등록·정기 청구·웹훅·재조회 검증) | `TOSS_SECRET_KEY`·`BILLING_ENCRYPTION_KEY` → Secret Manager, `TOSS_CLIENT_KEY` → 저장소 변수. 웹훅 주소 `https://o4o-retail.co.kr/api/billing/toss/webhook` | 가맹 계약(**자동결제(빌링) 별도 계약**), 테스트 키 → 운영 키 발급, 개발자센터에 웹훅 등록 |
+| Gemini(내장 AI) | 구현 | `GEMINI_API_KEY` → Secret Manager | Retail 프로젝트에서 **유료 등급** API 키 발급(무료 등급은 입력 자료가 Google 품질 개선에 쓰일 수 있어 업무 자료에 쓰지 않음), 월 사용 한도 결정 |
+| Google 음성(STT/TTS) | 구현(ADC) | Speech·TTS API 켜기, 실행 계정에 Speech Client | 없음(프로젝트 승인에 포함) |
+| 메일(가입 인증·초대·비밀번호 찾기·알림) | **미구현** | 발송 업체 키 + DNS(SPF·DKIM·DMARC) | 발송 업체 선택. 한 업체로 메일·문자·알림톡을 함께 쓰는 국내 업체(NHN Cloud 등), 또는 메일 전용 업체(AWS SES·Resend 등). 발신 주소(예: `no-reply@o4o-retail.co.kr`) |
+| 카카오 알림톡 | **미구현** | 대행사 API 키 | 카카오톡 채널 개설·비즈니스 인증, 대행사 계약, 알림 문구 템플릿 심사 |
+| ChatGPT·Claude 등 외부 AI | 구현(OAuth 2.1 + MCP, 동적 등록) | 주소 `https://o4o-retail.co.kr/mcp`. 별도 키 없음 | 배포 후 각 서비스 커넥터 화면에서 주소 등록·시험. ChatGPT 는 사용자 지정 커넥터를 쓸 수 있는 요금제·설정 필요 |
+| Windows PC 연결 프로그램 | 구현(연결·엑셀 읽기·창 조작·절차) | 서버 주소 `https://o4o-retail.co.kr` | 시험용 Windows PC 준비. 설치 파일·자동 시작은 **미구현**(현재 Node 22 설치 후 실행). 코드 서명 인증서 필요 여부는 배포 방식 결정 때 |
+| 모두의 AI | 자리만(잠금) | — | 공식 연결 규격 확인 전까지 **보류** |
+
+## 9. 첫 배포 가능 여부와 남은 일
+
+- **첫 배포 가능**
+  - 코드·이미지·배포 절차는 준비됐다.
+  - 대표자 승인과 계정 조치(10장)가 끝나면 병합·배포 세션이 5장 순서로 배포할 수 있다.
+  - 메일·알림톡이 없어도 로그인·업무 기능은 동작한다. 이메일 인증은 꺼져 있다.
+- **통합 시험 전 남은 개발** (CHECK 4-3)
+  - 메일 발송: 가입 인증·초대·비밀번호 찾기. 업체가 정해지면 개발한다.
+  - 알림톡.
+  - 탈퇴 자료 파기 자동화.
+  - PC 연결 프로그램 설치 파일.
+  - 앱 화면 스크립트 출처 제한(CSP)을 실제 토스 결제창으로 확인한 뒤 강화한다.
+- **통합 시험 때 확인**: CHECK 4-2 표에 이 배포 항목을 더했다.
+  - 부하분산기 경유 접속 IP 판정(`TRUST_PROXY_HOPS=2` 실측).
+  - run.app 직접 접속 차단.
+  - 인증서.
+  - 콜드 스타트 지연.
+  - 백업 복원 연습.
+
+## 10. 대표자 조치 (한 번에)
+
+1. **비용·자원 생성 승인**
+   - 승인 대상: 서울 + 부하분산기(A안), 월 약 ₩4.5~6.3만과 사용량 과금.
+   - 비용을 우선하면 B안(도쿄, 월 약 ₩2~4만, 국외 이전 고지 필요)을 선택한다.
+2. **GCP**
+   - Retail 전용 결제 계정 또는 기존 결제 계정 사용을 결정한다.
+   - 새 프로젝트 생성 권한을 병합·배포 세션 담당 계정에 준다.
+   - 예산 알림 금액을 정한다.
+3. **도메인**: o4o-retail.co.kr 등록 완료를 확인하고, DNS 관리 화면 접근 권한을 준다. 아니면 3-1 레코드를 직접 입력한다.
+4. **GitHub**: 환경 `production` 의 배포 승인자를 지정한다(대표자 본인 권장).
+5. **토스페이먼츠**: 가맹·자동결제 계약, 운영 키 발급, 웹훅 등록.
+6. **Gemini**: 유료 등급 API 키 발급(Retail 프로젝트), 월 한도.
+7. **메일 발송 업체**와 **카카오 알림톡**(채널·대행사·템플릿)을 정한다. 정해지면 개발 세션이 연동을 개발한다.
+8. **약관·개인정보처리방침 본문, 사업자 정보**를 입력한다(공개 운영 전).
+   - B안이면 국외 이전 항목이 필요하다.
+9. **운영자 계정**: 배포 후 대표자 메일로 회원가입 → 병합·배포 세션이 운영자 권한을 준다.
+10. **시험용 Windows PC**: 통합 시험 때 준비한다.
+11. **저장소 공개 상태**: 지시 전까지 Public 을 유지한다.
+    - 비밀값·식별값은 저장소에 없다. 저장소 변수·Secret Manager 에만 둔다.

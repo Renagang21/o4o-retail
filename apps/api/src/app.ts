@@ -10,6 +10,9 @@ import { sendWeb, toWebRequest } from './http/web.js';
 import cors from '@fastify/cors';
 import Fastify from 'fastify';
 import { createAuth, mcpResource, webOrigin } from './auth.js';
+import { hostRouting } from './http/hosts.js';
+import { serveWebApp } from './http/static.js';
+import { sql } from 'drizzle-orm';
 import { createSecretBox } from './billing/crypto.js';
 import { createBilling } from './billing/service.js';
 import { createTossClient, type TossClient } from './billing/toss.js';
@@ -18,7 +21,7 @@ import { createGcsStore, type FileStore } from './storage.js';
 import { createGeminiClient, type GeminiClient } from './ai/gemini.js';
 import { createGoogleVoice, type VoiceClient } from './ai/voice.js';
 import { aiRoutes } from './modules/ai.js';
-import type { Env } from './env.js';
+import { publicOrigin, type Env } from './env.js';
 import type { RequestContext } from './http/context.js';
 import { registerErrorHandler } from './http/errors.js';
 import { billingRoutes } from './modules/billing.js';
@@ -33,7 +36,7 @@ export async function buildApp(
   env: Env,
   opts: { logger?: boolean; toss?: TossClient; now?: () => Date; files?: FileStore | null; gemini?: GeminiClient | null; voice?: VoiceClient | null } = {},
 ) {
-  const { db, pool } = createDb(env.DATABASE_URL);
+  const { db, pool } = createDb(env.DATABASE_URL, { max: env.DB_POOL_MAX });
   const auth = createAuth(db, env);
   const files =
     opts.files !== undefined ? opts.files : env.GCS_PRIVATE_BUCKET && env.GCS_PUBLIC_BUCKET ? createGcsStore({ private: env.GCS_PRIVATE_BUCKET, public: env.GCS_PUBLIC_BUCKET }) : null;
@@ -42,9 +45,12 @@ export async function buildApp(
   const box = env.BILLING_ENCRYPTION_KEY ? createSecretBox(env.BILLING_ENCRYPTION_KEY) : null;
   const billing = createBilling({ db, toss, box, ...(opts.now ? { now: opts.now } : {}) });
 
+  const useLogger = opts.logger ?? env.NODE_ENV !== 'test';
   const app = Fastify({
-    logger: opts.logger ?? env.NODE_ENV !== 'test',
+    logger: useLogger ? loggerOptions(env) : false,
     bodyLimit: 1024 * 1024,
+    // 접속자 IP 는 신뢰할 프록시 수만큼만 X-Forwarded-For 를 거슬러 읽는다.
+    trustProxy: (_address: string, hop: number) => hop < env.TRUST_PROXY_HOPS,
   });
   app.addHook('onClose', async () => {
     await pool.end();
@@ -56,7 +62,18 @@ export async function buildApp(
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
   });
   registerErrorHandler(app);
+  hostRouting(app, { appOrigin: webOrigin(env), publicOrigin: publicOrigin(env) });
+  // 살아 있음(DB 와 무관) / 요청 받을 준비(DB 연결 확인)
   app.get('/health', async () => ({ ok: true }));
+  app.get('/health/ready', async (_request, reply) => {
+    try {
+      await db.execute(sql`select 1`);
+      return { ok: true };
+    } catch {
+      return reply.code(503).send({ ok: false });
+    }
+  });
+  if (env.WEB_DIST_DIR) serveWebApp(app, env.WEB_DIST_DIR);
 
   // Better Auth 엔드포인트를 Fastify 요청/응답으로 연결한다.
   // OAuth 토큰 엔드포인트는 폼 본문을 쓴다 (RFC 6749). 폼 처리는 이 경로 안에서만 받는다(나머지 업무 API는 415).
@@ -80,7 +97,7 @@ export async function buildApp(
   billingRoutes(app, ctx, billing, env.TOSS_CLIENT_KEY ?? null);
   productDataRoutes(app, ctx);
   ledgerRoutes(app, ctx);
-  contentRoutes(app, ctx, { publicOrigin: webOrigin(env), renderPreview });
+  contentRoutes(app, ctx, { publicOrigin: publicOrigin(env), renderPreview });
   publicRoutes(app, ctx);
   cooperationRoutes(app, ctx);
   legalRoutes(app, ctx);
@@ -92,4 +109,18 @@ export async function buildApp(
   mcpRoutes(app, { db, auth, env });
 
   return { app, db, auth, billing, files };
+}
+
+/**
+ * 운영(production)에서는 Cloud Logging 이 읽는 JSON 형식(severity·message)으로 남긴다.
+ * 요청 로그에 인증 헤더·쿠키는 남기지 않는다(기본 직렬화가 헤더를 넣지 않는다).
+ */
+function loggerOptions(env: Env) {
+  if (env.NODE_ENV !== 'production') return true;
+  const severity: Record<string, string> = { trace: 'DEBUG', debug: 'DEBUG', info: 'INFO', warn: 'WARNING', error: 'ERROR', fatal: 'CRITICAL' };
+  return {
+    level: 'info',
+    messageKey: 'message',
+    formatters: { level: (label: string) => ({ severity: severity[label] ?? 'DEFAULT' }) },
+  };
 }

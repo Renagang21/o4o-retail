@@ -1,0 +1,14 @@
+# 빌드 맥락에 비밀값·운영자료·로컬 산출물을 넣지 않는다
+**/node_modules
+**/dist
+.git
+.github
+.env
+.env.*
+docs
+apps/pc-agent
+**/*.log
+**/*.csv
+**/*.xlsx
+**/*.xls
+**/test-results

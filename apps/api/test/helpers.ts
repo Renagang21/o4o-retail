@@ -8,7 +8,10 @@ import type { FileStore } from '../src/storage.js';
 import type { GeminiClient } from '../src/ai/gemini.js';
 import type { VoiceClient } from '../src/ai/voice.js';
 
-export async function createTestApp(opts: { toss?: TossClient; now?: () => Date; files?: FileStore | null; gemini?: GeminiClient | null; voice?: VoiceClient | null } = {}) {
+export async function createTestApp(
+  opts: { toss?: TossClient; now?: () => Date; files?: FileStore | null; gemini?: GeminiClient | null; voice?: VoiceClient | null; env?: Record<string, string> } = {},
+) {
+  const { env: extraEnv, ...appOpts } = opts;
   const env = loadEnv({
     NODE_ENV: 'test',
     DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://retail:retail@localhost:5432/retail_test',
@@ -19,8 +22,9 @@ export async function createTestApp(opts: { toss?: TossClient; now?: () => Date;
     ...(opts.toss
       ? { TOSS_SECRET_KEY: 'fake-secret-for-tests', TOSS_CLIENT_KEY: 'fake-client-key', BILLING_ENCRYPTION_KEY: randomBytes(32).toString('hex') }
       : {}),
+    ...extraEnv,
   });
-  const built = await buildApp(env, { logger: !!process.env.TEST_LOG, ...opts });
+  const built = await buildApp(env, { logger: !!process.env.TEST_LOG, ...appOpts });
   await built.app.ready();
   return built;
 }

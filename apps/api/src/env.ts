@@ -25,12 +25,28 @@ const schema = z.object({
   GOOGLE_CLOUD_PROJECT: z.string().regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/).optional(),
   GCS_PRIVATE_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/).optional(),
   GCS_PUBLIC_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/).optional(),
+  /**
+   * 공개 페이지(/pub/*) 전용 출처, 예: https://pub.o4o-retail.co.kr (ADR-0003).
+   * 비우면 앱 출처(WEB_ORIGINS 첫 값)에서 공개 페이지도 낸다(개발·시험).
+   */
+  PUBLIC_ORIGIN: z.url().optional(),
+  /**
+   * 요청이 거쳐 오는 신뢰할 프록시 수. 접속자 IP(로그인 시도 제한)에 쓴다.
+   * 0 = 프록시 헤더를 믿지 않음(로컬). Cloud Run 직접 1, 부하분산기 경유 2.
+   */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+  /** 빌드한 웹 앱 폴더. 설정하면 API 서버가 웹 화면도 낸다(운영 컨테이너). 비우면 vite 개발 서버를 쓴다. */
+  WEB_DIST_DIR: z.string().min(1).optional(),
+  /** DB 연결 수 상한. 작은 Cloud SQL 은 연결 수가 적어 인스턴스 수 × 이 값이 한도를 넘지 않게 둔다. */
+  DB_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
 });
 
 export type Env = z.infer<typeof schema>;
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
-  const parsed = schema.safeParse(source);
+  // 빈 값(예: TOSS_SECRET_KEY=)은 설정하지 않은 것으로 본다.
+  const cleaned = Object.fromEntries(Object.entries(source).filter(([, v]) => v !== undefined && v !== ''));
+  const parsed = schema.safeParse(cleaned);
   if (!parsed.success) {
     // 값은 출력하지 않고 이름만 알린다.
     const names = parsed.error.issues.map((i) => i.path.join('.')).join(', ');
@@ -45,5 +61,16 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (parsed.data.GCS_PRIVATE_BUCKET && parsed.data.GCS_PRIVATE_BUCKET === parsed.data.GCS_PUBLIC_BUCKET) {
     throw new Error('환경변수 설정 오류: 거래 자료(비공개)와 공개 콘텐츠는 다른 버킷을 씁니다.');
   }
-  return parsed.data;
+  const d = parsed.data;
+  if (d.PUBLIC_ORIGIN && new URL(d.PUBLIC_ORIGIN).origin !== d.PUBLIC_ORIGIN.replace(/\/$/, '')) {
+    throw new Error('환경변수 설정 오류: PUBLIC_ORIGIN 은 경로 없는 출처(https://호스트)로 적습니다.');
+  }
+  if (d.NODE_ENV === 'production') {
+    const insecure = [d.BETTER_AUTH_URL, ...d.WEB_ORIGINS.split(','), d.PUBLIC_ORIGIN ?? 'https://x'].some((u) => !u.trim().startsWith('https://'));
+    if (insecure) throw new Error('환경변수 설정 오류: 운영(production)에서는 BETTER_AUTH_URL·WEB_ORIGINS·PUBLIC_ORIGIN 을 https 로 둡니다.');
+  }
+  return d;
 }
+
+/** 공개 페이지 주소의 출처. PUBLIC_ORIGIN 이 없으면 앱 출처를 쓴다. */
+export const publicOrigin = (env: Env) => (env.PUBLIC_ORIGIN ?? env.WEB_ORIGINS.split(',')[0]!.trim()).replace(/\/$/, '');

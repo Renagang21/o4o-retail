@@ -2,8 +2,12 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import * as schema from './schema/index.js';
 
-export function createDb(databaseUrl: string) {
-  const pool = new pg.Pool({ connectionString: databaseUrl, max: 10 });
+/**
+ * Cloud SQL 은 Cloud Run 의 유닉스 소켓으로 붙는다:
+ *   postgres://사용자:비밀번호@/DB이름?host=/cloudsql/프로젝트:지역:인스턴스
+ */
+export function createDb(databaseUrl: string, opts: { max?: number } = {}) {
+  const pool = new pg.Pool({ connectionString: databaseUrl, max: opts.max ?? 10, idleTimeoutMillis: 30_000 });
   const db = drizzle(pool, { schema });
   return { db, pool };
 }
