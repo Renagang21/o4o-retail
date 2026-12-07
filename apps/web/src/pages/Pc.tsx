@@ -1,4 +1,4 @@
-import { pcJobStatusLabel, type PcJobStatus, type PcTaskKind } from '@o4o-retail/shared';
+import { pcJobStatusLabel, pcRunStatusLabel, type PcJobStatus, type PcRunStatus, type PcTaskKind } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
 import { api, type MembershipView } from '../api';
 import { download, handOffPcSheet, type Cell } from '../sheet';
@@ -42,22 +42,47 @@ interface Job {
   hasResult?: boolean;
   result?: unknown;
 }
+interface Step {
+  kind: PcTaskKind;
+  label: string;
+  risk: 'read' | 'confirm';
+  input: Record<string, unknown>;
+  note: string;
+}
 interface Procedure {
   id: string;
   name: string;
   description: string;
-  kind: PcTaskKind;
-  label: string;
-  input: Record<string, unknown>;
+  steps: Step[];
+  risk: 'read' | 'confirm';
   followUp: string;
   useCount: number;
 }
+interface Run {
+  id: string;
+  name: string;
+  status: PcRunStatus;
+  channel: string;
+  currentStep: number;
+  stepCount: number;
+  steps: (Step & { index: number; job: { id: string; status: PcJobStatus; error: { message: string } | null; hasResult: boolean; result?: unknown } | null })[];
+  error: { code: string; message: string } | null;
+  createdAt: string;
+  nextAction?: string;
+}
+type DraftStep = { kind: PcTaskKind; input: Record<string, unknown>; label: string };
 
+const runTone = (s: PcRunStatus) => (s === 'completed' ? 'ok' : s === 'failed' || s === 'needs_review' ? 'bad' : s === 'waiting_for_user' ? 'warn' : 'neutral');
 const statusTone = (s: PcJobStatus) => (s === 'completed' ? 'ok' : s === 'failed' || s === 'needs_review' ? 'bad' : s === 'waiting_for_user' ? 'warn' : 'neutral');
 const channelLabel = (c: string) => (c === 'web' ? '화면' : c === 'ai' ? '내장 AI' : c.startsWith('mcp') ? '외부 AI' : c);
 const inputText = (j: { kind: string; input: Record<string, unknown> }) =>
   Object.entries(j.input)
-    .map(([k, v]) => `${{ folder: '폴더', file: '파일', url: '주소', program: '프로그램', extension: '종류', sheet: '시트', maxRows: '줄' }[k] ?? k} ${String(v)}`)
+    .map(
+      ([k, v]) =>
+        `${{ folder: '폴더', file: '파일', url: '주소', program: '프로그램', extension: '종류', sheet: '시트', maxRows: '줄', waitSeconds: '기다림(초)', action: '동작', x: '가로', y: '세로', text: '글자', key: '키' }[k] ?? k} ${
+          k === 'action' ? ({ click: '클릭', type: '입력', key: '키' }[String(v)] ?? String(v)) : String(v)
+        }`,
+    )
     .join(' · ');
 
 /** 매장 PC: 연결·지정 PC·업무 요청·확인·결과·절차 */
@@ -65,16 +90,32 @@ export function PcWork({ m }: { m: MembershipView }) {
   const ov = useLoad(() => api<Overview>('/api/org/pc', { org: m.orgId }), [m.orgId]);
   const jobs = useLoad(() => api<Job[]>('/api/org/pc/jobs', { org: m.orgId }), [m.orgId]);
   const procs = useLoad(() => api<Procedure[]>('/api/org/pc/procedures', { org: m.orgId }), [m.orgId]);
+  const runs = useLoad(() => api<Run[]>('/api/org/pc/runs', { org: m.orgId }), [m.orgId]);
   const action = useAction();
-  const reload = () => Promise.all([ov.reload(), jobs.reload(), procs.reload()]).then(() => undefined);
+  const [draft, setDraft] = useState<DraftStep[]>([]);
+  const [draftName, setDraftName] = useState('');
+  const reload = () => Promise.all([ov.reload(), jobs.reload(), procs.reload(), runs.reload()]).then(() => undefined);
 
   // 처리 중인 업무가 있으면 자주 새로 본다
-  const busy = jobs.data?.some((j) => j.status === 'queued' || j.status === 'running');
+  const busy = jobs.data?.some((j) => j.status === 'queued' || j.status === 'running') || runs.data?.some((r) => r.status === 'running');
   useEffect(() => {
     if (!busy) return;
-    const t = setInterval(() => void jobs.reload(), 3000);
+    const t = setInterval(() => void Promise.all([jobs.reload(), runs.reload()]), 3000);
     return () => clearInterval(t);
   }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const runProcedure = (p: Procedure) =>
+    action.run(async () => {
+      await api(`/api/org/pc/procedures/${p.id}/run`, { method: 'POST', org: m.orgId, body: { requestId: crypto.randomUUID() } });
+      await Promise.all([runs.reload(), procs.reload(), jobs.reload()]);
+    });
+  const saveDraft = () =>
+    action.run(async () => {
+      await api('/api/org/pc/procedures', { method: 'POST', org: m.orgId, body: { name: draftName, steps: draft.map((d) => ({ kind: d.kind, input: d.input })) } });
+      setDraft([]);
+      setDraftName('');
+      await procs.reload();
+    });
 
   const request = (kind: PcTaskKind, input: Record<string, unknown>, extra: { note?: string; procedureId?: string } = {}) =>
     action.run(async () => {
@@ -86,9 +127,50 @@ export function PcWork({ m }: { m: MembershipView }) {
     <div className="stack">
       <Connection m={m} ov={ov.data} reload={reload} />
       <ErrorNote error={ov.error ?? jobs.error ?? action.error} />
-      {ov.data?.designated && <NewJob device={ov.data.designated} tasks={ov.data.tasks} busy={action.busy} onRequest={request} />}
+      {ov.data?.designated && (
+        <NewJob
+          device={ov.data.designated}
+          tasks={ov.data.tasks}
+          busy={action.busy}
+          onRequest={request}
+          onAddStep={draft.length < 10 ? (step) => setDraft([...draft, step]) : undefined}
+        />
+      )}
+      {!!draft.length && (
+        <Section title="새 작업 절차 만들기">
+          <p className="lead">위 ‘업무 요청’ 칸에서 ‘절차에 단계 추가’로 단계를 순서대로 넣습니다. 실행할 때 위험 단계가 있으면 한 번 확인하면 끝까지 차례로 진행되고, 한 단계라도 실패하면 멈춥니다.</p>
+          <ol className="small">
+            {draft.map((d, i) => (
+              <li key={i}>
+                {d.label} · {inputText(d)}{' '}
+                <button className="btn btn-sm" onClick={() => setDraft(draft.filter((_, k) => k !== i))}>
+                  빼기
+                </button>
+              </li>
+            ))}
+          </ol>
+          <div className="row-actions">
+            <input placeholder="절차 이름 (예: 포스에서 상품 찾기)" value={draftName} maxLength={80} onChange={(e) => setDraftName(e.target.value)} />
+            <button className="btn btn-primary btn-sm" disabled={action.busy || !draftName.trim()} onClick={() => void saveDraft()}>
+              절차 저장
+            </button>
+            <button className="btn btn-sm" onClick={() => setDraft([])}>
+              비우기
+            </button>
+          </div>
+        </Section>
+      )}
+      {!!runs.data?.length && (
+        <Section title="절차 실행" aside={<button className="btn btn-sm" onClick={() => void runs.reload()}>새로 보기</button>}>
+          <div className="stack">
+            {runs.data.map((r) => (
+              <RunRow key={r.id} m={m} run={r} onChange={reload} />
+            ))}
+          </div>
+        </Section>
+      )}
       <Section title="PC 업무" aside={<button className="btn btn-sm" onClick={() => void jobs.reload()}>새로 보기</button>}>
-        <p className="lead">화면·내장 AI·외부 AI 가 요청한 업무가 모두 여기에 보입니다. 웹 열기·프로그램 실행은 여기서 확인해야 PC 에서 실행됩니다.</p>
+        <p className="lead">화면·내장 AI·외부 AI 가 요청한 업무가 모두 여기에 보입니다. 웹 열기·프로그램 실행·창 조작은 여기서 확인해야 PC 에서 실행됩니다.</p>
         {jobs.data && !jobs.data.length && <Empty>요청한 업무가 없습니다.</Empty>}
         <div className="stack">
           {jobs.data?.map((j) => (
@@ -97,18 +179,25 @@ export function PcWork({ m }: { m: MembershipView }) {
         </div>
       </Section>
       <Section title="저장한 작업 절차">
-        <p className="lead">자주 하는 PC 업무를 이름 붙여 저장해 두면 다음에 한 번에 실행할 수 있고, 외부 AI 도 같은 절차를 씁니다.</p>
-        {procs.data && !procs.data.length && <Empty>저장한 절차가 없습니다. 완료한 업무에서 ‘절차로 저장’을 누르세요.</Empty>}
+        <p className="lead">자주 하는 PC 업무를 순서대로 묶어 저장해 두면 다음에 한 번에 실행할 수 있고, 내장·외부 AI 도 같은 절차를 씁니다.</p>
+        {procs.data && !procs.data.length && <Empty>저장한 절차가 없습니다. 완료한 업무에서 ‘절차로 저장’을 누르거나, 업무 요청 칸에서 단계를 추가하세요.</Empty>}
         <table className="table">
           <tbody>
             {procs.data?.map((p) => (
               <tr key={p.id}>
                 <td>
-                  <strong>{p.name}</strong> <span className="small muted">{p.label} · {inputText(p)} · {p.useCount}회</span>
+                  <strong>{p.name}</strong> {p.risk === 'confirm' && <Badge tone="warn">확인 필요</Badge>} <span className="small muted">{p.steps.length}단계 · {p.useCount}회</span>
+                  <ol className="small muted">
+                    {p.steps.map((st, i) => (
+                      <li key={i}>
+                        {st.label} · {inputText(st)}
+                      </li>
+                    ))}
+                  </ol>
                   {p.followUp && <div className="small">다음 단계: {p.followUp}</div>}
                 </td>
                 <td className="actions">
-                  <button className="btn btn-sm btn-primary" disabled={action.busy || !ov.data?.designated} onClick={() => void request(p.kind, p.input, { procedureId: p.id, note: p.name })}>
+                  <button className="btn btn-sm btn-primary" disabled={action.busy || !ov.data?.designated} onClick={() => void runProcedure(p)}>
                     실행
                   </button>
                   <button
@@ -249,17 +338,58 @@ function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null 
   );
 }
 
-function NewJob({ device, tasks, busy, onRequest }: { device: Device; tasks: Overview['tasks']; busy: boolean; onRequest: (k: PcTaskKind, i: Record<string, unknown>, e?: { note?: string }) => Promise<unknown> }) {
+function NewJob({
+  device,
+  tasks,
+  busy,
+  onRequest,
+  onAddStep,
+}: {
+  device: Device;
+  tasks: Overview['tasks'];
+  busy: boolean;
+  onRequest: (k: PcTaskKind, i: Record<string, unknown>, e?: { note?: string }) => Promise<unknown>;
+  onAddStep?: (s: DraftStep) => void;
+}) {
   const [kind, setKind] = useState<PcTaskKind>('files.list');
   const [folder, setFolder] = useState(device.folders[0] ?? '');
   const [file, setFile] = useState('');
   const [url, setUrl] = useState('https://');
   const [program, setProgram] = useState(device.programs[0] ?? '');
   const [note, setNote] = useState('');
+  const [wait, setWait] = useState(0);
+  const [act, setAct] = useState<'click' | 'type' | 'key'>('click');
+  const [x, setX] = useState(0.5);
+  const [y, setY] = useState(0.5);
+  const [text, setText] = useState('');
+  const [key, setKey] = useState<'ENTER' | 'TAB' | 'ESC'>('ENTER');
   const task = tasks.find((t) => t.kind === kind);
+  const windowKind = kind.startsWith('window.');
   const input: Record<string, unknown> =
-    kind === 'files.list' ? { folder } : kind === 'excel.read' ? { folder, file } : kind === 'web.open' ? { url } : kind === 'program.run' ? { program } : {};
-  const ready = kind === 'system.info' || (kind === 'files.list' && folder) || (kind === 'excel.read' && folder && file.trim()) || (kind === 'web.open' && /^https:\/\/.+/.test(url)) || (kind === 'program.run' && program);
+    kind === 'files.list'
+      ? { folder }
+      : kind === 'excel.read'
+        ? { folder, file }
+        : kind === 'web.open'
+          ? { url }
+          : kind === 'program.run'
+            ? { program }
+            : kind === 'window.check' || kind === 'window.focus'
+              ? { program, ...(wait ? { waitSeconds: wait } : {}) }
+              : kind === 'window.input'
+                ? act === 'click'
+                  ? { program, action: 'click', x, y }
+                  : act === 'type'
+                    ? { program, action: 'type', text }
+                    : { program, action: 'key', key }
+                : {};
+  const ready =
+    kind === 'system.info' ||
+    (kind === 'files.list' && folder) ||
+    (kind === 'excel.read' && folder && file.trim()) ||
+    (kind === 'web.open' && /^https:\/\/.+/.test(url)) ||
+    ((kind === 'program.run' || kind === 'window.check' || kind === 'window.focus') && program) ||
+    (kind === 'window.input' && program && (act !== 'type' || (text.length > 0 && !/[\u0000-\u001f]/.test(text))));
   return (
     <Section title={`업무 요청 — ${device.name}`}>
       <div className="form form-inline">
@@ -297,7 +427,7 @@ function NewJob({ device, tasks, busy, onRequest }: { device: Device; tasks: Ove
             <input value={url} onChange={(e) => setUrl(e.target.value)} />
           </label>
         )}
-        {kind === 'program.run' && (
+        {(kind === 'program.run' || windowKind) && (
           <label>
             프로그램
             <select value={program} onChange={(e) => setProgram(e.target.value)}>
@@ -308,6 +438,52 @@ function NewJob({ device, tasks, busy, onRequest }: { device: Device; tasks: Ove
             </select>
           </label>
         )}
+        {(kind === 'window.check' || kind === 'window.focus') && (
+          <label>
+            창 기다림(초)
+            <input type="number" min={0} max={30} value={wait} onChange={(e) => setWait(Math.max(0, Math.min(30, Number(e.target.value) || 0)))} />
+          </label>
+        )}
+        {kind === 'window.input' && (
+          <>
+            <label>
+              동작
+              <select value={act} onChange={(e) => setAct(e.target.value as typeof act)}>
+                <option value="click">클릭 1회</option>
+                <option value="type">한 줄 입력</option>
+                <option value="key">키 하나</option>
+              </select>
+            </label>
+            {act === 'click' && (
+              <>
+                <label>
+                  가로 (0~1)
+                  <input type="number" min={0} max={1} step={0.01} value={x} onChange={(e) => setX(Math.max(0, Math.min(1, Number(e.target.value))))} />
+                </label>
+                <label>
+                  세로 (0~1)
+                  <input type="number" min={0} max={1} step={0.01} value={y} onChange={(e) => setY(Math.max(0, Math.min(1, Number(e.target.value))))} />
+                </label>
+              </>
+            )}
+            {act === 'type' && (
+              <label>
+                입력할 글자
+                <input value={text} maxLength={500} placeholder="예: 수분크림" onChange={(e) => setText(e.target.value)} />
+              </label>
+            )}
+            {act === 'key' && (
+              <label>
+                키
+                <select value={key} onChange={(e) => setKey(e.target.value as typeof key)}>
+                  <option>ENTER</option>
+                  <option>TAB</option>
+                  <option>ESC</option>
+                </select>
+              </label>
+            )}
+          </>
+        )}
         <label>
           메모
           <input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
@@ -315,7 +491,14 @@ function NewJob({ device, tasks, busy, onRequest }: { device: Device; tasks: Ove
         <button className="btn btn-primary" disabled={busy || !ready} onClick={() => void onRequest(kind, input, { note })}>
           요청
         </button>
+        {onAddStep && (
+          <button className="btn" disabled={!ready} onClick={() => onAddStep({ kind, input, label: task?.label ?? kind })}>
+            절차에 단계 추가
+          </button>
+        )}
       </div>
+      {windowKind && device.platform !== 'windows' && <p className="small text-warn">창 조작은 Windows PC 에서만 됩니다. 지금 지정 PC 는 {device.platform} 입니다.</p>}
+      {kind === 'window.input' && <p className="small muted">클릭 위치는 창 안쪽을 0~1 로 적습니다(왼쪽 위 0,0 · 오른쪽 아래 1,1). 비밀번호·인증번호는 입력하지 마세요. 대화상자·로그인 창이 뜨면 멈춥니다.</p>}
       {task && <p className="small muted">{task.guide}</p>}
     </Section>
   );
@@ -459,7 +642,7 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
             disabled={action.busy || !procName.trim()}
             onClick={() =>
               void action.run(async () => {
-                await api('/api/org/pc/procedures', { method: 'POST', org: m.orgId, body: { sourceJobId: job.id, name: procName, kind: job.kind, input: job.input } });
+                await api('/api/org/pc/procedures', { method: 'POST', org: m.orgId, body: { sourceJobId: job.id, name: procName, steps: [{ kind: job.kind, input: job.input }] } });
                 setProcName('');
                 await onChange();
               })
@@ -469,6 +652,115 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+function RunRow({ m, run, onChange }: { m: MembershipView; run: Run; onChange: () => Promise<void> }) {
+  const action = useAction();
+  const [detail, setDetail] = useState<Run | null>(null);
+  const post = (path: string) =>
+    action.run(async () => {
+      await api(`/api/org/pc/runs/${run.id}/${path}`, { method: 'POST', org: m.orgId });
+      await onChange();
+    });
+  const shown = detail ?? run;
+  return (
+    <div className="review">
+      <div className="row-actions">
+        <strong>{run.name}</strong>
+        <Badge tone={runTone(run.status)}>{pcRunStatusLabel[run.status]}</Badge>
+        <span className="small muted">
+          {Math.min(run.currentStep + 1, run.stepCount)}/{run.stepCount}단계 · {channelLabel(run.channel)} · {formatDate(run.createdAt)}
+        </span>
+      </div>
+      {run.status === 'waiting_for_user' && (
+        <div className="review-target small">
+          <strong>실행하기 전에 단계를 확인하세요</strong>
+          {run.channel !== 'web' && <span>{channelLabel(run.channel)}가 요청한 절차입니다. 내용이 맞을 때만 실행하세요.</span>}
+          <span>한 번 실행하면 아래 단계가 차례로 진행되고, 실패하면 거기서 멈춥니다.</span>
+        </div>
+      )}
+      <ol className="small">
+        {shown.steps.map((st) => (
+          <li key={st.index}>
+            {st.label} · {inputText(st)}{' '}
+            {st.job ? <Badge tone={statusTone(st.job.status)}>{pcJobStatusLabel[st.job.status]}</Badge> : <span className="muted">대기 전</span>}
+            {st.job?.error && <span className="text-warn"> {st.job.error.message}</span>}
+            {detail && st.job?.result != null && <StepResult result={st.job.result} />}
+          </li>
+        ))}
+      </ol>
+      {run.error && run.status !== 'failed' && <div className="small text-warn">{run.error.message}</div>}
+      {run.nextAction && run.status !== 'running' && <div className="small">{run.nextAction}</div>}
+      <div className="row-actions">
+        {run.status === 'waiting_for_user' && (
+          <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => void post('confirm')}>
+            PC 에서 실행
+          </button>
+        )}
+        {(run.status === 'waiting_for_user' || run.status === 'running') && (
+          <button className="btn btn-sm" disabled={action.busy} onClick={() => void post('cancel')}>
+            취소
+          </button>
+        )}
+        {run.steps.some((st) => st.job?.hasResult) && (
+          <button
+            className="btn btn-sm"
+            disabled={action.busy}
+            onClick={() => void action.run(async () => setDetail(detail ? null : await api<Run>(`/api/org/pc/runs/${run.id}`, { org: m.orgId })))}
+          >
+            {detail ? '결과 닫기' : '결과 보기'}
+          </button>
+        )}
+      </div>
+      <ErrorNote error={action.error} />
+    </div>
+  );
+}
+
+/** 절차 단계 결과: 파일 목록·표는 읽기 쉽게, 나머지는 항목만 */
+function StepResult({ result }: { result: unknown }) {
+  const r = result as { files?: { name: string; size: number }[]; header?: Cell[]; rows?: Cell[][]; totalRows?: number; truncated?: boolean } & Record<string, unknown>;
+  if (r.files)
+    return (
+      <div className="small muted">
+        파일 {r.files.length}개: {r.files.slice(0, 10).map((f) => f.name).join(', ')}
+        {r.files.length > 10 ? ' …' : ''}
+      </div>
+    );
+  if (r.header)
+    return (
+      <div className="table-scroll">
+        <table className="table">
+          <thead>
+            <tr>
+              {r.header.map((h, i) => (
+                <th key={i}>{String(h)}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {r.rows?.slice(0, 10).map((row, i) => (
+              <tr key={i}>
+                {row.map((c, k) => (
+                  <td key={k}>{String(c ?? '')}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="small muted">
+          {r.totalRows}줄{(r.rows?.length ?? 0) > 10 ? ' 중 10줄만 표시 · 전체는 PC 업무 목록의 결과 보기에서' : ''}
+        </div>
+      </div>
+    );
+  return (
+    <div className="small muted">
+      {Object.entries(r)
+        .filter(([, v]) => typeof v !== 'object')
+        .map(([k, v]) => `${k}: ${String(v)}`)
+        .join(' · ')}
     </div>
   );
 }

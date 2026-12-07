@@ -7,7 +7,11 @@ import { z } from 'zod';
  *   (서버·AI 가 임의 경로·명령을 보내지 못한다).
  * - 위험한 업무(웹 열기·프로그램 실행)는 사람이 화면에서 확인해야 실행된다. 외부·내장 AI 는 확인할 수 없다.
  * - 실행 중 연결이 끊긴 위험 업무는 자동으로 다시 실행하지 않고 '확인 필요(needs_review)'로 둔다.
- * - POS·ERP 프로그램별 전용 연결은 만들지 않는다. 기존 프로그램은 '등록한 프로그램 실행'과 파일(엑셀) 읽기로 쓴다.
+ * - POS·ERP 프로그램별 전용 연결은 만들지 않는다. 기존 프로그램은 '등록한 프로그램 실행'·'창 조작'과 파일(엑셀) 읽기로 쓴다.
+ * - 창 조작은 약국 local-agent 의 화면 조작 경계를 따른다: 등록한 프로그램의 창 하나 안에서 요청 1건 = 왼쪽 클릭 1회 ·
+ *   한 줄 입력 · ENTER/TAB/ESC 1회. 대화상자·로그인 창이면 멈추고 사람에게 넘긴다. 비밀번호·인증번호는 입력하지 않는다.
+ * - 여러 업무를 순서대로 묶은 '절차'는 실행할 때 사람이 한 번 확인하면(위험 단계가 있을 때) 단계별로 이어서 실행되고,
+ *   한 단계라도 실패·취소·확인 필요가 되면 거기서 멈춘다.
  */
 
 export const pcJobStatuses = ['waiting_for_user', 'queued', 'running', 'completed', 'failed', 'cancelled', 'needs_review'] as const;
@@ -32,6 +36,14 @@ const fileName = z
   .max(200)
   .refine((v) => !/[\\/:*?"<>|]/.test(v) && v !== '.' && v !== '..', '파일 이름만 적습니다 (경로 없이)');
 
+/** 입력할 문자열: 한 줄, 제어문자 없음 */
+const typedText = z
+  .string()
+  .min(1)
+  .max(500)
+  .refine((v) => !/[\u0000-\u001f\u007f]/.test(v), '한 줄 글자만 입력합니다 (줄바꿈·제어문자 없음)');
+const windowTarget = { program: alias, waitSeconds: z.number().int().min(0).max(30).default(0) };
+
 export const pcTaskInputs = {
   'system.info': z.object({}).strict(),
   'files.list': z.object({ folder: alias, extension: z.enum(['xlsx', 'xls', 'csv', 'txt', 'pdf', 'jpg', 'png']).optional() }).strict(),
@@ -40,6 +52,13 @@ export const pcTaskInputs = {
     .strict(),
   'web.open': z.object({ url: z.url({ protocol: /^https$/ }).max(2000) }).strict(),
   'program.run': z.object({ program: alias }).strict(),
+  'window.check': z.object(windowTarget).strict(),
+  'window.focus': z.object(windowTarget).strict(),
+  'window.input': z.discriminatedUnion('action', [
+    z.object({ program: alias, action: z.literal('click'), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict(),
+    z.object({ program: alias, action: z.literal('type'), text: typedText }).strict(),
+    z.object({ program: alias, action: z.literal('key'), key: z.enum(['ENTER', 'TAB', 'ESC']) }).strict(),
+  ]),
 } as const;
 export type PcTaskKind = keyof typeof pcTaskInputs;
 export const pcTaskKinds = Object.keys(pcTaskInputs) as PcTaskKind[];
@@ -50,6 +69,13 @@ export const pcTasks: Record<PcTaskKind, { label: string; risk: 'read' | 'confir
   'excel.read': { label: '엑셀·CSV 읽기', risk: 'read', guide: '등록한 폴더의 엑셀/CSV 파일을 표로 읽어 옵니다. POS·거래처 프로그램이 내보낸 파일을 상품 정리·매입 분석에 씁니다.' },
   'web.open': { label: '웹 페이지 열기', risk: 'confirm', guide: 'PC 의 기본 브라우저로 https 주소를 엽니다. 사람이 화면에서 확인해야 실행됩니다.' },
   'program.run': { label: '등록한 프로그램 실행', risk: 'confirm', guide: 'PC 에 등록한 프로그램(별칭)을 실행합니다. 인자는 보낼 수 없습니다. 사람이 화면에서 확인해야 실행됩니다.' },
+  'window.check': { label: '프로그램 창 확인', risk: 'read', guide: '등록한 프로그램의 창이 열려 있는지·앞에 있는지 봅니다(Windows). 창 제목·화면 내용은 가져오지 않습니다. waitSeconds 동안 창이 뜨기를 기다릴 수 있습니다.' },
+  'window.focus': { label: '프로그램 창 앞으로', risk: 'confirm', guide: '등록한 프로그램의 창(하나일 때만)을 앞으로 가져옵니다(Windows). 사람이 화면에서 확인해야 실행됩니다.' },
+  'window.input': {
+    label: '프로그램 창 입력',
+    risk: 'confirm',
+    guide: '앞에 있는 등록 프로그램 창 안에서 왼쪽 클릭 1회(창 안 위치 0~1) · 한 줄 입력 · ENTER/TAB/ESC 중 하나를 합니다(Windows). 대화상자·로그인 창이면 멈춥니다. 비밀번호·인증번호는 입력하지 마세요. 사람이 화면에서 확인해야 실행됩니다.',
+  },
 };
 
 export const createPcJobInput = z.object({
@@ -65,14 +91,43 @@ export const createPcJobInput = z.object({
 });
 export type CreatePcJobInput = z.infer<typeof createPcJobInput>;
 
-export const savePcProcedureInput = z.object({
-  name: z.string().trim().min(1).max(80),
-  description: z.string().trim().max(1000).default(''),
+export const PC_PROCEDURE_STEPS_MAX = 10;
+export const pcProcedureStep = z.object({
   kind: z.enum(pcTaskKinds as [PcTaskKind, ...PcTaskKind[]]),
   input: z.record(z.string(), z.unknown()).default({}),
-  /** 결과를 어떻게 쓰는지 등 사람이 적는 다음 단계 */
-  followUp: z.string().trim().max(1000).default(''),
+  note: z.string().trim().max(200).default(''),
 });
+export type PcProcedureStep = z.infer<typeof pcProcedureStep>;
+
+export const savePcProcedureInput = z.preprocess(
+  // 예전 형식(한 단계: kind·input)도 받는다
+  (v) => (v && typeof v === 'object' && !('steps' in v) && 'kind' in v ? { ...v, steps: [{ kind: (v as { kind: unknown }).kind, input: (v as { input?: unknown }).input ?? {} }] } : v),
+  z.object({
+    name: z.string().trim().min(1).max(80),
+    description: z.string().trim().max(1000).default(''),
+    steps: z.array(pcProcedureStep).min(1).max(PC_PROCEDURE_STEPS_MAX),
+    /** 결과를 어떻게 쓰는지 등 사람이 적는 다음 단계 */
+    followUp: z.string().trim().max(1000).default(''),
+  }),
+);
+
+export const runPcProcedureInput = z.object({
+  requestId: z.uuid(),
+  procedureId: z.uuid(),
+  /** 생략하면 내 지정 PC */
+  deviceId: z.uuid().optional(),
+});
+
+export const pcRunStatuses = ['waiting_for_user', 'running', 'completed', 'failed', 'cancelled', 'needs_review'] as const;
+export type PcRunStatus = (typeof pcRunStatuses)[number];
+export const pcRunStatusLabel: Record<PcRunStatus, string> = {
+  waiting_for_user: '확인 대기',
+  running: '진행 중',
+  completed: '완료',
+  failed: '실패',
+  cancelled: '취소',
+  needs_review: '확인 필요',
+};
 
 export const pairPcInput = z.object({
   code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{8}$/),

@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { audit } from './audit.js';
 import type { Db } from './db/client.js';
@@ -13,9 +13,12 @@ import { contentAssetKey, orgPrefix, tradePhotoKey, type BucketKind, type FileSt
  * - verify: storage_key 가 있는 행을 내려받아 해시를 대조한다.
  * - orphans: 저장소에는 있는데 DB 가 가리키지 않는 파일을 찾는다 (--delete 로 지운다).
  * - purge-closed: 해지한 지 7일 지난 사업체의 저장 파일을 지운다 (약국 O4O 계약 종료 정책 계승).
+ *   같은 명령에서 바뀐(교체·삭제된) 거래장 사진 중 30일 지난 것도 지운다(DB 바이트·저장소 파일 모두).
+ *   확정된 거래장의 현재 사진은 증빙이므로 자동으로 지우지 않는다.
  */
 
 export const CLOSED_PURGE_GRACE_DAYS = 7;
+export const REPLACED_PHOTO_RETENTION_DAYS = 30;
 
 const hex = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 /** 사진 해시는 바이트, 콘텐츠 이미지 해시는 base64 문자열 기준으로 저장돼 있다 */
@@ -198,4 +201,44 @@ export async function purgeClosed(db: Db, files: FileStore, opts: { now?: Date; 
     result.push({ orgId: org.id, objects });
   }
   return { cutoff: cutoff.toISOString(), purged: result, dryRun: !!opts.dryRun };
+}
+
+/**
+ * 바뀐 거래장 사진(교체·삭제로 replacedAt 이 있는 행) 중 보관 기간(30일)이 지난 것을 지운다.
+ * 저장소 파일을 먼저 지우고(없으면 이미 지운 것으로 본다), 지운 행만 DB 에서 삭제한다.
+ * 저장소가 설정되지 않았으면 DB 에만 있는 사진만 지우고, 저장소 파일이 있는 행은 남긴다.
+ */
+export async function purgeReplacedPhotos(db: Db, files: FileStore | null, opts: { now?: Date; dryRun?: boolean; limit?: number } = {}) {
+  const now = opts.now ?? new Date();
+  const cutoff = new Date(now.getTime() - REPLACED_PHOTO_RETENTION_DAYS * 86400_000);
+  const due = await db
+    .select({ id: tradeDocumentPhotos.id, orgId: tradeDocumentPhotos.orgId, storageKey: tradeDocumentPhotos.storageKey })
+    .from(tradeDocumentPhotos)
+    .where(and(isNotNull(tradeDocumentPhotos.replacedAt), lte(tradeDocumentPhotos.replacedAt, cutoff)))
+    .limit(opts.limit ?? 5000);
+  const removable: typeof due = [];
+  let kept = 0;
+  for (const p of due) {
+    if (!p.storageKey) removable.push(p);
+    else if (!files) kept++;
+    else if (opts.dryRun) removable.push(p);
+    else {
+      try {
+        await files.remove('private', p.storageKey);
+        removable.push(p);
+      } catch {
+        kept++; // 다음 실행에서 다시 시도한다
+      }
+    }
+  }
+  if (!opts.dryRun && removable.length) {
+    await db.transaction(async (tx) => {
+      await tx.delete(tradeDocumentPhotos).where(inArray(tradeDocumentPhotos.id, removable.map((p) => p.id)));
+      const byOrg = new Map<string, number>();
+      for (const p of removable) byOrg.set(p.orgId, (byOrg.get(p.orgId) ?? 0) + 1);
+      for (const [orgId, photos] of byOrg)
+        await audit(tx, { actorUserId: null, orgId, action: 'trade_document.replaced_photos_purged', targetType: 'organization', targetId: orgId, detail: { photos, retentionDays: REPLACED_PHOTO_RETENTION_DAYS } });
+    });
+  }
+  return { cutoff: cutoff.toISOString(), purged: removable.length, kept, dryRun: !!opts.dryRun };
 }

@@ -38,6 +38,8 @@ const toolLabel: Record<string, string> = {
   add_listing: '취급상품 등록',
   create_order_draft: '주문 초안',
   request_pc_task: 'PC 업무 요청',
+  get_pc_run: 'PC 절차 실행 상태',
+  run_pc_procedure: 'PC 절차 실행',
 };
 
 type SpeechRecognitionLike = { lang: string; interimResults: boolean; onresult: (e: { results: { 0: { transcript: string } }[] }) => void; onend: () => void; onerror: () => void; start: () => void; stop: () => void };

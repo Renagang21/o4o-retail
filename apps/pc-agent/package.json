@@ -1,6 +1,6 @@
 {
   "name": "@o4o-retail/pc-agent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "O4O Retail 매장 PC 연결 프로그램",

@@ -32,7 +32,7 @@ interface Subsidy {
 }
 interface Usage {
   days: number;
-  rows: { org_id: string; name: string; kind: string; actions: number; active_days: number; last_at: string }[];
+  rows: { org_id: string; name: string; kind: string; actions: number; active_days: number; last_at: string | null; ai_requests: number; pc_tasks: number }[];
 }
 
 /** 운영자: 구독 가격·매장 구독 현황·지원사업 기간·이용실적 */
@@ -196,6 +196,8 @@ export function AdminBilling() {
               <th>사업체</th>
               <th>업무 기록</th>
               <th>이용일수</th>
+              <th>업무 AI 요청</th>
+              <th>PC 업무 완료</th>
               <th>마지막 이용</th>
             </tr>
           </thead>
@@ -205,7 +207,9 @@ export function AdminBilling() {
                 <td>{r.name}</td>
                 <td>{r.actions}</td>
                 <td>{r.active_days}</td>
-                <td className="muted">{formatDate(r.last_at)}</td>
+                <td>{r.ai_requests}</td>
+                <td>{r.pc_tasks}</td>
+                <td className="muted">{r.last_at ? formatDate(r.last_at) : '-'}</td>
               </tr>
             ))}
           </tbody>

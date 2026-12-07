@@ -12,6 +12,8 @@ import { normalizeGtin } from "./products.js";
 export const TRADE_DOCUMENT_FORMAT = "retail-trade-document-v1";
 export const TRADE_ROWS_MAX = 500;
 export const TRADE_PHOTOS_MAX = 8;
+/** 한 장(page)을 바꿀 수 있는 횟수. 바뀐 사진은 30일 보관 후 지운다 */
+export const TRADE_PHOTO_REPLACEMENTS_MAX = 10;
 export const TRADE_PHOTO_BYTES_MAX = 2 * 1024 * 1024;
 export const TRADE_PHOTO_TYPES = [
   "image/jpeg",

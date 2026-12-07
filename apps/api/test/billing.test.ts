@@ -302,6 +302,7 @@ describe('이용실적', () => {
     expect(res.status).toBe(200);
     const row = res.body.rows.find((r: { org_id: string }) => r.org_id === org);
     expect(row.actions).toBeGreaterThanOrEqual(2);
+    expect(row).toMatchObject({ ai_requests: 0, pc_tasks: 0 });
   });
 });
 

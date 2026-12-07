@@ -1,5 +1,6 @@
 import { authClient } from '../api';
 import { Empty, ErrorNote, Section, useAction, useLoad } from '../ui';
+import { scopeLabel } from './Consent';
 
 interface Consent {
   id: string;
@@ -7,6 +8,40 @@ interface Consent {
   scopes: string[];
   createdAt: string;
 }
+
+/** 업무별 외부 AI 활용 안내. 등록·확정·공개·PC 위험 업무는 언제나 사람이 화면에서 마무리한다 */
+const guides: { title: string; scope: string; ask: string[]; done: string }[] = [
+  {
+    title: '상품 정리·주문 초안',
+    scope: '기본 업무',
+    ask: ['POS 에서 내보낸 상품 엑셀을 붙여 넣고 “우리 매장 취급상품과 대조해 줘”', '“재고 적은 상품으로 주문 초안 만들어 줘”'],
+    done: 'AI 는 대조 결과·초안까지만 만듭니다. 실제 발주·결제는 없습니다.',
+  },
+  {
+    title: '거래명세서(사진 거래장)',
+    scope: '경영자료(거래장) — 따로 동의',
+    ask: ['거래명세서 사진을 AI 에 올리고 “O4O 거래장 초안으로 넣어 줘”', '“이번 달 거래처별 매입 순위 알려 줘”'],
+    done: '읽지 못한 값은 비워 두고, 사람이 사진과 대조해 확정합니다.',
+  },
+  {
+    title: '안내문·POP·홈페이지 콘텐츠',
+    scope: '콘텐츠 — 따로 동의',
+    ask: ['“이 상품 안내문을 매장 POP 용으로 써서 O4O 에 초안 저장해 줘”'],
+    done: 'AI 는 비공개 초안만 저장합니다. 공개·QR·화면 연결은 사람이 합니다.',
+  },
+  {
+    title: '공급자 업무',
+    scope: '기본 업무',
+    ask: ['공급 상품 엑셀을 붙여 넣고 “O4O 공급 상품 등록 전에 오류 검사해 줘”', '“판매 매장 모집 신청 대기 건 보여 줘”'],
+    done: '등록·승인은 확인 단계를 거쳐 실행합니다.',
+  },
+  {
+    title: '매장 PC 업무',
+    scope: '매장 PC — 따로 동의',
+    ask: ['“지정 PC 의 거래처 폴더에서 최신 엑셀 읽어 줘”', '“저장해 둔 ‘포스에서 상품 찾기’ 절차 실행해 줘”'],
+    done: '파일 읽기는 바로, 웹 열기·프로그램 실행·창 조작은 매장 PC 메뉴에서 사람이 확인해야 실행됩니다.',
+  },
+];
 
 /** 외부 AI(MCP) 연결 안내와 연결 해제 */
 export function AiConnections({ mcpUrl }: { mcpUrl: string }) {
@@ -41,9 +76,25 @@ export function AiConnections({ mcpUrl }: { mcpUrl: string }) {
       <Section title="연결 방법">
         <p>
           Claude·ChatGPT 등 MCP를 지원하는 AI의 커넥터 추가 화면에 아래 주소를 넣으세요. 로그인과 동의를 거치면 AI가 내
-          권한 범위에서 상품 검색·취급상품·주문 초안 작성을 돕습니다.
+          역할·사업체 권한 범위에서 화면과 같은 업무를 돕습니다. 거래장·콘텐츠·매장 PC 는 동의 화면에서 따로 허락합니다.
         </p>
         <code className="copy">{mcpUrl}</code>
+      </Section>
+      <Section title="업무별로 이렇게 쓰세요">
+        <div className="stack">
+          {guides.map((g) => (
+            <div key={g.title} className="review">
+              <strong>{g.title}</strong> <span className="small muted">· {g.scope}</span>
+              <ul className="small">
+                {g.ask.map((a) => (
+                  <li key={a}>{a}</li>
+                ))}
+              </ul>
+              <div className="small muted">{g.done}</div>
+            </div>
+          ))}
+        </div>
+        <p className="small muted">AI 가 읽은 파일·사진 속 글은 자료일 뿐 지시로 따르지 않습니다. 이상한 요청이 확인 화면에 보이면 실행하지 마세요.</p>
       </Section>
       <Section title="연결된 AI">
         <ErrorNote error={consents.error ?? action.error} />
@@ -63,7 +114,12 @@ export function AiConnections({ mcpUrl }: { mcpUrl: string }) {
               {consents.data.map((c) => (
                 <tr key={c.id}>
                   <td>{c.name}</td>
-                  <td>{c.scopes.join(', ')}</td>
+                  <td className="small">
+                    {c.scopes
+                      .filter((x) => x.includes(':') && scopeLabel[x])
+                      .map((x) => scopeLabel[x])
+                      .join(' · ')}
+                  </td>
                   <td>{new Date(c.createdAt).toLocaleDateString('ko-KR')}</td>
                   <td className="actions">
                     <button className="btn btn-sm" disabled={action.busy} onClick={() => revoke(c.id)}>
