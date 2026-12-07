@@ -33,6 +33,10 @@ function body(code: string, message: string, nextAction?: string, details?: unkn
 const uniqueMessages: Record<string, [code: string, message: string, nextAction?: string]> = {
   products_verified_barcode_uq: ['PRODUCT_EXISTS', '같은 바코드의 검수 상품이 이미 있습니다.', '중복 등록이면 반려하세요.'],
   store_sites_slug_uq: ['SITE_SLUG_TAKEN', '이미 다른 매장이 쓰는 홈페이지 주소입니다.', '다른 주소를 정하세요.'],
+  recruitments_supplier_product_uq: ['RECRUITMENT_EXISTS', '이 상품의 모집이 이미 있습니다.', '기존 모집을 고치거나 다시 여세요.'],
+  recruitment_applications_active_uq: ['ALREADY_APPLIED', '이미 신청했거나 승인된 모집입니다.'],
+  funding_participants_active_uq: ['ALREADY_JOINED', '이미 참여 의사를 등록한 펀딩입니다.'],
+  campaign_participations_uq: ['ALREADY_APPLIED', '이미 지원한 캠페인입니다.'],
 };
 
 /** DB 유일 제약 위반(23505)을 409 로 바꾼다. 화면 API와 외부 AI 도구가 함께 쓴다. */

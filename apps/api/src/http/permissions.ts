@@ -32,6 +32,16 @@ export const permissions = {
   /** 공개 채널(QR·화면·홈페이지)은 매장 경영자·관리자가 켠다 */
   'channels.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
   'channels.manage': { kinds: ['store'], roles: ['owner', 'manager'] },
+  /** 판매 매장 모집: 공급자가 열고, 매장 경영자만 신청한다(약국과 같음) */
+  'recruitments.read': { kinds: ['store', 'supplier'], roles: ['owner', 'manager', 'staff'] },
+  'recruitments.manage': { kinds: ['supplier'], roles: ['owner', 'manager'] },
+  'recruitments.apply': { kinds: ['store'], roles: ['owner'] },
+  /** 유통참여형 펀딩: 참여 의사 등록은 매장 경영자만 */
+  'fundings.read': { kinds: ['store', 'supplier'], roles: ['owner', 'manager'] },
+  'fundings.manage': { kinds: ['supplier'], roles: ['owner', 'manager'] },
+  'fundings.join': { kinds: ['store'], roles: ['owner'] },
+  /** 크리에이터 캠페인 */
+  'campaigns.manage': { kinds: ['supplier'], roles: ['owner', 'manager'] },
   'cooperatives.decide': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
 } as const satisfies Record<string, { kinds: readonly OrgKind[]; roles: readonly MemberRole[] }>;
 
