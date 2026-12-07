@@ -1,19 +1,23 @@
 import { ORG_HEADER } from '@o4o-retail/shared';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { buildApp } from '../src/app.js';
+import type { TossClient } from '../src/billing/toss.js';
 import { platformAdmins } from '../src/db/schema/index.js';
 import { loadEnv } from '../src/env.js';
 
-export async function createTestApp() {
+export async function createTestApp(opts: { toss?: TossClient; now?: () => Date } = {}) {
   const env = loadEnv({
     NODE_ENV: 'test',
     DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://retail:retail@localhost:5432/retail_test',
     // 테스트 실행마다 새로 만드는 값. 저장소에 비밀값을 두지 않는다.
-    BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
+    BETTER_AUTH_SECRET: process.env.TEST_AUTH_SECRET ?? randomBytes(32).toString('hex'),
     BETTER_AUTH_URL: 'http://localhost:3000',
     WEB_ORIGINS: 'http://localhost:5173',
+    ...(opts.toss
+      ? { TOSS_SECRET_KEY: 'fake-secret-for-tests', TOSS_CLIENT_KEY: 'fake-client-key', BILLING_ENCRYPTION_KEY: randomBytes(32).toString('hex') }
+      : {}),
   });
-  const built = await buildApp(env, { logger: false });
+  const built = await buildApp(env, { logger: !!process.env.TEST_LOG, ...opts });
   await built.app.ready();
   return built;
 }

@@ -1,0 +1,398 @@
+import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { audit } from '../audit.js';
+import type { Db } from '../db/client.js';
+import { payments, subscriptionPrices, subscriptions, subsidyRecords } from '../db/schema/index.js';
+import { AppError, badRequest } from '../http/errors.js';
+import type { SecretBox } from './crypto.js';
+import { TossError, type TossClient } from './toss.js';
+
+export interface BillingDeps {
+  db: Db;
+  toss: TossClient | null;
+  box: SecretBox | null;
+  now?: () => Date;
+}
+
+type Subscription = typeof subscriptions.$inferSelect;
+type Payment = typeof payments.$inferSelect;
+
+/** 갱신 결제 실패를 몇 번까지 다시 시도할지. 넘으면 이용기간 종료(expired). 계약 종료·자료 파기와는 다르다. */
+export const MAX_FAILED_ATTEMPTS = 3;
+const ORDER_NAME = 'O4O Retail 기본 이용료';
+
+export const notConfigured = () =>
+  new AppError(503, 'BILLING_NOT_CONFIGURED', '결제 설정이 아직 준비되지 않았습니다.', '운영자에게 문의하세요.');
+
+/** 한 달 뒤 같은 날. 말일은 다음 달 말일로 맞춘다 (1/31 → 2/28). */
+export function addMonth(d: Date): Date {
+  const r = new Date(d);
+  const day = r.getUTCDate();
+  r.setUTCDate(1);
+  r.setUTCMonth(r.getUTCMonth() + 1);
+  const last = new Date(Date.UTC(r.getUTCFullYear(), r.getUTCMonth() + 1, 0)).getUTCDate();
+  r.setUTCDate(Math.min(day, last));
+  return r;
+}
+
+/** 기간·시도마다 다른 토스 orderId (6~64자, 영문·숫자·-·_) */
+export function orderIdFor(subscriptionId: string, periodStart: Date, attempt = 1) {
+  const stamp = periodStart.toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
+  return `rt_${subscriptionId.replace(/-/g, '').slice(0, 24)}_${stamp}_${attempt}`;
+}
+
+const kstDate = (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
+
+export function createBilling(deps: BillingDeps) {
+  const { db } = deps;
+  const now = deps.now ?? (() => new Date());
+
+  async function currentPrice(at = now()) {
+    const row = await db.query.subscriptionPrices.findFirst({
+      where: lte(subscriptionPrices.effectiveFrom, at),
+      orderBy: desc(subscriptionPrices.effectiveFrom),
+    });
+    return row ?? null;
+  }
+
+  async function ensureSubscription(orgId: string): Promise<Subscription> {
+    await db.insert(subscriptions).values({ orgId, customerKey: `ck_${randomUUID()}` }).onConflictDoNothing();
+    const sub = await db.query.subscriptions.findFirst({ where: eq(subscriptions.orgId, orgId) });
+    if (!sub) throw new Error('subscription upsert failed');
+    return sub;
+  }
+
+  async function subsidyCovering(orgId: string, at: Date) {
+    const day = kstDate(at);
+    return db.query.subsidyRecords.findFirst({
+      where: and(eq(subsidyRecords.orgId, orgId), lte(subsidyRecords.startsOn, day), gte(subsidyRecords.endsOn, day)),
+    });
+  }
+
+  async function applyPaid(sub: Subscription, p: Payment) {
+    await db
+      .update(subscriptions)
+      .set({
+        status: 'active',
+        currentPeriodStart: p.periodStart,
+        currentPeriodEnd: p.periodEnd,
+        failedAttempts: 0,
+        updatedAt: now(),
+      })
+      .where(eq(subscriptions.id, sub.id));
+  }
+
+  /**
+   * 한 이용기간을 청구한다. 같은 기간을 여러 번 호출해도 결제는 한 번만 일어난다.
+   * - orderId가 기간마다 고정이고 payments.order_id 가 유일하다.
+   * - 토스 호출에는 결제 행에 저장된 Idempotency-Key 를 쓴다(재시도 시 같은 키).
+   * - 응답을 받지 못한 경우(네트워크 오류)에는 pending 으로 두고 다음 실행에서 같은 키로 재시도한다.
+   */
+  async function chargePeriod(sub: Subscription, periodStart: Date, actorUserId: string | null): Promise<Payment> {
+    const periodEnd = addMonth(periodStart);
+    const subsidy = await subsidyCovering(sub.orgId, periodStart);
+    const price = await currentPrice(periodStart);
+    if (!subsidy && !price) {
+      throw new AppError(503, 'PRICE_NOT_SET', '이용료가 아직 정해지지 않았습니다.', '운영자에게 문의하세요.');
+    }
+
+    await db
+      .insert(payments)
+      .values({
+        subscriptionId: sub.id,
+        orgId: sub.orgId,
+        orderId: orderIdFor(sub.id, periodStart),
+        amountWon: subsidy ? 0 : price!.amountWon,
+        periodStart,
+        periodEnd,
+        status: subsidy ? 'subsidized' : 'pending',
+        subsidyRecordId: subsidy?.id ?? null,
+      })
+      .onConflictDoNothing({ target: [payments.subscriptionId, payments.periodStart] });
+    let p = (await db.query.payments.findFirst({
+      where: and(eq(payments.subscriptionId, sub.id), eq(payments.periodStart, periodStart)),
+    }))!;
+
+    if (p.status === 'done' || p.status === 'subsidized') {
+      await applyPaid(sub, p);
+      return p;
+    }
+    if (p.status === 'canceled') return p;
+
+    // 무료 가격이면 결제 없이 기간을 연다.
+    if (p.amountWon === 0) {
+      [p] = (await db
+        .update(payments)
+        .set({ status: 'done', approvedAt: now(), updatedAt: now() })
+        .where(eq(payments.id, p.id))
+        .returning()) as [Payment];
+      await applyPaid(sub, p);
+      return p;
+    }
+
+    if (!deps.toss || !deps.box) throw notConfigured();
+    if (!sub.billingKeyEnc) {
+      throw badRequest('NO_PAYMENT_METHOD', '등록된 결제수단이 없습니다.', '경영자가 결제 카드를 등록하세요.');
+    }
+
+    try {
+      const res = await deps.toss.chargeBillingKey({
+        billingKey: deps.box.open(sub.billingKeyEnc),
+        customerKey: sub.customerKey,
+        amount: p.amountWon,
+        orderId: p.orderId,
+        orderName: ORDER_NAME,
+        idempotencyKey: p.idempotencyKey,
+      });
+      if (res.status !== 'DONE' || res.totalAmount !== p.amountWon) {
+        throw new TossError(200, 'UNEXPECTED_STATUS', `결제 상태 ${res.status}, 금액 ${res.totalAmount}`);
+      }
+      [p] = (await db
+        .update(payments)
+        .set({
+          status: 'done',
+          paymentKey: res.paymentKey,
+          approvedAt: res.approvedAt ? new Date(res.approvedAt) : now(),
+          failureCode: null,
+          failureMessage: null,
+          updatedAt: now(),
+        })
+        .where(eq(payments.id, p.id))
+        .returning()) as [Payment];
+      await applyPaid(sub, p);
+      await audit(db, {
+        actorUserId,
+        orgId: sub.orgId,
+        action: 'billing.charge',
+        targetType: 'payment',
+        targetId: p.id,
+        detail: { amountWon: p.amountWon },
+      });
+      return p;
+    } catch (err) {
+      if (!(err instanceof TossError)) throw err; // 결과를 모름: pending 유지, 같은 키로 재시도
+      [p] = (await db
+        .update(payments)
+        .set({ status: 'failed', failureCode: err.code, failureMessage: err.message.slice(0, 300), updatedAt: now() })
+        .where(eq(payments.id, p.id))
+        .returning()) as [Payment];
+      const attempts = sub.failedAttempts + 1;
+      await db
+        .update(subscriptions)
+        .set({
+          status: sub.status === 'active' || sub.status === 'past_due' ? (attempts >= MAX_FAILED_ATTEMPTS ? 'expired' : 'past_due') : sub.status,
+          failedAttempts: attempts,
+          updatedAt: now(),
+        })
+        .where(eq(subscriptions.id, sub.id));
+      return p;
+    }
+  }
+
+  /** 실패한 기간을 다시 청구할 수 있게 한다: 같은 행에서 시도 회차를 올리고 새 orderId·멱등키를 쓴다. */
+  async function resetFailed(subscriptionId: string, periodStart: Date) {
+    await db
+      .update(payments)
+      .set({
+        status: 'pending',
+        attempt: sql`${payments.attempt} + 1`,
+        orderId: sql`regexp_replace(${payments.orderId}, '_[0-9]+$', '') || '_' || (${payments.attempt} + 1)`,
+        idempotencyKey: randomUUID(),
+        updatedAt: now(),
+      })
+      .where(
+        and(
+          eq(payments.subscriptionId, subscriptionId),
+          eq(payments.periodStart, periodStart),
+          eq(payments.status, 'failed'),
+        ),
+      );
+  }
+
+  /** 다음 청구 기간의 시작 시각 */
+  function nextPeriodStart(sub: Subscription) {
+    if ((sub.status === 'active' || sub.status === 'past_due' || sub.status === 'canceled') && sub.currentPeriodEnd) {
+      return sub.currentPeriodEnd;
+    }
+    return now();
+  }
+
+  return {
+    currentPrice,
+    ensureSubscription,
+
+    async overview(orgId: string) {
+      const sub = await ensureSubscription(orgId);
+      const [price, recent, subsidies] = await Promise.all([
+        currentPrice(),
+        db.query.payments.findMany({ where: eq(payments.orgId, orgId), orderBy: desc(payments.periodStart), limit: 24 }),
+        db.query.subsidyRecords.findMany({ where: eq(subsidyRecords.orgId, orgId), orderBy: desc(subsidyRecords.startsOn) }),
+      ]);
+      return {
+        configured: Boolean(deps.toss && deps.box),
+        subscription: {
+          status: sub.status,
+          currentPeriodStart: sub.currentPeriodStart,
+          currentPeriodEnd: sub.currentPeriodEnd,
+          cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+          cardSummary: sub.cardSummary,
+          hasPaymentMethod: Boolean(sub.billingKeyEnc),
+          customerKey: sub.customerKey,
+        },
+        priceWon: price?.amountWon ?? null,
+        payments: recent.map((p) => ({
+          id: p.id,
+          status: p.status,
+          amountWon: p.amountWon,
+          periodStart: p.periodStart,
+          periodEnd: p.periodEnd,
+          approvedAt: p.approvedAt,
+          failureMessage: p.failureMessage,
+        })),
+        subsidies: subsidies.map((s) => ({ id: s.id, programName: s.programName, startsOn: s.startsOn, endsOn: s.endsOn })),
+      };
+    },
+
+    /** 카드 등록(빌링키 발급). 이용 중이 아니면 바로 첫 기간을 청구한다. 결제 실패 상태면 밀린 기간을 다시 청구한다. */
+    async registerCard(orgId: string, actorUserId: string, input: { authKey: string; customerKey: string }) {
+      if (!deps.toss || !deps.box) throw notConfigured();
+      let sub = await ensureSubscription(orgId);
+      if (input.customerKey !== sub.customerKey) {
+        throw badRequest('CUSTOMER_KEY_MISMATCH', '이 매장의 결제 등록 요청이 아닙니다.', '결제 화면에서 다시 카드를 등록하세요.');
+      }
+      let issued;
+      try {
+        issued = await deps.toss.issueBillingKey(input);
+      } catch (err) {
+        if (err instanceof TossError) throw badRequest(`TOSS_${err.code}`, err.message, '카드 정보를 확인한 뒤 다시 등록하세요.');
+        throw err;
+      }
+      const cardSummary = [issued.cardCompany, issued.card?.number ? `끝자리 ${issued.card.number.slice(-4).replace(/\*/g, '')}` : null]
+        .filter(Boolean)
+        .join(' ');
+      [sub] = (await db
+        .update(subscriptions)
+        .set({ billingKeyEnc: deps.box.seal(issued.billingKey), cardSummary: cardSummary || null, updatedAt: now() })
+        .where(eq(subscriptions.id, sub.id))
+        .returning()) as [Subscription];
+      await audit(db, { actorUserId, orgId, action: 'billing.card_register', targetType: 'subscription', targetId: sub.id });
+
+      if (sub.status === 'active' || sub.status === 'canceled') return { subscription: sub, payment: null };
+      const start = nextPeriodStart(sub);
+      await resetFailed(sub.id, start);
+      if (sub.status === 'past_due') {
+        [sub] = (await db.update(subscriptions).set({ failedAttempts: 0 }).where(eq(subscriptions.id, sub.id)).returning()) as [Subscription];
+      }
+      const payment = await chargePeriod(sub, start, actorUserId);
+      return { subscription: sub, payment };
+    },
+
+    async setCancelAtPeriodEnd(orgId: string, actorUserId: string, cancel: boolean) {
+      const sub = await ensureSubscription(orgId);
+      if (cancel && sub.status !== 'active') throw badRequest('INVALID_STATE', '이용 중인 구독만 해지 예약할 수 있습니다.');
+      if (!cancel && sub.status !== 'canceled') throw badRequest('INVALID_STATE', '해지 예약된 구독이 아닙니다.');
+      await db
+        .update(subscriptions)
+        .set({ status: cancel ? 'canceled' : 'active', cancelAtPeriodEnd: cancel, updatedAt: now() })
+        .where(eq(subscriptions.id, sub.id));
+      await audit(db, {
+        actorUserId,
+        orgId,
+        action: cancel ? 'billing.cancel' : 'billing.resume',
+        targetType: 'subscription',
+        targetId: sub.id,
+      });
+    },
+
+    /** 지원사업 기간 등록. 구독이 시작 전·종료 상태이고 오늘이 지원기간이면 바로 이용기간을 연다. */
+    async addSubsidy(actorUserId: string, input: { orgId: string; programName: string; startsOn: string; endsOn: string; note?: string | undefined }) {
+      const [row] = await db
+        .insert(subsidyRecords)
+        .values({ ...input, note: input.note ?? null, createdBy: actorUserId })
+        .returning();
+      await audit(db, { actorUserId, orgId: input.orgId, action: 'billing.subsidy_add', targetType: 'subsidy', targetId: row!.id });
+      const sub = await ensureSubscription(input.orgId);
+      if ((sub.status === 'pending' || sub.status === 'expired') && (await subsidyCovering(input.orgId, now()))) {
+        await chargePeriod(sub, now(), actorUserId);
+      }
+      return row!;
+    },
+
+    /**
+     * 갱신 작업 (하루 한 번 실행). 이용기간이 끝난 구독을 다음 기간으로 청구하거나 종료한다.
+     * 여러 번 실행해도 기간별 orderId 때문에 이중 청구되지 않는다.
+     */
+    async runRenewals() {
+      const due = await db.query.subscriptions.findMany({
+        where: and(
+          inArray(subscriptions.status, ['active', 'past_due', 'canceled']),
+          lte(subscriptions.currentPeriodEnd, now()),
+        ),
+      });
+      const result = { renewed: 0, failed: 0, expired: 0, pending: 0 };
+      for (const sub of due) {
+        if (sub.cancelAtPeriodEnd || sub.status === 'canceled') {
+          await db.update(subscriptions).set({ status: 'expired', updatedAt: now() }).where(eq(subscriptions.id, sub.id));
+          result.expired++;
+          continue;
+        }
+        const start = sub.currentPeriodEnd!;
+        if (sub.status === 'past_due') await resetFailed(sub.id, start);
+        try {
+          const p = await chargePeriod(sub, start, null);
+          if (p.status === 'done' || p.status === 'subsidized') result.renewed++;
+          else result.failed++;
+        } catch (err) {
+          if (err instanceof AppError && err.code === 'NO_PAYMENT_METHOD') {
+            const subsidy = await subsidyCovering(sub.orgId, start);
+            if (!subsidy) {
+              await db
+                .update(subscriptions)
+                .set({ status: 'expired', updatedAt: now() })
+                .where(eq(subscriptions.id, sub.id));
+              result.expired++;
+              continue;
+            }
+          }
+          result.pending++;
+        }
+      }
+      return result;
+    },
+
+    /**
+     * 토스 웹훅. 본문은 믿지 않고 결제 조회 API로 상태를 다시 확인한다.
+     * 자동결제 승인은 응답으로 확정되므로 웹훅은 주로 대시보드 취소 반영에 쓴다.
+     */
+    async handleWebhook(body: unknown) {
+      const data = (body as { eventType?: string; data?: { paymentKey?: string } } | null) ?? null;
+      if (data?.eventType !== 'PAYMENT_STATUS_CHANGED' || !data.data?.paymentKey) return { handled: false };
+      const row = await db.query.payments.findFirst({ where: eq(payments.paymentKey, data.data.paymentKey) });
+      if (!row) return { handled: false };
+      if (!deps.toss) throw notConfigured();
+      const fresh = await deps.toss.getPayment(row.paymentKey!);
+      if (fresh.orderId !== row.orderId) return { handled: false };
+      if (fresh.status === 'CANCELED' && row.status !== 'canceled') {
+        await db.update(payments).set({ status: 'canceled', updatedAt: now() }).where(eq(payments.id, row.id));
+      }
+      return { handled: true, status: fresh.status };
+    },
+
+    async adminSubscriptions() {
+      return db.execute<{
+        org_id: string;
+        name: string;
+        status: string;
+        current_period_end: string | null;
+        card: boolean;
+        last_payment_status: string | null;
+      }>(sql`
+        select s.org_id, o.name, s.status, s.current_period_end, (s.billing_key_enc is not null) as card,
+          (select p.status from payments p where p.subscription_id = s.id order by p.period_start desc limit 1) as last_payment_status
+        from subscriptions s join organizations o on o.id = s.org_id
+        order by o.name`);
+    },
+  };
+}
+
+export type Billing = ReturnType<typeof createBilling>;

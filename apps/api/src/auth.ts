@@ -1,5 +1,7 @@
+import { oauthProvider } from '@better-auth/oauth-provider';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { jwt } from 'better-auth/plugins';
 import type { Db } from './db/client.js';
 import * as schema from './db/schema/index.js';
 import type { Env } from './env.js';
@@ -7,7 +9,6 @@ import type { Env } from './env.js';
 /**
  * Better Auth 설정 (ADR-0001 확정).
  * 사업체·역할은 Better Auth organization 플러그인을 쓰지 않고 business.ts 원장으로 관리한다 (ARCH 2.2).
- * OAuth/MCP Provider는 외부 AI 연결 작업에서 추가한다.
  */
 export function createAuth(db: Db, env: Env) {
   return betterAuth({
@@ -23,6 +24,14 @@ export function createAuth(db: Db, env: Env) {
         session: schema.session,
         account: schema.account,
         verification: schema.verification,
+        jwks: schema.jwks,
+        oauthClient: schema.oauthClient,
+        oauthResource: schema.oauthResource,
+        oauthClientResource: schema.oauthClientResource,
+        oauthRefreshToken: schema.oauthRefreshToken,
+        oauthAccessToken: schema.oauthAccessToken,
+        oauthConsent: schema.oauthConsent,
+        oauthClientAssertion: schema.oauthClientAssertion,
       },
     }),
     emailAndPassword: {
@@ -36,6 +45,22 @@ export function createAuth(db: Db, env: Env) {
       updateAge: 60 * 60 * 24,
     },
     telemetry: { enabled: false },
+    plugins: [
+      // 세션 조회마다 JWT를 서명하지 않는다. JWT는 OAuth 토큰 발급에만 쓴다.
+      jwt({ disableSettingJwtHeader: true }),
+      /**
+       * 외부 AI(ChatGPT·Claude 등)가 OAuth 2.1 로 사용자 동의를 받아 /mcp 를 호출한다.
+       * 외부 AI는 그 사용자 자신의 권한으로만 업무를 한다 (ARCH 3장).
+       */
+      oauthProvider({
+        loginPage: `${webOrigin(env)}/login`,
+        consentPage: `${webOrigin(env)}/consent`,
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+        scopes: ['openid', 'profile', 'email', 'offline_access', ...MCP_SCOPES],
+        validAudiences: [mcpResource(env)],
+      }),
+    ],
     advanced: {
       database: { generateId: () => crypto.randomUUID() },
     },
@@ -43,3 +68,9 @@ export function createAuth(db: Db, env: Env) {
 }
 
 export type Auth = ReturnType<typeof createAuth>;
+
+/** 외부 AI에 허용하는 업무 범위 */
+export const MCP_SCOPES = ['retail:read', 'retail:write'] as const;
+/** MCP 리소스 서버 식별자(토큰 audience) */
+export const mcpResource = (env: Env) => `${env.BETTER_AUTH_URL.replace(/\/$/, '')}/mcp`;
+export const webOrigin = (env: Env) => env.WEB_ORIGINS.split(',')[0]!.trim();
