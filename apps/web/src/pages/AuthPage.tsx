@@ -18,7 +18,10 @@ export function AuthPage() {
         ? await authClient.signIn.email({ email, password })
         : await authClient.signUp.email({ email, password, name: String(f.get('name')) });
     setBusy(false);
-    if (res.error) setError(res.error.message ?? '처리하지 못했습니다.');
+    if (res.error) return setError(res.error.message ?? '처리하지 못했습니다.');
+    // 외부 AI 연결 중이면 서버가 { redirect, url } 로 동의 화면을 돌려주고 auth 클라이언트가 이동시킨다.
+    const redirecting = (res.data as { redirect?: boolean } | null)?.redirect;
+    if (!redirecting && window.location.pathname === '/login') window.location.href = '/';
   };
 
   return (

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api, authClient, kindLabel, orgStatusLabel, roleLabel, type Me, type MembershipView } from './api';
 import { AdminPage } from './pages/AdminPage';
+import { AiConnections } from './pages/AiConnections';
 import { AuthPage } from './pages/AuthPage';
+import { ConsentPage } from './pages/Consent';
 import { InviteAccept } from './pages/InviteAccept';
 import { NewOrgForm } from './pages/NewOrgForm';
 import { OrgWorkspace } from './pages/OrgWorkspace';
@@ -9,17 +11,25 @@ import { Badge, ErrorNote, useLoad } from './ui';
 
 const ORG_KEY = 'o4o-retail.activeOrg';
 const ADMIN = 'admin';
+const AI = 'ai';
 
 export function App() {
   const session = authClient.useSession();
+  const path = window.location.pathname;
   if (session.isPending) return <div className="boot">불러오는 중…</div>;
+  // 외부 AI 연결: 로그인 → 동의 화면. 로그인 후에는 서버가 동의 화면으로 이어 보낸다.
+  if (path === '/login') return <AuthPage />;
   if (!session.data) return <AuthPage />;
+  if (path === '/consent') return <ConsentPage />;
   return <Signed />;
 }
 
 function Signed() {
   const me = useLoad(() => api<Me>('/api/me'), []);
-  const [active, setActive] = useState<string | null>(() => localStorage.getItem(ORG_KEY));
+  // 결제창 등에서 돌아올 때는 주소의 org 를 우선한다.
+  const [active, setActive] = useState<string | null>(
+    () => new URLSearchParams(window.location.search).get('org') ?? localStorage.getItem(ORG_KEY),
+  );
   const inviteToken = new URLSearchParams(window.location.search).get('invite');
 
   const memberships = me.data?.memberships ?? [];
@@ -27,7 +37,7 @@ function Signed() {
 
   useEffect(() => {
     if (!me.data) return;
-    if (active === ADMIN && me.data.isPlatformAdmin) return;
+    if (active === AI || (active === ADMIN && me.data.isPlatformAdmin)) return;
     if (!current) {
       const first = memberships.find((m) => m.memberStatus === 'active') ?? memberships[0] ?? null;
       setActive(first?.orgId ?? null);
@@ -67,6 +77,10 @@ function Signed() {
               <span className="org-meta">플랫폼 운영자</span>
             </button>
           )}
+          <button className={`org-btn ${active === AI ? 'is-active' : ''}`} onClick={() => choose(AI)}>
+            <span className="org-name">AI 연결</span>
+            <span className="org-meta">Claude·ChatGPT 등</span>
+          </button>
           <button className={`org-btn org-new ${active === null ? 'is-active' : ''}`} onClick={() => choose(null)}>
             + 사업체 신청
           </button>
@@ -81,7 +95,9 @@ function Signed() {
       <main className="main">
         <ErrorNote error={me.error} />
         {inviteToken && <InviteAccept token={inviteToken} onDone={(orgId) => choose(orgId)} />}
-        {active === ADMIN && me.data?.isPlatformAdmin ? (
+        {active === AI && me.data ? (
+          <AiConnections mcpUrl={me.data.mcpUrl} />
+        ) : active === ADMIN && me.data?.isPlatformAdmin ? (
           <AdminPage />
         ) : current ? (
           <OrgView m={current} />

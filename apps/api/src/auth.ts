@@ -58,7 +58,8 @@ export function createAuth(db: Db, env: Env) {
         allowDynamicClientRegistration: true,
         allowUnauthenticatedClientRegistration: true,
         scopes: ['openid', 'profile', 'email', 'offline_access', ...MCP_SCOPES],
-        validAudiences: [mcpResource(env)],
+        resources: [{ identifier: mcpResource(env), name: 'O4O Retail MCP', accessTokenTtl: 60 * 60 }],
+        clientRegistrationDefaultResources: [mcpResource(env)],
       }),
     ],
     advanced: {

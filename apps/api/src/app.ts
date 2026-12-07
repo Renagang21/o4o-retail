@@ -1,6 +1,8 @@
+import { mcpRoutes } from './mcp.js';
+import { sendWeb, toWebRequest } from './http/web.js';
 import cors from '@fastify/cors';
 import Fastify from 'fastify';
-import { createAuth } from './auth.js';
+import { createAuth, mcpResource } from './auth.js';
 import { createSecretBox } from './billing/crypto.js';
 import { createBilling } from './billing/service.js';
 import { createTossClient, type TossClient } from './billing/toss.js';
@@ -35,6 +37,10 @@ export async function buildApp(env: Env, opts: { logger?: boolean; toss?: TossCl
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
   });
   registerErrorHandler(app);
+  // OAuth 토큰 엔드포인트는 폼 본문을 쓴다 (RFC 6749). 원문 문자열로 받아 Better Auth 에 넘긴다.
+  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) =>
+    done(null, body),
+  );
 
   app.get('/health', async () => ({ ok: true }));
 
@@ -42,33 +48,14 @@ export async function buildApp(env: Env, opts: { logger?: boolean; toss?: TossCl
   app.route({
     method: ['GET', 'POST'],
     url: '/api/auth/*',
-    async handler(request, reply) {
-      const url = new URL(request.url, env.BETTER_AUTH_URL);
-      const headers = new Headers();
-      for (const [key, value] of Object.entries(request.headers)) {
-        if (value !== undefined) headers.append(key, Array.isArray(value) ? value.join(', ') : String(value));
-      }
-      const response = await auth.handler(
-        new Request(url, {
-          method: request.method,
-          headers,
-          ...(request.body !== undefined && request.method !== 'GET' ? { body: JSON.stringify(request.body) } : {}),
-        }),
-      );
-      reply.status(response.status);
-      for (const [key, value] of response.headers) {
-        if (key.toLowerCase() !== 'set-cookie') reply.header(key, value);
-      }
-      const cookies = response.headers.getSetCookie();
-      if (cookies.length) reply.header('set-cookie', cookies);
-      return reply.send(response.body ? await response.text() : null);
-    },
+    handler: (request, reply) => sendWeb(reply, auth.handler(toWebRequest(request, env.BETTER_AUTH_URL))),
   });
 
-  organizationRoutes(app, ctx);
+  organizationRoutes(app, ctx, { mcpUrl: mcpResource(env) });
   cooperativeRoutes(app, ctx);
   catalogRoutes(app, ctx);
   billingRoutes(app, ctx, billing, env.TOSS_CLIENT_KEY ?? null);
+  mcpRoutes(app, { db, auth, env });
 
   return { app, db, auth, billing };
 }

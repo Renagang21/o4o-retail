@@ -1,0 +1,216 @@
+import { useState, type FormEvent } from 'react';
+import { api } from '../api';
+import { Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+
+interface AdminBillingView {
+  priceWon: number | null;
+  priceHistory: { id: string; amountWon: number; effectiveFrom: string }[];
+  subscriptions: {
+    org_id: string;
+    name: string;
+    status: string;
+    current_period_end: string | null;
+    card: boolean;
+    last_payment_status: string | null;
+  }[];
+}
+const subStatus: Record<string, string> = {
+  pending: '카드 등록 전',
+  active: '이용 중',
+  past_due: '결제 실패',
+  canceled: '해지 예약',
+  expired: '기간 종료',
+};
+const payStatus: Record<string, string> = { pending: '처리 중', done: '결제 완료', failed: '실패', canceled: '취소', subsidized: '지원사업' };
+
+interface Subsidy {
+  id: string;
+  orgName: string;
+  programName: string;
+  startsOn: string;
+  endsOn: string;
+}
+interface Usage {
+  days: number;
+  rows: { org_id: string; name: string; kind: string; actions: number; active_days: number; last_at: string }[];
+}
+
+/** 운영자: 구독 가격·매장 구독 현황·지원사업 기간·이용실적 */
+export function AdminBilling() {
+  const billing = useLoad(() => api<AdminBillingView>('/api/admin/billing'), []);
+  const subsidies = useLoad(() => api<Subsidy[]>('/api/admin/subsidies'), []);
+  const stores = useLoad(
+    async () =>
+      (await api<{ id: string; kind: string; name: string }[]>('/api/admin/organizations?status=active')).filter(
+        (o) => o.kind === 'store',
+      ),
+    [],
+  );
+  const [days, setDays] = useState(30);
+  const usage = useLoad(() => api<Usage>(`/api/admin/usage?days=${days}`), [days]);
+  const action = useAction();
+
+  const setPrice = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const from = String(f.get('effectiveFrom') ?? '');
+    void action.run(async () => {
+      await api('/api/admin/billing/price', {
+        method: 'POST',
+        body: {
+          amountWon: Number(f.get('amountWon')),
+          ...(from ? { effectiveFrom: `${from}T00:00:00+09:00` } : {}),
+        },
+      });
+      await billing.reload();
+    });
+  };
+
+  const addSubsidy = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const f = new FormData(form);
+    void action
+      .run(async () => {
+        await api('/api/admin/subsidies', {
+          method: 'POST',
+          body: {
+            orgId: f.get('orgId'),
+            programName: f.get('programName'),
+            startsOn: f.get('startsOn'),
+            endsOn: f.get('endsOn'),
+          },
+        });
+        await subsidies.reload();
+      })
+      .then((ok) => ok && form.reset());
+  };
+
+  return (
+    <div className="stack">
+      <ErrorNote error={action.error ?? billing.error ?? subsidies.error ?? usage.error} />
+      <Section
+        title="구독 가격"
+        aside={<span className="muted">현재 {billing.data?.priceWon == null ? '미정' : `${billing.data.priceWon.toLocaleString('ko-KR')}원`}</span>}
+      >
+        <form className="form form-inline" onSubmit={setPrice}>
+          <label>
+            월 이용료(원)
+            <input name="amountWon" type="number" min={0} required />
+          </label>
+          <label>
+            적용 시작일 (비우면 즉시)
+            <input name="effectiveFrom" type="date" />
+          </label>
+          <button className="btn btn-primary" disabled={action.busy}>
+            가격 등록
+          </button>
+        </form>
+        <p className="muted">이미 시작된 이용기간에는 다음 갱신부터 적용됩니다.</p>
+        <table className="table">
+          <tbody>
+            {billing.data?.priceHistory.map((p) => (
+              <tr key={p.id}>
+                <td>{p.amountWon.toLocaleString('ko-KR')}원</td>
+                <td className="muted">{formatDate(p.effectiveFrom)}부터</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+      <Section title="매장 구독 현황" aside={<span className="muted">{billing.data?.subscriptions.length ?? 0}곳</span>}>
+        {billing.data?.subscriptions.length === 0 && <Empty>구독 정보가 있는 매장이 없습니다.</Empty>}
+        <table className="table">
+          <tbody>
+            {billing.data?.subscriptions.map((s) => (
+              <tr key={s.org_id}>
+                <td>{s.name}</td>
+                <td>{subStatus[s.status] ?? s.status}</td>
+                <td className="muted">{s.current_period_end ? `~${new Date(s.current_period_end).toLocaleDateString('ko-KR')}` : '—'}</td>
+                <td className="muted">{s.card ? '카드 등록' : '카드 없음'}</td>
+                <td className="muted">{s.last_payment_status ? payStatus[s.last_payment_status] : ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+      <Section title="지원사업 기간">
+        <form className="form form-inline" onSubmit={addSubsidy}>
+          <label>
+            매장
+            <select name="orgId" required>
+              {stores.data?.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            사업명
+            <input name="programName" required maxLength={120} />
+          </label>
+          <label>
+            시작일
+            <input name="startsOn" type="date" required />
+          </label>
+          <label>
+            종료일
+            <input name="endsOn" type="date" required />
+          </label>
+          <button className="btn btn-primary" disabled={action.busy}>
+            등록
+          </button>
+        </form>
+        <p className="muted">이 기간에 시작하는 이용기간은 매장에 청구하지 않고 지원사업 부담으로 기록합니다.</p>
+        <table className="table">
+          <tbody>
+            {subsidies.data?.map((s) => (
+              <tr key={s.id}>
+                <td>{s.orgName}</td>
+                <td>{s.programName}</td>
+                <td className="muted">
+                  {s.startsOn} ~ {s.endsOn}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+      <Section
+        title="이용실적"
+        aside={
+          <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="기간">
+            {[7, 30, 90].map((d) => (
+              <option key={d} value={d}>
+                최근 {d}일
+              </option>
+            ))}
+          </select>
+        }
+      >
+        {usage.data?.rows.length === 0 && <Empty>기간 내 이용 기록이 없습니다.</Empty>}
+        <table className="table">
+          <thead>
+            <tr>
+              <th>사업체</th>
+              <th>업무 기록</th>
+              <th>이용일수</th>
+              <th>마지막 이용</th>
+            </tr>
+          </thead>
+          <tbody>
+            {usage.data?.rows.map((r) => (
+              <tr key={r.org_id}>
+                <td>{r.name}</td>
+                <td>{r.actions}</td>
+                <td>{r.active_days}</td>
+                <td className="muted">{formatDate(r.last_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+    </div>
+  );
+}

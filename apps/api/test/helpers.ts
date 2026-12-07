@@ -27,6 +27,8 @@ type App = Awaited<ReturnType<typeof createTestApp>>;
 export interface Client {
   userId: string;
   email: string;
+  /** 세션 쿠키 (OAuth 동의 흐름 시험용) */
+  cookies: string;
   request: (
     method: 'GET' | 'POST',
     url: string,
@@ -50,6 +52,7 @@ export async function signUp(t: App, label: string): Promise<Client> {
   return {
     userId,
     email,
+    cookies,
     async request(method, url, opts = {}) {
       const r = await t.app.inject({
         method,

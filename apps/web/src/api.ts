@@ -1,7 +1,13 @@
 import { ORG_HEADER, type ApiError, type MemberRole, type MemberStatus, type OrgKind, type OrgStatus } from '@o4o-retail/shared';
+import { oauthProviderClient } from '@better-auth/oauth-provider/client';
 import { createAuthClient } from 'better-auth/react';
 
-export const authClient = createAuthClient({ baseURL: window.location.origin, basePath: '/api/auth' });
+// oauthProviderClient: 외부 AI 연결 중(주소에 서명된 요청 값이 있을 때) 로그인·동의 요청에 그 값을 붙인다.
+export const authClient = createAuthClient({
+  baseURL: window.location.origin,
+  basePath: '/api/auth',
+  plugins: [oauthProviderClient()],
+});
 
 export class ApiFailure extends Error {
   constructor(
@@ -46,6 +52,8 @@ export interface Me {
   user: { userId: string; email: string; name: string };
   isPlatformAdmin: boolean;
   memberships: MembershipView[];
+  /** 외부 AI에 넣을 MCP 주소 */
+  mcpUrl: string;
 }
 
 export interface Product {
