@@ -95,21 +95,31 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
   });
 
   /**
-   * 이용실적: 감사로그 기준 사업체별 업무 기록 수와 마지막 이용일.
+   * 이용실적: 감사로그 기준 사업체별 업무 기록 수·이용 일수·마지막 이용일, 내장 AI 요청 수, 완료한 PC 업무 수.
    * 지원사업 실사용 증빙의 기초 자료이며, 가공·추정 값은 넣지 않는다.
    */
   app.get('/api/admin/usage', async (request) => {
     await requirePlatformAdmin(ctx, request);
     const { days } = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }).parse(request.query);
-    const res = await db.execute<{ org_id: string; name: string; kind: string; actions: number; active_days: number; last_at: string }>(sql`
+    // 업무 기록(감사로그) + 내장 AI 요청 수(사용량 기록) + 완료한 PC 업무 수. 모두 실제 기록을 센다.
+    const res = await db.execute<{ org_id: string; name: string; kind: string; actions: number; active_days: number; last_at: string; ai_requests: number; pc_tasks: number }>(sql`
+      with since as (select now() - make_interval(days => ${days}) as t),
+      a as (
+        select org_id, count(*)::int as actions,
+          count(distinct date_trunc('day', created_at at time zone 'Asia/Seoul'))::int as active_days,
+          max(created_at) as last_at
+        from audit_logs, since where org_id is not null and created_at >= since.t group by org_id),
+      ai as (select org_id, count(*)::int as n from ai_usage_logs, since where created_at >= since.t group by org_id),
+      pc as (select org_id, count(*)::int as n from pc_jobs, since where status = 'completed' and finished_at >= since.t group by org_id)
       select o.id as org_id, o.name, o.kind,
-        count(a.id)::int as actions,
-        count(distinct date_trunc('day', a.created_at at time zone 'Asia/Seoul'))::int as active_days,
-        max(a.created_at) as last_at
+        coalesce(a.actions, 0) as actions, coalesce(a.active_days, 0) as active_days, a.last_at,
+        coalesce(ai.n, 0) as ai_requests, coalesce(pc.n, 0) as pc_tasks
       from organizations o
-      join audit_logs a on a.org_id = o.id and a.created_at >= now() - make_interval(days => ${days})
-      group by o.id
-      order by actions desc
+      left join a on a.org_id = o.id
+      left join ai on ai.org_id = o.id
+      left join pc on pc.org_id = o.id
+      where a.org_id is not null or ai.org_id is not null or pc.org_id is not null
+      order by coalesce(a.actions, 0) desc
       limit 500`);
     return { days, rows: res.rows };
   });

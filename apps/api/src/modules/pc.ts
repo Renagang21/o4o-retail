@@ -4,17 +4,19 @@ import {
   parsePcTaskInput,
   pcJobResultInput,
   pcTasks,
+  runPcProcedureInput,
   savePcProcedureInput,
   type CreatePcJobInput,
+  type PcProcedureStep,
   type PcTaskKind,
 } from '@o4o-retail/shared';
 import { and, desc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
-import { memberships, organizations, pcDesignations, pcDevices, pcJobs, pcPairingCodes, pcProcedures } from '../db/schema/index.js';
+import { memberships, organizations, pcDesignations, pcDevices, pcJobs, pcPairingCodes, pcProcedureRuns, pcProcedures } from '../db/schema/index.js';
 import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { permissions } from '../http/permissions.js';
@@ -26,7 +28,9 @@ import { permissions } from '../http/permissions.js';
  *   PC 가 해제되지 않았는지"를 확인하므로 해제·권한 변경이 바로 반영된다.
  * - 업무는 정해진 종류만(shared/pc.ts). 위험 업무는 사람이 화면에서 확인해야 대기열에 들어간다.
  * - 실행 임대(lease) 120초. 끊긴 읽기 업무는 3번까지 다시 대기열로, 위험 업무는 needs_review 로 두고 다시 돌리지 않는다.
- * - 화면·내장 AI·외부 AI 가 같은 함수(createPcJob 등)를 쓴다. 확인(confirmPcJob)은 화면 경로에서만 부른다.
+ * - 화면·내장 AI·외부 AI 가 같은 함수(createPcJob 등)를 쓴다. 확인(confirmPcJob·confirmPcRun)은 화면 경로에서만 부른다.
+ * - 절차 실행(run): 위험 단계가 있으면 실행 전체를 사람이 한 번 확인한다. 단계는 앞 단계가 완료되면 다음 단계를 대기열에 넣고,
+ *   실패·취소·확인 필요가 되면 거기서 멈춘다(다음 단계로 넘어가지 않는다).
  */
 
 export const PC_PAIRING_TTL_MS = 2 * 60_000;
@@ -74,6 +78,8 @@ function jobView(j: typeof pcJobs.$inferSelect, deviceName?: string) {
     deviceId: j.deviceId,
     deviceName,
     procedureId: j.procedureId,
+    runId: j.runId,
+    stepIndex: j.stepIndex,
     attempts: j.attempts,
     confirmedAt: j.confirmedAt,
     startedAt: j.startedAt,
@@ -110,6 +116,20 @@ async function recoverLeases(db: DbOrTx, where: { orgId?: string; deviceId?: str
     .update(pcJobs)
     .set({ status: 'needs_review', leaseUntil: null, error: { code: 'PC_LEASE_EXPIRED', message: '실행 중 PC 연결이 끊겼습니다. 실제 실행 여부를 확인하세요.' } })
     .where(and(expired, eq(pcJobs.risk, 'confirm')));
+  await syncRuns(db, where);
+}
+
+/** 지금 단계의 업무가 실패·취소·확인 필요가 된 실행을 멈춘다 */
+async function syncRuns(db: DbOrTx, where: { orgId?: string; deviceId?: string }) {
+  const cond = where.deviceId ? sql`r.device_id = ${where.deviceId}` : sql`r.org_id = ${where.orgId!}`;
+  await db.execute(sql`
+    update pc_procedure_runs r
+       set status = (case j.status when 'cancelled' then 'cancelled' when 'needs_review' then 'needs_review' else 'failed' end)::pc_run_status,
+           finished_at = now(),
+           error = coalesce(j.error, '{"code":"PC_RUN_STOPPED","message":"단계가 끝나지 않아 멈췄습니다."}'::jsonb)
+      from pc_jobs j
+     where j.run_id = r.id and j.step_index = r.current_step and r.status = 'running'
+       and j.status in ('failed', 'cancelled', 'needs_review') and ${cond}`);
 }
 
 export async function pcOverview(db: Db, scope: OrgScope) {
@@ -157,6 +177,31 @@ async function resolveDevice(db: DbOrTx, scope: OrgScope, deviceId?: string) {
   return device;
 }
 
+/** PC 쪽에 등록되지 않은 별칭·업무는 미리 막는다 (PC 가 알려 준 목록이 있을 때) */
+function checkCapabilities(device: typeof pcDevices.$inferSelect, kind: PcTaskKind, parsed: Record<string, unknown>) {
+  const caps = device.capabilities;
+  if (!caps) return;
+  if (caps.tasks.length && !caps.tasks.includes(kind))
+    throw badRequest('PC_TASK_UNSUPPORTED', `이 PC 의 연결 프로그램은 '${pcTasks[kind].label}' 업무를 하지 못합니다.`, '연결 프로그램을 새 버전으로 바꾸세요. 창 조작은 Windows PC 에서만 됩니다.');
+  if (typeof parsed.folder === 'string' && !caps.folders.includes(parsed.folder))
+    throw badRequest('PC_FOLDER_UNKNOWN', `PC 에 '${parsed.folder}' 폴더가 등록되어 있지 않습니다.`, `등록된 폴더: ${caps.folders.join(', ') || '없음'}. PC 연결 프로그램 설정에서 폴더를 추가하세요.`);
+  if (typeof parsed.program === 'string' && !caps.programs.includes(parsed.program))
+    throw badRequest('PC_PROGRAM_UNKNOWN', `PC 에 '${parsed.program}' 프로그램이 등록되어 있지 않습니다.`, `등록된 프로그램: ${caps.programs.join(', ') || '없음'}. PC 연결 프로그램 설정에서 추가하세요.`);
+}
+
+async function checkQuota(tx: DbOrTx, scope: OrgScope, count: number) {
+  const [{ active }] = (await tx
+    .select({ active: sql<number>`count(*)::int` })
+    .from(pcJobs)
+    .where(and(eq(pcJobs.orgId, scope.org.id), inArray(pcJobs.status, ['waiting_for_user', 'queued', 'running'])))) as [{ active: number }];
+  if (active >= PC_ACTIVE_JOBS_MAX) throw conflict('PC_QUEUE_FULL', '처리를 기다리는 PC 업무가 너무 많습니다.', 'PC 를 켜서 대기 업무를 처리하거나 필요 없는 요청을 취소하세요.');
+  const [{ today }] = (await tx
+    .select({ today: sql<number>`count(*)::int` })
+    .from(pcJobs)
+    .where(and(eq(pcJobs.orgId, scope.org.id), eq(pcJobs.requestedBy, scope.actor.userId), gte(pcJobs.createdAt, new Date(Date.now() - 86400_000))))) as [{ today: number }];
+  if (today + count > PC_JOBS_PER_DAY_MAX) throw conflict('PC_DAILY_LIMIT', '오늘 요청할 수 있는 PC 업무 수를 넘었습니다.', '내일 다시 요청하세요.');
+}
+
 export async function createPcJob(db: Db, scope: OrgScope, raw: CreatePcJobInput, channel: string) {
   const input = createPcJobInput.parse(raw);
   const task = pcTasks[input.kind];
@@ -170,24 +215,8 @@ export async function createPcJob(db: Db, scope: OrgScope, raw: CreatePcJobInput
       if (prior.fingerprint !== fp) throw conflict('REQUEST_ID_REUSED', '같은 requestId 로 다른 요청을 보냈습니다.', '새 requestId 로 다시 요청하세요.');
       return jobView(prior, device.name);
     }
-    // PC 쪽에 등록되지 않은 별칭은 미리 막는다 (PC 가 알려 준 목록이 있을 때)
-    const caps = device.capabilities;
-    if (caps) {
-      if (typeof parsed.folder === 'string' && !caps.folders.includes(parsed.folder))
-        throw badRequest('PC_FOLDER_UNKNOWN', `PC 에 '${parsed.folder}' 폴더가 등록되어 있지 않습니다.`, `등록된 폴더: ${caps.folders.join(', ') || '없음'}. PC 연결 프로그램 설정에서 폴더를 추가하세요.`);
-      if (typeof parsed.program === 'string' && !caps.programs.includes(parsed.program))
-        throw badRequest('PC_PROGRAM_UNKNOWN', `PC 에 '${parsed.program}' 프로그램이 등록되어 있지 않습니다.`, `등록된 프로그램: ${caps.programs.join(', ') || '없음'}. PC 연결 프로그램 설정에서 추가하세요.`);
-    }
-    const [{ active }] = (await tx
-      .select({ active: sql<number>`count(*)::int` })
-      .from(pcJobs)
-      .where(and(eq(pcJobs.orgId, scope.org.id), inArray(pcJobs.status, ['waiting_for_user', 'queued', 'running'])))) as [{ active: number }];
-    if (active >= PC_ACTIVE_JOBS_MAX) throw conflict('PC_QUEUE_FULL', '처리를 기다리는 PC 업무가 너무 많습니다.', 'PC 를 켜서 대기 업무를 처리하거나 필요 없는 요청을 취소하세요.');
-    const [{ today }] = (await tx
-      .select({ today: sql<number>`count(*)::int` })
-      .from(pcJobs)
-      .where(and(eq(pcJobs.orgId, scope.org.id), eq(pcJobs.requestedBy, scope.actor.userId), gte(pcJobs.createdAt, new Date(Date.now() - 86400_000))))) as [{ today: number }];
-    if (today >= PC_JOBS_PER_DAY_MAX) throw conflict('PC_DAILY_LIMIT', '오늘 요청할 수 있는 PC 업무 수를 넘었습니다.', '내일 다시 요청하세요.');
+    checkCapabilities(device, input.kind, parsed);
+    await checkQuota(tx, scope, 1);
     if (input.procedureId) {
       const p = await tx.query.pcProcedures.findFirst({ where: and(eq(pcProcedures.id, input.procedureId), eq(pcProcedures.orgId, scope.org.id), isNull(pcProcedures.archivedAt)) });
       if (!p) throw notFound('절차');
@@ -254,8 +283,11 @@ async function transition(db: Db, scope: OrgScope, id: string, from: string[], s
 /** 사람의 확인. 화면 경로에서만 부른다 (AI 도구에는 없다) */
 export const confirmPcJob = (db: Db, scope: OrgScope, id: string) =>
   transition(db, scope, id, ['waiting_for_user'], { status: 'queued', confirmedBy: scope.actor.userId, confirmedAt: new Date() }, 'pc_job.confirm');
-export const cancelPcJob = (db: Db, scope: OrgScope, id: string) =>
-  transition(db, scope, id, ['waiting_for_user', 'queued'], { status: 'cancelled', finishedAt: new Date() }, 'pc_job.cancel');
+export const cancelPcJob = async (db: Db, scope: OrgScope, id: string) => {
+  const job = await transition(db, scope, id, ['waiting_for_user', 'queued'], { status: 'cancelled', finishedAt: new Date() }, 'pc_job.cancel');
+  if (job.runId) await syncRuns(db, { orgId: scope.org.id });
+  return job;
+};
 export const acknowledgePcJob = (db: Db, scope: OrgScope, id: string) =>
   transition(db, scope, id, ['needs_review'], { reviewedBy: scope.actor.userId, reviewedAt: new Date() }, 'pc_job.acknowledge');
 
@@ -267,22 +299,216 @@ export async function listPcProcedures(db: Db, scope: OrgScope) {
     .from(pcProcedures)
     .where(and(eq(pcProcedures.orgId, scope.org.id), isNull(pcProcedures.archivedAt)))
     .orderBy(desc(pcProcedures.useCount), desc(pcProcedures.createdAt));
-  return rows.map((p) => ({ id: p.id, name: p.name, description: p.description, kind: p.kind, label: pcTasks[p.kind as PcTaskKind]?.label ?? p.kind, input: p.input, followUp: p.followUp, useCount: p.useCount, lastUsedAt: p.lastUsedAt }));
+  return rows.map((p) => ({
+    id: p.id,
+    name: p.name,
+    description: p.description,
+    steps: p.steps.map(stepView),
+    risk: p.steps.some((s) => pcTasks[s.kind]?.risk === 'confirm') ? 'confirm' : 'read',
+    followUp: p.followUp,
+    useCount: p.useCount,
+    lastUsedAt: p.lastUsedAt,
+  }));
 }
+
+const stepView = (s: PcProcedureStep) => ({ kind: s.kind, label: pcTasks[s.kind]?.label ?? s.kind, risk: pcTasks[s.kind]?.risk ?? 'confirm', input: s.input, note: s.note ?? '' });
 
 export async function savePcProcedure(db: Db, scope: OrgScope, raw: unknown, sourceJobId?: string) {
   const input = savePcProcedureInput.parse(raw);
-  const parsed = parsePcTaskInput(input.kind, input.input);
+  const steps = input.steps.map((st) => ({ kind: st.kind, input: parsePcTaskInput(st.kind, st.input), note: st.note }));
   if (sourceJobId) {
     const j = await db.query.pcJobs.findFirst({ where: and(eq(pcJobs.id, sourceJobId), eq(pcJobs.orgId, scope.org.id), eq(pcJobs.status, 'completed')) });
     if (!j) throw notFound('완료된 PC 업무');
   }
   const [p] = await db
     .insert(pcProcedures)
-    .values({ orgId: scope.org.id, name: input.name, description: input.description, kind: input.kind, input: parsed, followUp: input.followUp, sourceJobId: sourceJobId ?? null, createdBy: scope.actor.userId })
+    .values({ orgId: scope.org.id, name: input.name, description: input.description, steps, followUp: input.followUp, sourceJobId: sourceJobId ?? null, createdBy: scope.actor.userId })
+    .onConflictDoNothing()
     .returning({ id: pcProcedures.id });
+  if (!p) throw conflict('PC_PROCEDURE_NAME', `'${input.name}' 이름의 절차가 이미 있습니다.`, '다른 이름을 쓰거나 기존 절차를 보관한 뒤 저장하세요.');
   await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'pc_procedure.save', targetType: 'pc_procedure', targetId: p!.id });
-  return { id: p!.id };
+  return { id: p.id };
+}
+
+// ── 절차 실행 ─────────────────────────────────────
+
+type RunRow = typeof pcProcedureRuns.$inferSelect;
+
+async function insertStepJob(tx: DbOrTx, run: RunRow, index: number) {
+  const step = run.steps[index]!;
+  await tx.insert(pcJobs).values({
+    orgId: run.orgId,
+    deviceId: run.deviceId,
+    requestedBy: run.requestedBy,
+    channel: run.channel,
+    requestId: randomUUID(),
+    fingerprint: fingerprint({ runId: run.id, step: index }),
+    kind: step.kind,
+    input: step.input,
+    risk: pcTasks[step.kind].risk,
+    note: step.note || `${run.name} ${index + 1}단계`,
+    procedureId: run.procedureId,
+    runId: run.id,
+    stepIndex: index,
+    status: 'queued',
+    confirmedBy: run.confirmedBy,
+    confirmedAt: run.confirmedAt,
+  });
+  await tx.update(pcProcedureRuns).set({ currentStep: index }).where(eq(pcProcedureRuns.id, run.id));
+}
+
+/** 단계 업무가 끝나면: 완료 → 다음 단계, 실패 → 실행 멈춤 */
+async function advanceRun(tx: DbOrTx, job: { runId: string | null; stepIndex: number | null; status: string; error: { code: string; message: string } | null }) {
+  if (!job.runId) return;
+  const [run] = await tx.select().from(pcProcedureRuns).where(eq(pcProcedureRuns.id, job.runId)).for('update');
+  if (!run || run.status !== 'running' || run.currentStep !== job.stepIndex) return;
+  const now = new Date();
+  if (job.status !== 'completed') {
+    await tx.update(pcProcedureRuns).set({ status: 'failed', finishedAt: now, error: job.error }).where(eq(pcProcedureRuns.id, run.id));
+    return;
+  }
+  const next = run.currentStep + 1;
+  if (next >= run.steps.length) await tx.update(pcProcedureRuns).set({ status: 'completed', finishedAt: now }).where(eq(pcProcedureRuns.id, run.id));
+  else await insertStepJob(tx, run, next);
+}
+
+async function runView(db: DbOrTx, run: RunRow, withResults = false) {
+  const jobs = await db.select().from(pcJobs).where(eq(pcJobs.runId, run.id)).orderBy(pcJobs.stepIndex);
+  return runViewFrom(run, jobs, withResults);
+}
+
+function runViewFrom(run: RunRow, jobs: (typeof pcJobs.$inferSelect)[], withResults: boolean) {
+  const byStep = new Map(jobs.map((j) => [j.stepIndex, j]));
+  return {
+    id: run.id,
+    name: run.name,
+    procedureId: run.procedureId,
+    status: run.status,
+    risk: run.risk,
+    channel: run.channel,
+    currentStep: run.currentStep,
+    stepCount: run.steps.length,
+    steps: run.steps.map((s, i) => {
+      const j = byStep.get(i);
+      return {
+        index: i,
+        ...stepView(s),
+        job: j ? { id: j.id, status: j.status, error: j.error, hasResult: j.result != null, ...(withResults ? { result: j.result } : {}) } : null,
+      };
+    }),
+    error: run.error,
+    createdAt: run.createdAt,
+    confirmedAt: run.confirmedAt,
+    finishedAt: run.finishedAt,
+    nextAction:
+      run.status === 'waiting_for_user'
+        ? '사용자가 O4O 화면(매장 PC 메뉴)에서 단계 목록을 확인하고 실행을 눌러야 합니다.'
+        : run.status === 'running'
+          ? 'PC 가 켜져 있으면 단계가 차례로 처리됩니다. get_pc_run 으로 상태를 다시 확인하세요.'
+          : run.status === 'needs_review'
+            ? '실행 중 PC 연결이 끊겼습니다. PC 에서 실제로 어디까지 실행됐는지 확인하세요. 자동으로 다시 실행하지 않습니다.'
+            : run.status === 'failed'
+              ? '실패한 단계의 오류를 확인하고 원인을 고친 뒤 다시 실행하세요.'
+              : undefined,
+  };
+}
+
+export async function runPcProcedure(db: Db, scope: OrgScope, raw: unknown, channel: string) {
+  const input = runPcProcedureInput.parse(raw);
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`pc:${scope.org.id}`}))`);
+    const device = await resolveDevice(tx, scope, input.deviceId);
+    const fp = fingerprint({ procedureId: input.procedureId, deviceId: device.id });
+    const prior = await tx.query.pcProcedureRuns.findFirst({
+      where: and(eq(pcProcedureRuns.orgId, scope.org.id), eq(pcProcedureRuns.requestedBy, scope.actor.userId), eq(pcProcedureRuns.requestId, input.requestId)),
+    });
+    if (prior) {
+      if (prior.fingerprint !== fp) throw conflict('REQUEST_ID_REUSED', '같은 requestId 로 다른 요청을 보냈습니다.', '새 requestId 로 다시 요청하세요.');
+      return runView(tx, prior);
+    }
+    const p = await tx.query.pcProcedures.findFirst({ where: and(eq(pcProcedures.id, input.procedureId), eq(pcProcedures.orgId, scope.org.id), isNull(pcProcedures.archivedAt)) });
+    if (!p) throw notFound('절차');
+    const steps = p.steps.map((st) => ({ kind: st.kind, input: parsePcTaskInput(st.kind, st.input), note: st.note ?? '' }));
+    for (const st of steps) checkCapabilities(device, st.kind, st.input);
+    await checkQuota(tx, scope, steps.length);
+    const risk = steps.some((st) => pcTasks[st.kind].risk === 'confirm') ? 'confirm' : 'read';
+    const [run] = await tx
+      .insert(pcProcedureRuns)
+      .values({
+        orgId: scope.org.id,
+        procedureId: p.id,
+        name: p.name,
+        deviceId: device.id,
+        requestedBy: scope.actor.userId,
+        channel,
+        requestId: input.requestId,
+        fingerprint: fp,
+        steps,
+        risk,
+        status: risk === 'confirm' ? 'waiting_for_user' : 'running',
+      })
+      .returning();
+    if (run!.status === 'running') await insertStepJob(tx, run!, 0);
+    await tx.update(pcProcedures).set({ useCount: sql`${pcProcedures.useCount} + 1`, lastUsedAt: new Date() }).where(eq(pcProcedures.id, p.id));
+    await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'pc_run.create', targetType: 'pc_run', targetId: run!.id, detail: { procedureId: p.id, steps: steps.length, channel, risk } });
+    return runView(tx, run!);
+  });
+}
+
+async function myRun(db: DbOrTx, scope: OrgScope, id: string) {
+  const run = await db.query.pcProcedureRuns.findFirst({ where: and(eq(pcProcedureRuns.id, id), eq(pcProcedureRuns.orgId, scope.org.id), eq(pcProcedureRuns.requestedBy, scope.actor.userId)) });
+  if (!run) throw notFound('절차 실행');
+  return run;
+}
+
+export async function getPcRun(db: Db, scope: OrgScope, id: string) {
+  await recoverLeases(db, { orgId: scope.org.id });
+  return runView(db, await myRun(db, scope, id), true);
+}
+
+export async function listPcRuns(db: Db, scope: OrgScope) {
+  await recoverLeases(db, { orgId: scope.org.id });
+  const runs = await db
+    .select()
+    .from(pcProcedureRuns)
+    .where(and(eq(pcProcedureRuns.orgId, scope.org.id), eq(pcProcedureRuns.requestedBy, scope.actor.userId)))
+    .orderBy(desc(pcProcedureRuns.createdAt))
+    .limit(30);
+  const jobs = runs.length ? await db.select().from(pcJobs).where(inArray(pcJobs.runId, runs.map((r) => r.id))) : [];
+  return runs.map((r) => runViewFrom(r, jobs.filter((j) => j.runId === r.id), false));
+}
+
+/** 사람의 확인. 화면 경로에서만 부른다 (AI 도구에는 없다) */
+export async function confirmPcRun(db: Db, scope: OrgScope, id: string) {
+  return db.transaction(async (tx) => {
+    const run = await myRun(tx, scope, id);
+    await resolveDevice(tx, scope, run.deviceId);
+    const [row] = await tx
+      .update(pcProcedureRuns)
+      .set({ status: 'running', confirmedBy: scope.actor.userId, confirmedAt: new Date() })
+      .where(and(eq(pcProcedureRuns.id, id), eq(pcProcedureRuns.status, 'waiting_for_user')))
+      .returning();
+    if (!row) throw conflict('PC_RUN_STATE', `지금 상태(${run.status})에서는 실행할 수 없습니다.`, '목록을 새로 불러오세요.');
+    await insertStepJob(tx, row, 0);
+    await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'pc_run.confirm', targetType: 'pc_run', targetId: id });
+    return runView(tx, row);
+  });
+}
+
+export async function cancelPcRun(db: Db, scope: OrgScope, id: string) {
+  return db.transaction(async (tx) => {
+    const run = await myRun(tx, scope, id);
+    const [row] = await tx
+      .update(pcProcedureRuns)
+      .set({ status: 'cancelled', finishedAt: new Date() })
+      .where(and(eq(pcProcedureRuns.id, id), inArray(pcProcedureRuns.status, ['waiting_for_user', 'running'])))
+      .returning();
+    if (!row) throw conflict('PC_RUN_STATE', `지금 상태(${run.status})에서는 취소할 수 없습니다.`, '목록을 새로 불러오세요.');
+    // 실행 중인 단계는 PC 에서 끝나도 다음 단계로 넘어가지 않는다
+    await tx.update(pcJobs).set({ status: 'cancelled', finishedAt: new Date() }).where(and(eq(pcJobs.runId, id), inArray(pcJobs.status, ['waiting_for_user', 'queued'])));
+    await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'pc_run.cancel', targetType: 'pc_run', targetId: id });
+    return runView(tx, row);
+  });
 }
 
 // ── PC 연결 프로그램(agent) 인증 ───────────────────
@@ -355,6 +581,11 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext) {
         .update(pcJobs)
         .set({ status: sql`case when ${pcJobs.risk} = 'confirm' then 'needs_review'::pc_job_status else 'failed'::pc_job_status end`, leaseUntil: null, error: { code: 'PC_REVOKED', message: '실행 중 PC 연결이 해제되었습니다.' } })
         .where(and(eq(pcJobs.deviceId, id), eq(pcJobs.status, 'running')));
+      await tx
+        .update(pcProcedureRuns)
+        .set({ status: 'cancelled', finishedAt: new Date(), error: { code: 'PC_REVOKED', message: 'PC 연결이 해제되어 취소했습니다.' } })
+        .where(and(eq(pcProcedureRuns.deviceId, id), eq(pcProcedureRuns.status, 'waiting_for_user')));
+      await syncRuns(tx, { deviceId: id });
       await tx.delete(pcDesignations).where(eq(pcDesignations.deviceId, id));
       await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'pc.revoke', targetType: 'pc_device', targetId: id });
       return { id, status: 'revoked' as const };
@@ -375,6 +606,15 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext) {
     const body = z.object({ sourceJobId: z.uuid().optional() }).passthrough().parse(request.body);
     return savePcProcedure(db, scope, body, body.sourceJobId);
   });
+  app.post('/api/org/pc/procedures/:id/run', async (request) => {
+    const scope = await requireOrg(ctx, request, 'pc.use');
+    const body = z.object({ requestId: z.uuid(), deviceId: z.uuid().optional() }).parse(request.body);
+    return runPcProcedure(db, scope, { ...body, procedureId: idParam.parse(request.params).id }, 'web');
+  });
+  app.get('/api/org/pc/runs', async (request) => listPcRuns(db, await requireOrg(ctx, request, 'pc.use')));
+  app.get('/api/org/pc/runs/:id', async (request) => getPcRun(db, await requireOrg(ctx, request, 'pc.use'), idParam.parse(request.params).id));
+  app.post('/api/org/pc/runs/:id/confirm', async (request) => confirmPcRun(db, await requireOrg(ctx, request, 'pc.use'), idParam.parse(request.params).id));
+  app.post('/api/org/pc/runs/:id/cancel', async (request) => cancelPcRun(db, await requireOrg(ctx, request, 'pc.use'), idParam.parse(request.params).id));
   app.post('/api/org/pc/procedures/:id/archive', async (request) => {
     const scope = await requireOrg(ctx, request, 'pc.use');
     const { id } = idParam.parse(request.params);
@@ -450,18 +690,21 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext) {
     if (input.result !== undefined && JSON.stringify(input.result).length > PC_RESULT_BYTES_MAX) {
       throw badRequest('PC_RESULT_TOO_LARGE', 'PC 업무 결과가 너무 큽니다.', '읽을 줄 수(maxRows)를 줄여 다시 요청하세요.');
     }
-    const [row] = await db
-      .update(pcJobs)
-      .set({
-        status: input.status,
-        result: input.result ?? null,
-        error: input.status === 'failed' ? (input.error ?? { code: 'PC_TASK_FAILED', message: 'PC 에서 실패했습니다.' }) : null,
-        finishedAt: new Date(),
-        leaseUntil: null,
-      })
-      .where(and(eq(pcJobs.id, id), eq(pcJobs.deviceId, device.id), eq(pcJobs.status, 'running')))
-      .returning({ id: pcJobs.id, status: pcJobs.status });
-    if (!row) throw conflict('PC_JOB_NOT_RUNNING', '실행 중인 업무가 아닙니다 (임대 만료·취소·해제).', '결과를 버리고 다음 업무를 받으세요.');
-    return row;
+    return db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(pcJobs)
+        .set({
+          status: input.status,
+          result: input.result ?? null,
+          error: input.status === 'failed' ? (input.error ?? { code: 'PC_TASK_FAILED', message: 'PC 에서 실패했습니다.' }) : null,
+          finishedAt: new Date(),
+          leaseUntil: null,
+        })
+        .where(and(eq(pcJobs.id, id), eq(pcJobs.deviceId, device.id), eq(pcJobs.status, 'running')))
+        .returning();
+      if (!row) throw conflict('PC_JOB_NOT_RUNNING', '실행 중인 업무가 아닙니다 (임대 만료·취소·해제).', '결과를 버리고 다음 업무를 받으세요.');
+      await advanceRun(tx, row);
+      return { id: row.id, status: row.status };
+    });
   });
 }

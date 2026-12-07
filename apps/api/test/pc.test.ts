@@ -164,4 +164,88 @@ describe('매장 PC 연결과 업무', () => {
     // 해제된 PC 는 지정 PC 에서도 빠진다
     expect((await s.owner.request('GET', '/api/org/pc', { org: s.id })).body.designated).toBeNull();
   });
+
+  it('여러 단계 절차: 위험 단계가 있으면 한 번 확인 후 차례로 실행되고, 실패한 단계에서 멈춘다', async () => {
+    const s = await store('pc3');
+    const code = await s.owner.request('POST', '/api/org/pc/pairing-codes', { org: s.id });
+    await agent.pair({ server, code: code.body.code, name: '절차 PC' });
+    const { readFile } = await import('node:fs/promises');
+    const credential = (await readFile(join(process.env.O4O_AGENT_HOME!, 'credential'), 'utf8')).trim();
+    const dir = await mkdtemp(join(tmpdir(), 'o4o-steps-'));
+    await writeFile(join(dir, '입고.csv'), '상품명,수량\n수분크림,3\n');
+    const config = { server, folders: { 입고: dir }, programs: {} };
+    await agent.pollOnce(config, credential); // 별칭·업무 목록 알림
+    const drain = async () => {
+      for (let i = 0; i < 6; i++) if (!(await agent.pollOnce(config, credential)).job) break;
+    };
+
+    // 이 PC(Linux 연결 프로그램)는 창 조작을 하지 못한다고 알렸다 → 미리 막는다
+    const win = await job(s.owner, s.id, { kind: 'window.check', input: { program: '포스' } });
+    expect(win.body.error.code).toBe('PC_TASK_UNSUPPORTED');
+    // 창 입력은 한 줄·정해진 키만
+    expect((await job(s.owner, s.id, { kind: 'window.input', input: { program: '포스', action: 'type', text: 'a\nb' } })).status).toBe(400);
+    expect((await job(s.owner, s.id, { kind: 'window.input', input: { program: '포스', action: 'key', key: 'F5' } })).status).toBe(400);
+
+    // 읽기만 있는 절차: 확인 없이 바로 시작, 단계가 차례로 끝난다
+    const saved = await s.owner.request('POST', '/api/org/pc/procedures', {
+      org: s.id,
+      body: {
+        name: '입고 파일 확인',
+        steps: [
+          { kind: 'files.list', input: { folder: '입고', extension: 'csv' } },
+          { kind: 'excel.read', input: { folder: '입고', file: '입고.csv' }, note: '입고 표' },
+        ],
+      },
+    });
+    expect(saved.status).toBe(200);
+    expect((await s.owner.request('POST', '/api/org/pc/procedures', { org: s.id, body: { name: '입고 파일 확인', steps: [{ kind: 'system.info' }] } })).body.error.code).toBe('PC_PROCEDURE_NAME');
+    const requestId = randomUUID();
+    const run = await s.owner.request('POST', `/api/org/pc/procedures/${saved.body.id}/run`, { org: s.id, body: { requestId } });
+    expect(run.body).toMatchObject({ status: 'running', stepCount: 2, currentStep: 0 });
+    expect((await s.owner.request('POST', `/api/org/pc/procedures/${saved.body.id}/run`, { org: s.id, body: { requestId } })).body.id).toBe(run.body.id);
+    await drain();
+    const done = await s.owner.request('GET', `/api/org/pc/runs/${run.body.id}`, { org: s.id });
+    expect(done.body.status).toBe('completed');
+    expect(done.body.steps.map((x: { job: { status: string } }) => x.job.status)).toEqual(['completed', 'completed']);
+    expect(done.body.steps[1].job.result).toMatchObject({ header: ['상품명', '수량'], totalRows: 1 });
+
+    // 위험 단계가 있는 절차: 전체를 한 번 확인해야 시작, 실패한 단계에서 멈추고 다음 단계는 만들지 않는다
+    const risky = await s.owner.request('POST', '/api/org/pc/procedures', {
+      org: s.id,
+      body: {
+        name: '없는 파일 읽고 웹 열기',
+        steps: [
+          { kind: 'excel.read', input: { folder: '입고', file: '없음.csv' } },
+          { kind: 'web.open', input: { url: 'https://example.com/' } },
+        ],
+      },
+    });
+    const r2 = await s.owner.request('POST', `/api/org/pc/procedures/${risky.body.id}/run`, { org: s.id, body: { requestId: randomUUID() } });
+    expect(r2.body.status).toBe('waiting_for_user');
+    expect((await agent.pollOnce(config, credential)).job).toBeNull();
+    expect((await s.owner.request('POST', `/api/org/pc/runs/${r2.body.id}/confirm`, { org: s.id })).body.status).toBe('running');
+    await drain();
+    const failed = await s.owner.request('GET', `/api/org/pc/runs/${r2.body.id}`, { org: s.id });
+    expect(failed.body).toMatchObject({ status: 'failed', error: { code: 'PC_FILE_NOT_FOUND' } });
+    expect(failed.body.steps[1].job).toBeNull();
+
+    // 확인 대기 중 취소
+    const r3 = await s.owner.request('POST', `/api/org/pc/procedures/${risky.body.id}/run`, { org: s.id, body: { requestId: randomUUID() } });
+    expect((await s.owner.request('POST', `/api/org/pc/runs/${r3.body.id}/cancel`, { org: s.id })).body.status).toBe('cancelled');
+    expect((await s.owner.request('POST', `/api/org/pc/runs/${r3.body.id}/confirm`, { org: s.id })).status).toBe(409);
+
+    // 실행 중 단계를 취소하면 절차도 멈춘다
+    const r4 = await s.owner.request('POST', `/api/org/pc/procedures/${saved.body.id}/run`, { org: s.id, body: { requestId: randomUUID() } });
+    const first = (await s.owner.request('GET', `/api/org/pc/runs/${r4.body.id}`, { org: s.id })).body.steps[0].job;
+    await s.owner.request('POST', `/api/org/pc/jobs/${first.id}/cancel`, { org: s.id });
+    expect((await s.owner.request('GET', `/api/org/pc/runs/${r4.body.id}`, { org: s.id })).body.status).toBe('cancelled');
+
+    // 다른 사업체는 절차·실행을 볼 수도 실행할 수도 없다
+    const other = await store('pc3-other');
+    expect((await other.owner.request('GET', `/api/org/pc/runs/${run.body.id}`, { org: other.id })).status).toBe(404);
+    const otherCode = await other.owner.request('POST', '/api/org/pc/pairing-codes', { org: other.id });
+    await agent.pair({ server, code: otherCode.body.code, name: '다른 매장 PC' });
+    expect((await other.owner.request('POST', `/api/org/pc/procedures/${saved.body.id}/run`, { org: other.id, body: { requestId: randomUUID() } })).status).toBe(404);
+    expect((await s.owner.request('GET', '/api/org/pc/runs', { org: s.id })).body).toHaveLength(4);
+  });
 });

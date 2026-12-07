@@ -7,7 +7,10 @@
  * - 서버·AI 는 정해진 업무 종류만 요청할 수 있다. 폴더·프로그램은 이 PC 에서 사용자가 등록한 별칭으로만 가리킨다.
  *   서버가 경로·명령줄·인자를 보내지 못한다.
  * - 웹 열기·프로그램 실행은 서버에서 사람이 확인한 업무만 내려온다.
- * - 화면 자동 클릭·키 입력(Windows UI 자동화)은 아직 만들지 않았다.
+ * - 창 조작(Windows): 등록한 프로그램의 창 하나 안에서만, 요청 1건 = 왼쪽 클릭 1회 · 한 줄 입력 · ENTER/TAB/ESC 1회.
+ *   창은 등록한 실행 파일 이름으로 찾고(제목·화면 내용은 서버로 보내지 않는다), 정확히 하나일 때만 다룬다.
+ *   대화상자·로그인/비밀번호 창이 있으면 멈추고 사람에게 넘긴다. PowerShell 은 저장소에 있는 스크립트(windows/*.ps1)만
+ *   -File 로 실행하고, 값은 환경변수로만 넘긴다(명령줄 조립·셸 없음).
  *
  * 사용법:
  *   node agent.mjs pair --server https://api.example --code ABCD2345 --name "카운터 PC"
@@ -19,10 +22,12 @@
 import { execFile, spawn } from 'node:child_process';
 import { mkdir, readFile, readdir, realpath, stat, writeFile, chmod } from 'node:fs/promises';
 import { homedir, platform as osPlatform, release, arch } from 'node:os';
-import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve, sep, win32 } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-export const AGENT_VERSION = '0.1.0';
-export const TASKS = ['system.info', 'files.list', 'excel.read', 'web.open', 'program.run'];
+export const AGENT_VERSION = '0.2.0';
+const WINDOW_TASKS = ['window.check', 'window.focus', 'window.input'];
+export const TASKS = ['system.info', 'files.list', 'excel.read', 'web.open', 'program.run', ...(process.platform === 'win32' ? WINDOW_TASKS : [])];
 const ALIAS = /^[\p{L}\p{N}_-]{1,40}$/u;
 
 export function configDir() {
@@ -92,7 +97,108 @@ async function readCsv(full) {
   return Papa.parse(text.replace(/^\uFEFF/, ''), { skipEmptyLines: true }).data;
 }
 
-export async function runTask(config, kind, input) {
+// ── 창 조작 (Windows) ─────────────────────────────
+
+const SENSITIVE_TITLE = /로그인|비밀번호|암호|인증|password|passcode|log ?in|sign ?in|otp|verification/i;
+
+function powershell(script, env = {}) {
+  const file = join(dirname(fileURLToPath(import.meta.url)), 'windows', script);
+  return new Promise((ok, fail) =>
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file],
+      { timeout: 20000, windowsHide: true, env: { ...process.env, ...env } },
+      (e, stdout) => {
+        if (e) return fail(new TaskError('PC_WINDOW_SCRIPT', 'Windows 창 조작 도구를 실행하지 못했습니다.'));
+        try {
+          ok(JSON.parse(stdout.trim().split('\n').pop() || 'null'));
+        } catch {
+          fail(new TaskError('PC_WINDOW_SCRIPT', 'Windows 창 조작 결과를 읽지 못했습니다.'));
+        }
+      },
+    ),
+  );
+}
+
+/** 기본 창 도구: PowerShell 스크립트. 시험에서는 가짜로 바꾼다 */
+export const windowsBridge = {
+  async list() {
+    const r = await powershell('list.ps1');
+    return Array.isArray(r) ? r : r ? [r] : [];
+  },
+  activate: (hwnd) => powershell('activate.ps1', { O4O_HWND: String(hwnd) }),
+  input: (hwnd, a) =>
+    powershell('input.ps1', { O4O_HWND: String(hwnd), O4O_ACTION: a.action, O4O_X: String(a.x ?? ''), O4O_Y: String(a.y ?? ''), O4O_TEXT: a.text ?? '', O4O_KEY: a.key ?? '' }),
+};
+
+/** 등록한 프로그램(실행 파일 이름)의 창들. 대화상자(소유 창)는 따로 */
+async function programWindows(config, alias, win, waitSeconds = 0) {
+  const exe = config.programs?.[alias];
+  if (!exe) throw new TaskError('PC_PROGRAM_UNKNOWN', `이 PC 에 '${alias}' 프로그램이 등록되어 있지 않습니다.`);
+  // Windows 경로(\\) 도 / 도 처리한다
+  const proc = win32.basename(exe, win32.extname(exe)).toLowerCase();
+  const until = Date.now() + Math.min(Number(waitSeconds) || 0, 30) * 1000;
+  for (;;) {
+    const all = (await win.list()).filter((w) => String(w.process ?? '').toLowerCase() === proc);
+    const main = all.filter((w) => !w.owned && w.title);
+    if (main.length || Date.now() >= until) return { main, dialogs: all.filter((w) => w.owned) };
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
+function onlyWindow(alias, found) {
+  if (!found.main.length) throw new TaskError('PC_WINDOW_NOT_FOUND', `'${alias}' 프로그램 창이 열려 있지 않습니다. 프로그램을 먼저 실행하세요.`);
+  if (found.main.length > 1) throw new TaskError('PC_WINDOW_AMBIGUOUS', `'${alias}' 프로그램 창이 ${found.main.length}개라 어느 창인지 정할 수 없습니다. 하나만 남기고 닫으세요.`);
+  return found.main[0];
+}
+
+function needsPerson(alias, found, target) {
+  if (found.dialogs.length) return `'${alias}' 프로그램에 대화상자가 떠 있습니다. 사람이 직접 확인·닫은 뒤 다시 실행하세요.`;
+  if (SENSITIVE_TITLE.test(target.title ?? '')) return `'${alias}' 창이 로그인·비밀번호 화면으로 보입니다. 로그인은 사람이 직접 하세요.`;
+  return null;
+}
+
+async function windowTask(config, kind, input, win) {
+  if (process.platform !== 'win32' && win === windowsBridge) throw new TaskError('PC_PLATFORM_UNSUPPORTED', '창 조작은 Windows PC 에서만 됩니다.');
+  const found = await programWindows(config, input.program, win, input.waitSeconds);
+  if (kind === 'window.check') {
+    return {
+      program: input.program,
+      found: found.main.length > 0,
+      windowCount: found.main.length,
+      foreground: found.main.some((w) => w.foreground),
+      minimized: found.main.length > 0 && found.main.every((w) => w.minimized),
+      dialogOpen: found.dialogs.length > 0,
+    };
+  }
+  const target = onlyWindow(input.program, found);
+  if (kind === 'window.focus') {
+    const r = await win.activate(target.hwnd);
+    if (r?.error) throw new TaskError(r.error, '창을 앞으로 가져오지 못했습니다.');
+    if (!r?.foreground) throw new TaskError('PC_WINDOW_NOT_FOREGROUND', 'Windows 가 창을 앞으로 가져오지 못하게 했습니다. 작업 표시줄에서 창을 한 번 눌러 주세요.');
+    return { program: input.program, activated: true };
+  }
+  // window.input
+  const stop = needsPerson(input.program, found, target);
+  if (stop) throw new TaskError('PC_USER_ACTION_REQUIRED', stop);
+  if (!target.foreground) throw new TaskError('PC_WINDOW_NOT_FOREGROUND', `'${input.program}' 창이 앞에 있지 않습니다. '창 앞으로' 단계를 먼저 실행하세요.`);
+  const action =
+    input.action === 'click'
+      ? { action: 'click', x: Number(input.x), y: Number(input.y) }
+      : input.action === 'type'
+        ? { action: 'type', text: String(input.text ?? '') }
+        : { action: 'key', key: String(input.key ?? '') };
+  if (action.action === 'click' && !(action.x >= 0 && action.x <= 1 && action.y >= 0 && action.y <= 1)) throw new TaskError('PC_INPUT_OUT_OF_BOUNDS', '클릭 위치는 창 안 0~1 사이로 줍니다.');
+  if (action.action === 'type' && (!action.text || action.text.length > 500 || /[\u0000-\u001f\u007f]/.test(action.text))) throw new TaskError('PC_INPUT_TEXT', '한 줄 글자(500자 이내)만 입력합니다.');
+  if (action.action === 'key' && !['ENTER', 'TAB', 'ESC'].includes(action.key)) throw new TaskError('PC_INPUT_KEY', 'ENTER·TAB·ESC 만 누를 수 있습니다.');
+  const r = await win.input(target.hwnd, action);
+  if (r?.error) throw new TaskError(r.error, r.error === 'PC_WINDOW_NOT_FOREGROUND' ? '입력 직전에 다른 창이 앞으로 와서 멈췄습니다.' : '입력하지 못했습니다.');
+  // 입력한 글자 본문은 결과로 돌려보내지 않는다
+  return { program: input.program, done: action.action, ...(action.action === 'type' ? { typedLength: action.text.length } : {}), ...(action.action === 'key' ? { key: action.key } : {}) };
+}
+
+export async function runTask(config, kind, input, deps = {}) {
+  if (WINDOW_TASKS.includes(kind)) return windowTask(config, kind, input, deps.windows ?? windowsBridge);
   switch (kind) {
     case 'system.info':
       return {
