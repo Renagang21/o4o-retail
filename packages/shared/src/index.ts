@@ -1,0 +1,110 @@
+import { z } from 'zod';
+
+/**
+ * API 계약: 서버(apps/api)와 화면(apps/web)이 함께 쓰는 입력 스키마와 상태 값.
+ * 업무 규칙은 서버에서 다시 검증한다. 이 파일은 형식 계약만 담는다.
+ */
+
+export const orgKinds = ['store', 'supplier', 'cooperative'] as const;
+export type OrgKind = (typeof orgKinds)[number];
+
+/** 사업 참여 상태. 구독 상태와 별개다 (ADR-0001 2장). */
+export const orgStatuses = ['pending', 'active', 'suspended', 'closed'] as const;
+export type OrgStatus = (typeof orgStatuses)[number];
+
+export const memberRoles = ['owner', 'manager', 'staff'] as const;
+export type MemberRole = (typeof memberRoles)[number];
+
+/** 직원은 초대 → 수락(pending_approval) → 경영자 최종 승인(active) 순서로만 접근권을 얻는다. */
+export const memberStatuses = ['pending_approval', 'active', 'revoked'] as const;
+export type MemberStatus = (typeof memberStatuses)[number];
+
+export const invitationStatuses = ['pending', 'accepted', 'revoked'] as const;
+export type InvitationStatus = (typeof invitationStatuses)[number];
+
+export const cooperativeMembershipStatuses = ['applied', 'approved', 'rejected', 'left'] as const;
+export type CooperativeMembershipStatus = (typeof cooperativeMembershipStatuses)[number];
+
+/** 공통 상품 DB. 매장·공급자가 등록한 상품은 관리자 검수 전까지 unverified. */
+export const productStatuses = ['unverified', 'verified', 'rejected'] as const;
+export type ProductStatus = (typeof productStatuses)[number];
+
+/** 주문 초안은 실제 발주·결제가 아니다 (WO B: 전표 초안과 실제 발주 분리). */
+export const orderStatuses = ['draft', 'submitted', 'cancelled'] as const;
+export type OrderStatus = (typeof orderStatuses)[number];
+
+const name = z.string().trim().min(1).max(120);
+const barcode = z
+  .string()
+  .trim()
+  .regex(/^[0-9]{8,14}$/, '바코드는 숫자 8~14자리입니다');
+
+export const createOrganizationInput = z.object({
+  kind: z.enum(orgKinds),
+  name,
+});
+export type CreateOrganizationInput = z.infer<typeof createOrganizationInput>;
+
+export const inviteMemberInput = z.object({
+  email: z.email().max(254),
+  role: z.enum(['manager', 'staff']),
+});
+export type InviteMemberInput = z.infer<typeof inviteMemberInput>;
+
+export const acceptInvitationInput = z.object({
+  token: z.string().min(20).max(200),
+});
+export type AcceptInvitationInput = z.infer<typeof acceptInvitationInput>;
+
+export const applyCooperativeInput = z.object({
+  cooperativeOrgId: z.uuid(),
+});
+export type ApplyCooperativeInput = z.infer<typeof applyCooperativeInput>;
+
+export const createProductInput = z.object({
+  name,
+  barcode: barcode.optional(),
+  brand: z.string().trim().max(120).optional(),
+});
+export type CreateProductInput = z.infer<typeof createProductInput>;
+
+export const reviewProductInput = z.object({
+  decision: z.enum(['verified', 'rejected']),
+});
+export type ReviewProductInput = z.infer<typeof reviewProductInput>;
+
+export const createListingInput = z.object({
+  productId: z.uuid(),
+  /** 매장 판매가(원). 매장 경영자료이며 공통 상품 DB로 공유하지 않는다. */
+  priceWon: z.number().int().min(0).max(100_000_000).optional(),
+});
+export type CreateListingInput = z.infer<typeof createListingInput>;
+
+export const createOrderDraftInput = z.object({
+  /** 같은 요청의 재전송을 하나의 초안으로 처리하기 위한 멱등성 키 */
+  requestId: z.uuid(),
+  supplierOrgId: z.uuid().optional(),
+  memo: z.string().trim().max(500).optional(),
+  items: z
+    .array(
+      z.object({
+        productId: z.uuid(),
+        quantity: z.number().int().min(1).max(100_000),
+      }),
+    )
+    .min(1)
+    .max(200),
+});
+export type CreateOrderDraftInput = z.infer<typeof createOrderDraftInput>;
+
+/** 오류 응답 형식. 외부 AI도 같은 형식을 받아 다음 조치를 안내한다. */
+export interface ApiError {
+  error: {
+    code: string;
+    message: string;
+    nextAction?: string;
+  };
+}
+
+/** 활성 사업체를 지정하는 요청 헤더 */
+export const ORG_HEADER = 'x-org-id';

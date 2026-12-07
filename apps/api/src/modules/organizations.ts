@@ -1,0 +1,274 @@
+import {
+  acceptInvitationInput,
+  createOrganizationInput,
+  inviteMemberInput,
+} from '@o4o-retail/shared';
+import { and, desc, eq } from 'drizzle-orm';
+import { createHash, randomBytes } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { audit } from '../audit.js';
+import { invitations, memberships, organizations, platformAdmins, user } from '../db/schema/index.js';
+import { requireActor, requireOrg, requirePlatformAdmin, type RequestContext } from '../http/context.js';
+import { badRequest, conflict, forbidden, notFound } from '../http/errors.js';
+
+const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+const idParam = z.object({ id: z.uuid() });
+
+export function organizationRoutes(app: FastifyInstance, ctx: RequestContext) {
+  const { db } = ctx;
+
+  /** 내 정보: 소속 사업체와 역할·상태. 화면의 사업체 선택에 쓴다. */
+  app.get('/api/me', async (request) => {
+    const actor = await requireActor(ctx, request);
+    const rows = await db
+      .select({
+        orgId: organizations.id,
+        kind: organizations.kind,
+        name: organizations.name,
+        orgStatus: organizations.status,
+        role: memberships.role,
+        memberStatus: memberships.status,
+      })
+      .from(memberships)
+      .innerJoin(organizations, eq(organizations.id, memberships.orgId))
+      .where(eq(memberships.userId, actor.userId))
+      .orderBy(organizations.name);
+    const admin = await db.query.platformAdmins.findFirst({ where: eq(platformAdmins.userId, actor.userId) });
+    return {
+      user: actor,
+      isPlatformAdmin: Boolean(admin),
+      memberships: rows.filter((r) => r.memberStatus !== 'revoked'),
+    };
+  });
+
+  /** 사업 참여 신청: 사업체는 pending으로 만들어지고 신청자는 owner가 된다. */
+  app.post('/api/organizations', async (request, reply) => {
+    const actor = await requireActor(ctx, request);
+    const input = createOrganizationInput.parse(request.body);
+    const org = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(organizations)
+        .values({ kind: input.kind, name: input.name, createdBy: actor.userId })
+        .returning();
+      if (!created) throw new Error('organization insert failed');
+      await tx.insert(memberships).values({
+        orgId: created.id,
+        userId: actor.userId,
+        role: 'owner',
+        status: 'active',
+        approvedBy: actor.userId,
+        approvedAt: new Date(),
+      });
+      await audit(tx, {
+        actorUserId: actor.userId,
+        orgId: created.id,
+        action: 'organization.apply',
+        targetType: 'organization',
+        targetId: created.id,
+        detail: { kind: created.kind },
+      });
+      return created;
+    });
+    return reply.status(201).send(org);
+  });
+
+  /** 참여 승인 대기 사업체 목록 (플랫폼 운영자) */
+  app.get('/api/admin/organizations', async (request) => {
+    await requirePlatformAdmin(ctx, request);
+    const { status } = z
+      .object({ status: z.enum(['pending', 'active', 'suspended', 'closed']).default('pending') })
+      .parse(request.query);
+    return db.query.organizations.findMany({
+      where: eq(organizations.status, status),
+      orderBy: desc(organizations.createdAt),
+      limit: 200,
+    });
+  });
+
+  app.post('/api/admin/organizations/:id/:decision', async (request) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    const { id, decision } = z
+      .object({ id: z.uuid(), decision: z.enum(['approve', 'suspend', 'reactivate']) })
+      .parse(request.params);
+    const next = { approve: 'active', suspend: 'suspended', reactivate: 'active' } as const;
+    const allowedFrom = { approve: ['pending'], suspend: ['active'], reactivate: ['suspended'] } as const;
+    return db.transaction(async (tx) => {
+      const org = await tx.query.organizations.findFirst({ where: eq(organizations.id, id) });
+      if (!org) throw notFound('사업체');
+      if (!(allowedFrom[decision] as readonly string[]).includes(org.status)) {
+        throw conflict('INVALID_STATE', `현재 상태(${org.status})에서는 ${decision} 할 수 없습니다.`);
+      }
+      const [updated] = await tx
+        .update(organizations)
+        .set({ status: next[decision], reviewedBy: actor.userId, reviewedAt: new Date(), updatedAt: new Date() })
+        .where(eq(organizations.id, id))
+        .returning();
+      await audit(tx, {
+        actorUserId: actor.userId,
+        orgId: id,
+        action: `organization.${decision}`,
+        targetType: 'organization',
+        targetId: id,
+      });
+      return updated;
+    });
+  });
+
+  /** 구성원 목록 */
+  app.get('/api/org/members', async (request) => {
+    const scope = await requireOrg(ctx, request, 'members.read');
+    const members = await db
+      .select({
+        id: memberships.id,
+        userId: memberships.userId,
+        name: user.name,
+        email: user.email,
+        role: memberships.role,
+        status: memberships.status,
+        approvedAt: memberships.approvedAt,
+      })
+      .from(memberships)
+      .innerJoin(user, eq(user.id, memberships.userId))
+      .where(eq(memberships.orgId, scope.org.id))
+      .orderBy(memberships.createdAt);
+    const pendingInvitations = await db
+      .select({
+        id: invitations.id,
+        email: invitations.email,
+        role: invitations.role,
+        expiresAt: invitations.expiresAt,
+      })
+      .from(invitations)
+      .where(and(eq(invitations.orgId, scope.org.id), eq(invitations.status, 'pending')));
+    return { members, invitations: pendingInvitations };
+  });
+
+  /**
+   * 직원 초대. 토큰은 응답에서 한 번만 돌려주고 DB에는 해시만 남긴다.
+   * 메일 발송 수단이 정해지기 전까지는 초대한 사람이 링크를 직접 전달한다.
+   * manager는 staff만 초대할 수 있다.
+   */
+  app.post('/api/org/invitations', async (request, reply) => {
+    const scope = await requireOrg(ctx, request, 'members.invite');
+    const input = inviteMemberInput.parse(request.body);
+    if (scope.role === 'manager' && input.role !== 'staff') {
+      throw forbidden('관리자는 직원만 초대할 수 있습니다.');
+    }
+    const email = input.email.toLowerCase();
+    const token = randomBytes(32).toString('base64url');
+    const created = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(invitations)
+        .values({
+          orgId: scope.org.id,
+          email,
+          role: input.role,
+          tokenHash: hashToken(token),
+          invitedBy: scope.actor.userId,
+          expiresAt: new Date(Date.now() + INVITATION_TTL_MS),
+        })
+        .returning({ id: invitations.id, expiresAt: invitations.expiresAt });
+      if (!row) throw new Error('invitation insert failed');
+      await audit(tx, {
+        actorUserId: scope.actor.userId,
+        orgId: scope.org.id,
+        action: 'member.invite',
+        targetType: 'invitation',
+        targetId: row.id,
+        detail: { role: input.role },
+      });
+      return row;
+    });
+    return reply.status(201).send({ ...created, token });
+  });
+
+  /** 초대 수락: 로그인한 계정의 이메일이 초대 이메일과 같아야 한다. 수락 후에도 경영자 승인 전에는 접근할 수 없다. */
+  app.post('/api/invitations/accept', async (request) => {
+    const actor = await requireActor(ctx, request);
+    const { token } = acceptInvitationInput.parse(request.body);
+    return db.transaction(async (tx) => {
+      const inv = await tx.query.invitations.findFirst({ where: eq(invitations.tokenHash, hashToken(token)) });
+      if (!inv || inv.status !== 'pending') throw notFound('유효한 초대');
+      if (inv.expiresAt.getTime() < Date.now()) {
+        throw badRequest('INVITATION_EXPIRED', '초대가 만료되었습니다.', '경영자에게 다시 초대를 요청하세요.');
+      }
+      if (inv.email !== actor.email.toLowerCase()) {
+        throw forbidden('초대받은 이메일 계정으로 로그인해야 합니다.');
+      }
+      const existing = await tx.query.memberships.findFirst({
+        where: and(eq(memberships.orgId, inv.orgId), eq(memberships.userId, actor.userId)),
+      });
+      if (existing && existing.status !== 'revoked') {
+        throw conflict('ALREADY_MEMBER', '이미 이 사업체의 구성원입니다.');
+      }
+      const values = {
+        role: inv.role,
+        status: 'pending_approval' as const,
+        approvedBy: null,
+        approvedAt: null,
+        revokedAt: null,
+        updatedAt: new Date(),
+      };
+      const [membership] = existing
+        ? await tx.update(memberships).set(values).where(eq(memberships.id, existing.id)).returning()
+        : await tx
+            .insert(memberships)
+            .values({ ...values, orgId: inv.orgId, userId: actor.userId })
+            .returning();
+      if (!membership) throw new Error('membership upsert failed');
+      await tx
+        .update(invitations)
+        .set({ status: 'accepted', acceptedBy: actor.userId })
+        .where(eq(invitations.id, inv.id));
+      await audit(tx, {
+        actorUserId: actor.userId,
+        orgId: inv.orgId,
+        action: 'member.accept',
+        targetType: 'membership',
+        targetId: membership.id,
+      });
+      return { membershipId: membership.id, orgId: inv.orgId, status: membership.status };
+    });
+  });
+
+  /** 경영자 최종 승인·해제. 해제는 다음 요청부터 즉시 반영된다(매 요청 DB 확인). */
+  app.post('/api/org/members/:id/:decision', async (request) => {
+    const scope = await requireOrg(ctx, request, 'members.approve');
+    const { id, decision } = idParam
+      .extend({ decision: z.enum(['approve', 'revoke']) })
+      .parse(request.params);
+    return db.transaction(async (tx) => {
+      const m = await tx.query.memberships.findFirst({
+        where: and(eq(memberships.id, id), eq(memberships.orgId, scope.org.id)),
+      });
+      if (!m) throw notFound('구성원');
+      if (m.role === 'owner') throw forbidden('경영자 자신의 권한은 여기서 바꿀 수 없습니다.');
+      if (decision === 'approve' && m.status !== 'pending_approval') {
+        throw conflict('INVALID_STATE', '승인 대기 중인 구성원이 아닙니다.');
+      }
+      if (decision === 'revoke' && m.status === 'revoked') {
+        throw conflict('INVALID_STATE', '이미 해제된 구성원입니다.');
+      }
+      const now = new Date();
+      const [updated] = await tx
+        .update(memberships)
+        .set(
+          decision === 'approve'
+            ? { status: 'active', approvedBy: scope.actor.userId, approvedAt: now, updatedAt: now }
+            : { status: 'revoked', revokedAt: now, updatedAt: now },
+        )
+        .where(eq(memberships.id, id))
+        .returning();
+      await audit(tx, {
+        actorUserId: scope.actor.userId,
+        orgId: scope.org.id,
+        action: `member.${decision}`,
+        targetType: 'membership',
+        targetId: id,
+      });
+      return updated;
+    });
+  });
+}

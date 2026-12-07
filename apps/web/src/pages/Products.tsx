@@ -1,0 +1,203 @@
+import { useState } from 'react';
+import { api, ApiFailure, type MembershipView, type Product } from '../api';
+import { Badge, Empty, ErrorNote, Section, formatWon, useAction, useLoad } from '../ui';
+
+interface Listing {
+  id: string;
+  priceWon: number | null;
+  product: Product;
+}
+
+const productStatus: Record<Product['status'], [string, 'ok' | 'warn' | 'bad']> = {
+  verified: ['검수 완료', 'ok'],
+  unverified: ['검수 대기', 'warn'],
+  rejected: ['반려', 'bad'],
+};
+
+/**
+ * 매장: 공통 상품 DB 검색 → 취급상품 등록, 없는 상품은 등록 요청.
+ * 공급자: 상품 등록 요청과 검색.
+ * 상품명이 비슷하다고 자동 연결하지 않고 사용자가 고른다 (IR 3장).
+ */
+export function Products({ m }: { m: MembershipView }) {
+  const isStore = m.kind === 'store';
+  const canWrite = m.role !== 'staff';
+  const listings = useLoad(
+    () => (isStore ? api<Listing[]>('/api/org/listings', { org: m.orgId }) : Promise.resolve([] as Listing[])),
+    [m.orgId, isStore],
+  );
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<Product[] | null>(null);
+  const [prices, setPrices] = useState<Record<string, string>>({});
+  const action = useAction();
+  const listedIds = new Set(listings.data?.map((l) => l.product.id));
+
+  const search = () =>
+    action.run(async () => {
+      const q = query.trim();
+      const param = /^[0-9]{8,14}$/.test(q) ? `barcode=${q}` : `q=${encodeURIComponent(q)}`;
+      setResults(await api<Product[]>(`/api/products?${param}`, { org: m.orgId }));
+    });
+
+  const addListing = (p: Product) =>
+    action.run(async () => {
+      const raw = prices[p.id]?.replace(/[^0-9]/g, '');
+      await api('/api/org/listings', {
+        method: 'POST',
+        org: m.orgId,
+        body: { productId: p.id, ...(raw ? { priceWon: Number(raw) } : {}) },
+      });
+      await listings.reload();
+    });
+
+  return (
+    <div className="stack">
+      {isStore && (
+        <Section title="취급상품" aside={<span className="muted">{listings.data?.length ?? 0}개</span>}>
+          {listings.data?.length === 0 && <Empty>아직 취급상품이 없습니다. 아래에서 상품을 찾아 추가하세요.</Empty>}
+          {listings.data && listings.data.length > 0 && (
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>상품</th>
+                  <th>바코드</th>
+                  <th>상태</th>
+                  <th className="num">판매가</th>
+                </tr>
+              </thead>
+              <tbody>
+                {listings.data.map((l) => (
+                  <tr key={l.id}>
+                    <td>
+                      {l.product.name}
+                      {l.product.brand && <span className="muted"> · {l.product.brand}</span>}
+                    </td>
+                    <td className="mono">{l.product.barcode ?? '—'}</td>
+                    <td>
+                      <Badge tone={productStatus[l.product.status][1]}>{productStatus[l.product.status][0]}</Badge>
+                    </td>
+                    <td className="num">{formatWon(l.priceWon)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Section>
+      )}
+
+      <Section title="상품 찾기">
+        <form
+          className="form-inline"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void search();
+          }}
+        >
+          <input placeholder="상품명 또는 바코드" value={query} onChange={(e) => setQuery(e.target.value)} required />
+          <button className="btn" disabled={action.busy}>
+            검색
+          </button>
+        </form>
+        <ErrorNote error={action.error ?? listings.error} />
+        {results?.length === 0 && <Empty>찾는 상품이 없습니다. 아래에서 새 상품을 등록 요청할 수 있습니다.</Empty>}
+        {results && results.length > 0 && (
+          <table className="table">
+            <tbody>
+              {results.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    {p.name}
+                    {p.brand && <span className="muted"> · {p.brand}</span>}
+                  </td>
+                  <td className="mono">{p.barcode ?? '—'}</td>
+                  <td>
+                    <Badge tone={productStatus[p.status][1]}>{productStatus[p.status][0]}</Badge>
+                  </td>
+                  {isStore && canWrite && (
+                    <td className="actions">
+                      {listedIds.has(p.id) ? (
+                        <span className="muted">취급 중</span>
+                      ) : (
+                        <>
+                          <input
+                            className="input-sm"
+                            inputMode="numeric"
+                            placeholder="판매가(선택)"
+                            value={prices[p.id] ?? ''}
+                            onChange={(e) => setPrices({ ...prices, [p.id]: e.target.value })}
+                          />
+                          <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => addListing(p)}>
+                            취급 추가
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Section>
+
+      {canWrite && <SubmitProduct m={m} onSubmitted={(p) => setResults([p])} />}
+    </div>
+  );
+}
+
+function SubmitProduct({ m, onSubmitted }: { m: MembershipView; onSubmitted: (p: Product) => void }) {
+  const action = useAction();
+  const [form, setForm] = useState({ name: '', barcode: '', brand: '' });
+  const dup = action.error instanceof ApiFailure && action.error.code === 'PRODUCT_EXISTS';
+
+  return (
+    <Section title="새 상품 등록 요청">
+      <p className="muted">공통 상품 DB에 없는 상품을 등록합니다. 운영자 검수 전까지는 우리 사업체에서만 보입니다.</p>
+      <form
+        className="form grid-3"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const ok = await action.run(async () => {
+            const p = await api<Product>('/api/org/products', {
+              method: 'POST',
+              org: m.orgId,
+              body: {
+                name: form.name,
+                ...(form.barcode ? { barcode: form.barcode } : {}),
+                ...(form.brand ? { brand: form.brand } : {}),
+              },
+            });
+            onSubmitted(p);
+          });
+          if (ok) setForm({ name: '', barcode: '', brand: '' });
+        }}
+      >
+        <label>
+          상품명
+          <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required maxLength={120} />
+        </label>
+        <label>
+          바코드
+          <input
+            value={form.barcode}
+            onChange={(e) => setForm({ ...form, barcode: e.target.value })}
+            inputMode="numeric"
+            pattern="[0-9]{8,14}"
+            title="숫자 8~14자리"
+          />
+        </label>
+        <label>
+          브랜드
+          <input value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} maxLength={120} />
+        </label>
+        <div className="span-3">
+          <ErrorNote error={action.error} />
+          {dup && <p className="muted">위 "상품 찾기"에서 바코드로 검색하면 기존 상품을 바로 취급 추가할 수 있습니다.</p>}
+          <button className="btn btn-primary" disabled={action.busy}>
+            등록 요청
+          </button>
+        </div>
+      </form>
+    </Section>
+  );
+}
