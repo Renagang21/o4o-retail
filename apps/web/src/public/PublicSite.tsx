@@ -263,11 +263,11 @@ export function AiGuidePage({ signedIn }: { signedIn: boolean }) {
           </div>
           <div className="pub-card">
             <strong>맡길 수 있는 일</strong>
-            <span>상품 찾기·엑셀 상품 대조, 상품 AI 자료 제출, 공급 상품 확인·등록, 거래명세서 사진 초안, 콘텐츠 초안, 판매 매장 모집 확인·신청, 주문 초안.</span>
+            <span>운영 요약·매입 분석, 상품 찾기·엑셀 상품 대조, 상품 AI 자료 제출, 공급 상품 확인·등록, 거래명세서 사진 초안, 콘텐츠 초안, 판매 매장 모집 확인·신청, 주문 초안, 지정 매장 PC 업무 요청.</span>
           </div>
           <div className="pub-card">
             <strong>AI 가 하지 않는 일</strong>
-            <span>공개(QR·홈페이지), 거래장 확정, 실제 발주·결제, 펀딩 참여, 캠페인 진행은 사람이 화면에서 합니다.</span>
+            <span>공개(QR·홈페이지), 거래장 확정, 실제 발주·결제, 펀딩 참여, 캠페인 진행, PC 의 웹 열기·프로그램 실행 확인은 사람이 화면에서 합니다.</span>
           </div>
           <div className="pub-card">
             <strong>연결 해제</strong>

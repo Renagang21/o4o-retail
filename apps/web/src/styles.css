@@ -280,3 +280,10 @@ a.btn { display: inline-block; text-decoration: none; color: inherit; }
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 720px) { .grid-2 { grid-template-columns: 1fr; } }
 .pc-code { font-size: 1.4rem; letter-spacing: 0.15em; }
+.chat { display: flex; flex-direction: column; gap: 0.75rem; margin: 0.75rem 0; }
+.chat-turn { display: flex; flex-direction: column; gap: 0.35rem; max-width: 46rem; }
+.chat-user { align-self: flex-end; align-items: flex-end; }
+.chat-bubble { white-space: pre-wrap; padding: 0.6rem 0.8rem; border-radius: 12px; background: var(--surface-2, #f3f4f6); line-height: 1.55; }
+.chat-user .chat-bubble { background: var(--accent-soft, #e0ecff); }
+.chat-input { display: flex; gap: 0.5rem; }
+.chat-input input { flex: 1; min-width: 0; }

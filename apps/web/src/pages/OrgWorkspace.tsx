@@ -11,6 +11,7 @@ import { Ledger } from './Ledger';
 import { CoopApplications, StoreCooperatives } from './Cooperatives';
 import { Members } from './Members';
 import { Orders } from './Orders';
+import { Assistant } from './Assistant';
 import { PcWork } from './Pc';
 import { Products } from './Products';
 import { SupplierImport } from './SupplierImport';
@@ -42,6 +43,7 @@ const tabs: Tab[] = [
   { id: 'coops', label: '협동조합', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <StoreCooperatives m={m} /> },
   { id: 'coop-members', label: '참여 매장', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopApplications m={m} /> },
   { id: 'billing', label: '구독·결제', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <Billing m={m} /> },
+  { id: 'assistant', label: '업무 AI', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager', 'staff'], render: (m) => <Assistant m={m} /> },
   { id: 'pc', label: '매장 PC', kinds: ['store', 'supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <PcWork m={m} /> },
   { id: 'members', label: '구성원', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'], render: (m) => <Members m={m} /> },
 ];

@@ -7,3 +7,4 @@ export * from './content.js';
 export * from './cooperation.js';
 export * from './legal.js';
 export * from './pc.js';
+export * from './ai.js';

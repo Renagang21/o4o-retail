@@ -190,7 +190,7 @@ describe('MCP 도구', () => {
     expect(init.body.result.instructions).toContain('workspace');
     const list = await rpc(rw, 'tools/list');
     expect(list.body.result.tools.map((x: { name: string }) => x.name).sort()).toEqual(
-      ['add_listing', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace', 'get_pc_connection', 'request_pc_task', 'get_pc_task'].sort(),
+      ['add_listing', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace', 'get_pc_connection', 'request_pc_task', 'get_pc_task', 'get_trade_stats', 'get_work_guide', 'get_work_summary', 'list_supplier_offers'].sort(),
     );
   });
 
@@ -456,5 +456,30 @@ describe('MCP 매장 PC 도구', () => {
     expect(list.body.result.tools.some((x: { name: string }) => /confirm/.test(x.name))).toBe(false);
     const got = await tool(pc, 'get_pc_task', { orgId: storeId, jobId: web.ok && web.data.id });
     expect(got.ok && got.data.status).toBe('waiting_for_user');
+  });
+});
+
+describe('MCP 공용 업무 도구 (MCP SDK 클라이언트로 확인)', () => {
+  it('실제 MCP 클라이언트로 연결해 운영 요약·업무 안내·매입 분석을 쓰고, 역할 밖 도구는 오류로 돌려준다', async () => {
+    const { Client: McpClient } = await import('@modelcontextprotocol/sdk/client/index.js');
+    const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+    const base = await t.app.listen({ port: 0, host: '127.0.0.1' });
+    const { accessToken } = await connect(owner, 'retail:read ledger:read');
+    const client = new McpClient({ name: 'o4o-test-client', version: '1.0.0' });
+    await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', base), { requestInit: { headers: { authorization: `Bearer ${accessToken}` } } }));
+    const tools = await client.listTools();
+    expect(tools.tools.find((x) => x.name === 'get_work_summary')?.inputSchema.properties).toHaveProperty('orgId');
+    const text = (r: unknown) => JSON.parse(((r as { content: { text: string }[] }).content[0]!).text);
+    const summary = text(await client.callTool({ name: 'get_work_summary', arguments: { orgId: storeId } }));
+    expect(summary).toMatchObject({ kind: 'store', role: 'owner' });
+    expect(summary).toHaveProperty('tradeThisMonth');
+    const guide = text(await client.callTool({ name: 'get_work_guide', arguments: { orgId: storeId, topic: 'ledger' } }));
+    expect(guide.title).toContain('거래장');
+    const stats = text(await client.callTool({ name: 'get_trade_stats', arguments: { orgId: storeId } }));
+    expect(stats).toHaveProperty('bySeller');
+    // 공급자 전용 도구는 매장 범위에서 권한 오류와 다음 조치
+    const offers = await client.callTool({ name: 'list_supplier_offers', arguments: { orgId: storeId } });
+    expect(offers.isError).toBe(true);
+    await client.close();
   });
 });

@@ -46,6 +46,7 @@ import { applyRecruitment, decideApplication, listApplications, listRecruitments
 import { getTradeDocument, listTradeDocuments, prepareTradeDocument } from './modules/ledger.js';
 import { listMemberships } from './modules/organizations.js';
 import { createPcJob, getPcJob, listPcProcedures, pcOverview } from './modules/pc.js';
+import { bizTools, runBizTool } from './ai/tools.js';
 import { matchProducts, planSupplierRows, submitProductInfo, submitSupplierRows } from './modules/product-data.js';
 
 type McpScope = (typeof MCP_SCOPES)[number];
@@ -54,7 +55,7 @@ const INSTRUCTIONS = `O4O Retail 업무 도구입니다. 연결한 사용자 본
 1. 먼저 workspace 로 소속 사업체와 역할을 확인하고, 다른 도구에는 그 orgId 를 넘기세요.
 2. 주문은 초안만 만듭니다. 실제 발주·결제는 사용자가 화면에서 확인 후 진행합니다.
 3. create_order_draft 는 주문마다 새 requestId(UUID)를 쓰세요. 같은 requestId 재전송은 같은 초안을 돌려줍니다.
-4. 오류 응답의 nextAction 을 사용자에게 그대로 안내하세요.
+4. 오류 응답의 nextAction 을 사용자에게 그대로 안내하세요. 처음 하는 업무는 get_work_guide 로 순서와 주의사항을 먼저 확인하세요. 하루 업무 점검은 get_work_summary 로 시작하세요.
 5. 상품 대조(match_products)는 바코드가 우선이고 상품명은 후보일 뿐입니다. 사용자가 고르기 전에는 연결하지 마세요.
 6. 상품 AI 자료(submit_product_info)는 공개 근거 주소가 있는 내용만 쓰고, 근거가 없으면 제출하지 마세요. 운영자 검토 후 반영됩니다.
 7. 공급자 상품 일괄 등록은 check_supplier_products 로 먼저 확인하고, 사용자 확인 후 submit_supplier_products 를 새 requestId 로 호출하세요.
@@ -490,6 +491,16 @@ ${CONTENT_HTML_RULES}
         decideApplication(db, await scope(orgId, 'recruitments.manage'), applicationId, decideApplicationInput.parse(input)),
       ),
   );
+
+  // 내장 AI 와 같은 정의를 쓰는 조회 도구 (운영 요약·매입 분석·공급 상품·업무 안내)
+  for (const t of bizTools.filter((x) => x.mcp && !x.write)) {
+    server.registerTool(
+      t.name,
+      { description: t.description, inputSchema: { orgId, ...t.input.shape }, annotations: readOnly },
+      ({ orgId, ...input }: { orgId: string } & Record<string, unknown>) =>
+        run(t.mcpScope, async () => runBizTool(db, await scope(orgId, t.permission), t.name, input, channel)),
+    );
+  }
 
   // 매장 PC (화면과 같은 업무 함수·권한. 확인(confirm)은 도구로 제공하지 않는다)
   server.registerTool(

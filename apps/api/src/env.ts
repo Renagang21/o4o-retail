@@ -19,6 +19,10 @@ const schema = z.object({
    * 파일 저장 버킷 (Google Cloud Storage). 둘 다 비우면 파일을 DB 에 둔다(개발용).
    * 인증은 실행 환경의 서비스 계정(ADC)으로 하고 키 값은 두지 않는다.
    */
+  /** 내장 업무 AI (Google Gemini API 키). 비우면 내장 AI 만 꺼진다. 저장소에 넣지 않는다. */
+  GEMINI_API_KEY: z.string().min(10).optional(),
+  /** Google 음성 인식·합성을 쓸 Google Cloud 프로젝트 ID (인증은 ADC). 비우면 브라우저 음성만 쓴다. */
+  GOOGLE_CLOUD_PROJECT: z.string().regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/).optional(),
   GCS_PRIVATE_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/).optional(),
   GCS_PUBLIC_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/).optional(),
 });
