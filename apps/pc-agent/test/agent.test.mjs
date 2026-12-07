@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, copyFile } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { runTask } from '../agent.mjs';
+import { makeXlsx } from './xlsx.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'agent-'));
-await copyFile(new URL('./fixtures/예시상품.xlsx', import.meta.url), join(dir, '상품.xlsx'));
+await writeFile(join(dir, '상품.xlsx'), makeXlsx([['바코드', '상품명', '재고'], ['8801234567893', '예시 수분크림', 12], ['8809876543210', '예시 핸드크림', 3]]));
 await writeFile(join(dir, 'old.xls'), 'x');
 const config = { folders: { 상품: dir }, programs: {} };
 
