@@ -337,3 +337,17 @@ describe('공급자 줄 검사 메시지', () => {
     expect(res.body.rows[1].issues).toEqual([{ code: 'INVALID_FIELD', message: '공급가(원): 값이 필요합니다' }]);
   });
 });
+
+describe('공급자 줄 상품명 중복', () => {
+  it('바코드 없는 같은 상품명은 공급자 코드가 한쪽에만 있어도 파일 안 중복으로 본다', async () => {
+    const owner = await signUp(t, 'supplier');
+    const supplier = await activeOrg(admin, owner, 'supplier', '이름중복 공급자');
+    const rows = [
+      { name: '수제 비누 100g', supplierCode: 'N-1', supplyPriceWon: 3000 },
+      { name: '수제비누 100G', supplyPriceWon: 3000 },
+    ];
+    const res = await owner.request('POST', '/api/org/supplier-import/submit', { org: supplier, body: { requestId: randomUUID(), rows } });
+    expect(res.body.rows.map((r: { outcome: string }) => r.outcome)).toEqual(['created', 'skipped']);
+    expect(res.body.rows[1].issues[0].code).toBe('DUPLICATE_IN_REQUEST');
+  });
+});

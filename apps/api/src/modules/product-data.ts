@@ -324,7 +324,8 @@ export async function planSupplierRows(db: DbOrTx, scope: OrgScope, rawRows: Rec
   };
   dupCheck('바코드', (d) => d.barcode);
   dupCheck('공급자 상품코드', (d) => d.supplierCode);
-  dupCheck('상품명', (d) => (d.barcode || d.supplierCode ? undefined : nameKey(d.name)));
+  // 바코드가 없는 줄은 공급자 코드 유무와 관계없이 상품명으로 겹침을 본다(같은 미검수 상품이 둘 생기지 않게).
+  dupCheck('상품명', (d) => (d.barcode ? undefined : nameKey(d.name)));
 
   const ok = planned.filter((p) => p.status === 'ok');
   const codes = ok.flatMap((p) => (p.data!.supplierCode ? [p.data!.supplierCode] : []));
