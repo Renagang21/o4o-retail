@@ -147,3 +147,7 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1
 .form.form-inline { flex-direction: row; align-items: flex-end; }
 .form-inline > label { flex: 1 1 180px; }
 .form-inline > label > input:not(.input-sm), .form-inline > label > select { flex: none; }
+.consent-target { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.consent-target strong { font-size: 1.05rem; word-break: break-all; }
+.consent-target.is-unknown { border-color: #d9822b; background: #fff7ee; }
+.consent-target.is-unknown span:last-child { color: #9a4d00; font-size: 0.85rem; }

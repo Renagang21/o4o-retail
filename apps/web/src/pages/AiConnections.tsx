@@ -47,6 +47,7 @@ export function AiConnections({ mcpUrl }: { mcpUrl: string }) {
       </Section>
       <Section title="연결된 AI">
         <ErrorNote error={consents.error ?? action.error} />
+        <p className="muted">해제하면 그 AI는 즉시 업무 도구를 쓸 수 없습니다. 다른 AI 연결에는 영향이 없습니다.</p>
         {consents.data?.length === 0 && <Empty>연결된 AI가 없습니다.</Empty>}
         {!!consents.data?.length && (
           <table className="table">

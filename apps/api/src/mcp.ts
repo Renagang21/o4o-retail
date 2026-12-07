@@ -3,12 +3,12 @@ import { oauthProviderResourceClient } from '@better-auth/oauth-provider/resourc
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { createListingInput, createOrderDraftInput } from '@o4o-retail/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z, ZodError } from 'zod';
 import { MCP_SCOPES, mcpResource, type Auth } from './auth.js';
 import type { Db } from './db/client.js';
-import { user } from './db/schema/index.js';
+import { oauthClient, oauthConsent, user } from './db/schema/index.js';
 import type { Env } from './env.js';
 import { resolveOrgScope, type Actor } from './http/context.js';
 import { AppError, fromDbError } from './http/errors.js';
@@ -42,6 +42,7 @@ const INSTRUCTIONS = `O4O Retail 업무 도구입니다. 연결한 사용자 본
 export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env: Env }) {
   const { db, auth, env } = deps;
   const resource = mcpResource(env);
+  const resourceMetadataUrl = `${new URL(resource).origin}/.well-known/oauth-protected-resource/mcp`;
   const resourceClient = oauthProviderResourceClient(auth).getActions();
 
   const authServerMetadata = oauthProviderAuthServerMetadata(auth);
@@ -83,8 +84,38 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
       : undefined;
     if (!row) return reply.status(401).send({ error: 'invalid_token' });
 
-    const granted = new Set(typeof payload.scope === 'string' ? payload.scope.split(' ') : []);
-    const clientId = typeof payload.azp === 'string' ? payload.azp : String(payload.client_id ?? 'unknown');
+    const clientId =
+      typeof payload.azp === 'string' ? payload.azp : typeof payload.client_id === 'string' ? payload.client_id : null;
+    // 접근 토큰은 서명만 검증하므로(DB 미저장) 연결 해제·클라이언트 차단을 매 호출 DB에서 확인한다.
+    // 해제한 그 AI(클라이언트)의 동의만 보므로 같은 사용자의 다른 AI 연결에는 영향이 없다.
+    const [consent] = clientId
+      ? await db
+          .select({ scopes: oauthConsent.scopes })
+          .from(oauthConsent)
+          .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
+          .where(
+            and(
+              eq(oauthConsent.clientId, clientId),
+              eq(oauthConsent.userId, row.id),
+              or(isNull(oauthClient.disabled), eq(oauthClient.disabled, false)),
+            ),
+          )
+          .limit(1)
+      : [];
+    if (!consent) {
+      return reply
+        .status(401)
+        .header(
+          'www-authenticate',
+          `Bearer error="invalid_token", error_description="connection revoked", resource_metadata="${resourceMetadataUrl}"`,
+        )
+        .send({ error: 'invalid_token', error_description: 'AI 연결이 해제되었습니다. 다시 연결하세요.' });
+    }
+    // 토큰 범위와 현재 동의 범위가 모두 허용한 것만 쓴다(동의 범위를 줄이면 바로 반영).
+    const consented = new Set(consent.scopes);
+    const granted = new Set(
+      (typeof payload.scope === 'string' ? payload.scope.split(' ') : []).filter((sc) => consented.has(sc)),
+    );
     const server = buildServer(db, { userId: row.id, email: row.email, name: row.name }, granted, `mcp:${clientId}`);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

@@ -37,18 +37,19 @@ export async function buildApp(env: Env, opts: { logger?: boolean; toss?: TossCl
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
   });
   registerErrorHandler(app);
-  // OAuth 토큰 엔드포인트는 폼 본문을 쓴다 (RFC 6749). 원문 문자열로 받아 Better Auth 에 넘긴다.
-  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) =>
-    done(null, body),
-  );
-
   app.get('/health', async () => ({ ok: true }));
 
   // Better Auth 엔드포인트를 Fastify 요청/응답으로 연결한다.
-  app.route({
-    method: ['GET', 'POST'],
-    url: '/api/auth/*',
-    handler: (request, reply) => sendWeb(reply, auth.handler(toWebRequest(request, env.BETTER_AUTH_URL))),
+  // OAuth 토큰 엔드포인트는 폼 본문을 쓴다 (RFC 6749). 폼 처리는 이 경로 안에서만 받는다(나머지 업무 API는 415).
+  await app.register(async (authScope) => {
+    authScope.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) =>
+      done(null, body),
+    );
+    authScope.route({
+      method: ['GET', 'POST'],
+      url: '/api/auth/*',
+      handler: (request, reply) => sendWeb(reply, auth.handler(toWebRequest(request, env.BETTER_AUTH_URL))),
+    });
   });
 
   organizationRoutes(app, ctx, { mcpUrl: mcpResource(env) });

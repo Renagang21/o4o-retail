@@ -84,6 +84,20 @@ async function connect(user: Client, scope: string, opts: { resource?: boolean }
   return { clientId, accessToken: JSON.parse(token.body).access_token as string };
 }
 
+/** 사용자의 ‘AI 연결’ 메뉴에서 그 AI 연결 하나를 해제한다. */
+async function revokeConsent(u: Client, clientId: string) {
+  const list = await t.app.inject({ method: 'GET', url: '/api/auth/oauth2/get-consents', headers: { cookie: u.cookies } });
+  const consent = (JSON.parse(list.body) as { id: string; clientId: string }[]).find((c) => c.clientId === clientId);
+  expect(consent).toBeTruthy();
+  const res = await t.app.inject({
+    method: 'POST',
+    url: '/api/auth/oauth2/delete-consent',
+    headers: { cookie: u.cookies, origin: 'http://localhost:5173' },
+    payload: { id: consent!.id },
+  });
+  expect(res.statusCode).toBe(200);
+}
+
 async function rpc(token: string | null, method: string, params: object = {}) {
   const res = await t.app.inject({
     method: 'POST',
@@ -242,5 +256,82 @@ describe('MCP 도구', () => {
     expect(!res.ok && res.error.code).toBe('FORBIDDEN');
     expect((await admin.request('POST', `/api/admin/organizations/${storeId}/reactivate`)).status).toBe(200);
     expect((await tool(rw, 'list_orders', { orgId: storeId })).ok).toBe(true);
+  });
+});
+
+describe('AI 연결 해제와 리디렉션 주소 보호', () => {
+  it('해제한 AI의 발급된 토큰은 즉시 막히고, 같은 사용자의 다른 AI 연결은 그대로 쓴다', async () => {
+    const a = await connect(owner, 'retail:read');
+    const b = await connect(owner, 'retail:read');
+    const otherUser = await connect(other, 'retail:read');
+    await revokeConsent(owner, a.clientId);
+
+    const blocked = await rpc(a.accessToken, 'tools/list');
+    expect(blocked.status).toBe(401);
+    expect(String(blocked.headers['www-authenticate'])).toContain('invalid_token');
+
+    expect((await tool(b.accessToken, 'list_listings', { orgId: storeId })).ok).toBe(true);
+    expect((await tool(otherUser.accessToken, 'list_listings', { orgId: otherStoreId })).ok).toBe(true);
+  });
+
+  it('등록되지 않은 리디렉션 주소로는 코드를 보내지 않는다', async () => {
+    const clientId = await registerClient();
+    const query = new URLSearchParams({
+      response_type: 'code',
+      client_id: clientId,
+      redirect_uri: 'https://evil.example.test/steal',
+      scope: 'retail:read',
+      state: 'st',
+      code_challenge: createHash('sha256').update('v'.repeat(50)).digest('base64url'),
+      code_challenge_method: 'S256',
+      resource: RESOURCE,
+    });
+    const res = await t.app.inject({ method: 'GET', url: `/api/auth/oauth2/authorize?${query}`, headers: { cookie: owner.cookies } });
+    expect(String(res.headers.location ?? '')).not.toContain('evil.example.test');
+  });
+
+  it('동의 화면으로 넘긴 요청 값(리디렉션 주소)을 바꾸면 동의를 거부한다', async () => {
+    const clientId = await registerClient();
+    const query = new URLSearchParams({
+      response_type: 'code',
+      client_id: clientId,
+      redirect_uri: REDIRECT,
+      scope: 'retail:read',
+      state: 'st',
+      code_challenge: createHash('sha256').update('v'.repeat(50)).digest('base64url'),
+      code_challenge_method: 'S256',
+      resource: RESOURCE,
+    });
+    const authz = await t.app.inject({ method: 'GET', url: `/api/auth/oauth2/authorize?${query}`, headers: { cookie: owner.cookies } });
+    const signed = new URL(String(authz.headers.location)).search.slice(1);
+    const tampered = signed.replace(encodeURIComponent(REDIRECT), encodeURIComponent('https://evil.example.test/steal'));
+    expect(tampered).not.toBe(signed);
+    const consent = await t.app.inject({
+      method: 'POST',
+      url: '/api/auth/oauth2/consent',
+      headers: { cookie: owner.cookies, origin: 'http://localhost:5173' },
+      payload: { accept: true, oauth_query: tampered },
+    });
+    expect(consent.statusCode).toBeGreaterThanOrEqual(400);
+    expect(consent.body).not.toContain('evil.example.test/steal?code');
+  });
+
+  it('비암호화(http) 외부 주소로는 클라이언트를 등록할 수 없다', async () => {
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/api/auth/oauth2/register',
+      payload: { redirect_uris: ['http://evil.example.test/cb'], token_endpoint_auth_method: 'none', client_name: 'x' },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('폼 형식 본문은 인증 경로에서만 받는다', async () => {
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/api/org/products',
+      headers: { cookie: owner.cookies, 'x-org-id': storeId, 'content-type': 'application/x-www-form-urlencoded' },
+      payload: 'name=x',
+    });
+    expect(res.statusCode).toBe(415);
   });
 });
