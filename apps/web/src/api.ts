@@ -15,6 +15,7 @@ export class ApiFailure extends Error {
     readonly code: string,
     message: string,
     readonly nextAction?: string,
+    readonly details?: unknown,
   ) {
     super(message);
   }
@@ -34,7 +35,7 @@ export async function api<T>(path: string, opts: { method?: 'GET' | 'POST'; body
   const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) {
     const err = (data as ApiError | null)?.error;
-    throw new ApiFailure(res.status, err?.code ?? 'HTTP_ERROR', err?.message ?? `요청 실패 (${res.status})`, err?.nextAction);
+    throw new ApiFailure(res.status, err?.code ?? 'HTTP_ERROR', err?.message ?? `요청 실패 (${res.status})`, err?.nextAction, err?.details);
   }
   return data as T;
 }

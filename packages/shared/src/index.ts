@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { gtin } from './products.js';
 
 export * from './products.js';
+export * from './ledger.js';
 
 /**
  * API 계약: 서버(apps/api)와 화면(apps/web)이 함께 쓰는 입력 스키마와 상태 값.
@@ -136,6 +137,7 @@ export interface ApiError {
     code: string;
     message: string;
     nextAction?: string;
+    details?: unknown;
   };
 }
 

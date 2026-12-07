@@ -1,0 +1,847 @@
+import {
+  TRADE_PHOTO_BYTES_MAX,
+  TRADE_PHOTOS_MAX,
+  confirmTradeDocumentInput,
+  fromMicros,
+  inspectTradeDocument,
+  listTradeDocumentsInput,
+  nameKey,
+  normalizeGtin,
+  prepareTradeDocumentInput,
+  toMicros,
+  type ConfirmTradeDocumentInput,
+  type PrepareTradeDocumentInput,
+  type TradeDocument,
+} from "@o4o-retail/shared";
+import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import type { FastifyInstance } from "fastify";
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { audit } from "../audit.js";
+import type { Db, DbOrTx } from "../db/client.js";
+import {
+  importRequests,
+  tradeDocumentPhotos,
+  tradeDocumentRevisions,
+  tradeDocuments,
+} from "../db/schema/index.js";
+import {
+  requireOrg,
+  type OrgScope,
+  type RequestContext,
+} from "../http/context.js";
+import { AppError, badRequest, conflict, notFound } from "../http/errors.js";
+import { requestProductsInTx } from "./product-data.js";
+
+/*
+ * 사진 거래장 (약국 O4O "사진 거래장" 계승, IR 3장 카메라 거래명세서).
+ * - 외부 AI·화면은 초안만 만들고 고친다. 확정은 로그인한 사람이 화면에서 한다(외부 AI 도구 없음).
+ * - 고칠 때마다 version·revision 이 바뀌고 전체 사본을 남긴다. 확정은 본 판(version+revision)과 같을 때만.
+ * - 확정된 기록과 사진·문서번호·내용이 겹치면 자동 병합·삭제하지 않고 사람이 판단하게 한다.
+ * - 확정하면 줄의 상품명·바코드만 공통 상품 DB에 등록 요청(미검수)한다. 가격·사진은 넘기지 않는다.
+ *   재고·발주·결제는 바꾸지 않는다.
+ */
+
+const sha = (v: unknown) =>
+  createHash("sha256")
+    .update(typeof v === "string" ? v : JSON.stringify(v))
+    .digest("hex");
+const lockKey = (orgId: string) =>
+  sql`select pg_advisory_xact_lock(hashtext(${`trade-ledger:${orgId}`}))`;
+
+function fingerprints(d: TradeDocument) {
+  const u = new Set(d.unresolved);
+  const known = (k: keyof TradeDocument) => (u.has(k) ? null : d[k]);
+  const sellerBn = known("sellerBusinessNumber");
+  const docNo = known("documentNumber");
+  const issuedOn = known("issuedOn");
+  const document =
+    sellerBn && docNo && issuedOn
+      ? sha([
+          "doc",
+          sellerBn,
+          known("buyerBusinessNumber") ?? "",
+          docNo,
+          issuedOn,
+          d.documentType,
+        ])
+      : null;
+  const rows = d.rows
+    .map((r) =>
+      [
+        r.productName ? nameKey(r.productName) : "",
+        r.quantity ?? "",
+        r.amount ?? "",
+      ].join("|"),
+    )
+    .sort();
+  const content = sha([
+    "content",
+    d.sellerName ? nameKey(d.sellerName) : "",
+    d.documentNumber ?? "",
+    d.issuedOn ?? "",
+    d.documentType,
+    rows,
+  ]);
+  return { document, content };
+}
+
+function derived(d: TradeDocument) {
+  const inspection = inspectTradeDocument(d);
+  return {
+    documentType: d.documentType,
+    sellerName: d.sellerName,
+    issuedOn: d.issuedOn,
+    lineTotal: inspection.lineTotal,
+    documentFingerprint: fingerprints(d).document,
+    contentFingerprint: fingerprints(d).content,
+  };
+}
+
+async function activePhotos(db: DbOrTx, documentId: string) {
+  return db
+    .select({
+      page: tradeDocumentPhotos.page,
+      sha256: tradeDocumentPhotos.sha256,
+      mimeType: tradeDocumentPhotos.mimeType,
+      size: tradeDocumentPhotos.size,
+    })
+    .from(tradeDocumentPhotos)
+    .where(
+      and(
+        eq(tradeDocumentPhotos.documentId, documentId),
+        isNull(tradeDocumentPhotos.replacedAt),
+      ),
+    )
+    .orderBy(tradeDocumentPhotos.page);
+}
+
+const revisionOf = (
+  d: TradeDocument,
+  photos: { page: number; sha256: string }[],
+) => sha({ d, p: photos.map((p) => `${p.page}:${p.sha256}`) });
+
+type Row = typeof tradeDocuments.$inferSelect;
+/** numeric(20,6) 값('12000.000000')을 짧은 10진 문자열로 */
+const numericText = (v: string | null) =>
+  v == null ? null : fromMicros(toMicros(v) ?? 0n);
+
+function view(row: Row, photos: Awaited<ReturnType<typeof activePhotos>>) {
+  const { document, ...rest } = row;
+  return {
+    id: rest.id,
+    state: rest.state,
+    version: rest.version,
+    revision: rest.revision,
+    documentType: rest.documentType,
+    sellerName: rest.sellerName,
+    issuedOn: rest.issuedOn,
+    lineTotal: numericText(rest.lineTotal),
+    channel: rest.channel,
+    links: rest.links,
+    duplicateOfId: rest.duplicateOfId,
+    duplicateReason: rest.duplicateReason,
+    missingOriginalAcknowledged: rest.missingOriginalAcknowledged,
+    createdAt: rest.createdAt,
+    updatedAt: rest.updatedAt,
+    confirmedAt: rest.confirmedAt,
+    document,
+    inspection: inspectTradeDocument(document),
+    photos,
+  };
+}
+export type TradeDocumentView = ReturnType<typeof view>;
+
+async function loadForUpdate(tx: DbOrTx, orgId: string, id: string) {
+  const [row] = await tx
+    .select()
+    .from(tradeDocuments)
+    .where(and(eq(tradeDocuments.id, id), eq(tradeDocuments.orgId, orgId)))
+    .for("update");
+  if (!row) throw notFound("거래장 기록");
+  return row;
+}
+
+function assertEditable(row: Row, expectedVersion: number | undefined) {
+  if (row.state !== "draft") {
+    throw conflict(
+      "LEDGER_NOT_DRAFT",
+      "확정된 기록은 고칠 수 없습니다.",
+      "내용이 다르면 새 초안으로 올려 주세요.",
+    );
+  }
+  if (expectedVersion === undefined || expectedVersion !== row.version) {
+    throw conflict(
+      "LEDGER_CONFLICT",
+      `그사이 기록이 바뀌었습니다 (현재 version ${row.version}).`,
+      "최신 내용을 다시 읽고 고쳐 주세요.",
+    );
+  }
+}
+
+async function saveRevision(
+  tx: DbOrTx,
+  row: Row,
+  photos: { sha256: string }[],
+  channel: string,
+  userId: string,
+) {
+  await tx.insert(tradeDocumentRevisions).values({
+    documentId: row.id,
+    version: row.version,
+    revision: row.revision,
+    document: row.document,
+    photoHashes: photos.map((p) => p.sha256),
+    channel,
+    createdBy: userId,
+  });
+}
+
+/** 초안 만들기·고치기 (화면·외부 AI 공통). 같은 requestId 재전송은 처음 결과를 돌려준다. */
+export async function prepareTradeDocument(
+  db: Db,
+  scope: OrgScope,
+  input: PrepareTradeDocumentInput,
+  channel: string,
+) {
+  const fp = sha([
+    "trade-prepare",
+    input.document,
+    input.documentId ?? null,
+    input.expectedVersion ?? null,
+  ]);
+  const result = await db.transaction(async (tx) => {
+    await tx.execute(lockKey(scope.org.id));
+    const [prior] = await tx
+      .select()
+      .from(importRequests)
+      .where(
+        and(
+          eq(importRequests.orgId, scope.org.id),
+          eq(importRequests.requestId, input.requestId),
+        ),
+      );
+    if (prior) {
+      if (prior.fingerprint !== fp) {
+        throw conflict(
+          "REQUEST_ID_REUSED",
+          "같은 요청 ID로 다른 내용이 이미 처리되었습니다.",
+          "새 요청이면 새 requestId를 쓰세요.",
+        );
+      }
+      return { id: (prior.result as { id: string }).id, replayed: true };
+    }
+    const userId = scope.actor.userId;
+    const now = new Date();
+    let row: Row;
+    if (input.documentId) {
+      const current = await loadForUpdate(tx, scope.org.id, input.documentId);
+      assertEditable(current, input.expectedVersion);
+      const photos = await activePhotos(tx, current.id);
+      [row] = (await tx
+        .update(tradeDocuments)
+        .set({
+          document: input.document,
+          ...derived(input.document),
+          version: current.version + 1,
+          revision: revisionOf(input.document, photos),
+          updatedBy: userId,
+          updatedAt: now,
+        })
+        .where(eq(tradeDocuments.id, current.id))
+        .returning()) as [Row];
+      await saveRevision(tx, row, photos, channel, userId);
+    } else {
+      [row] = (await tx
+        .insert(tradeDocuments)
+        .values({
+          orgId: scope.org.id,
+          document: input.document,
+          ...derived(input.document),
+          revision: revisionOf(input.document, []),
+          channel,
+          createdBy: userId,
+          updatedBy: userId,
+        })
+        .returning()) as [Row];
+      await saveRevision(tx, row, [], channel, userId);
+    }
+    await tx
+      .insert(importRequests)
+      .values({
+        orgId: scope.org.id,
+        requestId: input.requestId,
+        fingerprint: fp,
+        result: { id: row.id },
+        createdBy: userId,
+      });
+    await audit(tx, {
+      actorUserId: userId,
+      orgId: scope.org.id,
+      action: input.documentId
+        ? "trade_document.update"
+        : "trade_document.create",
+      targetType: "trade_document",
+      targetId: row.id,
+      detail: { version: row.version, channel },
+    });
+    return { id: row.id, replayed: false };
+  });
+  return {
+    ...(await getTradeDocument(db, scope, result.id)),
+    replayed: result.replayed,
+  };
+}
+
+export async function getTradeDocument(
+  db: DbOrTx,
+  scope: OrgScope,
+  id: string,
+) {
+  const [row] = await db
+    .select()
+    .from(tradeDocuments)
+    .where(
+      and(eq(tradeDocuments.id, id), eq(tradeDocuments.orgId, scope.org.id)),
+    );
+  if (!row) throw notFound("거래장 기록");
+  return view(row, await activePhotos(db, id));
+}
+
+export async function listTradeDocuments(
+  db: DbOrTx,
+  scope: OrgScope,
+  q: z.infer<typeof listTradeDocumentsInput>,
+) {
+  const day = sql`coalesce(${tradeDocuments.issuedOn}, (${tradeDocuments.createdAt} at time zone 'Asia/Seoul')::date)`;
+  return db
+    .select({
+      id: tradeDocuments.id,
+      state: tradeDocuments.state,
+      version: tradeDocuments.version,
+      documentType: tradeDocuments.documentType,
+      sellerName: tradeDocuments.sellerName,
+      issuedOn: tradeDocuments.issuedOn,
+      lineTotal: tradeDocuments.lineTotal,
+      rowCount: sql<number>`jsonb_array_length(${tradeDocuments.document}->'rows')`,
+      channel: tradeDocuments.channel,
+      updatedAt: tradeDocuments.updatedAt,
+      confirmedAt: tradeDocuments.confirmedAt,
+    })
+    .from(tradeDocuments)
+    .where(
+      and(
+        eq(tradeDocuments.orgId, scope.org.id),
+        q.state ? eq(tradeDocuments.state, q.state) : undefined,
+        q.from ? sql`${day} >= ${q.from}` : undefined,
+        q.to ? sql`${day} <= ${q.to}` : undefined,
+      ),
+    )
+    .orderBy(desc(day), desc(tradeDocuments.updatedAt))
+    .limit(500);
+}
+
+/** 확정된 기록 중 이 기록과 겹치는 것 (사진·문서번호·내용) */
+async function findDuplicates(tx: DbOrTx, row: Row, photoHashes: string[]) {
+  const byPhoto = photoHashes.length
+    ? tx
+        .select({ id: tradeDocumentPhotos.documentId })
+        .from(tradeDocumentPhotos)
+        .where(
+          and(
+            eq(tradeDocumentPhotos.orgId, row.orgId),
+            inArray(tradeDocumentPhotos.sha256, photoHashes),
+            isNull(tradeDocumentPhotos.replacedAt),
+          ),
+        )
+    : null;
+  const hits = await tx
+    .select({
+      id: tradeDocuments.id,
+      sellerName: tradeDocuments.sellerName,
+      issuedOn: tradeDocuments.issuedOn,
+      documentNumber: sql<
+        string | null
+      >`${tradeDocuments.document}->>'documentNumber'`,
+      lineTotal: tradeDocuments.lineTotal,
+      documentFingerprint: tradeDocuments.documentFingerprint,
+      contentFingerprint: tradeDocuments.contentFingerprint,
+      photoMatch: byPhoto
+        ? sql<boolean>`${tradeDocuments.id} in (${byPhoto})`
+        : sql<boolean>`false`,
+    })
+    .from(tradeDocuments)
+    .where(
+      and(
+        eq(tradeDocuments.orgId, row.orgId),
+        eq(tradeDocuments.state, "confirmed"),
+        ne(tradeDocuments.id, row.id),
+        or(
+          row.documentFingerprint
+            ? eq(tradeDocuments.documentFingerprint, row.documentFingerprint)
+            : undefined,
+          eq(tradeDocuments.contentFingerprint, row.contentFingerprint),
+          byPhoto ? sql`${tradeDocuments.id} in (${byPhoto})` : undefined,
+        ),
+      ),
+    )
+    .limit(20);
+  return hits.map(
+    ({ documentFingerprint, contentFingerprint, photoMatch, ...h }) => ({
+      ...h,
+      matchedBy: [
+        ...(photoMatch ? ["photo"] : []),
+        ...(row.documentFingerprint &&
+        documentFingerprint === row.documentFingerprint
+          ? ["document"]
+          : []),
+        ...(contentFingerprint === row.contentFingerprint ? ["content"] : []),
+      ],
+    }),
+  );
+}
+
+/** 확정 (화면 전용). 검사 통과·본 판 일치·원본 확인·중복 판단을 모두 거친다. */
+export async function confirmTradeDocument(
+  db: Db,
+  scope: OrgScope,
+  id: string,
+  input: ConfirmTradeDocumentInput,
+) {
+  await db.transaction(async (tx) => {
+    await tx.execute(lockKey(scope.org.id));
+    const row = await loadForUpdate(tx, scope.org.id, id);
+    assertEditable(row, input.expectedVersion);
+    if (row.revision !== input.expectedRevision) {
+      throw conflict(
+        "LEDGER_CONFLICT",
+        "확인한 내용과 저장된 내용이 다릅니다.",
+        "최신 내용을 다시 확인한 뒤 확정하세요.",
+      );
+    }
+    const { issues } = inspectTradeDocument(row.document);
+    if (issues.length) {
+      throw new AppError(
+        400,
+        "LEDGER_NOT_CONFIRMABLE",
+        `확인이 필요한 항목이 ${issues.length}개 있습니다.`,
+        "표시된 항목을 고친 뒤 확정하세요.",
+        { issues },
+      );
+    }
+    const photos = await activePhotos(tx, id);
+    if (!photos.length && !input.acknowledgeMissingOriginal) {
+      throw badRequest(
+        "LEDGER_ORIGINAL_MISSING",
+        "원본 사진이 없습니다.",
+        "사진을 올리거나, 사진 없이 확정함을 확인해 주세요.",
+      );
+    }
+    const duplicates = await findDuplicates(
+      tx,
+      row,
+      photos.map((p) => p.sha256),
+    );
+    const now = new Date();
+    const userId = scope.actor.userId;
+    if (duplicates.length && !input.duplicateResolution) {
+      throw new AppError(
+        409,
+        "LEDGER_DUPLICATE_REVIEW_REQUIRED",
+        "이미 확정된 기록과 겹칩니다.",
+        "같은 거래인지 확인하고, 새 거래인지 중복인지 사유와 함께 골라 주세요.",
+        { duplicates },
+      );
+    }
+    const base = {
+      missingOriginalAcknowledged: !photos.length,
+      duplicateReason: input.duplicateResolution?.reason ?? null,
+      confirmedBy: userId,
+      confirmedAt: now,
+      updatedBy: userId,
+      updatedAt: now,
+    };
+    if (
+      duplicates.length &&
+      input.duplicateResolution?.decision === "same_transaction"
+    ) {
+      await tx
+        .update(tradeDocuments)
+        .set({ ...base, state: "duplicate", duplicateOfId: duplicates[0]!.id })
+        .where(eq(tradeDocuments.id, id));
+      await audit(tx, {
+        actorUserId: userId,
+        orgId: scope.org.id,
+        action: "trade_document.mark_duplicate",
+        targetType: "trade_document",
+        targetId: id,
+        detail: { duplicateOf: duplicates[0]!.id },
+      });
+      return;
+    }
+    // 줄의 상품명·바코드만 등록 요청(이미 있으면 그 상품). 가격·사진은 넘기지 않는다.
+    const unresolved = new Set(row.document.unresolved);
+    const named = row.document.rows.filter((r) => r.productName);
+    const items = named.map((r) => {
+      const bc =
+        r.barcode && !unresolved.has(`rows.${r.id}.barcode`)
+          ? normalizeGtin(r.barcode)
+          : null;
+      return {
+        name: r.productName!.slice(0, 120),
+        ...(bc ? { barcode: bc } : {}),
+      };
+    });
+    const requested = items.length
+      ? await requestProductsInTx(
+          tx,
+          scope,
+          items,
+          "product.trade_document_submit",
+        )
+      : [];
+    const links = Object.fromEntries(
+      named.map((r, i) => [r.id, requested[i]!.productId]),
+    );
+    await tx
+      .update(tradeDocuments)
+      .set({ ...base, state: "confirmed", links })
+      .where(eq(tradeDocuments.id, id));
+    await audit(tx, {
+      actorUserId: userId,
+      orgId: scope.org.id,
+      action: "trade_document.confirm",
+      targetType: "trade_document",
+      targetId: id,
+      detail: {
+        version: row.version,
+        rows: row.document.rows.length,
+        duplicateDecision: input.duplicateResolution?.decision ?? null,
+      },
+    });
+  });
+  return getTradeDocument(db, scope, id);
+}
+
+/** 확정 기록 통계. 모두 코드로 계산하고 반품은 음수. 금액을 모르는 기록은 수만 센다. */
+export async function tradeStats(
+  db: DbOrTx,
+  scope: OrgScope,
+  q: { from?: string; to?: string },
+) {
+  const rows = await listTradeDocuments(db, scope, {
+    ...q,
+    state: "confirmed",
+  });
+  const bySeller = new Map<
+    string,
+    { sellerName: string; count: number; net: bigint }
+  >();
+  const byMonth = new Map<
+    string,
+    { month: string; count: number; net: bigint }
+  >();
+  let unknownAmount = 0;
+  let undated = 0;
+  let net = 0n;
+  for (const r of rows) {
+    const amount = r.lineTotal == null ? null : toMicros(r.lineTotal);
+    if (amount == null) {
+      unknownAmount++;
+      continue;
+    }
+    const signed = r.documentType === "return" ? -amount : amount;
+    net += signed;
+    const seller = r.sellerName ?? "(거래처 없음)";
+    const s = bySeller.get(seller) ?? { sellerName: seller, count: 0, net: 0n };
+    s.count++;
+    s.net += signed;
+    bySeller.set(seller, s);
+    if (!r.issuedOn) undated++;
+    const month = (
+      r.issuedOn ?? r.confirmedAt!.toISOString().slice(0, 10)
+    ).slice(0, 7);
+    const m = byMonth.get(month) ?? { month, count: 0, net: 0n };
+    m.count++;
+    m.net += signed;
+    byMonth.set(month, m);
+  }
+  const out = <T extends { net: bigint }>(v: T) => ({
+    ...v,
+    net: fromMicros(v.net),
+  });
+  return {
+    count: rows.length,
+    net: fromMicros(net),
+    unknownAmount,
+    undated,
+    bySeller: [...bySeller.values()]
+      .sort((a, b) => (b.net > a.net ? 1 : b.net < a.net ? -1 : 0))
+      .map(out),
+    byMonth: [...byMonth.values()]
+      .sort((a, b) => a.month.localeCompare(b.month))
+      .map(out),
+  };
+}
+
+// ── 사진 ─────────────────────────────────────────
+
+function sniffImage(b: Buffer): string | null {
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff)
+    return "image/jpeg";
+  if (
+    b.length > 8 &&
+    b
+      .subarray(0, 8)
+      .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  )
+    return "image/png";
+  if (
+    b.length > 12 &&
+    b.toString("ascii", 0, 4) === "RIFF" &&
+    b.toString("ascii", 8, 12) === "WEBP"
+  )
+    return "image/webp";
+  return null;
+}
+
+const uploadPhotoInput = z.object({
+  expectedVersion: z.number().int().min(1),
+  /** 비우면 다음 빈 쪽. 있는 쪽이면 바꾼다(이전 사진은 기록으로 남김) */
+  page: z.number().int().min(1).max(TRADE_PHOTOS_MAX).optional(),
+  /** 크기 상한은 라우트 bodyLimit 과 아래 PHOTO_TOO_LARGE 검사가 맡는다 */
+  dataBase64: z.string().min(1),
+});
+
+async function changePhotos(
+  db: Db,
+  scope: OrgScope,
+  id: string,
+  expectedVersion: number,
+  change: (tx: DbOrTx, row: Row) => Promise<string>,
+) {
+  await db.transaction(async (tx) => {
+    await tx.execute(lockKey(scope.org.id));
+    const row = await loadForUpdate(tx, scope.org.id, id);
+    assertEditable(row, expectedVersion);
+    const action = await change(tx, row);
+    const photos = await activePhotos(tx, id);
+    const [next] = (await tx
+      .update(tradeDocuments)
+      .set({
+        version: row.version + 1,
+        revision: revisionOf(row.document, photos),
+        updatedBy: scope.actor.userId,
+        updatedAt: new Date(),
+      })
+      .where(eq(tradeDocuments.id, id))
+      .returning()) as [Row];
+    await saveRevision(tx, next, photos, "web", scope.actor.userId);
+    await audit(tx, {
+      actorUserId: scope.actor.userId,
+      orgId: scope.org.id,
+      action,
+      targetType: "trade_document",
+      targetId: id,
+      detail: { version: next.version },
+    });
+  });
+  return getTradeDocument(db, scope, id);
+}
+
+// ── 라우트 ───────────────────────────────────────
+
+export function ledgerRoutes(app: FastifyInstance, ctx: RequestContext) {
+  const { db } = ctx;
+  const idParam = z.object({ id: z.uuid() });
+
+  app.get("/api/org/trade-documents", async (request) => {
+    const scope = await requireOrg(ctx, request, "ledger.read");
+    return listTradeDocuments(
+      db,
+      scope,
+      listTradeDocumentsInput.parse(request.query),
+    );
+  });
+
+  app.get("/api/org/trade-documents/stats", async (request) => {
+    const scope = await requireOrg(ctx, request, "ledger.read");
+    return tradeStats(db, scope, listTradeDocumentsInput.parse(request.query));
+  });
+
+  app.get("/api/org/trade-documents/:id", async (request) => {
+    const scope = await requireOrg(ctx, request, "ledger.read");
+    return getTradeDocument(db, scope, idParam.parse(request.params).id);
+  });
+
+  /** 초안 만들기·고치기 (본문은 외부 AI 도구 prepare_trade_document 와 같다) */
+  app.post("/api/org/trade-documents", async (request) => {
+    const scope = await requireOrg(ctx, request, "ledger.write");
+    return prepareTradeDocument(
+      db,
+      scope,
+      prepareTradeDocumentInput.parse(request.body),
+      "web",
+    );
+  });
+
+  app.post("/api/org/trade-documents/:id/confirm", async (request) => {
+    const scope = await requireOrg(ctx, request, "ledger.write");
+    return confirmTradeDocument(
+      db,
+      scope,
+      idParam.parse(request.params).id,
+      confirmTradeDocumentInput.parse(request.body),
+    );
+  });
+
+  app.post("/api/org/trade-documents/:id/delete", async (request) => {
+    const scope = await requireOrg(ctx, request, "ledger.write");
+    const { id } = idParam.parse(request.params);
+    const { expectedVersion } = z
+      .object({ expectedVersion: z.number().int().min(1) })
+      .parse(request.body);
+    await db.transaction(async (tx) => {
+      const row = await loadForUpdate(tx, scope.org.id, id);
+      assertEditable(row, expectedVersion);
+      await tx.delete(tradeDocuments).where(eq(tradeDocuments.id, id));
+      await audit(tx, {
+        actorUserId: scope.actor.userId,
+        orgId: scope.org.id,
+        action: "trade_document.delete_draft",
+        targetType: "trade_document",
+        targetId: id,
+      });
+    });
+    return { id, deleted: true };
+  });
+
+  app.post(
+    "/api/org/trade-documents/:id/photos",
+    { bodyLimit: Math.ceil((TRADE_PHOTO_BYTES_MAX * 4) / 3) + 64 * 1024 },
+    async (request) => {
+      const scope = await requireOrg(ctx, request, "ledger.write");
+      const { id } = idParam.parse(request.params);
+      const input = uploadPhotoInput.parse(request.body);
+      const bytes = Buffer.from(input.dataBase64, "base64");
+      if (bytes.length > TRADE_PHOTO_BYTES_MAX)
+        throw badRequest(
+          "PHOTO_TOO_LARGE",
+          "사진은 2MB 이하여야 합니다.",
+          "사진 크기를 줄여 다시 올려 주세요.",
+        );
+      const mimeType = sniffImage(bytes);
+      if (!mimeType)
+        throw badRequest(
+          "PHOTO_TYPE",
+          "JPEG·PNG·WebP 사진만 올릴 수 있습니다.",
+        );
+      return changePhotos(
+        db,
+        scope,
+        id,
+        input.expectedVersion,
+        async (tx, row) => {
+          const current = await activePhotos(tx, row.id);
+          const page =
+            input.page ??
+            [1, 2, 3, 4, 5, 6, 7, 8].find(
+              (p) => !current.some((c) => c.page === p),
+            );
+          if (!page)
+            throw badRequest(
+              "PHOTO_LIMIT",
+              `사진은 ${TRADE_PHOTOS_MAX}장까지입니다.`,
+              "필요 없는 사진을 빼고 올려 주세요.",
+            );
+          await tx
+            .update(tradeDocumentPhotos)
+            .set({ replacedAt: new Date() })
+            .where(
+              and(
+                eq(tradeDocumentPhotos.documentId, row.id),
+                eq(tradeDocumentPhotos.page, page),
+                isNull(tradeDocumentPhotos.replacedAt),
+              ),
+            );
+          await tx.insert(tradeDocumentPhotos).values({
+            documentId: row.id,
+            orgId: scope.org.id,
+            page,
+            sha256: createHash("sha256").update(bytes).digest("hex"),
+            mimeType,
+            size: bytes.length,
+            bytes,
+            createdBy: scope.actor.userId,
+          });
+          return "trade_document.photo_upload";
+        },
+      );
+    },
+  );
+
+  app.post(
+    "/api/org/trade-documents/:id/photos/:page/delete",
+    async (request) => {
+      const scope = await requireOrg(ctx, request, "ledger.write");
+      const { id, page } = z
+        .object({
+          id: z.uuid(),
+          page: z.coerce.number().int().min(1).max(TRADE_PHOTOS_MAX),
+        })
+        .parse(request.params);
+      const { expectedVersion } = z
+        .object({ expectedVersion: z.number().int().min(1) })
+        .parse(request.body);
+      return changePhotos(db, scope, id, expectedVersion, async (tx, row) => {
+        const res = await tx
+          .update(tradeDocumentPhotos)
+          .set({ replacedAt: new Date() })
+          .where(
+            and(
+              eq(tradeDocumentPhotos.documentId, row.id),
+              eq(tradeDocumentPhotos.page, page),
+              isNull(tradeDocumentPhotos.replacedAt),
+            ),
+          )
+          .returning({ id: tradeDocumentPhotos.id });
+        if (!res.length) throw notFound("사진");
+        return "trade_document.photo_remove";
+      });
+    },
+  );
+
+  app.get(
+    "/api/org/trade-documents/:id/photos/:page",
+    async (request, reply) => {
+      const scope = await requireOrg(ctx, request, "ledger.read");
+      const { id, page } = z
+        .object({
+          id: z.uuid(),
+          page: z.coerce.number().int().min(1).max(TRADE_PHOTOS_MAX),
+        })
+        .parse(request.params);
+      const [photo] = await db
+        .select({
+          bytes: tradeDocumentPhotos.bytes,
+          mimeType: tradeDocumentPhotos.mimeType,
+        })
+        .from(tradeDocumentPhotos)
+        .where(
+          and(
+            eq(tradeDocumentPhotos.documentId, id),
+            eq(tradeDocumentPhotos.orgId, scope.org.id),
+            eq(tradeDocumentPhotos.page, page),
+            isNull(tradeDocumentPhotos.replacedAt),
+          ),
+        );
+      if (!photo) throw notFound("사진");
+      return reply
+        .header("content-type", photo.mimeType)
+        .header("x-content-type-options", "nosniff")
+        .header("cache-control", "private, no-store")
+        .header("content-security-policy", "default-src 'none'")
+        .send(photo.bytes);
+    },
+  );
+}

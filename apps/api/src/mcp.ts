@@ -10,6 +10,9 @@ import {
   productInfoBatchInput,
   supplierImportCheckInput,
   supplierProductFields,
+  TRADE_DOCUMENT_FORMAT,
+  tradeDocument,
+  tradeDocumentStates,
 } from '@o4o-retail/shared';
 import { and, eq, isNull, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -31,6 +34,7 @@ import {
   productQuery,
   searchProducts,
 } from './modules/catalog.js';
+import { getTradeDocument, listTradeDocuments, prepareTradeDocument } from './modules/ledger.js';
 import { listMemberships } from './modules/organizations.js';
 import { matchProducts, planSupplierRows, submitProductInfo, submitSupplierRows } from './modules/product-data.js';
 
@@ -43,7 +47,8 @@ const INSTRUCTIONS = `O4O Retail 업무 도구입니다. 연결한 사용자 본
 4. 오류 응답의 nextAction 을 사용자에게 그대로 안내하세요.
 5. 상품 대조(match_products)는 바코드가 우선이고 상품명은 후보일 뿐입니다. 사용자가 고르기 전에는 연결하지 마세요.
 6. 상품 AI 자료(submit_product_info)는 공개 근거 주소가 있는 내용만 쓰고, 근거가 없으면 제출하지 마세요. 운영자 검토 후 반영됩니다.
-7. 공급자 상품 일괄 등록은 check_supplier_products 로 먼저 확인하고, 사용자 확인 후 submit_supplier_products 를 새 requestId 로 호출하세요.`;
+7. 공급자 상품 일괄 등록은 check_supplier_products 로 먼저 확인하고, 사용자 확인 후 submit_supplier_products 를 새 requestId 로 호출하세요.
+8. 거래명세서 사진은 prepare_trade_document 로 초안만 만듭니다. 읽지 못하거나 확실하지 않은 값은 추측하지 말고 null 로 두고 그 경로를 unresolved 에 적으세요. 확정은 사용자가 화면에서 사진과 대조해 합니다.`;
 
 /**
  * 외부 AI 연결 (ARCH 3장).
@@ -169,7 +174,7 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
       const error = fromDbError(caught) ?? caught;
       const body =
         error instanceof AppError
-          ? { code: error.code, message: error.message, nextAction: error.nextAction }
+          ? { code: error.code, message: error.message, nextAction: error.nextAction, details: error.details }
           : error instanceof ZodError
             ? { code: 'INVALID_INPUT', message: error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') }
             : { code: 'INTERNAL', message: '처리 중 오류가 발생했습니다.', nextAction: '잠시 후 다시 시도하세요.' };
@@ -304,6 +309,58 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
       run('retail:write', async () =>
         submitSupplierRows(db, await scope(orgId, 'offers.write'), { requestId, rows }, channel),
       ),
+  );
+
+  server.registerTool(
+    'prepare_trade_document',
+    {
+      description: `거래명세서·납품서 사진을 읽은 결과로 매장 거래장 초안을 만들거나(documentId 없이) 고칩니다(documentId + expectedVersion). 형식 ${TRADE_DOCUMENT_FORMAT}.
+- 품명·규격(packageText)·단위는 원문 그대로 적고, 묶음을 낱개로 바꾸는 등 환산하지 마세요.
+- 금액·수량은 문자열 숫자("12000", "1.5"). 할인 등 줄 금액 조정은 amountAdjustment(음수 가능)와 adjustmentReason.
+- statedLineTotal 은 명세서의 품목 합계(공급가액 합계)입니다. 세금 포함 청구액을 넣지 마세요.
+- 읽지 못하거나 확실하지 않은 값은 null 로 두고 경로를 unresolved 에 적으세요. 예: "issuedOn", "rows.r3.quantity".
+- 이 도구는 확정·발주·결제·재고 변경을 하지 않습니다. 사진은 사용자가 화면에서 붙입니다.
+- 요청마다 새 requestId(UUID). 같은 requestId 재전송은 같은 결과를 돌려줍니다.
+결과의 inspection.issues 를 사용자에게 알려 주세요.`,
+      inputSchema: {
+        orgId,
+        requestId: z.uuid(),
+        documentId: z.uuid().optional(),
+        expectedVersion: z.number().int().min(1).optional(),
+        document: tradeDocument,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ orgId, ...input }) =>
+      run('ledger:write', async () => {
+        const doc = await prepareTradeDocument(db, await scope(orgId, 'ledger.write'), input, channel);
+        return { ...doc, nextAction: '사용자에게 화면의 거래장에서 사진과 대조해 확인·확정하도록 안내하세요.' };
+      }),
+  );
+
+  server.registerTool(
+    'get_trade_document',
+    {
+      description: '거래장 기록 하나를 내용·검사 결과(inspection)·version 과 함께 봅니다. 사진 원본은 돌려주지 않습니다.',
+      inputSchema: { orgId, documentId: z.uuid() },
+      annotations: readOnly,
+    },
+    ({ orgId, documentId }) => run('ledger:read', async () => getTradeDocument(db, await scope(orgId, 'ledger.read'), documentId)),
+  );
+
+  server.registerTool(
+    'list_trade_documents',
+    {
+      description: '매장 거래장 목록(최근 500건). 상태·기간(거래일)으로 거를 수 있습니다. 합계는 lineTotal(모든 줄 금액을 알 때만)입니다.',
+      inputSchema: {
+        orgId,
+        state: z.enum(tradeDocumentStates).optional(),
+        from: z.iso.date().optional(),
+        to: z.iso.date().optional(),
+      },
+      annotations: readOnly,
+    },
+    ({ orgId, ...q }) => run('ledger:read', async () => listTradeDocuments(db, await scope(orgId, 'ledger.read'), q)),
   );
 
   return server;

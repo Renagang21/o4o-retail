@@ -71,7 +71,8 @@ export function createAuth(db: Db, env: Env) {
 export type Auth = ReturnType<typeof createAuth>;
 
 /** 외부 AI에 허용하는 업무 범위 */
-export const MCP_SCOPES = ['retail:read', 'retail:write'] as const;
+/** 거래장은 매장 경영자료라 별도 범위로 동의받는다 (약국 O4O 같은 방식) */
+export const MCP_SCOPES = ['retail:read', 'retail:write', 'ledger:read', 'ledger:write'] as const;
 /** MCP 리소스 서버 식별자(토큰 audience) */
 export const mcpResource = (env: Env) => `${env.BETTER_AUTH_URL.replace(/\/$/, '')}/mcp`;
 export const webOrigin = (env: Env) => env.WEB_ORIGINS.split(',')[0]!.trim();
