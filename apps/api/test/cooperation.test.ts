@@ -146,6 +146,7 @@ describe('유통참여형 펀딩', () => {
       endsOn: addDays(today, 14),
       rewardText: '첫 입고분 우선 공급',
     };
+    const account = { bankName: '가상은행', accountNumber: '000-0000-0000', accountHolder: 'fsup 공급', payeeName: 'fsup 공급' };
     const f = await sup.owner.request('POST', '/api/org/fundings', { org: sup.id, body });
     expect(f.status).toBe(201);
     expect(f.body.status).toBe('draft');
@@ -163,7 +164,19 @@ describe('유통참여형 펀딩', () => {
     const edited = await sup.owner.request('POST', `/api/org/fundings/${f.body.id}`, { org: sup.id, body: { ...body, title: '고친 펀딩', expectedVersion: 3 } });
     expect(edited.body).toMatchObject({ title: '고친 펀딩', version: 4 });
     await sup.owner.request('POST', `/api/org/fundings/${f.body.id}/submit`, { org: sup.id });
+    // 입금 계좌를 운영자가 검토하기 전에는 열 수 없다
+    expect((await admin.request('POST', `/api/admin/fundings/${f.body.id}/review`, { body: { decision: 'open' } })).body.error.code).toBe('FUNDING_ACCOUNT_REQUIRED');
+    const badAcc = await sup.owner.request('POST', `/api/org/fundings/${f.body.id}/account`, { org: sup.id, body: { ...account, accountNumber: '12a' } });
+    expect(badAcc.status).toBe(400);
+    const acc1 = await sup.owner.request('POST', `/api/org/fundings/${f.body.id}/account`, { org: sup.id, body: account });
+    expect(acc1.body.status).toBe('pending');
+    expect((await sup.owner.request('POST', `/api/org/fundings/${f.body.id}/account`, { org: sup.id, body: account })).body.error.code).toBe('ACCOUNT_REVIEW_PENDING');
+    expect((await sup.owner.request('POST', `/api/admin/funding-accounts/${acc1.body.id}/review`, { body: { decision: 'approve' } })).status).toBe(403);
+    expect((await admin.request('POST', `/api/admin/funding-accounts/${acc1.body.id}/review`, { body: { decision: 'approve' } })).body).toMatchObject({ status: 'approved', noticedStores: 0 });
     expect((await admin.request('POST', `/api/admin/fundings/${f.body.id}/review`, { body: { decision: 'open' } })).body.status).toBe('recruiting');
+    // 참여하지 않은 매장에는 계좌를 보이지 않는다
+    const before = (await s1.owner.request('GET', '/api/org/fundings', { org: s1.id })).body.find((x: { id: string }) => x.id === f.body.id);
+    expect(before.depositAccount).toBeNull();
 
     // 매장 관리자는 볼 수 있지만 참여는 경영자만, 동의 없이는 안 된다
     const mgr = await member(s1.owner, s1.id, 'manager');
@@ -197,6 +210,31 @@ describe('유통참여형 펀딩', () => {
     // 다른 펀딩의 참여자 ID 로는 기록할 수 없다
     const g = await sup.owner.request('POST', '/api/org/fundings', { org: sup.id, body });
     expect((await admin.request('POST', `/api/admin/fundings/${g.body.id}/entries`, { body: { ...dep, requestId: randomUUID() } })).status).toBe(404);
+
+    // 참여 매장에는 계좌가 안내되고, 계좌가 바뀌면 안내와 확인 기록이 남는다
+    const joined = (await s1.owner.request('GET', '/api/org/fundings', { org: s1.id })).body.find((x: { id: string }) => x.id === f.body.id);
+    expect(joined.depositAccount).toMatchObject({ bankName: '가상은행', accountNumber: '000-0000-0000' });
+    const acc2 = await sup.owner.request('POST', `/api/org/fundings/${f.body.id}/account`, {
+      org: sup.id,
+      body: { ...account, accountNumber: '111-1111-1111', changeReason: '정산 계좌 변경' },
+    });
+    // 승인 전에는 기존 계좌 그대로
+    expect((await s1.owner.request('GET', '/api/org/fundings', { org: s1.id })).body.find((x: { id: string }) => x.id === f.body.id).depositAccount.accountNumber).toBe('000-0000-0000');
+    expect((await admin.request('POST', `/api/admin/funding-accounts/${acc2.body.id}/review`, { body: { decision: 'approve' } })).body.noticedStores).toBe(2);
+    const changed = (await s1.owner.request('GET', '/api/org/fundings', { org: s1.id })).body.find((x: { id: string }) => x.id === f.body.id);
+    expect(changed.depositAccount.accountNumber).toBe('111-1111-1111');
+    expect(changed.notices[0]).toMatchObject({ kind: 'account_changed', ackedAt: null });
+    expect(changed.notices[0].body).toContain('111-1111-1111');
+    // 다른 매장은 남의 안내를 확인 처리할 수 없다
+    const outsider = await org('store', 'fs4');
+    expect((await outsider.owner.request('POST', `/api/org/funding-notices/${changed.notices[0].id}/ack`, { org: outsider.id })).status).toBe(404);
+    await s1.owner.request('POST', `/api/org/funding-notices/${changed.notices[0].id}/ack`, { org: s1.id });
+    const acked = (await s1.owner.request('GET', '/api/org/fundings', { org: s1.id })).body.find((x: { id: string }) => x.id === f.body.id);
+    expect(acked.notices[0].ackedAt).toBeTruthy();
+    const history = await sup.owner.request('GET', `/api/org/fundings/${f.body.id}/accounts`, { org: sup.id });
+    expect(history.body.map((a: { accountNumber: string }) => a.accountNumber)).toEqual(['111-1111-1111', '000-0000-0000']);
+    const adminView = await admin.request('GET', `/api/admin/fundings/${f.body.id}`);
+    expect(adminView.body.notices[0].ackedStoreOrgIds).toEqual([s1.id]);
 
     // 입금 기록이 있으면 매장이 직접 취소할 수 없다
     expect((await s1.owner.request('POST', `/api/org/fundings/${f.body.id}/withdraw`, { org: s1.id })).body.error.code).toBe('FUNDING_PAID');

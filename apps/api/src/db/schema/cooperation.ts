@@ -264,3 +264,75 @@ export const campaignMessages = pgTable(
   },
   (t) => [index('campaign_messages_participation_idx').on(t.participationId, t.createdAt), check('campaign_messages_role_ck', sql`${t.senderRole} in ('supplier', 'creator')`)],
 );
+
+// ── 펀딩 입금 계좌 ───────────────────────────────
+
+export const fundingAccountStatus = pgEnum('funding_account_status', ['pending', 'approved', 'rejected']);
+
+/**
+ * 펀딩별 입금 계좌. 공급자가 지정하고 운영자가 계좌·자금 수취 주체를 검토한다.
+ * 고치지 않고 새 판을 덧붙인다(변경 이력). 승인된 판 가운데 가장 최근 것이 안내 계좌다.
+ */
+export const fundingAccounts = pgTable(
+  'funding_accounts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    fundingId: uuid('funding_id')
+      .notNull()
+      .references(() => fundings.id, { onDelete: 'cascade' }),
+    bankName: text('bank_name').notNull(),
+    accountNumber: text('account_number').notNull(),
+    accountHolder: text('account_holder').notNull(),
+    /** 자금 수취 주체(상호·법인명). 공급자와 다르면 관계를 적는다 */
+    payeeName: text('payee_name').notNull(),
+    payeeBizNo: text('payee_biz_no'),
+    payeeRelation: text('payee_relation').notNull().default(''),
+    changeReason: text('change_reason').notNull().default(''),
+    status: fundingAccountStatus('status').notNull().default('pending'),
+    reviewNote: text('review_note'),
+    reviewedBy: text('reviewed_by').references(() => user.id),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('funding_accounts_funding_idx').on(t.fundingId, t.createdAt),
+    // 검토 대기 판은 펀딩마다 하나
+    uniqueIndex('funding_accounts_pending_uq').on(t.fundingId).where(sql`${t.status} = 'pending'`),
+  ],
+);
+
+/** 참여 매장 안내(계좌 변경 등). 매장별 확인 시각을 따로 둔다 */
+export const fundingNotices = pgTable(
+  'funding_notices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    fundingId: uuid('funding_id')
+      .notNull()
+      .references(() => fundings.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    body: text('body').notNull(),
+    accountId: uuid('account_id').references(() => fundingAccounts.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('funding_notices_funding_idx').on(t.fundingId, t.createdAt)],
+);
+
+export const fundingNoticeAcks = pgTable(
+  'funding_notice_acks',
+  {
+    noticeId: uuid('notice_id')
+      .notNull()
+      .references(() => fundingNotices.id, { onDelete: 'cascade' }),
+    storeOrgId: uuid('store_org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    ackedBy: text('acked_by')
+      .notNull()
+      .references(() => user.id),
+    ackedAt: timestamp('acked_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('funding_notice_acks_uq').on(t.noticeId, t.storeOrgId)],
+);

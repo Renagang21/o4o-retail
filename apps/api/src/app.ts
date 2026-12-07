@@ -1,5 +1,6 @@
 import { contentRoutes } from './modules/content.js';
 import { cooperationRoutes } from './modules/cooperation.js';
+import { legalRoutes } from './modules/legal.js';
 import { ledgerRoutes } from './modules/ledger.js';
 import { publicRoutes, renderPreview } from './modules/public-pages.js';
 import { productDataRoutes } from './modules/product-data.js';
@@ -66,6 +67,7 @@ export async function buildApp(env: Env, opts: { logger?: boolean; toss?: TossCl
   contentRoutes(app, ctx, { publicOrigin: webOrigin(env), renderPreview });
   publicRoutes(app, db);
   cooperationRoutes(app, ctx);
+  legalRoutes(app, ctx);
   mcpRoutes(app, { db, auth, env });
 
   return { app, db, auth, billing };

@@ -6,6 +6,7 @@ import {
 import { and, desc, eq, ne } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import { pendingPolicies } from './legal.js';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import { invitations, memberships, organizations, platformAdmins, user } from '../db/schema/index.js';
@@ -30,6 +31,8 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
       isPlatformAdmin: Boolean(admin),
       memberships: rows,
       mcpUrl: opts.mcpUrl,
+      // 동의가 필요한 약관 판이 있으면 화면이 작업공간 전에 동의를 받는다
+      pendingPolicies: await pendingPolicies(db, actor.userId),
     };
   });
 
