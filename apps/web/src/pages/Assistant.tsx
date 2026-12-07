@@ -153,9 +153,11 @@ export function Assistant({ m }: { m: MembershipView }) {
         {turns.map((t, ti) => (
           <div key={ti} className={`chat-turn chat-${t.role}`}>
             <div className="chat-bubble">{t.text}</div>
-            {!!t.toolsUsed?.length && (
-              <div className="small muted">확인한 자료: {[...new Set(t.toolsUsed)].map((n) => toolLabel[n] ?? n).join(', ')}</div>
-            )}
+            {(() => {
+              const write = new Set(status.data?.tools.filter((x) => x.write).map((x) => x.name));
+              const read = [...new Set(t.toolsUsed ?? [])].filter((n) => !write.has(n));
+              return read.length ? <div className="small muted">확인한 자료: {read.map((n) => toolLabel[n] ?? n).join(', ')}</div> : null;
+            })()}
             {t.proposals?.map((p, pi) => (
               <div key={p.requestId} className="review-target small">
                 <strong>확인 필요 · {toolLabel[p.tool] ?? p.tool}</strong>
