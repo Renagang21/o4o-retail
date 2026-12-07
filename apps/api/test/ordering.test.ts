@@ -44,8 +44,8 @@ async function supplierWithOffers(label: string) {
   const offers = (await owner.request('GET', '/api/org/offers', { org })).body as { id: string; supplierCode: string; product: { id: string } }[];
   const byCode = (c: string) => offers.find((o) => o.supplierCode === c)!;
   // 세 번째는 판매 중지
-  expect((await owner.request('POST', `/api/org/offers/${byCode(codes[2]).id}`, { org, body: { active: false } })).status).toBe(200);
-  return { owner, org, products: codes.map((c) => byCode(c).product.id), offers: codes.map((c) => byCode(c).id) };
+  expect((await owner.request('POST', `/api/org/offers/${byCode(codes[2]!).id}`, { org, body: { active: false } })).status).toBe(200);
+  return { owner, org, products: codes.map((c) => byCode(c).product.id) as [string, string, string], offers: codes.map((c) => byCode(c).id) };
 }
 
 beforeAll(async () => {
