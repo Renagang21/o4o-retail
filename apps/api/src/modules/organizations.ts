@@ -149,6 +149,24 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
     const email = input.email.toLowerCase();
     const token = randomBytes(32).toString('base64url');
     const created = await db.transaction(async (tx) => {
+      const [member] = await tx
+        .select({ status: memberships.status })
+        .from(memberships)
+        .innerJoin(user, eq(user.id, memberships.userId))
+        .where(and(eq(memberships.orgId, scope.org.id), eq(user.email, email), ne(memberships.status, 'revoked')))
+        .limit(1);
+      if (member) {
+        throw conflict(
+          'ALREADY_MEMBER',
+          member.status === 'active' ? '이미 이 사업체의 구성원입니다.' : '이미 초대를 수락하고 승인을 기다리는 구성원입니다.',
+          member.status === 'active' ? undefined : '구성원 목록에서 승인하세요.',
+        );
+      }
+      // 같은 이메일로 다시 초대하면 이전 링크는 무효로 하고 새 링크 하나만 남긴다.
+      await tx
+        .update(invitations)
+        .set({ status: 'revoked' })
+        .where(and(eq(invitations.orgId, scope.org.id), eq(invitations.email, email), eq(invitations.status, 'pending')));
       const [row] = await tx
         .insert(invitations)
         .values({
@@ -251,6 +269,22 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
         )
         .where(eq(memberships.id, id))
         .returning();
+      if (decision === 'revoke') {
+        // 해제된 사람이 남은 초대 링크로 다시 들어오지 못하게 한다.
+        const target = await tx.query.user.findFirst({ where: eq(user.id, m.userId), columns: { email: true } });
+        if (target) {
+          await tx
+            .update(invitations)
+            .set({ status: 'revoked' })
+            .where(
+              and(
+                eq(invitations.orgId, scope.org.id),
+                eq(invitations.email, target.email.toLowerCase()),
+                eq(invitations.status, 'pending'),
+              ),
+            );
+        }
+      }
       await audit(tx, {
         actorUserId: scope.actor.userId,
         orgId: scope.org.id,

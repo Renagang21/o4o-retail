@@ -284,14 +284,24 @@ export async function createOrderDraft(db: Db, scope: OrgScope, input: CreateOrd
   }
 
   const listed = await db
-    .select({ productId: storeListings.productId })
+    .select({ productId: storeListings.productId, name: products.name, status: products.status })
     .from(storeListings)
+    .innerJoin(products, eq(products.id, storeListings.productId))
     .where(and(eq(storeListings.storeOrgId, scope.org.id), inArray(storeListings.productId, productIds)));
   if (listed.length !== productIds.length) {
     throw badRequest(
       'NOT_LISTED',
       '매장 취급상품이 아닌 상품이 있습니다.',
       '먼저 취급상품으로 등록한 뒤 주문 초안에 담으세요.',
+    );
+  }
+  // 운영자가 반려한 상품은 취급상품에 남아 있어도 주문할 수 없다.
+  const rejected = listed.filter((l) => l.status === 'rejected');
+  if (rejected.length) {
+    throw badRequest(
+      'PRODUCT_REJECTED',
+      `검수에서 반려된 상품이 있습니다: ${rejected.map((r) => r.name).join(', ')}`,
+      '반려된 상품을 빼고 다시 작성하세요. 같은 상품이면 검수된 상품을 찾아 취급상품으로 등록하세요.',
     );
   }
 

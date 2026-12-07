@@ -27,8 +27,23 @@ function body(code: string, message: string, nextAction?: string): ApiError {
   return { error: nextAction ? { code, message, nextAction } : { code, message } };
 }
 
+/** 유일 제약별 안내. 동시 요청이 앞선 검사를 함께 통과해 DB 제약에 걸린 경우다. */
+const uniqueMessages: Record<string, [code: string, message: string, nextAction?: string]> = {
+  products_verified_barcode_uq: ['PRODUCT_EXISTS', '같은 바코드의 검수 상품이 이미 있습니다.', '중복 등록이면 반려하세요.'],
+};
+
+/** DB 유일 제약 위반(23505)을 409 로 바꾼다. 화면 API와 외부 AI 도구가 함께 쓴다. */
+export function fromDbError(err: unknown): AppError | null {
+  const e = (err as { code?: string; cause?: unknown })?.code === '23505' ? err : (err as { cause?: unknown })?.cause;
+  const pg = e as { code?: string; constraint?: string } | undefined;
+  if (pg?.code !== '23505') return null;
+  const [code, message, nextAction] = uniqueMessages[pg.constraint ?? ''] ?? ['CONFLICT', '이미 같은 자료가 있습니다.'];
+  return new AppError(409, code, message, nextAction);
+}
+
 export function registerErrorHandler(app: FastifyInstance) {
-  app.setErrorHandler((err: FastifyError | Error, request, reply) => {
+  app.setErrorHandler((caught: FastifyError | Error, request, reply) => {
+    const err = fromDbError(caught) ?? caught;
     if (err instanceof AppError) {
       return reply.status(err.statusCode).send(body(err.code, err.message, err.nextAction));
     }

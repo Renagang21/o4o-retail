@@ -11,7 +11,7 @@ import type { Db } from './db/client.js';
 import { user } from './db/schema/index.js';
 import type { Env } from './env.js';
 import { resolveOrgScope, type Actor } from './http/context.js';
-import { AppError } from './http/errors.js';
+import { AppError, fromDbError } from './http/errors.js';
 import type { Permission } from './http/permissions.js';
 import { sendWeb, toWebRequest } from './http/web.js';
 import {
@@ -122,7 +122,8 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
       }
       const result = await fn();
       return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
-    } catch (error) {
+    } catch (caught) {
+      const error = fromDbError(caught) ?? caught;
       const body =
         error instanceof AppError
           ? { code: error.code, message: error.message, nextAction: error.nextAction }
