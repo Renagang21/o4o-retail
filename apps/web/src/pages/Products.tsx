@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { api, ApiFailure, type MembershipView, type Product } from "../api";
+import { api, ApiFailure, downloadFile, type MembershipView, type Product } from "../api";
 import {
   Badge,
   Empty,
@@ -78,7 +78,21 @@ export function Products({ m }: { m: MembershipView }) {
       {isStore && (
         <Section
           title="취급상품"
-          aside={<span className="muted">{listings.data?.length ?? 0}개</span>}
+          aside={
+            <span className="form-inline">
+              <span className="muted">{listings.data?.length ?? 0}개</span>
+              <button
+                className="btn btn-sm"
+                onClick={() =>
+                  action.run(() =>
+                    downloadFile("/api/org/listings/export", m.orgId, "취급상품.csv"),
+                  )
+                }
+              >
+                내려받기(CSV)
+              </button>
+            </span>
+          }
         >
           {listings.data?.length === 0 && (
             <Empty>

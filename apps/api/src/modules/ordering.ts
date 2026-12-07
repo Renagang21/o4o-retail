@@ -18,7 +18,8 @@ import {
 } from '@o4o-retail/shared';
 import { and, desc, eq, gte, ilike, inArray, isNotNull, lt, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance } from 'fastify';
+import { csvRows, kstText, sendCsv } from '../http/csv.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { audit } from '../audit.js';
@@ -632,15 +633,6 @@ export async function updateOffers(db: Db, scope: OrgScope, input: UpdateOffersI
 
 // ── 내려받기(CSV) ──
 
-/** 엑셀이 수식으로 읽지 않도록 =,+,-,@ 로 시작하는 칸은 앞에 ' 를 붙인다 */
-const cell = (v: unknown) => {
-  let s = v === null || v === undefined ? '' : String(v);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
-const kst = (d: Date | null) =>
-  d ? new Date(d.getTime() + 9 * 3600_000).toISOString().replace('T', ' ').slice(0, 16) : '';
-
 export async function orderLines(db: DbOrTx, by: { storeOrgId?: string; supplierOrgId?: string }, q: SupplierOrderQuery) {
   const rows = await db
     .select({
@@ -674,11 +666,12 @@ export async function orderLines(db: DbOrTx, by: { storeOrgId?: string; supplier
     .orderBy(desc(orders.submittedAt), products.name)
     .limit(20_000);
   const head = ['발주번호', '상태', '보낸 시각', '매장', '공급자', '상품', '바코드', '수량', '공급가', '금액', '택배사', '송장번호'];
-  const lines = rows.map((r) =>
-    [
+  return csvRows(
+    head,
+    rows.map((r) => [
       r.id.slice(0, 8),
       orderStatusLabel[r.status as OrderStatus],
-      kst(r.submittedAt),
+      kstText(r.submittedAt),
       r.storeName,
       r.supplierName,
       r.product,
@@ -688,17 +681,6 @@ export async function orderLines(db: DbOrTx, by: { storeOrgId?: string; supplier
       r.unitPriceWon === null ? '' : r.unitPriceWon * r.quantity,
       r.carrier,
       r.trackingNumber,
-    ]
-      .map(cell)
-      .join(','),
+    ]),
   );
-  return [head.join(','), ...lines].join('\r\n');
-}
-
-function sendCsv(reply: FastifyReply, filename: string, body: string) {
-  return reply
-    .header('content-type', 'text/csv; charset=utf-8')
-    .header('content-disposition', `attachment; filename="${filename.replace(/[^\w.-]/g, '_')}"`)
-    .header('cache-control', 'no-store')
-    .send(`﻿${body}`);
 }

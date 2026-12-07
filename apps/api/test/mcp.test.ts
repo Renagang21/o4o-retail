@@ -190,7 +190,7 @@ describe('MCP 도구', () => {
     expect(init.body.result.instructions).toContain('workspace');
     const list = await rpc(rw, 'tools/list');
     expect(list.body.result.tools.map((x: { name: string }) => x.name).sort()).toEqual(
-      ['add_listing', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace', 'get_pc_connection', 'request_pc_task', 'get_pc_task', 'get_trade_stats', 'get_work_guide', 'get_work_summary', 'list_supplier_offers', 'get_pc_run', 'run_pc_procedure', 'search_supply_offers', 'list_supplier_orders', 'get_supplier_order', 'update_supplier_offers'].sort(),
+      ['add_listing', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace', 'get_pc_connection', 'request_pc_task', 'get_pc_task', 'get_trade_stats', 'get_work_guide', 'get_work_summary', 'list_supplier_offers', 'get_pc_run', 'run_pc_procedure', 'search_supply_offers', 'list_supplier_orders', 'get_supplier_order', 'update_supplier_offers', 'list_cooperative_notices', 'submit_improvement_request'].sort(),
     );
   });
 
@@ -480,6 +480,20 @@ describe('MCP 공용 업무 도구 (MCP SDK 클라이언트로 확인)', () => {
     // 공급자 전용 도구는 매장 범위에서 권한 오류와 다음 조치
     const offers = await client.callTool({ name: 'list_supplier_offers', arguments: { orgId: storeId } });
     expect(offers.isError).toBe(true);
+    // 쓰기 동의(retail:write) 없이 개선 요청은 거부
+    const denied = await client.callTool({ name: 'submit_improvement_request', arguments: { orgId: storeId, category: 'improvement', title: '요청', body: '거부되어야 합니다' } });
+    expect(denied.isError).toBe(true);
     await client.close();
+
+    const { accessToken: writeToken } = await connect(owner, 'retail:read retail:write');
+    const writer = new McpClient({ name: 'o4o-test-client', version: '1.0.0' });
+    await writer.connect(new StreamableHTTPClientTransport(new URL('/mcp', base), { requestInit: { headers: { authorization: `Bearer ${writeToken}` } } }));
+    const req = text(await writer.callTool({ name: 'submit_improvement_request', arguments: { orgId: storeId, category: 'improvement', title: 'AI 개선 요청', body: '외부 AI 로 남긴 개선 요청입니다.' } }));
+    expect(req).toMatchObject({ category: 'improvement', orgId: storeId, status: 'open' });
+    const notices = text(await writer.callTool({ name: 'list_cooperative_notices', arguments: { orgId: storeId } }));
+    expect(Array.isArray(notices)).toBe(true);
+    await writer.close();
+    const mine = await owner.request('GET', '/api/inquiries');
+    expect(mine.body.some((x: { title: string }) => x.title === 'AI 개선 요청')).toBe(true);
   });
 });

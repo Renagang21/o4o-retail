@@ -9,7 +9,7 @@ import {
   type TradeRow,
 } from "@o4o-retail/shared";
 import { useEffect, useMemo, useState } from "react";
-import { ApiFailure, api, type MembershipView } from "../api";
+import { ApiFailure, api, downloadFile, type MembershipView } from "../api";
 import { download } from "../sheet";
 import {
   Badge,
@@ -121,7 +121,23 @@ export function Ledger({ m }: { m: MembershipView }) {
     <div className="stack">
       <Section
         title="이번 달 거래장"
-        aside={<span className="muted">확정 {stats.data?.count ?? 0}건</span>}
+        aside={
+          <span className="form-inline">
+            <span className="muted">확정 {stats.data?.count ?? 0}건</span>
+            <button
+              className="btn btn-sm"
+              onClick={() =>
+                void downloadFile(
+                  "/api/org/trade-documents/export",
+                  m.orgId,
+                  "거래장.csv",
+                ).catch((e: unknown) => alert(e instanceof Error ? e.message : String(e)))
+              }
+            >
+              확정 기록 내려받기(CSV)
+            </button>
+          </span>
+        }
       >
         <ErrorNote error={stats.error} />
         {stats.data && stats.data.count === 0 && (

@@ -84,6 +84,9 @@ export async function downloadFile(path: string, org: string, filename: string) 
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
+  // 문서에 붙여야 브라우저가 파일 이름을 지킨다
+  document.body.appendChild(a);
   a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

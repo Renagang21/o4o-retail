@@ -10,9 +10,17 @@ import { createPcJob, getPcJob, getPcRun, listPcJobs, listPcProcedures, listPcRu
 import { listOffers } from '../modules/product-data.js';
 import { loadSupplierOrder, listSupplierOrders, searchSupplyOffers, supplierSummary, updateOffers } from '../modules/ordering.js';
 import { supplierOrderQuery, supplyOfferQuery, updateOffersInput } from '@o4o-retail/shared';
+import { createInquiry, listStoreCoopNotices } from '../modules/support.js';
 import { workGuides, workGuideTopics } from './knowledge.js';
 import type { MCP_SCOPES } from '../auth.js';
 import { AppError, notFound } from '../http/errors.js';
+
+/** AI 로 남기는 문의: 탈퇴 요청은 받지 않는다(계정 화면에서 본인이 직접) */
+export const improvementRequestInput = z.object({
+  category: z.enum(['improvement', 'error', 'question']),
+  title: z.string().trim().min(2).max(120),
+  body: z.string().trim().min(5).max(5000),
+});
 
 /*
  * 업무 도구 목록: 내장 AI 와 외부 AI(MCP) 가 같은 업무 함수·같은 권한(permission)을 쓴다.
@@ -187,6 +195,27 @@ export const bizTools: BizTool[] = [
     input: updateOffersInput.omit({ requestId: true }),
     summarize: (i) => `공급 상품 ${(i.rows as unknown[] | undefined)?.length ?? 0}줄 수정`,
     run: (db, scope, input: z.infer<typeof updateOffersInput>, channel) => updateOffers(db, scope, input, channel),
+  },
+  {
+    name: 'list_cooperative_notices',
+    description: '매장: 참여 중인 협동조합의 공지(확인이 필요한 공지와 우리 매장의 확인 여부 포함). 확인 표시는 사용자가 협동조합 화면에서 합니다.',
+    permission: 'coop_notices.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: z.object({}),
+    run: (db, scope) => listStoreCoopNotices(db, scope),
+  },
+  {
+    name: 'submit_improvement_request',
+    description: 'O4O 운영자에게 개선 요청·오류 신고·이용 문의를 남깁니다(이 사업체 업무로). 사용자가 남길 내용을 확인한 뒤 호출하세요. 답변은 계정 화면 문의함과 알림으로 옵니다.',
+    permission: 'org.read',
+    mcpScope: 'retail:write',
+    write: true,
+    mcp: false,
+    input: improvementRequestInput,
+    summarize: (i) => `운영자 문의 남기기: ${String(i.title ?? '')}`,
+    run: (db, scope, input: z.infer<typeof improvementRequestInput>) => createInquiry(db, scope.actor, { ...input, orgId: scope.org.id }),
   },
   {
     name: 'list_trade_documents',

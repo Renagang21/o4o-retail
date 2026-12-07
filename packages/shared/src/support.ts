@@ -1,0 +1,50 @@
+import { z } from 'zod';
+
+/*
+ * 협동조합 공지 · 문의함 · 경영자 이전 · 탈퇴 요청.
+ * 탈퇴·폐업은 자료를 지우지 않고 운영자가 확인해 처리한다(약국: 운영자 2단계 처리, 법정 보관 자료 유지).
+ * 실제 파기 범위·보관 기간은 약관 확정 후 정한다.
+ */
+
+export const createCoopNoticeInput = z.object({
+  title: z.string().trim().min(2).max(120),
+  body: z.string().trim().min(1).max(5000),
+  /** 참여 매장의 확인 표시를 받을지 */
+  requiresAck: z.boolean().default(false),
+});
+export type CreateCoopNoticeInput = z.infer<typeof createCoopNoticeInput>;
+
+export const inquiryCategories = ['question', 'improvement', 'error', 'withdrawal'] as const;
+export type InquiryCategory = (typeof inquiryCategories)[number];
+export const inquiryCategoryLabel: Record<InquiryCategory, string> = {
+  question: '이용 문의',
+  improvement: '개선 요청',
+  error: '오류 신고',
+  withdrawal: '회원 탈퇴 요청',
+};
+export const inquiryStatuses = ['open', 'answered', 'closed'] as const;
+export type InquiryStatus = (typeof inquiryStatuses)[number];
+export const inquiryStatusLabel: Record<InquiryStatus, string> = { open: '답변 대기', answered: '답변 완료', closed: '처리 완료' };
+
+export const createInquiryInput = z.object({
+  category: z.enum(inquiryCategories),
+  /** 어느 사업체 업무에 관한 것인지(선택). 내가 속한 사업체만 */
+  orgId: z.uuid().optional(),
+  title: z.string().trim().min(2).max(120),
+  body: z.string().trim().min(5).max(5000),
+});
+export type CreateInquiryInput = z.infer<typeof createInquiryInput>;
+
+export const answerInquiryInput = z.object({
+  answer: z.string().trim().min(2).max(5000),
+  /** closed: 처리까지 끝남(탈퇴 처리 등) */
+  status: z.enum(['answered', 'closed']).default('answered'),
+});
+export type AnswerInquiryInput = z.infer<typeof answerInquiryInput>;
+
+export const transferOwnerInput = z.object({
+  membershipId: z.uuid(),
+  /** 실수 방지: 받는 사람 이메일을 다시 적는다 */
+  confirmEmail: z.email().max(254),
+});
+export type TransferOwnerInput = z.infer<typeof transferOwnerInput>;

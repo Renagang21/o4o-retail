@@ -47,7 +47,8 @@ import { applyRecruitment, decideApplication, listApplications, listRecruitments
 import { getTradeDocument, listTradeDocuments, prepareTradeDocument } from './modules/ledger.js';
 import { listMemberships } from './modules/organizations.js';
 import { createPcJob, getPcJob, listPcProcedures, pcOverview, runPcProcedure } from './modules/pc.js';
-import { bizTools, runBizTool } from './ai/tools.js';
+import { bizTools, improvementRequestInput, runBizTool } from './ai/tools.js';
+import { createInquiry } from './modules/support.js';
 import { updateOffers } from './modules/ordering.js';
 import { matchProducts, planSupplierRows, submitProductInfo, submitSupplierRows } from './modules/product-data.js';
 
@@ -555,6 +556,16 @@ ${CONTENT_HTML_RULES}
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     ({ orgId, ...input }) => run('retail:write', async () => updateOffers(db, await scope(orgId, 'offers.write'), input, channel)),
+  );
+  server.registerTool(
+    'submit_improvement_request',
+    {
+      description:
+        'O4O 운영자에게 개선 요청(improvement)·오류 신고(error)·이용 문의(question)를 이 사업체 업무로 남깁니다. 사용자가 남길 제목·내용을 확인한 뒤 한 번만 호출하세요. 답변은 O4O 계정 화면 문의함과 알림으로 옵니다. 회원 탈퇴 요청은 받지 않습니다.',
+      inputSchema: { orgId, ...improvementRequestInput.shape },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    ({ orgId, ...input }) => run('retail:write', async () => createInquiry(db, (await scope(orgId, 'org.read')).actor, { ...input, orgId })),
   );
   server.registerTool(
     'run_pc_procedure',

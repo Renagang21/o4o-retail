@@ -9,6 +9,7 @@ export * from './legal.js';
 export * from './pc.js';
 export * from './ai.js';
 export * from './ordering.js';
+export * from './support.js';
 
 /**
  * API 계약: 서버(apps/api)와 화면(apps/web)이 함께 쓰는 입력 스키마와 상태 값.

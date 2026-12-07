@@ -52,6 +52,12 @@ export const permissions = {
   /** 다른 구성원이 연결한 PC 보기·해제 */
   'pc.manage': { kinds: ['store', 'supplier'], roles: ['owner', 'manager'] },
   'cooperatives.decide': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
+  /** 협동조합 공지: 조합 운영진이 쓰고, 참여 매장 전원이 읽고, 경영자·관리자가 확인 표시 */
+  'coop_notices.manage': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
+  'coop_notices.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
+  'coop_notices.ack': { kinds: ['store'], roles: ['owner', 'manager'] },
+  /** 경영자 넘기기는 현재 경영자만 */
+  'org.transfer': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner'] },
 } as const satisfies Record<string, { kinds: readonly OrgKind[]; roles: readonly MemberRole[] }>;
 
 export type Permission = keyof typeof permissions;

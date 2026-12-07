@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { AiGuidePage, HomePage, PolicyPage, RoleStartPage } from './public/PublicSite';
 import type { RoleKey } from './public/content';
 import { api, authClient, kindLabel, orgStatusLabel, roleLabel, type Me, type MembershipView } from './api';
+import { AccountPage } from './pages/Account';
 import { AdminPage } from './pages/AdminPage';
 import { AiConnections } from './pages/AiConnections';
 import { AuthPage } from './pages/AuthPage';
@@ -17,6 +18,7 @@ const ORG_KEY = 'o4o-retail.activeOrg';
 const ADMIN = 'admin';
 const AI = 'ai';
 const CREATOR = 'creator';
+const ACCOUNT = 'account';
 
 const roleKeys: RoleKey[] = ['store', 'supplier', 'cooperative', 'creator'];
 
@@ -118,7 +120,7 @@ function Signed() {
   useEffect(() => {
     if (!me.data) return;
     if (active === null && new URLSearchParams(window.location.search).has('apply')) return;
-    if (active === AI || active === CREATOR || (active === ADMIN && me.data.isPlatformAdmin)) return;
+    if (active === AI || active === CREATOR || active === ACCOUNT || (active === ADMIN && me.data.isPlatformAdmin)) return;
     if (!current) {
       const first = memberships.find((m) => m.memberStatus === 'active') ?? memberships[0] ?? null;
       setActive(first?.orgId ?? null);
@@ -168,6 +170,10 @@ function Signed() {
             <span className="org-name">크리에이터</span>
             <span className="org-meta">캠페인 지원·납품</span>
           </button>
+          <button className={`org-btn ${active === ACCOUNT ? 'is-active' : ''}`} onClick={() => choose(ACCOUNT)}>
+            <span className="org-name">내 계정 · 문의</span>
+            <span className="org-meta">문의·개선 요청·탈퇴</span>
+          </button>
           <button className={`org-btn org-new ${active === null ? 'is-active' : ''}`} onClick={() => choose(null)}>
             + 사업체 신청
           </button>
@@ -189,6 +195,8 @@ function Signed() {
         {inviteToken && <InviteAccept token={inviteToken} onDone={(orgId) => choose(orgId)} />}
         {active === CREATOR ? (
           <CreatorPage />
+        ) : active === ACCOUNT && me.data ? (
+          <AccountPage memberships={memberships} user={me.data.user} />
         ) : active === AI && me.data ? (
           <AiConnections mcpUrl={me.data.mcpUrl} />
         ) : active === ADMIN && me.data?.isPlatformAdmin ? (

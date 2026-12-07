@@ -296,3 +296,11 @@ a.btn { display: inline-block; text-decoration: none; color: inherit; }
 .notif-panel .is-unread { font-weight: 600; }
 .input-qty { width: 72px; }
 @media (max-width: 600px) { .table th, .table td { padding-left: 6px; padding-right: 6px; } .input-qty { width: 60px; } }
+.stack-sm { display: flex; flex-direction: column; gap: 8px; }
+.notice-list > li { padding: 10px 0; border-bottom: 1px solid var(--line, #e5e7eb); display: flex; flex-direction: column; gap: 6px; }
+.notice-list > li:last-child { border-bottom: 0; }
+.notice-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.overview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.overview-grid > div { border: 1px solid var(--line, #e5e7eb); border-radius: 8px; padding: 10px 12px; }
+.overview-grid strong { display: block; font-size: 1.4rem; }
+.overview-grid .is-hot strong { color: var(--warn); }
