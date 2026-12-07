@@ -79,6 +79,22 @@ export const reviewFundingInput = z.discriminatedUnion('decision', [
   z.object({ decision: z.literal('stop'), note: text(500).min(2) }),
 ]);
 
+/** 펀딩 입금 계좌 (공급자 지정 → 운영자 검토). 계좌번호는 숫자·하이픈만 */
+export const fundingAccountInput = z.object({
+  bankName: text(40).min(2),
+  accountNumber: z.string().trim().regex(/^[0-9][0-9-]{5,28}[0-9]$/, '계좌번호는 숫자와 하이픈만 씁니다'),
+  accountHolder: text(60).min(1),
+  payeeName: text(80).min(1),
+  payeeBizNo: z.string().trim().regex(/^\d{3}-?\d{2}-?\d{5}$/, '사업자등록번호 10자리').optional(),
+  payeeRelation: text(200).default(''),
+  changeReason: text(300).default(''),
+});
+export type FundingAccountInput = z.infer<typeof fundingAccountInput>;
+export const reviewFundingAccountInput = z.discriminatedUnion('decision', [
+  z.object({ decision: z.literal('approve'), note: text(300).default('') }),
+  z.object({ decision: z.literal('reject'), note: text(300).min(2) }),
+]);
+
 export const fundingEntryKinds = ['deposit', 'refund'] as const;
 export const recordFundingEntryInput = z.object({
   participantId: z.uuid(),

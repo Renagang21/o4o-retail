@@ -36,6 +36,7 @@ const uniqueMessages: Record<string, [code: string, message: string, nextAction?
   recruitments_supplier_product_uq: ['RECRUITMENT_EXISTS', '이 상품의 모집이 이미 있습니다.', '기존 모집을 고치거나 다시 여세요.'],
   recruitment_applications_active_uq: ['ALREADY_APPLIED', '이미 신청했거나 승인된 모집입니다.'],
   funding_participants_active_uq: ['ALREADY_JOINED', '이미 참여 의사를 등록한 펀딩입니다.'],
+  funding_accounts_pending_uq: ['ACCOUNT_REVIEW_PENDING', '검토 중인 계좌 변경이 이미 있습니다.', '운영자 검토가 끝난 뒤 다시 요청하세요.'],
   campaign_participations_uq: ['ALREADY_APPLIED', '이미 지원한 캠페인입니다.'],
 };
 

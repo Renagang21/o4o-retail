@@ -4,8 +4,11 @@ import { buildApp } from '../src/app.js';
 import type { TossClient } from '../src/billing/toss.js';
 import { platformAdmins } from '../src/db/schema/index.js';
 import { loadEnv } from '../src/env.js';
+import type { FileStore } from '../src/storage.js';
+import type { GeminiClient } from '../src/ai/gemini.js';
+import type { VoiceClient } from '../src/ai/voice.js';
 
-export async function createTestApp(opts: { toss?: TossClient; now?: () => Date } = {}) {
+export async function createTestApp(opts: { toss?: TossClient; now?: () => Date; files?: FileStore | null; gemini?: GeminiClient | null; voice?: VoiceClient | null } = {}) {
   const env = loadEnv({
     NODE_ENV: 'test',
     DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://retail:retail@localhost:5432/retail_test',

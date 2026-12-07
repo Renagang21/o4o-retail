@@ -1,5 +1,7 @@
 import { contentRoutes } from './modules/content.js';
 import { cooperationRoutes } from './modules/cooperation.js';
+import { legalRoutes } from './modules/legal.js';
+import { pcRoutes } from './modules/pc.js';
 import { ledgerRoutes } from './modules/ledger.js';
 import { publicRoutes, renderPreview } from './modules/public-pages.js';
 import { productDataRoutes } from './modules/product-data.js';
@@ -12,6 +14,10 @@ import { createSecretBox } from './billing/crypto.js';
 import { createBilling } from './billing/service.js';
 import { createTossClient, type TossClient } from './billing/toss.js';
 import { createDb } from './db/client.js';
+import { createGcsStore, type FileStore } from './storage.js';
+import { createGeminiClient, type GeminiClient } from './ai/gemini.js';
+import { createGoogleVoice, type VoiceClient } from './ai/voice.js';
+import { aiRoutes } from './modules/ai.js';
 import type { Env } from './env.js';
 import type { RequestContext } from './http/context.js';
 import { registerErrorHandler } from './http/errors.js';
@@ -20,10 +26,15 @@ import { catalogRoutes } from './modules/catalog.js';
 import { cooperativeRoutes } from './modules/cooperatives.js';
 import { organizationRoutes } from './modules/organizations.js';
 
-export async function buildApp(env: Env, opts: { logger?: boolean; toss?: TossClient; now?: () => Date } = {}) {
+export async function buildApp(
+  env: Env,
+  opts: { logger?: boolean; toss?: TossClient; now?: () => Date; files?: FileStore | null; gemini?: GeminiClient | null; voice?: VoiceClient | null } = {},
+) {
   const { db, pool } = createDb(env.DATABASE_URL);
   const auth = createAuth(db, env);
-  const ctx: RequestContext = { db, auth };
+  const files =
+    opts.files !== undefined ? opts.files : env.GCS_PRIVATE_BUCKET && env.GCS_PUBLIC_BUCKET ? createGcsStore({ private: env.GCS_PRIVATE_BUCKET, public: env.GCS_PUBLIC_BUCKET }) : null;
+  const ctx: RequestContext = { db, auth, files };
   const toss = opts.toss ?? (env.TOSS_SECRET_KEY ? createTossClient(env.TOSS_SECRET_KEY) : null);
   const box = env.BILLING_ENCRYPTION_KEY ? createSecretBox(env.BILLING_ENCRYPTION_KEY) : null;
   const billing = createBilling({ db, toss, box, ...(opts.now ? { now: opts.now } : {}) });
@@ -64,9 +75,15 @@ export async function buildApp(env: Env, opts: { logger?: boolean; toss?: TossCl
   productDataRoutes(app, ctx);
   ledgerRoutes(app, ctx);
   contentRoutes(app, ctx, { publicOrigin: webOrigin(env), renderPreview });
-  publicRoutes(app, db);
+  publicRoutes(app, ctx);
   cooperationRoutes(app, ctx);
+  legalRoutes(app, ctx);
+  pcRoutes(app, ctx);
+  aiRoutes(app, ctx, {
+    gemini: opts.gemini !== undefined ? opts.gemini : env.GEMINI_API_KEY ? createGeminiClient(env.GEMINI_API_KEY) : null,
+    voice: opts.voice !== undefined ? opts.voice : env.GOOGLE_CLOUD_PROJECT ? createGoogleVoice(env.GOOGLE_CLOUD_PROJECT) : null,
+  });
   mcpRoutes(app, { db, auth, env });
 
-  return { app, db, auth, billing };
+  return { app, db, auth, billing, files };
 }

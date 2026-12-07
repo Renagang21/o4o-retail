@@ -1,0 +1,267 @@
+import { createListingInput, createOrderDraftInput, createPcJobInput, listTradeDocumentsInput } from '@o4o-retail/shared';
+import { z } from 'zod';
+import type { Db } from '../db/client.js';
+import type { OrgScope } from '../http/context.js';
+import { permissions, type Permission } from '../http/permissions.js';
+import { createListing, createOrderDraft, listListings, listOrders, loadOrder, productQuery, searchProducts } from '../modules/catalog.js';
+import { listRecruitments } from '../modules/cooperation.js';
+import { getTradeDocument, listTradeDocuments, tradeStats } from '../modules/ledger.js';
+import { createPcJob, getPcJob, listPcJobs, listPcProcedures, pcOverview } from '../modules/pc.js';
+import { listOffers } from '../modules/product-data.js';
+import { workGuides, workGuideTopics } from './knowledge.js';
+import type { MCP_SCOPES } from '../auth.js';
+import { AppError, notFound } from '../http/errors.js';
+
+/*
+ * 업무 도구 목록: 내장 AI 와 외부 AI(MCP) 가 같은 업무 함수·같은 권한(permission)을 쓴다.
+ * - write: true 인 도구는 내장 AI 가 바로 실행하지 않고 "제안"으로 돌려준다. 사용자가 화면에서 확인하면
+ *   /api/org/ai/actions 가 같은 run 을 부른다.
+ * - 콘텐츠·이미지·영상·홈페이지 제작은 내장 AI 도구에 넣지 않는다 (외부 AI 의 save_content_draft 만 있다).
+ */
+
+export interface BizTool {
+  name: string;
+  description: string;
+  permission: Permission;
+  mcpScope: (typeof MCP_SCOPES)[number];
+  write: boolean;
+  input: z.ZodObject;
+  /** 외부 AI(MCP) 에도 이 정의로 등록할지 (기존 MCP 도구와 이름이 겹치면 false) */
+  mcp: boolean;
+  /** 사용자 확인 카드에 보일 한 줄 */
+  summarize?: (input: Record<string, unknown>) => string;
+  run: (db: Db, scope: OrgScope, input: never, channel: string) => Promise<unknown>;
+}
+
+export const can = (scope: OrgScope, p: Permission) =>
+  (permissions[p].kinds as readonly string[]).includes(scope.org.kind) && (permissions[p].roles as readonly string[]).includes(scope.role);
+
+const kstToday = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+
+/** 매장·공급자 운영 요약: 이 사람 역할로 볼 수 있는 것만 모은다 */
+export async function workSummary(db: Db, scope: OrgScope) {
+  const today = kstToday();
+  const monthStart = `${today.slice(0, 8)}01`;
+  const out: Record<string, unknown> = { org: scope.org.name, kind: scope.org.kind, role: scope.role, today };
+  if (can(scope, 'listings.read')) out.listings = (await listListings(db, scope)).length;
+  if (can(scope, 'orders.read')) out.orderDrafts = (await listOrders(db, scope)).filter((o) => o.status === 'draft').length;
+  if (can(scope, 'ledger.read')) {
+    const s = await tradeStats(db, scope, { from: monthStart, to: today });
+    const drafts = (await listTradeDocuments(db, scope, { state: 'draft' })).length;
+    out.tradeThisMonth = { confirmed: s.count, net: s.net, unknownAmount: s.unknownAmount, topSellers: s.bySeller.slice(0, 5), drafts };
+  }
+  if (can(scope, 'offers.read')) {
+    const offers = await listOffers(db, scope);
+    out.offers = {
+      total: offers.length,
+      inactive: offers.filter((o) => !o.active).length,
+      lowStock: offers.filter((o) => o.active && o.stock != null && o.stock <= 5).slice(0, 10).map((o) => ({ name: o.product.name, stock: o.stock })),
+    };
+  }
+  if (can(scope, 'recruitments.read')) {
+    const r = (await listRecruitments(db, scope)) as { status: string; counts?: Record<string, number>; myApplication?: unknown }[];
+    out.recruitments =
+      scope.org.kind === 'supplier'
+        ? { open: r.filter((x) => x.status === 'recruiting').length, pendingApplications: r.reduce((n, x) => n + (x.counts?.pending ?? 0), 0) }
+        : { open: r.length };
+  }
+  if (can(scope, 'pc.use')) {
+    const jobs = await listPcJobs(db, scope);
+    out.pc = { waitingForUser: jobs.filter((j) => j.status === 'waiting_for_user').length, needsReview: jobs.filter((j) => j.status === 'needs_review' && !j.reviewedAt).length };
+  }
+  return out;
+}
+
+const tradeQuery = listTradeDocumentsInput;
+
+export const bizTools: BizTool[] = [
+  {
+    name: 'get_work_summary',
+    description: '이 사업체의 오늘 운영 요약(취급상품 수, 주문 초안, 이번 달 확정 매입·반품, 공급 상품 재고 부족, 모집 신청 대기, PC 확인 대기)을 봅니다. 역할로 볼 수 있는 항목만 나옵니다.',
+    permission: 'org.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: z.object({}),
+    run: (db, scope) => workSummary(db, scope),
+  },
+  {
+    name: 'search_products',
+    description: '공통 상품 DB 에서 상품을 찾습니다. 바코드는 정확히 일치, 상품명은 부분 일치 후보입니다.',
+    permission: 'org.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: false,
+    input: productQuery,
+    run: (db, scope, input: z.infer<typeof productQuery>) => searchProducts(db, scope, input),
+  },
+  {
+    name: 'list_listings',
+    description: '매장 취급상품과 매장 판매가를 봅니다.',
+    permission: 'listings.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: false,
+    input: z.object({}),
+    run: (db, scope) => listListings(db, scope),
+  },
+  {
+    name: 'list_orders',
+    description: '매장 주문 초안 목록을 봅니다.',
+    permission: 'orders.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: false,
+    input: z.object({}),
+    run: (db, scope) => listOrders(db, scope),
+  },
+  {
+    name: 'get_order',
+    description: '주문 초안 상세(상품·수량)를 봅니다.',
+    permission: 'orders.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: false,
+    input: z.object({ orderId: z.uuid() }),
+    run: async (db, scope, input: { orderId: string }) => {
+      const o = await loadOrder(db, scope.org.id, input.orderId);
+      if (!o) throw notFound('주문 초안');
+      return o;
+    },
+  },
+  {
+    name: 'list_trade_documents',
+    description: '거래장(거래명세서) 기록 목록. state: draft|confirmed, from·to: 거래일(YYYY-MM-DD).',
+    permission: 'ledger.read',
+    mcpScope: 'ledger:read',
+    write: false,
+    mcp: false,
+    input: tradeQuery,
+    run: (db, scope, input: z.infer<typeof tradeQuery>) => listTradeDocuments(db, scope, input),
+  },
+  {
+    name: 'get_trade_document',
+    description: '거래장 기록 하나의 줄·합계·검사 결과를 봅니다.',
+    permission: 'ledger.read',
+    mcpScope: 'ledger:read',
+    write: false,
+    mcp: false,
+    input: z.object({ id: z.uuid() }),
+    run: (db, scope, input: { id: string }) => getTradeDocument(db, scope, input.id),
+  },
+  {
+    name: 'get_trade_stats',
+    description: '확정한 거래장으로 계산한 매입 분석: 기간(from·to) 동안 거래처별·월별 순매입(반품은 음수), 금액을 모르는 기록 수. 모두 코드로 계산한 값입니다.',
+    permission: 'ledger.read',
+    mcpScope: 'ledger:read',
+    write: false,
+    mcp: true,
+    input: z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() }),
+    run: (db, scope, input: { from?: string; to?: string }) => tradeStats(db, scope, input),
+  },
+  {
+    name: 'list_supplier_offers',
+    description: '공급자: 내 공급 상품(공급가·재고·판매 여부)을 봅니다.',
+    permission: 'offers.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: z.object({ q: z.string().max(100).optional().describe('상품명·바코드 일부') }),
+    run: async (db, scope, input: { q?: string }) => {
+      const rows = await listOffers(db, scope);
+      const q = input.q?.trim().toLowerCase();
+      const hit = q ? rows.filter((r) => r.product.name.toLowerCase().includes(q) || r.product.barcode?.includes(q)) : rows;
+      return { total: hit.length, offers: hit.slice(0, 200) };
+    },
+  },
+  {
+    name: 'list_recruitments',
+    description: '판매 매장 모집을 봅니다. 매장은 모집 중인 공급자 모집과 내 신청 상태, 공급자는 내 모집과 신청 수.',
+    permission: 'recruitments.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: false,
+    input: z.object({}),
+    run: (db, scope) => listRecruitments(db, scope),
+  },
+  {
+    name: 'get_work_guide',
+    description: `업무별 사용 안내(순서·주의사항). topic: ${workGuideTopics.join(' | ')}`,
+    permission: 'org.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: z.object({ topic: z.enum(workGuideTopics as [string, ...string[]]) }),
+    run: async (_db, _scope, input: { topic: keyof typeof workGuides }) => workGuides[input.topic],
+  },
+  {
+    name: 'get_pc_connection',
+    description: '내 지정 매장 PC 연결 상태와 PC 에 등록된 폴더·프로그램 별칭, 저장한 작업 절차를 봅니다.',
+    permission: 'pc.use',
+    mcpScope: 'pc:use',
+    write: false,
+    mcp: false,
+    input: z.object({}),
+    run: async (db, scope) => {
+      const o = await pcOverview(db, scope);
+      return { designated: o.designated, tasks: o.tasks, guide: o.guide, procedures: await listPcProcedures(db, scope) };
+    },
+  },
+  {
+    name: 'get_pc_task',
+    description: 'PC 업무의 상태와 결과를 봅니다.',
+    permission: 'pc.use',
+    mcpScope: 'pc:use',
+    write: false,
+    mcp: false,
+    input: z.object({ jobId: z.uuid() }),
+    run: (db, scope, input: { jobId: string }) => getPcJob(db, scope, input.jobId),
+  },
+  // ── 쓰기: 내장 AI 는 제안만 하고, 사용자가 확인하면 실행한다 ──
+  {
+    name: 'add_listing',
+    description: '공통 상품을 매장 취급상품으로 등록합니다(사용자 확인 후 실행).',
+    permission: 'listings.write',
+    mcpScope: 'retail:write',
+    write: true,
+    mcp: false,
+    input: createListingInput,
+    summarize: (i) => `취급상품 등록: 상품 ${String(i.productId)}${i.priceWon != null ? `, 판매가 ${Number(i.priceWon).toLocaleString('ko-KR')}원` : ''}`,
+    run: (db, scope, input: z.infer<typeof createListingInput>, channel) => createListing(db, scope, input, channel),
+  },
+  {
+    name: 'create_order_draft',
+    description: '주문 초안을 만듭니다(사용자 확인 후 실행). 실제 발주·결제가 아닙니다.',
+    permission: 'orders.write',
+    mcpScope: 'retail:write',
+    write: true,
+    mcp: false,
+    input: createOrderDraftInput.omit({ requestId: true }),
+    summarize: (i) => `주문 초안: ${(i.items as unknown[] | undefined)?.length ?? 0}개 품목${i.memo ? ` (${String(i.memo)})` : ''}`,
+    run: async (db, scope, input: Omit<z.infer<typeof createOrderDraftInput>, 'requestId'> & { requestId: string }, channel) =>
+      (await createOrderDraft(db, scope, input, channel)).order,
+  },
+  {
+    name: 'request_pc_task',
+    description:
+      '내 지정 PC 에 업무를 요청합니다(사용자 확인 후 요청). kind: system.info | files.list{folder} | excel.read{folder,file} | web.open{url} | program.run{program}. 웹 열기·프로그램 실행은 PC 화면 확인이 한 번 더 필요합니다.',
+    permission: 'pc.use',
+    mcpScope: 'pc:use',
+    write: true,
+    mcp: false,
+    input: createPcJobInput.omit({ requestId: true }),
+    summarize: (i) => `PC 업무 요청: ${String(i.kind)} ${JSON.stringify(i.input ?? {})}`,
+    run: (db, scope, input: z.infer<typeof createPcJobInput>, channel) => createPcJob(db, scope, input, channel),
+  },
+];
+
+export const toolByName = new Map(bizTools.map((t) => [t.name, t]));
+
+/** 도구 실행 공통 경로: 권한 → 입력 검증 → 업무 함수 */
+export async function runBizTool(db: Db, scope: OrgScope, name: string, rawInput: unknown, channel: string, extra: Record<string, unknown> = {}) {
+  const tool = toolByName.get(name);
+  if (!tool) throw new AppError(400, 'AI_TOOL_UNKNOWN', `알 수 없는 업무 도구입니다: ${name}`);
+  if (!can(scope, tool.permission)) throw new AppError(403, 'FORBIDDEN', '이 업무는 현재 역할로 할 수 없습니다.', '사업체 경영자에게 권한을 요청하세요.');
+  const input = tool.input.parse(rawInput ?? {});
+  return tool.run(db, scope, { ...input, ...extra } as never, channel);
+}

@@ -5,6 +5,7 @@ import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Auth } from '../auth.js';
 import type { Db } from '../db/client.js';
+import type { FileStore } from '../storage.js';
 import { memberships, organizations, platformAdmins } from '../db/schema/index.js';
 import { forbidden, unauthorized } from './errors.js';
 import { permissions, type Permission } from './permissions.js';
@@ -24,6 +25,8 @@ export interface OrgScope {
 export interface RequestContext {
   db: Db;
   auth: Auth;
+  /** 파일 저장소. 없으면 파일을 DB 에 둔다(개발용) */
+  files: FileStore | null;
 }
 
 const actorCache = new WeakMap<FastifyRequest, Actor | null>();

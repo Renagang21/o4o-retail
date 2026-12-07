@@ -15,7 +15,7 @@ import {
 } from "@o4o-retail/shared";
 import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { audit } from "../audit.js";
 import type { Db, DbOrTx } from "../db/client.js";
@@ -32,6 +32,7 @@ import {
 } from "../http/context.js";
 import { AppError, badRequest, conflict, notFound } from "../http/errors.js";
 import { requestProductsInTx } from "./product-data.js";
+import { putThenRecord, tradePhotoKey } from "../storage.js";
 
 /*
  * 사진 거래장 (약국 O4O "사진 거래장" 계승, IR 3장 카메라 거래명세서).
@@ -649,6 +650,9 @@ async function changePhotos(
   return getTradeDocument(db, scope, id);
 }
 
+const storageUnavailable = () =>
+  new AppError(503, "MEDIA_STORAGE_UNAVAILABLE", "사진 저장소에 연결하지 못했습니다.", "잠시 후 다시 시도하세요. 계속되면 운영자에게 알려 주세요.");
+
 // ── 라우트 ───────────────────────────────────────
 
 export function ledgerRoutes(app: FastifyInstance, ctx: RequestContext) {
@@ -704,6 +708,18 @@ export function ledgerRoutes(app: FastifyInstance, ctx: RequestContext) {
     await db.transaction(async (tx) => {
       const row = await loadForUpdate(tx, scope.org.id, id);
       assertEditable(row, expectedVersion);
+      // 사진 파일을 먼저 지운다 (이전에 바꾼 사진 포함). 실패하면 전표를 남겨 두고 다시 시도하게 한다.
+      const keys = await tx
+        .select({ k: tradeDocumentPhotos.storageKey })
+        .from(tradeDocumentPhotos)
+        .where(eq(tradeDocumentPhotos.documentId, id));
+      for (const { k } of keys) {
+        if (!k) continue;
+        if (!ctx.files) throw storageUnavailable();
+        await ctx.files.remove("private", k).catch(() => {
+          throw new AppError(503, "MEDIA_STORAGE_DELETE_FAILED", "사진 파일을 지우지 못했습니다.", "잠시 후 다시 지워 주세요.");
+        });
+      }
       await tx.delete(tradeDocuments).where(eq(tradeDocuments.id, id));
       await audit(tx, {
         actorUserId: scope.actor.userId,
@@ -736,7 +752,9 @@ export function ledgerRoutes(app: FastifyInstance, ctx: RequestContext) {
           "PHOTO_TYPE",
           "JPEG·PNG·WebP 사진만 올릴 수 있습니다.",
         );
-      return changePhotos(
+      const photoId = randomUUID();
+      const storageKey = ctx.files ? tradePhotoKey(scope.org.id, id, photoId) : null;
+      const save = () => changePhotos(
         db,
         scope,
         id,
@@ -765,18 +783,24 @@ export function ledgerRoutes(app: FastifyInstance, ctx: RequestContext) {
               ),
             );
           await tx.insert(tradeDocumentPhotos).values({
+            id: photoId,
             documentId: row.id,
             orgId: scope.org.id,
             page,
             sha256: createHash("sha256").update(bytes).digest("hex"),
             mimeType,
             size: bytes.length,
-            bytes,
+            bytes: storageKey ? null : bytes,
+            storageKey,
             createdBy: scope.actor.userId,
           });
           return "trade_document.photo_upload";
         },
       );
+      // 사진은 비공개 버킷에 먼저 올리고 기록한다. 기록이 실패하면 올린 파일을 지운다.
+      return ctx.files && storageKey
+        ? putThenRecord(ctx.files, "private", storageKey, bytes, { contentType: mimeType, metadata: { orgId: scope.org.id, documentId: id } }, save)
+        : save();
     },
   );
 
@@ -824,6 +848,7 @@ export function ledgerRoutes(app: FastifyInstance, ctx: RequestContext) {
       const [photo] = await db
         .select({
           bytes: tradeDocumentPhotos.bytes,
+          storageKey: tradeDocumentPhotos.storageKey,
           mimeType: tradeDocumentPhotos.mimeType,
         })
         .from(tradeDocumentPhotos)
@@ -836,12 +861,18 @@ export function ledgerRoutes(app: FastifyInstance, ctx: RequestContext) {
           ),
         );
       if (!photo) throw notFound("사진");
+      let bytes = photo.bytes;
+      if (photo.storageKey) {
+        if (!ctx.files) throw storageUnavailable();
+        bytes = await ctx.files.get("private", photo.storageKey);
+      }
+      if (!bytes) throw notFound("사진 파일");
       return reply
         .header("content-type", photo.mimeType)
         .header("x-content-type-options", "nosniff")
         .header("cache-control", "private, no-store")
         .header("content-security-policy", "default-src 'none'")
-        .send(photo.bytes);
+        .send(bytes);
     },
   );
 }

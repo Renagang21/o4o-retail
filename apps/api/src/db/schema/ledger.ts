@@ -100,7 +100,10 @@ export const tradeDocumentPhotos = pgTable(
     sha256: text('sha256').notNull(),
     mimeType: text('mime_type').notNull(),
     size: integer('size').notNull(),
-    bytes: bytea('bytes').notNull(),
+    /** 파일 저장소(GCS)를 쓰지 않는 개발 환경, 또는 옮기기 전의 기존 행에만 있다 */
+    bytes: bytea('bytes'),
+    /** 비공개 버킷의 저장 키 */
+    storageKey: text('storage_key'),
     createdBy: text('created_by')
       .notNull()
       .references(() => user.id),
@@ -111,5 +114,6 @@ export const tradeDocumentPhotos = pgTable(
     uniqueIndex('trade_document_photos_page_uq').on(t.documentId, t.page).where(sql`${t.replacedAt} is null`),
     index('trade_document_photos_hash_idx').on(t.orgId, t.sha256),
     check('trade_document_photos_page_ck', sql`${t.page} between 1 and 8`),
+    check('trade_document_photos_file_ck', sql`${t.bytes} is not null or ${t.storageKey} is not null`),
   ],
 );

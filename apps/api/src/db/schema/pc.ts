@@ -1,0 +1,142 @@
+import { pcJobStatuses } from '@o4o-retail/shared';
+import { sql } from 'drizzle-orm';
+import { check, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { user } from './auth.js';
+import { organizations } from './business.js';
+
+/*
+ * 매장 PC 연결·업무자동화. 자격증명·연결 코드는 해시만 저장한다.
+ */
+
+const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
+
+export const pcDeviceStatus = pgEnum('pc_device_status', ['active', 'revoked']);
+export const pcJobStatus = pgEnum('pc_job_status', pcJobStatuses);
+
+/** 연결한 PC. 연결한 사람(userId)의 사업체 구성원 자격이 끊기면 PC 도 쓸 수 없다 */
+export const pcDevices = pgTable(
+  'pc_devices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id),
+    name: text('name').notNull(),
+    platform: text('platform').notNull(),
+    agentVersion: text('agent_version').notNull(),
+    credentialHash: text('credential_hash').notNull(),
+    status: pcDeviceStatus('status').notNull().default('active'),
+    /** PC 쪽에서 사용자가 등록한 폴더·프로그램 별칭 (heartbeat 로 알려 온다, 경로는 받지 않는다) */
+    capabilities: jsonb('capabilities').$type<{ folders: string[]; programs: string[]; tasks: string[] }>(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedBy: text('revoked_by').references(() => user.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('pc_devices_org_idx').on(t.orgId)],
+);
+
+/** 일회용 연결 코드 (2분) */
+export const pcPairingCodes = pgTable('pc_pairing_codes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orgId: uuid('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  userId: text('user_id')
+    .notNull()
+    .references(() => user.id),
+  codeHash: text('code_hash').notNull().unique(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  deviceId: uuid('device_id').references(() => pcDevices.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+});
+
+/** 사용자별 지정 PC (사업체마다 하나). 지정 PC 가 꺼져 있어도 다른 PC 로 넘기지 않는다 */
+export const pcDesignations = pgTable(
+  'pc_designations',
+  {
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id),
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => pcDevices.id, { onDelete: 'cascade' }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('pc_designations_uq').on(t.orgId, t.userId)],
+);
+
+/** 저장한 작업 절차 (작업 경험 재사용) */
+export const pcProcedures = pgTable(
+  'pc_procedures',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    kind: text('kind').notNull(),
+    input: jsonb('input').$type<Record<string, unknown>>().notNull(),
+    followUp: text('follow_up').notNull().default(''),
+    useCount: integer('use_count').notNull().default(0),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    sourceJobId: uuid('source_job_id'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+  },
+  (t) => [uniqueIndex('pc_procedures_name_uq').on(t.orgId, t.name).where(sql`${t.archivedAt} is null`)],
+);
+
+export const pcJobs = pgTable(
+  'pc_jobs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => pcDevices.id, { onDelete: 'cascade' }),
+    requestedBy: text('requested_by')
+      .notNull()
+      .references(() => user.id),
+    /** web | ai(내장) | mcp(외부 AI) */
+    channel: text('channel').notNull(),
+    requestId: uuid('request_id').notNull(),
+    fingerprint: text('fingerprint').notNull(),
+    kind: text('kind').notNull(),
+    input: jsonb('input').$type<Record<string, unknown>>().notNull(),
+    risk: text('risk').notNull(),
+    note: text('note').notNull().default(''),
+    procedureId: uuid('procedure_id').references(() => pcProcedures.id, { onDelete: 'set null' }),
+    status: pcJobStatus('status').notNull(),
+    confirmedBy: text('confirmed_by').references(() => user.id),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    attempts: integer('attempts').notNull().default(0),
+    leaseUntil: timestamp('lease_until', { withTimezone: true }),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    result: jsonb('result'),
+    error: jsonb('error').$type<{ code: string; message: string }>(),
+    reviewedBy: text('reviewed_by').references(() => user.id),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('pc_jobs_request_uq').on(t.orgId, t.requestedBy, t.requestId),
+    index('pc_jobs_device_status_idx').on(t.deviceId, t.status),
+    index('pc_jobs_org_created_idx').on(t.orgId, t.createdAt),
+    check('pc_jobs_risk_ck', sql`${t.risk} in ('read', 'confirm')`),
+  ],
+);

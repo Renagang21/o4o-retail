@@ -1,0 +1,167 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, writeFile, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { pcJobs } from '../src/db/schema/index.js';
+import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
+
+/**
+ * 매장 PC 연결 수용시험 (약국 O4O local-agent 정책 계승).
+ * 일회용 코드 연결 · PC 자격증명 · 지정 PC · 정해진 업무만 · 위험 업무는 사람 확인 · 멱등성 ·
+ * 임대 만료 시 needs_review · 해제/권한 변경 즉시 반영 · 실제 연결 프로그램으로 폴더 파일·CSV 읽기.
+ */
+
+let t: Awaited<ReturnType<typeof createTestApp>>;
+let admin: Client;
+let server: string;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let agent: any;
+
+beforeAll(async () => {
+  t = await createTestApp();
+  admin = await signUp(t, 'admin');
+  await makeAdmin(t, admin);
+  server = await t.app.listen({ port: 0, host: '127.0.0.1' });
+  process.env.O4O_AGENT_HOME = await mkdtemp(join(tmpdir(), 'o4o-agent-'));
+  const agentPath = new URL('../../pc-agent/agent.mjs', import.meta.url).href; // 타입 선언 없는 실제 연결 프로그램
+  agent = await import(/* @vite-ignore */ agentPath);
+});
+afterAll(async () => {
+  await t.app.close();
+});
+
+async function store(label: string) {
+  const owner = await signUp(t, label);
+  const id = await activeOrg(admin, owner, 'store', `${label} 매장`);
+  return { owner, id };
+}
+const job = (c: Client, org: string, body: Record<string, unknown>) => c.request('POST', '/api/org/pc/jobs', { org, body: { requestId: randomUUID(), ...body } });
+
+describe('매장 PC 연결과 업무', () => {
+  it('코드로 연결 → 지정 PC → 읽기 업무는 바로, 위험 업무는 사람 확인 후 실행된다 (실제 연결 프로그램)', async () => {
+    const s = await store('pc');
+    const none = await job(s.owner, s.id, { kind: 'system.info' });
+    expect(none.status).toBe(409);
+    expect(none.body.error.code).toBe('PC_NOT_DESIGNATED');
+
+    const code = await s.owner.request('POST', '/api/org/pc/pairing-codes', { org: s.id });
+    expect(code.body.code).toMatch(/^[A-Z0-9]{8}$/);
+    // 틀린 코드
+    await expect(agent.pair({ server, code: 'ZZZZZZZZ', name: '카운터' })).rejects.toThrow(/연결 코드/);
+    const paired = await agent.pair({ server, code: code.body.code, name: '카운터 PC' });
+    // 같은 코드는 한 번만
+    await expect(agent.pair({ server, code: code.body.code, name: '다른 PC' })).rejects.toThrow();
+
+    // 폴더 등록 (PC 쪽 별칭)
+    const dir = await mkdtemp(join(tmpdir(), 'o4o-folder-'));
+    await writeFile(join(dir, '거래처.csv'), '﻿바코드,상품명,수량\n8801234567893,수분크림,2\n8809876543210,"핸드크림, 대",1\n');
+    await writeFile(join(dir, 'memo.txt'), 'x');
+    const outside = await mkdtemp(join(tmpdir(), 'o4o-out-'));
+    await writeFile(join(outside, 'secret.csv'), 'a,b\n1,2\n');
+    await symlink(join(outside, 'secret.csv'), join(dir, 'link.csv'));
+    const config = { ...(await agent.loadConfig()), folders: { 거래처: dir }, programs: {} };
+    const { readFile } = await import('node:fs/promises');
+    const credential = (await readFile(join(process.env.O4O_AGENT_HOME!, 'credential'), 'utf8')).trim();
+
+    // 첫 heartbeat 로 별칭·온라인 상태가 보인다
+    expect((await agent.pollOnce(config, credential)).job).toBeNull();
+    const ov = await s.owner.request('GET', '/api/org/pc', { org: s.id });
+    expect(ov.body.designated).toMatchObject({ id: paired.deviceId, online: true, folders: ['거래처'] });
+
+    // 읽기 업무: 바로 대기열
+    const requestId = randomUUID();
+    const list = await s.owner.request('POST', '/api/org/pc/jobs', { org: s.id, body: { requestId, kind: 'files.list', input: { folder: '거래처', extension: 'csv' } } });
+    expect(list.body.status).toBe('queued');
+    // 같은 requestId 재전송은 같은 업무, 다른 내용이면 409
+    expect((await s.owner.request('POST', '/api/org/pc/jobs', { org: s.id, body: { requestId, kind: 'files.list', input: { folder: '거래처', extension: 'csv' } } })).body.id).toBe(list.body.id);
+    expect((await s.owner.request('POST', '/api/org/pc/jobs', { org: s.id, body: { requestId, kind: 'system.info' } })).status).toBe(409);
+    // PC 에 없는 별칭·경로 문자·임의 명령은 막는다
+    expect((await job(s.owner, s.id, { kind: 'files.list', input: { folder: '없는폴더' } })).body.error.code).toBe('PC_FOLDER_UNKNOWN');
+    expect((await job(s.owner, s.id, { kind: 'excel.read', input: { folder: '거래처', file: '../secret.csv' } })).status).toBe(400);
+    expect((await job(s.owner, s.id, { kind: 'shell.exec', input: { cmd: 'del' } })).status).toBe(400);
+    expect((await job(s.owner, s.id, { kind: 'web.open', input: { url: 'http://example.com' } })).status).toBe(400);
+
+    let r = await agent.pollOnce(config, credential);
+    expect(r.job.status).toBe('completed');
+    const listed = await s.owner.request('GET', `/api/org/pc/jobs/${list.body.id}`, { org: s.id });
+    expect(listed.body.status).toBe('completed');
+    expect(listed.body.result.files.map((f: { name: string }) => f.name).sort()).toEqual(['거래처.csv']); // 링크는 목록에 넣지 않는다
+
+    // 엑셀(CSV) 읽기
+    const read = await job(s.owner, s.id, { kind: 'excel.read', input: { folder: '거래처', file: '거래처.csv' } });
+    r = await agent.pollOnce(config, credential);
+    const got = await s.owner.request('GET', `/api/org/pc/jobs/${read.body.id}`, { org: s.id });
+    expect(got.body.result).toMatchObject({ header: ['바코드', '상품명', '수량'], totalRows: 2 });
+    expect(got.body.result.rows[1]).toEqual(['8809876543210', '핸드크림, 대', '1']);
+    // 등록 폴더 밖을 가리키는 링크는 읽지 않는다
+    const link = await job(s.owner, s.id, { kind: 'excel.read', input: { folder: '거래처', file: 'link.csv' } });
+    await agent.pollOnce(config, credential);
+    const linked = await s.owner.request('GET', `/api/org/pc/jobs/${link.body.id}`, { org: s.id });
+    expect(linked.body).toMatchObject({ status: 'failed', error: { code: 'PC_FILE_OUTSIDE' } });
+
+    // 위험 업무: 확인 전에는 PC 에 내려가지 않는다
+    const web = await job(s.owner, s.id, { kind: 'web.open', input: { url: 'https://example.com/' } });
+    expect(web.body.status).toBe('waiting_for_user');
+    expect((await agent.pollOnce(config, credential)).job).toBeNull();
+    // 취소
+    expect((await s.owner.request('POST', `/api/org/pc/jobs/${web.body.id}/cancel`, { org: s.id })).body.status).toBe('cancelled');
+    expect((await s.owner.request('POST', `/api/org/pc/jobs/${web.body.id}/confirm`, { org: s.id })).status).toBe(409);
+
+    // 실행 중 연결이 끊긴 위험 업무는 needs_review, 다시 내려가지 않는다
+    const run = await job(s.owner, s.id, { kind: 'program.run', input: { program: '없음' } });
+    expect(run.status).toBe(400); // PC 에 등록되지 않은 프로그램
+    const web2 = await job(s.owner, s.id, { kind: 'web.open', input: { url: 'https://example.com/a' } });
+    expect((await s.owner.request('POST', `/api/org/pc/jobs/${web2.body.id}/confirm`, { org: s.id })).body.status).toBe('queued');
+    const hb = await fetch(`${server}/api/pc-agent/heartbeat`, { method: 'POST', headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ folders: ['거래처'] }) });
+    expect((await hb.json()).job.id).toBe(web2.body.id);
+    await t.db.update(pcJobs).set({ leaseUntil: new Date(Date.now() - 1000) }).where(eq(pcJobs.id, web2.body.id));
+    expect((await agent.pollOnce(config, credential)).job).toBeNull();
+    const review = await s.owner.request('GET', `/api/org/pc/jobs/${web2.body.id}`, { org: s.id });
+    expect(review.body.status).toBe('needs_review');
+    expect(review.body.nextAction).toContain('자동으로 다시 실행하지 않습니다');
+    // 늦게 온 결과는 받지 않는다
+    const late = await fetch(`${server}/api/pc-agent/jobs/${web2.body.id}/result`, { method: 'POST', headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ status: 'completed' }) });
+    expect(late.status).toBe(409);
+    expect((await s.owner.request('POST', `/api/org/pc/jobs/${web2.body.id}/acknowledge`, { org: s.id })).body.reviewedAt).toBeTruthy();
+
+    // 절차 저장·재사용
+    const proc = await s.owner.request('POST', '/api/org/pc/procedures', { org: s.id, body: { sourceJobId: read.body.id, name: '거래처 엑셀 읽기', kind: 'excel.read', input: { folder: '거래처', file: '거래처.csv' }, followUp: '상품 정리 화면에 붙여 넣기' } });
+    expect(proc.status).toBe(200);
+    const again = await job(s.owner, s.id, { kind: 'excel.read', input: { folder: '거래처', file: '거래처.csv' }, procedureId: proc.body.id });
+    expect(again.body.procedureId).toBe(proc.body.id);
+    const procs = await s.owner.request('GET', '/api/org/pc/procedures', { org: s.id });
+    expect(procs.body[0]).toMatchObject({ name: '거래처 엑셀 읽기', useCount: 1 });
+  });
+
+  it('다른 사업체·다른 구성원 PC 에는 보낼 수 없고, 해제·권한 변경은 바로 반영된다', async () => {
+    const s = await store('pc2');
+    const other = await store('pc2-other');
+    const code = await s.owner.request('POST', '/api/org/pc/pairing-codes', { org: s.id });
+    const paired = await agent.pair({ server, code: code.body.code, name: '두 번째 PC' });
+    const { readFile } = await import('node:fs/promises');
+    const credential = (await readFile(join(process.env.O4O_AGENT_HOME!, 'credential'), 'utf8')).trim();
+    const config = { server, folders: {}, programs: {} };
+
+    expect((await job(other.owner, other.id, { kind: 'system.info', deviceId: paired.deviceId })).status).toBe(404);
+    expect((await other.owner.request('POST', `/api/org/pc/devices/${paired.deviceId}/revoke`, { org: other.id })).status).toBe(404);
+
+    // 사업체 정지 → PC 연결도 즉시 막힘
+    await admin.request('POST', `/api/admin/organizations/${s.id}/suspend`);
+    await expect(agent.pollOnce(config, credential)).rejects.toMatchObject({ status: 403 });
+    await admin.request('POST', `/api/admin/organizations/${s.id}/reactivate`);
+    expect((await agent.pollOnce(config, credential)).job).toBeNull();
+
+    // 대기 업무가 있는 PC 를 해제하면 업무는 취소되고 자격증명은 즉시 거부된다
+    const pending = await job(s.owner, s.id, { kind: 'system.info' });
+    expect((await s.owner.request('POST', `/api/org/pc/devices/${paired.deviceId}/revoke`, { org: s.id })).body.status).toBe('revoked');
+    expect((await s.owner.request('GET', `/api/org/pc/jobs/${pending.body.id}`, { org: s.id })).body.status).toBe('cancelled');
+    await expect(agent.pollOnce(config, credential)).rejects.toMatchObject({ status: 401 });
+    // 틀린 자격증명
+    const bad = await fetch(`${server}/api/pc-agent/heartbeat`, { method: 'POST', headers: { authorization: `Bearer pcd_${paired.deviceId}.${'A'.repeat(43)}` } });
+    expect(bad.status).toBe(401);
+    // 해제된 PC 는 지정 PC 에서도 빠진다
+    expect((await s.owner.request('GET', '/api/org/pc', { org: s.id })).body.designated).toBeNull();
+  });
+});

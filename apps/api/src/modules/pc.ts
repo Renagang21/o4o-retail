@@ -1,0 +1,467 @@
+import {
+  createPcJobInput,
+  pairPcInput,
+  parsePcTaskInput,
+  pcJobResultInput,
+  pcTasks,
+  savePcProcedureInput,
+  type CreatePcJobInput,
+  type PcTaskKind,
+} from '@o4o-retail/shared';
+import { and, desc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
+import { audit } from '../audit.js';
+import type { Db, DbOrTx } from '../db/client.js';
+import { memberships, organizations, pcDesignations, pcDevices, pcJobs, pcPairingCodes, pcProcedures } from '../db/schema/index.js';
+import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
+import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
+import { permissions } from '../http/permissions.js';
+
+/*
+ * 매장 PC 연결·업무자동화 (약국 O4O local-agent 계승).
+ * - 연결: 화면에서 일회용 코드(2분) → PC 연결 프로그램이 코드로 PC 자격증명을 받는다. 자격증명은 해시만 저장.
+ * - PC 자격증명은 사람 로그인과 별개다. 그래도 매 호출 "연결한 사람이 아직 그 사업체의 구성원인지·사업체가 이용 중인지·
+ *   PC 가 해제되지 않았는지"를 확인하므로 해제·권한 변경이 바로 반영된다.
+ * - 업무는 정해진 종류만(shared/pc.ts). 위험 업무는 사람이 화면에서 확인해야 대기열에 들어간다.
+ * - 실행 임대(lease) 120초. 끊긴 읽기 업무는 3번까지 다시 대기열로, 위험 업무는 needs_review 로 두고 다시 돌리지 않는다.
+ * - 화면·내장 AI·외부 AI 가 같은 함수(createPcJob 등)를 쓴다. 확인(confirmPcJob)은 화면 경로에서만 부른다.
+ */
+
+export const PC_PAIRING_TTL_MS = 2 * 60_000;
+export const PC_LEASE_MS = 120_000;
+export const PC_ONLINE_MS = 45_000;
+const PC_ACTIVE_JOBS_MAX = 100;
+const PC_JOBS_PER_DAY_MAX = 300;
+const PC_RESULT_BYTES_MAX = 256 * 1024;
+const READ_RETRIES = 3;
+
+const sha = (v: string) => createHash('sha256').update(v).digest('hex');
+const fingerprint = (v: unknown) => sha(JSON.stringify(v));
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+const online = (d: { lastSeenAt: Date | null }, now = Date.now()) => !!d.lastSeenAt && now - d.lastSeenAt.getTime() < PC_ONLINE_MS;
+
+function deviceView(d: typeof pcDevices.$inferSelect, designatedId: string | null, actorId: string) {
+  return {
+    id: d.id,
+    name: d.name,
+    platform: d.platform,
+    agentVersion: d.agentVersion,
+    status: d.status,
+    online: d.status === 'active' && online(d),
+    lastSeenAt: d.lastSeenAt,
+    mine: d.userId === actorId,
+    designated: d.id === designatedId,
+    folders: d.capabilities?.folders ?? [],
+    programs: d.capabilities?.programs ?? [],
+    createdAt: d.createdAt,
+  };
+}
+
+function jobView(j: typeof pcJobs.$inferSelect, deviceName?: string) {
+  const task = pcTasks[j.kind as PcTaskKind];
+  return {
+    id: j.id,
+    kind: j.kind,
+    label: task?.label ?? j.kind,
+    risk: j.risk,
+    input: j.input,
+    note: j.note,
+    status: j.status,
+    channel: j.channel,
+    deviceId: j.deviceId,
+    deviceName,
+    procedureId: j.procedureId,
+    attempts: j.attempts,
+    confirmedAt: j.confirmedAt,
+    startedAt: j.startedAt,
+    finishedAt: j.finishedAt,
+    reviewedAt: j.reviewedAt,
+    result: j.result,
+    error: j.error,
+    createdAt: j.createdAt,
+    nextAction:
+      j.status === 'waiting_for_user'
+        ? '사용자가 O4O 화면(매장 PC 메뉴)에서 내용을 확인하고 실행을 눌러야 합니다.'
+        : j.status === 'needs_review'
+          ? '실행 중 PC 연결이 끊겼습니다. PC 에서 실제로 실행됐는지 확인한 뒤 화면에서 "확인함"을 누르세요. 자동으로 다시 실행하지 않습니다.'
+          : j.status === 'queued' || j.status === 'running'
+            ? 'PC 가 켜져 있고 연결 프로그램이 실행 중이면 곧 처리됩니다. get_pc_task 로 상태를 다시 확인하세요.'
+            : undefined,
+  };
+}
+
+/** 임대가 끝난 실행 중 업무를 정리한다 */
+async function recoverLeases(db: DbOrTx, where: { orgId?: string; deviceId?: string }) {
+  const now = new Date();
+  const scopeCond = where.deviceId ? eq(pcJobs.deviceId, where.deviceId) : eq(pcJobs.orgId, where.orgId!);
+  const expired = and(scopeCond, eq(pcJobs.status, 'running'), lt(pcJobs.leaseUntil, now));
+  await db
+    .update(pcJobs)
+    .set({ status: 'queued', leaseUntil: null })
+    .where(and(expired, eq(pcJobs.risk, 'read'), lt(pcJobs.attempts, READ_RETRIES)));
+  await db
+    .update(pcJobs)
+    .set({ status: 'failed', leaseUntil: null, finishedAt: now, error: { code: 'PC_LEASE_EXPIRED', message: 'PC 응답이 없어 여러 번 다시 시도했지만 끝나지 않았습니다.' } })
+    .where(and(expired, eq(pcJobs.risk, 'read')));
+  await db
+    .update(pcJobs)
+    .set({ status: 'needs_review', leaseUntil: null, error: { code: 'PC_LEASE_EXPIRED', message: '실행 중 PC 연결이 끊겼습니다. 실제 실행 여부를 확인하세요.' } })
+    .where(and(expired, eq(pcJobs.risk, 'confirm')));
+}
+
+export async function pcOverview(db: Db, scope: OrgScope) {
+  await recoverLeases(db, { orgId: scope.org.id });
+  const designation = await db.query.pcDesignations.findFirst({ where: and(eq(pcDesignations.orgId, scope.org.id), eq(pcDesignations.userId, scope.actor.userId)) });
+  const canManage = (permissions['pc.manage'].roles as readonly string[]).includes(scope.role);
+  const devices = await db
+    .select()
+    .from(pcDevices)
+    .where(and(eq(pcDevices.orgId, scope.org.id), canManage ? undefined : eq(pcDevices.userId, scope.actor.userId)))
+    .orderBy(desc(pcDevices.createdAt));
+  const views = devices.map((d) => deviceView(d, designation?.deviceId ?? null, scope.actor.userId));
+  const designated = views.find((d) => d.designated && d.status === 'active') ?? null;
+  return {
+    designated,
+    devices: views,
+    tasks: Object.entries(pcTasks).map(([kind, t]) => ({ kind, ...t })),
+    guide: designated
+      ? designated.online
+        ? '지정 PC 가 연결되어 있습니다. 읽기 업무는 바로 실행되고, 위험 업무는 화면 확인 후 실행됩니다.'
+        : '지정 PC 가 꺼져 있거나 연결 프로그램이 실행 중이 아닙니다. 요청은 대기열에 쌓였다가 PC 가 켜지면 처리됩니다. 다른 PC 로 넘기지 않습니다.'
+      : '지정 PC 가 없습니다. 매장 PC 메뉴에서 PC 를 연결하고 "지정 PC" 로 정하세요.',
+  };
+}
+
+export async function createPairingCode(db: Db, scope: OrgScope) {
+  const code = Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+  const expiresAt = new Date(Date.now() + PC_PAIRING_TTL_MS);
+  await db.insert(pcPairingCodes).values({ orgId: scope.org.id, userId: scope.actor.userId, codeHash: sha(code), expiresAt });
+  await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'pc.pairing_code', targetType: 'organization', targetId: scope.org.id });
+  return { code, expiresAt };
+}
+
+async function resolveDevice(db: DbOrTx, scope: OrgScope, deviceId?: string) {
+  let id = deviceId;
+  if (!id) {
+    const d = await db.query.pcDesignations.findFirst({ where: and(eq(pcDesignations.orgId, scope.org.id), eq(pcDesignations.userId, scope.actor.userId)) });
+    if (!d) throw conflict('PC_NOT_DESIGNATED', '지정 PC 가 없습니다.', '매장 PC 메뉴에서 PC 를 연결하고 지정 PC 로 정하세요.');
+    id = d.deviceId;
+  }
+  const device = await db.query.pcDevices.findFirst({ where: and(eq(pcDevices.id, id), eq(pcDevices.orgId, scope.org.id)) });
+  // 내가 연결한 PC 에만 업무를 보낸다 (다른 직원 PC 를 원격으로 움직이지 않는다)
+  if (!device || device.userId !== scope.actor.userId) throw notFound('PC');
+  if (device.status !== 'active') throw conflict('PC_REVOKED', '연결이 해제된 PC 입니다.', 'PC 를 다시 연결하세요.');
+  return device;
+}
+
+export async function createPcJob(db: Db, scope: OrgScope, raw: CreatePcJobInput, channel: string) {
+  const input = createPcJobInput.parse(raw);
+  const task = pcTasks[input.kind];
+  const parsed = parsePcTaskInput(input.kind, input.input);
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`pc:${scope.org.id}`}))`);
+    const device = await resolveDevice(tx, scope, input.deviceId);
+    const fp = fingerprint({ kind: input.kind, input: parsed, deviceId: device.id, procedureId: input.procedureId ?? null });
+    const prior = await tx.query.pcJobs.findFirst({ where: and(eq(pcJobs.orgId, scope.org.id), eq(pcJobs.requestedBy, scope.actor.userId), eq(pcJobs.requestId, input.requestId)) });
+    if (prior) {
+      if (prior.fingerprint !== fp) throw conflict('REQUEST_ID_REUSED', '같은 requestId 로 다른 요청을 보냈습니다.', '새 requestId 로 다시 요청하세요.');
+      return jobView(prior, device.name);
+    }
+    // PC 쪽에 등록되지 않은 별칭은 미리 막는다 (PC 가 알려 준 목록이 있을 때)
+    const caps = device.capabilities;
+    if (caps) {
+      if (typeof parsed.folder === 'string' && !caps.folders.includes(parsed.folder))
+        throw badRequest('PC_FOLDER_UNKNOWN', `PC 에 '${parsed.folder}' 폴더가 등록되어 있지 않습니다.`, `등록된 폴더: ${caps.folders.join(', ') || '없음'}. PC 연결 프로그램 설정에서 폴더를 추가하세요.`);
+      if (typeof parsed.program === 'string' && !caps.programs.includes(parsed.program))
+        throw badRequest('PC_PROGRAM_UNKNOWN', `PC 에 '${parsed.program}' 프로그램이 등록되어 있지 않습니다.`, `등록된 프로그램: ${caps.programs.join(', ') || '없음'}. PC 연결 프로그램 설정에서 추가하세요.`);
+    }
+    const [{ active }] = (await tx
+      .select({ active: sql<number>`count(*)::int` })
+      .from(pcJobs)
+      .where(and(eq(pcJobs.orgId, scope.org.id), inArray(pcJobs.status, ['waiting_for_user', 'queued', 'running'])))) as [{ active: number }];
+    if (active >= PC_ACTIVE_JOBS_MAX) throw conflict('PC_QUEUE_FULL', '처리를 기다리는 PC 업무가 너무 많습니다.', 'PC 를 켜서 대기 업무를 처리하거나 필요 없는 요청을 취소하세요.');
+    const [{ today }] = (await tx
+      .select({ today: sql<number>`count(*)::int` })
+      .from(pcJobs)
+      .where(and(eq(pcJobs.orgId, scope.org.id), eq(pcJobs.requestedBy, scope.actor.userId), gte(pcJobs.createdAt, new Date(Date.now() - 86400_000))))) as [{ today: number }];
+    if (today >= PC_JOBS_PER_DAY_MAX) throw conflict('PC_DAILY_LIMIT', '오늘 요청할 수 있는 PC 업무 수를 넘었습니다.', '내일 다시 요청하세요.');
+    if (input.procedureId) {
+      const p = await tx.query.pcProcedures.findFirst({ where: and(eq(pcProcedures.id, input.procedureId), eq(pcProcedures.orgId, scope.org.id), isNull(pcProcedures.archivedAt)) });
+      if (!p) throw notFound('절차');
+      await tx.update(pcProcedures).set({ useCount: sql`${pcProcedures.useCount} + 1`, lastUsedAt: new Date() }).where(eq(pcProcedures.id, p.id));
+    }
+    const [job] = await tx
+      .insert(pcJobs)
+      .values({
+        orgId: scope.org.id,
+        deviceId: device.id,
+        requestedBy: scope.actor.userId,
+        channel,
+        requestId: input.requestId,
+        fingerprint: fp,
+        kind: input.kind,
+        input: parsed,
+        risk: task.risk,
+        note: input.note,
+        procedureId: input.procedureId ?? null,
+        status: task.risk === 'confirm' ? 'waiting_for_user' : 'queued',
+      })
+      .returning();
+    await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'pc_job.create', targetType: 'pc_job', targetId: job!.id, detail: { kind: input.kind, channel, risk: task.risk } });
+    return jobView(job!, device.name);
+  });
+}
+
+export async function getPcJob(db: Db, scope: OrgScope, id: string) {
+  await recoverLeases(db, { orgId: scope.org.id });
+  const j = await db.query.pcJobs.findFirst({ where: and(eq(pcJobs.id, id), eq(pcJobs.orgId, scope.org.id), eq(pcJobs.requestedBy, scope.actor.userId)) });
+  if (!j) throw notFound('PC 업무');
+  const d = await db.query.pcDevices.findFirst({ where: eq(pcDevices.id, j.deviceId), columns: { name: true } });
+  return jobView(j, d?.name);
+}
+
+export async function listPcJobs(db: Db, scope: OrgScope, q: { status?: string } = {}) {
+  await recoverLeases(db, { orgId: scope.org.id });
+  const rows = await db
+    .select({ j: pcJobs, deviceName: pcDevices.name })
+    .from(pcJobs)
+    .innerJoin(pcDevices, eq(pcDevices.id, pcJobs.deviceId))
+    .where(and(eq(pcJobs.orgId, scope.org.id), eq(pcJobs.requestedBy, scope.actor.userId), q.status ? eq(pcJobs.status, q.status as never) : undefined))
+    .orderBy(desc(pcJobs.createdAt))
+    .limit(100);
+  // 목록에는 결과 본문을 싣지 않는다
+  return rows.map(({ j, deviceName }) => ({ ...jobView(j, deviceName), result: undefined, hasResult: j.result != null }));
+}
+
+async function transition(db: Db, scope: OrgScope, id: string, from: string[], set: Partial<typeof pcJobs.$inferInsert>, action: string) {
+  const [row] = await db
+    .update(pcJobs)
+    .set(set)
+    .where(and(eq(pcJobs.id, id), eq(pcJobs.orgId, scope.org.id), eq(pcJobs.requestedBy, scope.actor.userId), inArray(pcJobs.status, from as never[])))
+    .returning();
+  if (!row) {
+    const exists = await db.query.pcJobs.findFirst({ where: and(eq(pcJobs.id, id), eq(pcJobs.orgId, scope.org.id), eq(pcJobs.requestedBy, scope.actor.userId)) });
+    if (!exists) throw notFound('PC 업무');
+    throw conflict('PC_JOB_STATE', `지금 상태(${exists.status})에서는 할 수 없습니다.`, '목록을 새로 불러오세요.');
+  }
+  await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action, targetType: 'pc_job', targetId: id });
+  return jobView(row);
+}
+
+/** 사람의 확인. 화면 경로에서만 부른다 (AI 도구에는 없다) */
+export const confirmPcJob = (db: Db, scope: OrgScope, id: string) =>
+  transition(db, scope, id, ['waiting_for_user'], { status: 'queued', confirmedBy: scope.actor.userId, confirmedAt: new Date() }, 'pc_job.confirm');
+export const cancelPcJob = (db: Db, scope: OrgScope, id: string) =>
+  transition(db, scope, id, ['waiting_for_user', 'queued'], { status: 'cancelled', finishedAt: new Date() }, 'pc_job.cancel');
+export const acknowledgePcJob = (db: Db, scope: OrgScope, id: string) =>
+  transition(db, scope, id, ['needs_review'], { reviewedBy: scope.actor.userId, reviewedAt: new Date() }, 'pc_job.acknowledge');
+
+// ── 절차 ─────────────────────────────────────────
+
+export async function listPcProcedures(db: Db, scope: OrgScope) {
+  const rows = await db
+    .select()
+    .from(pcProcedures)
+    .where(and(eq(pcProcedures.orgId, scope.org.id), isNull(pcProcedures.archivedAt)))
+    .orderBy(desc(pcProcedures.useCount), desc(pcProcedures.createdAt));
+  return rows.map((p) => ({ id: p.id, name: p.name, description: p.description, kind: p.kind, label: pcTasks[p.kind as PcTaskKind]?.label ?? p.kind, input: p.input, followUp: p.followUp, useCount: p.useCount, lastUsedAt: p.lastUsedAt }));
+}
+
+export async function savePcProcedure(db: Db, scope: OrgScope, raw: unknown, sourceJobId?: string) {
+  const input = savePcProcedureInput.parse(raw);
+  const parsed = parsePcTaskInput(input.kind, input.input);
+  if (sourceJobId) {
+    const j = await db.query.pcJobs.findFirst({ where: and(eq(pcJobs.id, sourceJobId), eq(pcJobs.orgId, scope.org.id), eq(pcJobs.status, 'completed')) });
+    if (!j) throw notFound('완료된 PC 업무');
+  }
+  const [p] = await db
+    .insert(pcProcedures)
+    .values({ orgId: scope.org.id, name: input.name, description: input.description, kind: input.kind, input: parsed, followUp: input.followUp, sourceJobId: sourceJobId ?? null, createdBy: scope.actor.userId })
+    .returning({ id: pcProcedures.id });
+  await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'pc_procedure.save', targetType: 'pc_procedure', targetId: p!.id });
+  return { id: p!.id };
+}
+
+// ── PC 연결 프로그램(agent) 인증 ───────────────────
+
+const CRED = /^pcd_([0-9a-f-]{36})\.([A-Za-z0-9_-]{43})$/;
+
+async function authAgent(db: Db, request: FastifyRequest) {
+  const m = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1]?.match(CRED);
+  const unauthorizedPc = (msg: string) => new AppError(401, 'PC_UNAUTHORIZED', msg, '화면에서 새 연결 코드를 받아 PC 를 다시 연결하세요.');
+  if (!m) throw unauthorizedPc('PC 자격증명이 없습니다.');
+  const device = await db.query.pcDevices.findFirst({ where: eq(pcDevices.id, m[1]!) });
+  if (!device) throw unauthorizedPc('알 수 없는 PC 입니다.');
+  const a = Buffer.from(sha(m[2]!), 'hex');
+  const b = Buffer.from(device.credentialHash, 'hex');
+  if (a.length !== b.length || !timingSafeEqual(a, b)) throw unauthorizedPc('PC 자격증명이 맞지 않습니다.');
+  if (device.status !== 'active') throw unauthorizedPc('연결이 해제된 PC 입니다.');
+  // 연결한 사람의 현재 자격을 매번 확인한다
+  const [ok] = await db
+    .select({ role: memberships.role, orgStatus: organizations.status, kind: organizations.kind })
+    .from(memberships)
+    .innerJoin(organizations, eq(organizations.id, memberships.orgId))
+    .where(and(eq(memberships.orgId, device.orgId), eq(memberships.userId, device.userId), eq(memberships.status, 'active')));
+  const allowed = ok && ok.orgStatus === 'active' && (permissions['pc.use'].kinds as readonly string[]).includes(ok.kind) && (permissions['pc.use'].roles as readonly string[]).includes(ok.role);
+  if (!allowed) throw new AppError(403, 'PC_ACCESS_ENDED', '이 PC 를 연결한 사람의 사업체 권한이 없어 PC 연결을 쓸 수 없습니다.', '사업체 경영자에게 문의하세요.');
+  return device;
+}
+
+const capabilitiesInput = z
+  .object({
+    agentVersion: z.string().trim().max(20).optional(),
+    folders: z.array(z.string().regex(/^[\p{L}\p{N}_-]{1,40}$/u)).max(50).default([]),
+    programs: z.array(z.string().regex(/^[\p{L}\p{N}_-]{1,40}$/u)).max(50).default([]),
+    tasks: z.array(z.string().max(40)).max(20).default([]),
+  })
+  .default({ folders: [], programs: [], tasks: [] });
+
+export function pcRoutes(app: FastifyInstance, ctx: RequestContext) {
+  const { db } = ctx;
+  const idParam = z.object({ id: z.uuid() });
+
+  // 화면
+  app.get('/api/org/pc', async (request) => pcOverview(db, await requireOrg(ctx, request, 'pc.use')));
+  app.post('/api/org/pc/pairing-codes', async (request) => createPairingCode(db, await requireOrg(ctx, request, 'pc.use')));
+  app.post('/api/org/pc/devices/:id/designate', async (request) => {
+    const scope = await requireOrg(ctx, request, 'pc.use');
+    const { id } = idParam.parse(request.params);
+    const device = await resolveDevice(db, scope, id);
+    await db
+      .insert(pcDesignations)
+      .values({ orgId: scope.org.id, userId: scope.actor.userId, deviceId: device.id })
+      .onConflictDoUpdate({ target: [pcDesignations.orgId, pcDesignations.userId], set: { deviceId: device.id, updatedAt: new Date() } });
+    await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'pc.designate', targetType: 'pc_device', targetId: device.id });
+    return { designated: device.id };
+  });
+  /** 해제: 연결한 본인 또는 경영자·관리자. 대기 업무는 취소된다 */
+  app.post('/api/org/pc/devices/:id/revoke', async (request) => {
+    const scope = await requireOrg(ctx, request, 'pc.use');
+    const { id } = idParam.parse(request.params);
+    const canManage = (permissions['pc.manage'].roles as readonly string[]).includes(scope.role);
+    return db.transaction(async (tx) => {
+      const device = await tx.query.pcDevices.findFirst({ where: and(eq(pcDevices.id, id), eq(pcDevices.orgId, scope.org.id)) });
+      if (!device || (device.userId !== scope.actor.userId && !canManage)) throw notFound('PC');
+      if (device.status === 'revoked') return { id, status: 'revoked' as const };
+      await tx.update(pcDevices).set({ status: 'revoked', revokedAt: new Date(), revokedBy: scope.actor.userId }).where(eq(pcDevices.id, id));
+      await tx
+        .update(pcJobs)
+        .set({ status: 'cancelled', finishedAt: new Date(), error: { code: 'PC_REVOKED', message: 'PC 연결이 해제되어 취소했습니다.' } })
+        .where(and(eq(pcJobs.deviceId, id), inArray(pcJobs.status, ['waiting_for_user', 'queued'])));
+      await tx
+        .update(pcJobs)
+        .set({ status: sql`case when ${pcJobs.risk} = 'confirm' then 'needs_review'::pc_job_status else 'failed'::pc_job_status end`, leaseUntil: null, error: { code: 'PC_REVOKED', message: '실행 중 PC 연결이 해제되었습니다.' } })
+        .where(and(eq(pcJobs.deviceId, id), eq(pcJobs.status, 'running')));
+      await tx.delete(pcDesignations).where(eq(pcDesignations.deviceId, id));
+      await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'pc.revoke', targetType: 'pc_device', targetId: id });
+      return { id, status: 'revoked' as const };
+    });
+  });
+  app.get('/api/org/pc/jobs', async (request) => {
+    const scope = await requireOrg(ctx, request, 'pc.use');
+    return listPcJobs(db, scope, z.object({ status: z.string().max(30).optional() }).parse(request.query));
+  });
+  app.get('/api/org/pc/jobs/:id', async (request) => getPcJob(db, await requireOrg(ctx, request, 'pc.use'), idParam.parse(request.params).id));
+  app.post('/api/org/pc/jobs', async (request) => createPcJob(db, await requireOrg(ctx, request, 'pc.use'), request.body as CreatePcJobInput, 'web'));
+  app.post('/api/org/pc/jobs/:id/confirm', async (request) => confirmPcJob(db, await requireOrg(ctx, request, 'pc.use'), idParam.parse(request.params).id));
+  app.post('/api/org/pc/jobs/:id/cancel', async (request) => cancelPcJob(db, await requireOrg(ctx, request, 'pc.use'), idParam.parse(request.params).id));
+  app.post('/api/org/pc/jobs/:id/acknowledge', async (request) => acknowledgePcJob(db, await requireOrg(ctx, request, 'pc.use'), idParam.parse(request.params).id));
+  app.get('/api/org/pc/procedures', async (request) => listPcProcedures(db, await requireOrg(ctx, request, 'pc.use')));
+  app.post('/api/org/pc/procedures', async (request) => {
+    const scope = await requireOrg(ctx, request, 'pc.use');
+    const body = z.object({ sourceJobId: z.uuid().optional() }).passthrough().parse(request.body);
+    return savePcProcedure(db, scope, body, body.sourceJobId);
+  });
+  app.post('/api/org/pc/procedures/:id/archive', async (request) => {
+    const scope = await requireOrg(ctx, request, 'pc.use');
+    const { id } = idParam.parse(request.params);
+    const res = await db
+      .update(pcProcedures)
+      .set({ archivedAt: new Date() })
+      .where(and(eq(pcProcedures.id, id), eq(pcProcedures.orgId, scope.org.id), isNull(pcProcedures.archivedAt)))
+      .returning({ id: pcProcedures.id });
+    if (!res.length) throw notFound('절차');
+    return { id, archived: true };
+  });
+
+  // PC 연결 프로그램 (사람 세션 없음)
+  app.post('/api/pc-agent/pair', async (request) => {
+    const input = pairPcInput.parse(request.body);
+    return db.transaction(async (tx) => {
+      const [grant] = await tx
+        .update(pcPairingCodes)
+        .set({ usedAt: new Date() })
+        .where(and(eq(pcPairingCodes.codeHash, sha(input.code)), isNull(pcPairingCodes.usedAt), gte(pcPairingCodes.expiresAt, new Date())))
+        .returning();
+      if (!grant) throw new AppError(400, 'PC_CODE_INVALID', '연결 코드가 맞지 않거나 만료되었습니다.', '화면에서 새 연결 코드를 받아 2분 안에 입력하세요.');
+      const [member] = await tx
+        .select({ id: memberships.id })
+        .from(memberships)
+        .innerJoin(organizations, eq(organizations.id, memberships.orgId))
+        .where(and(eq(memberships.orgId, grant.orgId), eq(memberships.userId, grant.userId), eq(memberships.status, 'active'), eq(organizations.status, 'active')));
+      if (!member) throw new AppError(403, 'PC_ACCESS_ENDED', '연결 코드를 만든 사람의 사업체 권한이 없습니다.');
+      const secret = randomBytes(32).toString('base64url');
+      const [device] = await tx
+        .insert(pcDevices)
+        .values({ orgId: grant.orgId, userId: grant.userId, name: input.name, platform: input.platform, agentVersion: input.agentVersion, credentialHash: sha(secret) })
+        .returning({ id: pcDevices.id });
+      await tx.update(pcPairingCodes).set({ deviceId: device!.id }).where(eq(pcPairingCodes.id, grant.id));
+      // 처음 연결한 PC 는 지정 PC 로 둔다
+      await tx.insert(pcDesignations).values({ orgId: grant.orgId, userId: grant.userId, deviceId: device!.id }).onConflictDoNothing();
+      await audit(tx, { actorUserId: grant.userId, orgId: grant.orgId, action: 'pc.pair', targetType: 'pc_device', targetId: device!.id, detail: { platform: input.platform } });
+      return { deviceId: device!.id, credential: `pcd_${device!.id}.${secret}` };
+    });
+  });
+
+  app.post('/api/pc-agent/heartbeat', async (request) => {
+    const device = await authAgent(db, request);
+    const caps = capabilitiesInput.parse(request.body ?? {});
+    return db.transaction(async (tx) => {
+      await tx
+        .update(pcDevices)
+        .set({ lastSeenAt: new Date(), capabilities: { folders: caps.folders, programs: caps.programs, tasks: caps.tasks }, ...(caps.agentVersion ? { agentVersion: caps.agentVersion } : {}) })
+        .where(eq(pcDevices.id, device.id));
+      await recoverLeases(tx, { deviceId: device.id });
+      const [next] = await tx
+        .select({ id: pcJobs.id })
+        .from(pcJobs)
+        .where(and(eq(pcJobs.deviceId, device.id), eq(pcJobs.status, 'queued')))
+        .orderBy(pcJobs.createdAt)
+        .limit(1)
+        .for('update', { skipLocked: true });
+      if (!next) return { job: null, pollAfterMs: 5000 };
+      const now = new Date();
+      const [job] = await tx
+        .update(pcJobs)
+        .set({ status: 'running', attempts: sql`${pcJobs.attempts} + 1`, leaseUntil: new Date(now.getTime() + PC_LEASE_MS), startedAt: now })
+        .where(and(eq(pcJobs.id, next.id), eq(pcJobs.status, 'queued')))
+        .returning();
+      return { job: job ? { id: job.id, kind: job.kind, input: job.input, leaseMs: PC_LEASE_MS } : null, pollAfterMs: 1000 };
+    });
+  });
+
+  app.post('/api/pc-agent/jobs/:id/result', { bodyLimit: PC_RESULT_BYTES_MAX + 16 * 1024 }, async (request) => {
+    const device = await authAgent(db, request);
+    const { id } = idParam.parse(request.params);
+    const input = pcJobResultInput.parse(request.body);
+    if (input.result !== undefined && JSON.stringify(input.result).length > PC_RESULT_BYTES_MAX) {
+      throw badRequest('PC_RESULT_TOO_LARGE', 'PC 업무 결과가 너무 큽니다.', '읽을 줄 수(maxRows)를 줄여 다시 요청하세요.');
+    }
+    const [row] = await db
+      .update(pcJobs)
+      .set({
+        status: input.status,
+        result: input.result ?? null,
+        error: input.status === 'failed' ? (input.error ?? { code: 'PC_TASK_FAILED', message: 'PC 에서 실패했습니다.' }) : null,
+        finishedAt: new Date(),
+        leaseUntil: null,
+      })
+      .where(and(eq(pcJobs.id, id), eq(pcJobs.deviceId, device.id), eq(pcJobs.status, 'running')))
+      .returning({ id: pcJobs.id, status: pcJobs.status });
+    if (!row) throw conflict('PC_JOB_NOT_RUNNING', '실행 중인 업무가 아닙니다 (임대 만료·취소·해제).', '결과를 버리고 다음 업무를 받으세요.');
+    return row;
+  });
+}

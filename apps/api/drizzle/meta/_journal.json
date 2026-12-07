@@ -57,6 +57,41 @@
       "when": 1796630311599,
       "tag": "0007_cooperation",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796631531143,
+      "tag": "0008_funding_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796631603540,
+      "tag": "0009_legal",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796632225183,
+      "tag": "0010_file_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796632482887,
+      "tag": "0011_pc_automation",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796633124929,
+      "tag": "0012_internal_ai",
+      "breakpoints": true
     }
   ]
 }

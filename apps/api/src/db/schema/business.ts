@@ -66,6 +66,10 @@ export const organizations = pgTable(
       .references(() => user.id),
     reviewedBy: text('reviewed_by').references(() => user.id),
     reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    /** 해지(closed) 시각. 7일 뒤 저장 파일을 지운다 */
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    /** 해지 후 저장 파일을 지운 시각 */
+    filesPurgedAt: timestamp('files_purged_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

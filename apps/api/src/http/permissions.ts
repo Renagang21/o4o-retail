@@ -42,6 +42,10 @@ export const permissions = {
   'fundings.join': { kinds: ['store'], roles: ['owner'] },
   /** 크리에이터 캠페인 */
   'campaigns.manage': { kinds: ['supplier'], roles: ['owner', 'manager'] },
+  /** 매장 PC 연결·업무 요청: 내가 연결한 PC 에만 보낸다 */
+  'pc.use': { kinds: ['store', 'supplier'], roles: ['owner', 'manager', 'staff'] },
+  /** 다른 구성원이 연결한 PC 보기·해제 */
+  'pc.manage': { kinds: ['store', 'supplier'], roles: ['owner', 'manager'] },
   'cooperatives.decide': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
 } as const satisfies Record<string, { kinds: readonly OrgKind[]; roles: readonly MemberRole[] }>;
 

@@ -5,6 +5,8 @@ import {
   creatorProfileInput,
   decideApplicationInput,
   decideParticipationInput,
+  fundingAccountInput,
+  reviewFundingAccountInput,
   deliverInput,
   importDeliveryInput,
   joinFundingInput,
@@ -15,6 +17,7 @@ import {
   saveFundingInput,
   saveRecruitmentInput,
   type DecideApplicationInput,
+  type FundingAccountInput,
   type SaveCampaignInput,
   type SaveFundingInput,
   type SaveRecruitmentInput,
@@ -29,7 +32,10 @@ import {
   campaignParticipations,
   campaigns,
   creatorProfiles,
+  fundingAccounts,
   fundingEntries,
+  fundingNoticeAcks,
+  fundingNotices,
   fundingParticipants,
   fundings,
   memberships,
@@ -354,11 +360,121 @@ async function participantView(db: DbOrTx, where: ReturnType<typeof and>) {
   });
 }
 
+// 입금 계좌
+
+type AccountRow = typeof fundingAccounts.$inferSelect;
+const accountView = (a: AccountRow) => ({
+  id: a.id,
+  bankName: a.bankName,
+  accountNumber: a.accountNumber,
+  accountHolder: a.accountHolder,
+  payeeName: a.payeeName,
+  payeeBizNo: a.payeeBizNo,
+  payeeRelation: a.payeeRelation,
+  changeReason: a.changeReason,
+  status: a.status,
+  reviewNote: a.reviewNote,
+  reviewedAt: a.reviewedAt,
+  createdAt: a.createdAt,
+});
+
+/** 펀딩별 현재 안내 계좌(승인된 가장 최근 판) */
+async function currentAccounts(db: DbOrTx, fundingIds: string[]) {
+  const out = new Map<string, AccountRow>();
+  if (!fundingIds.length) return out;
+  const rows = await db
+    .select()
+    .from(fundingAccounts)
+    .where(and(inArray(fundingAccounts.fundingId, fundingIds), eq(fundingAccounts.status, 'approved')))
+    .orderBy(desc(fundingAccounts.reviewedAt));
+  for (const r of rows) if (!out.has(r.fundingId)) out.set(r.fundingId, r);
+  return out;
+}
+
+async function accountHistory(db: DbOrTx, fundingId: string) {
+  const rows = await db.select().from(fundingAccounts).where(eq(fundingAccounts.fundingId, fundingId)).orderBy(desc(fundingAccounts.createdAt));
+  return rows.map(accountView);
+}
+
+/** 공급자: 입금 계좌 지정·변경 요청. 운영자 승인 전까지 기존 계좌가 그대로 안내된다 */
+export async function submitFundingAccount(db: Db, scope: OrgScope, fundingId: string, input: FundingAccountInput) {
+  const f = await db.query.fundings.findFirst({ where: and(eq(fundings.id, fundingId), eq(fundings.supplierOrgId, scope.org.id)) });
+  if (!f) throw notFound('펀딩');
+  if (f.status === 'closed') throw conflict('FUNDING_CLOSED', '종료된 펀딩의 계좌는 바꿀 수 없습니다.');
+  const [row] = await db
+    .insert(fundingAccounts)
+    .values({ ...input, payeeBizNo: input.payeeBizNo ?? null, fundingId, createdBy: scope.actor.userId })
+    .returning();
+  await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'funding.account_submit', targetType: 'funding_account', targetId: row!.id, detail: { fundingId } });
+  return accountView(row!);
+}
+
+export async function listFundingAccountsForSupplier(db: Db, scope: OrgScope, fundingId: string) {
+  const f = await db.query.fundings.findFirst({ where: and(eq(fundings.id, fundingId), eq(fundings.supplierOrgId, scope.org.id)) });
+  if (!f) throw notFound('펀딩');
+  return accountHistory(db, fundingId);
+}
+
+/** 운영자: 계좌·수취 주체 검토. 승인으로 계좌가 바뀌면 참여 매장에 안내를 남긴다 */
+export async function reviewFundingAccount(db: Db, actor: Actor, accountId: string, input: z.infer<typeof reviewFundingAccountInput>) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(fundingAccounts)
+      .set({ status: input.decision === 'approve' ? 'approved' : 'rejected', reviewNote: input.note || null, reviewedBy: actor.userId, reviewedAt: new Date() })
+      .where(and(eq(fundingAccounts.id, accountId), eq(fundingAccounts.status, 'pending')))
+      .returning();
+    if (!row) throw stateError('계좌');
+    const f = await tx.query.fundings.findFirst({ where: eq(fundings.id, row.fundingId) });
+    let noticed = 0;
+    if (input.decision === 'approve') {
+      const previous = await tx
+        .select({ id: fundingAccounts.id })
+        .from(fundingAccounts)
+        .where(and(eq(fundingAccounts.fundingId, row.fundingId), eq(fundingAccounts.status, 'approved'), sql`${fundingAccounts.id} <> ${row.id}`))
+        .limit(1);
+      const [{ n }] = (await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(fundingParticipants)
+        .where(and(eq(fundingParticipants.fundingId, row.fundingId), isNull(fundingParticipants.withdrawnAt)))) as [{ n: number }];
+      if (previous.length && n > 0) {
+        await tx.insert(fundingNotices).values({
+          fundingId: row.fundingId,
+          kind: 'account_changed',
+          accountId: row.id,
+          body: `입금 계좌가 바뀌었습니다. 새 계좌: ${row.bankName} ${row.accountNumber} (예금주 ${row.accountHolder}, 수취 ${row.payeeName}). 이전 계좌로는 입금하지 마세요.${row.changeReason ? ` 변경 사유: ${row.changeReason}` : ''}`,
+        });
+        noticed = n;
+      }
+    }
+    await audit(tx, { actorUserId: actor.userId, orgId: f?.supplierOrgId ?? null, action: `funding.account_${input.decision}`, targetType: 'funding_account', targetId: accountId, detail: { fundingId: row.fundingId, noticed } });
+    return { id: row.id, status: row.status, noticedStores: noticed };
+  });
+}
+
+export async function ackFundingNotice(db: Db, scope: OrgScope, noticeId: string) {
+  const [n] = await db
+    .select({ id: fundingNotices.id })
+    .from(fundingNotices)
+    .innerJoin(fundingParticipants, eq(fundingParticipants.fundingId, fundingNotices.fundingId))
+    .where(and(eq(fundingNotices.id, noticeId), eq(fundingParticipants.storeOrgId, scope.org.id)))
+    .limit(1);
+  if (!n) throw notFound('안내');
+  await db.insert(fundingNoticeAcks).values({ noticeId, storeOrgId: scope.org.id, ackedBy: scope.actor.userId }).onConflictDoNothing();
+  return { id: noticeId, acked: true };
+}
+
 export async function listFundings(db: Db, scope: OrgScope) {
   if (scope.org.kind === 'supplier') {
     const rows = await db.select().from(fundings).where(eq(fundings.supplierOrgId, scope.org.id)).orderBy(desc(fundings.updatedAt));
     const totals = await fundingTotals(db, rows.map((r) => r.id));
-    return rows.map((f) => ({ ...f, totals: totals.get(f.id)! }));
+    const accounts = await currentAccounts(db, rows.map((r) => r.id));
+    const pending = rows.length
+      ? await db.select({ fundingId: fundingAccounts.fundingId }).from(fundingAccounts).where(and(inArray(fundingAccounts.fundingId, rows.map((r) => r.id)), eq(fundingAccounts.status, 'pending')))
+      : [];
+    return rows.map((f) => {
+      const a = accounts.get(f.id);
+      return { ...f, totals: totals.get(f.id)!, account: a ? accountView(a) : null, accountPending: pending.some((p) => p.fundingId === f.id) };
+    });
   }
   const rows = await db
     .select({ f: fundings, supplierName: organizations.name })
@@ -371,7 +487,25 @@ export async function listFundings(db: Db, scope: OrgScope) {
   const mine = rows.length
     ? await participantView(db, and(eq(fundingParticipants.storeOrgId, scope.org.id), inArray(fundingParticipants.fundingId, rows.map((r) => r.f.id))))
     : [];
+  const joinedIds = mine.filter((m) => !m.withdrawnAt).map((m) => m.fundingId);
+  const accounts = await currentAccounts(db, joinedIds);
+  const notices = joinedIds.length
+    ? await db
+        .select({ n: fundingNotices, ackedAt: fundingNoticeAcks.ackedAt })
+        .from(fundingNotices)
+        .leftJoin(fundingNoticeAcks, and(eq(fundingNoticeAcks.noticeId, fundingNotices.id), eq(fundingNoticeAcks.storeOrgId, scope.org.id)))
+        .where(inArray(fundingNotices.fundingId, joinedIds))
+        .orderBy(desc(fundingNotices.createdAt))
+    : [];
   return rows.map(({ f, supplierName }) => ({
+    // 입금 계좌는 참여 의사를 등록한 매장에만 안내한다
+    depositAccount: (() => {
+      const a = accounts.get(f.id);
+      return a ? { bankName: a.bankName, accountNumber: a.accountNumber, accountHolder: a.accountHolder, payeeName: a.payeeName } : null;
+    })(),
+    notices: notices
+      .filter((x) => x.n.fundingId === f.id)
+      .map((x) => ({ id: x.n.id, kind: x.n.kind, body: x.n.body, createdAt: x.n.createdAt, ackedAt: x.ackedAt })),
     id: f.id,
     status: f.status,
     title: f.title,
@@ -396,7 +530,12 @@ export async function getSupplierFunding(db: Db, scope: OrgScope, id: string) {
   const f = await db.query.fundings.findFirst({ where: and(eq(fundings.id, id), eq(fundings.supplierOrgId, scope.org.id)) });
   if (!f) throw notFound('펀딩');
   const participants = await participantView(db, eq(fundingParticipants.fundingId, id));
-  return { ...f, totals: (await fundingTotals(db, [id])).get(id)!, participants: participants.map(({ entries: _e, ...p }) => p) };
+  return {
+    ...f,
+    totals: (await fundingTotals(db, [id])).get(id)!,
+    participants: participants.map(({ entries: _e, ...p }) => p),
+    accounts: await accountHistory(db, id),
+  };
 }
 
 export async function saveFunding(db: Db, scope: OrgScope, input: SaveFundingInput, id?: string) {
@@ -457,6 +596,9 @@ export async function reviewFunding(db: Db, actor: Actor, id: string, input: z.i
     stop: { from: ['submitted', 'recruiting'], to: 'closed' },
   } as const;
   const { from, to } = rule[input.decision];
+  if (input.decision === 'open' && !(await currentAccounts(db, [id])).has(id)) {
+    throw conflict('FUNDING_ACCOUNT_REQUIRED', '검토를 마친 입금 계좌가 없습니다.', '공급자가 지정한 입금 계좌를 먼저 승인하세요.');
+  }
   const [row] = await db
     .update(fundings)
     .set({
@@ -524,11 +666,20 @@ export async function adminListFundings(db: Db) {
     .select({ f: fundings, supplierName: organizations.name })
     .from(fundings)
     .innerJoin(organizations, eq(organizations.id, fundings.supplierOrgId))
-    .where(inArray(fundings.status, ['submitted', 'recruiting', 'development', 'closed']))
+    .where(inArray(fundings.status, ['draft', 'submitted', 'recruiting', 'development', 'closed']))
     .orderBy(desc(fundings.updatedAt))
     .limit(300);
   const totals = await fundingTotals(db, rows.map((r) => r.f.id));
-  return rows.map(({ f, supplierName }) => ({ ...f, supplierName, totals: totals.get(f.id)! }));
+  const accounts = await currentAccounts(db, rows.map((r) => r.f.id));
+  const pending = await db
+    .select()
+    .from(fundingAccounts)
+    .where(eq(fundingAccounts.status, 'pending'));
+  return rows.map(({ f, supplierName }) => {
+    const a = accounts.get(f.id);
+    const p = pending.find((x) => x.fundingId === f.id);
+    return { ...f, supplierName, totals: totals.get(f.id)!, account: a ? accountView(a) : null, pendingAccount: p ? accountView(p) : null };
+  });
 }
 
 export async function adminGetFunding(db: Db, id: string) {
@@ -538,7 +689,15 @@ export async function adminGetFunding(db: Db, id: string) {
     .innerJoin(organizations, eq(organizations.id, fundings.supplierOrgId))
     .where(eq(fundings.id, id));
   if (!row) throw notFound('펀딩');
-  return { ...row.f, supplierName: row.supplierName, participants: await participantView(db, eq(fundingParticipants.fundingId, id)) };
+  const notices = await db.select().from(fundingNotices).where(eq(fundingNotices.fundingId, id)).orderBy(desc(fundingNotices.createdAt));
+  const acks = notices.length ? await db.select().from(fundingNoticeAcks).where(inArray(fundingNoticeAcks.noticeId, notices.map((n) => n.id))) : [];
+  return {
+    ...row.f,
+    supplierName: row.supplierName,
+    participants: await participantView(db, eq(fundingParticipants.fundingId, id)),
+    accounts: await accountHistory(db, id),
+    notices: notices.map((n) => ({ ...n, ackedStoreOrgIds: acks.filter((a) => a.noticeId === n.id).map((a) => a.storeOrgId) })),
+  };
 }
 
 /** 운영자가 오프라인으로 확인한 입금·환불을 덧붙여 기록한다. 같은 requestId 는 한 번만. */
@@ -1021,6 +1180,16 @@ export function cooperationRoutes(app: FastifyInstance, ctx: RequestContext) {
     const scope = await requireOrg(ctx, request, 'fundings.manage');
     return saveFunding(db, scope, saveFundingInput.parse(request.body), idParam.parse(request.params).id);
   });
+  app.get('/api/org/fundings/:id/accounts', async (request) =>
+    listFundingAccountsForSupplier(db, await requireOrg(ctx, request, 'fundings.manage'), idParam.parse(request.params).id),
+  );
+  app.post('/api/org/fundings/:id/account', async (request, reply) => {
+    const scope = await requireOrg(ctx, request, 'fundings.manage');
+    return reply.status(201).send(await submitFundingAccount(db, scope, idParam.parse(request.params).id, fundingAccountInput.parse(request.body)));
+  });
+  app.post('/api/org/funding-notices/:id/ack', async (request) =>
+    ackFundingNotice(db, await requireOrg(ctx, request, 'fundings.join'), idParam.parse(request.params).id),
+  );
   app.post('/api/org/fundings/:id/submit', async (request) =>
     submitFunding(db, await requireOrg(ctx, request, 'fundings.manage'), idParam.parse(request.params).id),
   );
@@ -1116,6 +1285,10 @@ export function cooperationRoutes(app: FastifyInstance, ctx: RequestContext) {
   app.post('/api/admin/fundings/:id/review', async (request) => {
     const actor = await requirePlatformAdmin(ctx, request);
     return reviewFunding(db, actor, idParam.parse(request.params).id, reviewFundingInput.parse(request.body));
+  });
+  app.post('/api/admin/funding-accounts/:id/review', async (request) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    return reviewFundingAccount(db, actor, idParam.parse(request.params).id, reviewFundingAccountInput.parse(request.body));
   });
   app.post('/api/admin/fundings/:id/entries', async (request) => {
     const actor = await requirePlatformAdmin(ctx, request);

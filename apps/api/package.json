@@ -14,16 +14,19 @@
     "db:migrate": "tsx --env-file-if-exists=../../.env src/db/migrate.ts",
     "db:check": "drizzle-kit check",
     "admin:grant": "tsx --env-file-if-exists=../../.env src/scripts/grant-admin.ts",
-    "billing:renew": "tsx --env-file-if-exists=../../.env src/scripts/billing-renew.ts"
+    "billing:renew": "tsx --env-file-if-exists=../../.env src/scripts/billing-renew.ts",
+    "storage": "tsx --env-file-if-exists=../../.env src/scripts/storage.ts"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.29",
     "@fastify/cors": "11.4.3",
+    "@google-cloud/storage": "9.0.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@o4o-retail/shared": "workspace:*",
     "better-auth": "1.7.29",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
+    "google-auth-library": "11.3.4",
     "pg": "8.23.1",
     "qrcode": "1.5.4",
     "sanitize-html": "2.18.2",
