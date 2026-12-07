@@ -2,7 +2,15 @@ import { oauthProviderAuthServerMetadata, oauthProviderOpenIdConfigMetadata } fr
 import { oauthProviderResourceClient } from '@better-auth/oauth-provider/resource-client';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { createListingInput, createOrderDraftInput } from '@o4o-retail/shared';
+import {
+  createListingInput,
+  createOrderDraftInput,
+  matchProductsInput,
+  PRODUCT_INFO_FORMAT,
+  productInfoBatchInput,
+  supplierImportCheckInput,
+  supplierProductFields,
+} from '@o4o-retail/shared';
 import { and, eq, isNull, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z, ZodError } from 'zod';
@@ -24,6 +32,7 @@ import {
   searchProducts,
 } from './modules/catalog.js';
 import { listMemberships } from './modules/organizations.js';
+import { matchProducts, planSupplierRows, submitProductInfo, submitSupplierRows } from './modules/product-data.js';
 
 type McpScope = (typeof MCP_SCOPES)[number];
 
@@ -31,7 +40,10 @@ const INSTRUCTIONS = `O4O Retail 업무 도구입니다. 연결한 사용자 본
 1. 먼저 workspace 로 소속 사업체와 역할을 확인하고, 다른 도구에는 그 orgId 를 넘기세요.
 2. 주문은 초안만 만듭니다. 실제 발주·결제는 사용자가 화면에서 확인 후 진행합니다.
 3. create_order_draft 는 주문마다 새 requestId(UUID)를 쓰세요. 같은 requestId 재전송은 같은 초안을 돌려줍니다.
-4. 오류 응답의 nextAction 을 사용자에게 그대로 안내하세요.`;
+4. 오류 응답의 nextAction 을 사용자에게 그대로 안내하세요.
+5. 상품 대조(match_products)는 바코드가 우선이고 상품명은 후보일 뿐입니다. 사용자가 고르기 전에는 연결하지 마세요.
+6. 상품 AI 자료(submit_product_info)는 공개 근거 주소가 있는 내용만 쓰고, 근거가 없으면 제출하지 마세요. 운영자 검토 후 반영됩니다.
+7. 공급자 상품 일괄 등록은 check_supplier_products 로 먼저 확인하고, 사용자 확인 후 submit_supplier_products 를 새 requestId 로 호출하세요.`;
 
 /**
  * 외부 AI 연결 (ARCH 3장).
@@ -236,6 +248,62 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
         const { order, created } = await createOrderDraft(db, await scope(orgId, 'orders.write'), input, channel);
         return { created, order, nextAction: '사용자에게 화면의 주문 초안에서 내용을 확인하도록 안내하세요.' };
       }),
+  );
+
+  server.registerTool(
+    'match_products',
+    {
+      description:
+        '매장 상품 목록(바코드·상품명)을 공통 상품 DB와 대조합니다. 바코드는 정확히(체크숫자 검사), 상품명은 대소문자·공백 무시 정확 일치 후보만 돌려줍니다. 가격·재고는 보내지 마세요.',
+      inputSchema: { orgId, rows: matchProductsInput.shape.rows },
+      annotations: readOnly,
+    },
+    ({ orgId, rows }) => run('retail:read', async () => matchProducts(db, await scope(orgId, 'listings.read'), rows)),
+  );
+
+  server.registerTool(
+    'submit_product_info',
+    {
+      description: `조사한 상품 AI 자료(형식 ${PRODUCT_INFO_FORMAT})를 운영자 검토 대기로 제출합니다. 각 항목(sections)에는 evidence 에 선언한 https 근거 주소가 있어야 합니다. 근거 없는 효능·수치를 추정해 쓰지 마세요.`,
+      inputSchema: { orgId, items: productInfoBatchInput.shape.items },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ orgId, items }) =>
+      run('retail:write', async () => ({
+        results: await submitProductInfo(db, await scope(orgId, 'products.info.submit'), items, channel),
+        nextAction: '운영자 검토 후 상품에 반영됩니다.',
+      })),
+  );
+
+  const supplierRows = supplierImportCheckInput.shape.rows.describe(
+    `공급자 상품 줄 목록. 필드: ${supplierProductFields.map((f) => `${f.key}(${f.label}${f.required ? ', 필수' : ''}: ${f.hint})`).join('; ')}. 원본 줄 번호는 _row 로 넘길 수 있습니다.`,
+  );
+  server.registerTool(
+    'check_supplier_products',
+    {
+      description: '공급자 상품 일괄 등록 전 확인. 줄별로 새 상품·기존 상품 연결·공급가 수정·오류를 알려 주며 아무것도 저장하지 않습니다.',
+      inputSchema: { orgId, rows: supplierRows },
+      annotations: readOnly,
+    },
+    ({ orgId, rows }) =>
+      run('retail:read', async () => {
+        const { summary, rows: result } = await planSupplierRows(db, await scope(orgId, 'offers.write'), rows);
+        return { summary, rows: result };
+      }),
+  );
+
+  server.registerTool(
+    'submit_supplier_products',
+    {
+      description:
+        '공급자 상품을 일괄 등록합니다. 오류 줄은 건너뜁니다. 새 상품은 운영자 검수 전까지 매장에 보이지 않습니다. 같은 requestId 재전송은 같은 결과를 돌려줍니다.',
+      inputSchema: { orgId, requestId: z.uuid(), rows: supplierRows },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ orgId, requestId, rows }) =>
+      run('retail:write', async () =>
+        submitSupplierRows(db, await scope(orgId, 'offers.write'), { requestId, rows }, channel),
+      ),
   );
 
   return server;

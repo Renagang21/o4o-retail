@@ -9,7 +9,7 @@
 
 ```
 apps/api         Fastify + Better Auth + Drizzle (Modular Monolith)
-  src/modules    업무 모듈 (사업체·구성원, 협동조합, 상품·취급·주문 초안, 구독·결제)
+  src/modules    업무 모듈 (사업체·구성원, 협동조합, 상품·취급·주문 초안, 상품 자료, 구독·결제)
   src/billing    토스페이먼츠 자동결제·갱신·웹훅
   src/mcp.ts     외부 AI 연결 (OAuth 2.1 + MCP)
   src/http       사업체 범위·역할 검증, 오류 형식

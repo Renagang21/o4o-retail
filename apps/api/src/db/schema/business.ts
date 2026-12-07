@@ -24,6 +24,15 @@ import {
 } from 'drizzle-orm/pg-core';
 import { user } from './auth.js';
 
+/** 승인된 상품 AI 자료. 근거 없는 항목은 저장하지 않는다. */
+export interface ProductInfo {
+  summary?: string;
+  sections: { title: string; kind: string; text: string; referenceUrls: string[] }[];
+  evidence: { url: string; publisher?: string; checkedOn: string }[];
+  /** 승인한 제출 건 */
+  submissionId: string;
+}
+
 export const orgKind = pgEnum('org_kind', orgKinds);
 export const orgStatus = pgEnum('org_status', orgStatuses);
 export const memberRole = pgEnum('member_role', memberRoles);
@@ -155,6 +164,9 @@ export const products = pgTable(
       .references(() => user.id),
     reviewedBy: text('reviewed_by').references(() => user.id),
     reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    /** 운영자가 승인한 상품 AI 자료 (요약·항목·근거). 승인 경로로만 바뀐다. */
+    info: jsonb('info').$type<ProductInfo>(),
+    infoUpdatedAt: timestamp('info_updated_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -163,6 +175,8 @@ export const products = pgTable(
       .on(t.barcode)
       .where(sql`${t.status} = 'verified' and ${t.barcode} is not null`),
     index('products_barcode_idx').on(t.barcode),
+    // 엑셀 상품명 대조(대소문자·공백 무시 정확 일치)
+    index('products_name_key_idx').on(sql`regexp_replace(lower(${t.name}), '\\s+', '', 'g')`),
   ],
 );
 

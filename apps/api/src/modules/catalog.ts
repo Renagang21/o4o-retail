@@ -2,6 +2,7 @@ import {
   createListingInput,
   createOrderDraftInput,
   createProductInput,
+  normalizeGtin,
   reviewProductInput,
   type CreateListingInput,
   type CreateOrderDraftInput,
@@ -82,13 +83,23 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
   /** 운영자 검수 대기 목록 */
   app.get('/api/admin/products', async (request) => {
     await requirePlatformAdmin(ctx, request);
-    const { status } = z
-      .object({ status: z.enum(['unverified', 'verified', 'rejected']).default('unverified') })
+    const { status, q } = z
+      .object({
+        status: z.enum(['unverified', 'verified', 'rejected']).default('unverified'),
+        /** 상품명 일부 또는 바코드 (AI 자료 반영 대상 찾기) */
+        q: z.string().trim().min(1).max(100).optional(),
+      })
       .parse(request.query);
+    const barcode = q ? normalizeGtin(q) : null;
     return db
       .select({ ...productColumns, submittedByOrgId: products.submittedByOrgId, createdAt: products.createdAt })
       .from(products)
-      .where(eq(products.status, status))
+      .where(
+        and(
+          eq(products.status, status),
+          q ? (barcode ? eq(products.barcode, barcode) : ilike(products.name, `%${escapeLike(q)}%`)) : undefined,
+        ),
+      )
       .orderBy(desc(products.createdAt))
       .limit(200);
   });
