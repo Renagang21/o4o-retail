@@ -81,6 +81,7 @@ export function AdminPage() {
             </tbody>
           </table>
         </Section>
+        <OrgStatusAdmin />
         <AdminProductInfo />
         <QrBlock />
         <AdminFundings />
@@ -124,6 +125,78 @@ function QrBlock() {
       </div>
       <ErrorNote error={action.error} />
       {done && <p className="small muted">{done}</p>}
+    </Section>
+  );
+}
+
+type OrgStatus = 'active' | 'suspended' | 'closed';
+interface AdminOrg {
+  id: string;
+  kind: OrgKind;
+  name: string;
+  status: OrgStatus;
+  reviewedAt: string | null;
+  closedAt: string | null;
+  filesPurgedAt: string | null;
+}
+
+/** 참여 사업체 정지·재개·해지. 해지는 되돌리지 않고, 7일 뒤 사진·이미지 파일을 지운다. */
+function OrgStatusAdmin() {
+  const [status, setStatus] = useState<OrgStatus>('active');
+  const list = useLoad(() => api<AdminOrg[]>(`/api/admin/organizations?status=${status}`), [status]);
+  const action = useAction();
+  const decide = (o: AdminOrg, decision: 'suspend' | 'reactivate' | 'close') => {
+    if (decision === 'close' && !window.confirm(`${o.name} 을(를) 해지합니다. 되돌릴 수 없고, 7일 뒤 거래명세서 사진·콘텐츠 이미지 파일이 지워집니다. 계속할까요?`)) return;
+    void action.run(async () => {
+      await api(`/api/admin/organizations/${o.id}/${decision}`, { method: 'POST' });
+      await list.reload();
+    });
+  };
+  return (
+    <Section
+      title="참여 사업체 관리"
+      aside={
+        <select value={status} onChange={(e) => setStatus(e.target.value as OrgStatus)}>
+          <option value="active">이용 중</option>
+          <option value="suspended">정지</option>
+          <option value="closed">해지</option>
+        </select>
+      }
+    >
+      <ErrorNote error={list.error ?? action.error} />
+      {list.data?.length === 0 && <Empty>해당 사업체가 없습니다.</Empty>}
+      <table className="table">
+        <tbody>
+          {list.data?.map((o) => (
+            <tr key={o.id}>
+              <td>{o.name}</td>
+              <td>{kindLabel[o.kind]}</td>
+              <td className="small muted">
+                {o.status === 'closed'
+                  ? `해지 ${o.closedAt ? formatDate(o.closedAt) : ''}${o.filesPurgedAt ? ' · 파일 정리됨' : ' · 7일 뒤 파일 정리'}`
+                  : o.reviewedAt && formatDate(o.reviewedAt)}
+              </td>
+              <td className="actions">
+                {o.status === 'active' && (
+                  <button className="btn btn-sm" disabled={action.busy} onClick={() => decide(o, 'suspend')}>
+                    정지
+                  </button>
+                )}
+                {o.status === 'suspended' && (
+                  <button className="btn btn-sm" disabled={action.busy} onClick={() => decide(o, 'reactivate')}>
+                    재개
+                  </button>
+                )}
+                {o.status !== 'closed' && (
+                  <button className="btn btn-sm" disabled={action.busy} onClick={() => decide(o, 'close')}>
+                    해지
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </Section>
   );
 }

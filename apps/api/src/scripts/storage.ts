@@ -1,0 +1,43 @@
+import { createDb } from '../db/client.js';
+import { loadEnv } from '../env.js';
+import { createGcsStore } from '../storage.js';
+import { census, migrate, orphans, purgeClosed, verify } from '../storage-tasks.js';
+
+/*
+ * 사용법 (운영 DB·버킷에서는 병합·배포 세션과 협의 후 실행):
+ *   pnpm storage census
+ *   pnpm storage migrate [--purge-db-bytes] [--limit 500]
+ *   pnpm storage verify
+ *   pnpm storage orphans [--delete]
+ *   pnpm storage purge-closed [--dry-run]
+ * 결과는 JSON 으로 출력한다 (파일 내용·비밀값은 출력하지 않는다).
+ */
+const [cmd, ...args] = process.argv.slice(2);
+const has = (f: string) => args.includes(f);
+const limitArg = args.indexOf('--limit');
+const limit = limitArg >= 0 ? Number(args[limitArg + 1]) : undefined;
+
+const env = loadEnv();
+const { db, pool } = createDb(env.DATABASE_URL);
+try {
+  if (cmd === 'census') {
+    console.log(JSON.stringify(await census(db), null, 2));
+  } else {
+    if (!env.GCS_PRIVATE_BUCKET || !env.GCS_PUBLIC_BUCKET) throw new Error('GCS_PRIVATE_BUCKET·GCS_PUBLIC_BUCKET 이 설정되지 않았습니다.');
+    const files = createGcsStore({ private: env.GCS_PRIVATE_BUCKET, public: env.GCS_PUBLIC_BUCKET });
+    const out =
+      cmd === 'migrate'
+        ? await migrate(db, files, { purgeDbBytes: has('--purge-db-bytes'), ...(limit ? { limit } : {}) })
+        : cmd === 'verify'
+          ? await verify(db, files)
+          : cmd === 'orphans'
+            ? await orphans(db, files, { delete: has('--delete') })
+            : cmd === 'purge-closed'
+              ? await purgeClosed(db, files, { dryRun: has('--dry-run') })
+              : null;
+    if (!out) throw new Error('알 수 없는 명령입니다. census | migrate | verify | orphans | purge-closed');
+    console.log(JSON.stringify(out, null, 2));
+  }
+} finally {
+  await pool.end();
+}

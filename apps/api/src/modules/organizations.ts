@@ -83,10 +83,11 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
   app.post('/api/admin/organizations/:id/:decision', async (request) => {
     const actor = await requirePlatformAdmin(ctx, request);
     const { id, decision } = z
-      .object({ id: z.uuid(), decision: z.enum(['approve', 'suspend', 'reactivate']) })
+      .object({ id: z.uuid(), decision: z.enum(['approve', 'suspend', 'reactivate', 'close']) })
       .parse(request.params);
-    const next = { approve: 'active', suspend: 'suspended', reactivate: 'active' } as const;
-    const allowedFrom = { approve: ['pending'], suspend: ['active'], reactivate: ['suspended'] } as const;
+    // 해지(close)는 되돌리지 않는다. 7일 뒤 저장 파일을 지운다 (scripts/storage.ts purge-closed).
+    const next = { approve: 'active', suspend: 'suspended', reactivate: 'active', close: 'closed' } as const;
+    const allowedFrom = { approve: ['pending'], suspend: ['active'], reactivate: ['suspended'], close: ['pending', 'active', 'suspended'] } as const;
     return db.transaction(async (tx) => {
       const org = await tx.query.organizations.findFirst({ where: eq(organizations.id, id) });
       if (!org) throw notFound('사업체');
@@ -95,7 +96,7 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
       }
       const [updated] = await tx
         .update(organizations)
-        .set({ status: next[decision], reviewedBy: actor.userId, reviewedAt: new Date(), updatedAt: new Date() })
+        .set({ status: next[decision], reviewedBy: actor.userId, reviewedAt: new Date(), updatedAt: new Date(), ...(decision === 'close' ? { closedAt: new Date() } : {}) })
         .where(eq(organizations.id, id))
         .returning();
       await audit(tx, {

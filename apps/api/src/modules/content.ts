@@ -18,7 +18,7 @@ import {
 } from '@o4o-retail/shared';
 import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import QRCode from 'qrcode';
 import { z } from 'zod';
 import { audit } from '../audit.js';
@@ -41,6 +41,7 @@ import { requireActor, requireOrg, requirePlatformAdmin, resolveOrgScope, type O
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import type { Permission } from '../http/permissions.js';
 import { sniffImage } from './ledger.js';
+import { contentAssetKey, putThenRecord, type FileStore } from '../storage.js';
 
 /*
  * 콘텐츠 자료함·채널 (업무 02, IR 2장·5장).
@@ -55,6 +56,18 @@ const lock = (orgId: string) => sql`select pg_advisory_xact_lock(hashtext(${`con
 const token = (bytes: number) => randomBytes(bytes).toString('base64url');
 
 type Row = typeof contentItems.$inferSelect;
+
+const storageUnavailable = () =>
+  new AppError(503, 'MEDIA_STORAGE_UNAVAILABLE', '이미지 저장소에 연결하지 못했습니다.', '잠시 후 다시 시도하세요. 계속되면 운영자에게 알려 주세요.');
+
+/** 이미지 원본 바이트: 저장소에 있으면 저장소에서, 옮기기 전 행이면 DB 에서 */
+export async function readAssetBytes(files: FileStore | null, a: { bytes: Buffer | null; storageKey: string | null }) {
+  if (a.storageKey) {
+    if (!files) throw storageUnavailable();
+    return files.get('public', a.storageKey);
+  }
+  return a.bytes;
+}
 
 async function productsOf(db: DbOrTx, ids: string[]) {
   if (!ids.length) return new Map<string, string[]>();
@@ -334,8 +347,10 @@ export async function getSharedContent(db: DbOrTx, id: string) {
   return row;
 }
 
-export async function importContent(db: Db, scope: OrgScope, input: z.infer<typeof importContentInput>, channel: string) {
+export async function importContent(db: Db, files: FileStore | null, scope: OrgScope, input: z.infer<typeof importContentInput>, channel: string) {
   const fp = sha(['content.import', input]);
+  // 저장소에 새로 쓴 사본 키. 기록이 실패하면 지운다.
+  const written: string[] = [];
   const id = await db.transaction(async (tx) => {
     await tx.execute(lock(scope.org.id));
     const prior = await replay(tx, scope, input.requestId, fp);
@@ -353,11 +368,28 @@ export async function importContent(db: Db, scope: OrgScope, input: z.infer<type
         .where(and(eq(contentAssets.orgId, src.orgId), inArray(contentAssets.id, assetIds)));
       await assertQuota(tx, scope.org.id, assets.reduce((n, a) => n + a.size, 0));
       for (const a of assets) {
-        const [copy] = await tx
-          .insert(contentAssets)
-          .values({ orgId: scope.org.id, name: a.name, mimeType: a.mimeType, size: a.size, sha256: a.sha256, bytes: a.bytes, createdBy: userId })
-          .returning({ id: contentAssets.id });
-        body = body.split(`/pub/m/${a.id}`).join(`/pub/m/${copy!.id}`);
+        // 원본과 사본은 서로 다른 파일이다. 공급자가 원본을 지워도 매장 사본은 남는다.
+        const bytes = await readAssetBytes(files, a);
+        if (!bytes) throw conflict('ASSET_MISSING', '원본 이미지 파일을 찾을 수 없습니다.', '공급자에게 이미지를 다시 올려 달라고 요청하세요.');
+        const copyId = randomUUID();
+        let storageKey: string | null = null;
+        if (files) {
+          storageKey = contentAssetKey(scope.org.id, copyId);
+          await files.put('public', storageKey, bytes, { contentType: a.mimeType, metadata: { orgId: scope.org.id, assetId: copyId, copiedFrom: a.id } });
+          written.push(storageKey);
+        }
+        await tx.insert(contentAssets).values({
+          id: copyId,
+          orgId: scope.org.id,
+          name: a.name,
+          mimeType: a.mimeType,
+          size: a.size,
+          sha256: a.sha256,
+          bytes: files ? null : bytes,
+          storageKey,
+          createdBy: userId,
+        });
+        body = body.split(`/pub/m/${a.id}`).join(`/pub/m/${copyId}`);
       }
     }
     const [row] = await tx
@@ -391,6 +423,9 @@ export async function importContent(db: Db, scope: OrgScope, input: z.infer<type
       detail: { sourceId: src.id, sourceVersion: src.version },
     });
     return row!.id;
+  }).catch(async (e) => {
+    if (files) for (const k of written) await files.remove('public', k).catch(() => undefined);
+    throw e;
   });
   return getContent(db, scope, id);
 }
@@ -573,7 +608,7 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
   app.post('/api/org/shared-contents/import', async (request) => {
     const scope = await requireOrg(ctx, request, 'content.write');
     if (scope.org.kind !== 'store') throw badRequest('FORBIDDEN', '매장만 공급자 콘텐츠를 가져올 수 있습니다.');
-    return importContent(db, scope, importContentInput.parse(request.body), 'web');
+    return importContent(db, ctx.files, scope, importContentInput.parse(request.body), 'web');
   });
 
   // 이미지
@@ -597,16 +632,24 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
     if (bytes.length > CONTENT_ASSET_BYTES_MAX) throw badRequest('ASSET_TOO_LARGE', '이미지는 2MB 이하여야 합니다.', '이미지 크기를 줄여 다시 올려 주세요.');
     const mimeType = sniffImage(bytes);
     if (!mimeType) throw badRequest('ASSET_TYPE', 'JPEG·PNG·WebP 이미지만 올릴 수 있습니다.');
-    const row = await db.transaction(async (tx) => {
-      await tx.execute(lock(scope.org.id));
-      await assertQuota(tx, scope.org.id, bytes.length);
-      const [r] = await tx
-        .insert(contentAssets)
-        .values({ orgId: scope.org.id, name: input.name, mimeType, size: bytes.length, sha256: sha(bytes.toString('base64')), bytes, createdBy: scope.actor.userId })
-        .returning({ id: contentAssets.id });
-      await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'content_asset.upload', targetType: 'content_asset', targetId: r!.id, detail: { size: bytes.length } });
-      return r!;
-    });
+    const assetId = randomUUID();
+    const sha256 = sha(bytes.toString('base64'));
+    const record = (storageKey: string | null) =>
+      db.transaction(async (tx) => {
+        await tx.execute(lock(scope.org.id));
+        await assertQuota(tx, scope.org.id, bytes.length);
+        await tx
+          .insert(contentAssets)
+          .values({ id: assetId, orgId: scope.org.id, name: input.name, mimeType, size: bytes.length, sha256, bytes: storageKey ? null : bytes, storageKey, createdBy: scope.actor.userId });
+        await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'content_asset.upload', targetType: 'content_asset', targetId: assetId, detail: { size: bytes.length, stored: storageKey ? 'gcs' : 'db' } });
+        return { id: assetId };
+      });
+    const files = ctx.files;
+    const row = files
+      ? await putThenRecord(files, 'public', contentAssetKey(scope.org.id, assetId), bytes, { contentType: mimeType, metadata: { orgId: scope.org.id, assetId } }, () =>
+          record(contentAssetKey(scope.org.id, assetId)),
+        )
+      : await record(null);
     return { id: row.id, path: `/pub/m/${row.id}`, mimeType, size: bytes.length };
   });
   app.post('/api/org/content-assets/:id/delete', async (request) => {
@@ -620,11 +663,20 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
         .where(and(eq(contentItems.orgId, scope.org.id), sql`strpos(${contentItems.body}, ${`/pub/m/${id}`}) > 0`))
         .limit(1);
       if (used) throw conflict('ASSET_IN_USE', '콘텐츠 본문에서 쓰고 있는 이미지입니다.', '본문에서 이미지를 뺀 뒤 지우세요.');
-      const res = await tx
-        .delete(contentAssets)
+      const [asset] = await tx
+        .select({ storageKey: contentAssets.storageKey })
+        .from(contentAssets)
         .where(and(eq(contentAssets.id, id), eq(contentAssets.orgId, scope.org.id)))
-        .returning({ id: contentAssets.id });
-      if (!res.length) throw notFound('이미지');
+        .for('update');
+      if (!asset) throw notFound('이미지');
+      // 파일을 먼저 지운다. 저장소 삭제가 실패하면 기록을 남겨 두고 다시 시도하게 한다.
+      if (asset.storageKey) {
+        if (!ctx.files) throw storageUnavailable();
+        await ctx.files.remove('public', asset.storageKey).catch(() => {
+          throw new AppError(503, 'MEDIA_STORAGE_DELETE_FAILED', '이미지 파일을 지우지 못했습니다.', '잠시 후 다시 지워 주세요.');
+        });
+      }
+      await tx.delete(contentAssets).where(and(eq(contentAssets.id, id), eq(contentAssets.orgId, scope.org.id)));
       await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'content_asset.delete', targetType: 'content_asset', targetId: id });
     });
     return { id, deleted: true };

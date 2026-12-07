@@ -14,7 +14,8 @@ import {
   storeListings,
   storeSites,
 } from '../db/schema/index.js';
-import type { PreviewPage } from './content.js';
+import { readAssetBytes, type PreviewPage } from './content.js';
+import type { RequestContext } from '../http/context.js';
 
 /*
  * 공개 페이지 (/pub/*): QR·TV/태블릿 화면·매장 홈페이지·콘텐츠·이미지.
@@ -106,17 +107,20 @@ async function isPublished(db: Db, c: { id: string; orgId: string; onHomepage: b
 /** 공개해도 되는 매장 콘텐츠 조건: 매장 소유(원본 아님)·ready·매장 활성 */
 const publicContent = and(eq(contentItems.status, 'ready'), ne(contentItems.origin, 'original'), eq(organizations.status, 'active'), eq(organizations.kind, 'store'));
 
-export function publicRoutes(app: FastifyInstance, db: Db) {
+export function publicRoutes(app: FastifyInstance, ctx: RequestContext) {
+  const { db } = ctx;
   const key = z.string().regex(/^[A-Za-z0-9_-]{8,40}$/);
 
   app.get('/pub/m/:id', async (request, reply) => {
     const parsed = z.object({ id: z.uuid() }).safeParse(request.params);
     if (!parsed.success) return reply.status(404).send();
     const [a] = await db
-      .select({ bytes: contentAssets.bytes, mimeType: contentAssets.mimeType })
+      .select({ bytes: contentAssets.bytes, storageKey: contentAssets.storageKey, mimeType: contentAssets.mimeType })
       .from(contentAssets)
       .where(eq(contentAssets.id, parsed.data.id));
     if (!a) return reply.status(404).send();
+    const bytes = await readAssetBytes(ctx.files, a);
+    if (!bytes) return reply.status(404).send();
     // 이미지 ID 는 내용이 바뀌지 않으므로 오래 캐시한다
     return reply
       .header('content-type', a.mimeType)
@@ -125,7 +129,7 @@ export function publicRoutes(app: FastifyInstance, db: Db) {
       // 격리된(opaque 출처) 공개·미리보기 문서에서도 불러야 하므로 cross-origin 으로 둔다
       .header('cross-origin-resource-policy', 'cross-origin')
       .header('cache-control', 'public, max-age=31536000, immutable')
-      .send(a.bytes);
+      .send(bytes);
   });
 
   app.get('/pub/c/:key', async (request, reply) => {

@@ -96,13 +96,19 @@ export const contentAssets = pgTable(
     mimeType: text('mime_type').notNull(),
     size: integer('size').notNull(),
     sha256: text('sha256').notNull(),
-    bytes: bytea('bytes').notNull(),
+    /** 파일 저장소(GCS)를 쓰지 않는 개발 환경, 또는 옮기기 전의 기존 행에만 있다 */
+    bytes: bytea('bytes'),
+    /** 공개 콘텐츠 버킷의 저장 키 */
+    storageKey: text('storage_key'),
     createdBy: text('created_by')
       .notNull()
       .references(() => user.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('content_assets_org_idx').on(t.orgId)],
+  (t) => [
+    index('content_assets_org_idx').on(t.orgId),
+    check('content_assets_file_ck', sql`${t.bytes} is not null or ${t.storageKey} is not null`),
+  ],
 );
 
 /** QR: 주소(code)는 바뀌지 않는다. 끄면 410. 대상은 콘텐츠·상품·외부 링크 */

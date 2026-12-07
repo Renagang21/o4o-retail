@@ -15,6 +15,12 @@ const schema = z.object({
   TOSS_CLIENT_KEY: z.string().min(10).optional(),
   /** 빌링키 암호화 키 (openssl rand -hex 32) */
   BILLING_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i).optional(),
+  /**
+   * 파일 저장 버킷 (Google Cloud Storage). 둘 다 비우면 파일을 DB 에 둔다(개발용).
+   * 인증은 실행 환경의 서비스 계정(ADC)으로 하고 키 값은 두지 않는다.
+   */
+  GCS_PRIVATE_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/).optional(),
+  GCS_PUBLIC_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/).optional(),
 });
 
 export type Env = z.infer<typeof schema>;
@@ -28,6 +34,12 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   if (parsed.data.TOSS_SECRET_KEY && !parsed.data.BILLING_ENCRYPTION_KEY) {
     throw new Error('환경변수 설정 오류: TOSS_SECRET_KEY 를 쓰려면 BILLING_ENCRYPTION_KEY 가 필요합니다.');
+  }
+  if (!!parsed.data.GCS_PRIVATE_BUCKET !== !!parsed.data.GCS_PUBLIC_BUCKET) {
+    throw new Error('환경변수 설정 오류: GCS_PRIVATE_BUCKET 과 GCS_PUBLIC_BUCKET 은 함께 설정합니다.');
+  }
+  if (parsed.data.GCS_PRIVATE_BUCKET && parsed.data.GCS_PRIVATE_BUCKET === parsed.data.GCS_PUBLIC_BUCKET) {
+    throw new Error('환경변수 설정 오류: 거래 자료(비공개)와 공개 콘텐츠는 다른 버킷을 씁니다.');
   }
   return parsed.data;
 }
