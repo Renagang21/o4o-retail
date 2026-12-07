@@ -25,7 +25,8 @@ beforeAll(async () => {
   await makeAdmin(t, admin);
   server = await t.app.listen({ port: 0, host: '127.0.0.1' });
   process.env.O4O_AGENT_HOME = await mkdtemp(join(tmpdir(), 'o4o-agent-'));
-  agent = await import('../../pc-agent/agent.mjs');
+  const agentPath = '../../pc-agent/agent.mjs'; // 타입 선언 없는 실제 연결 프로그램
+  agent = await import(/* @vite-ignore */ agentPath);
 });
 afterAll(async () => {
   await t.app.close();
