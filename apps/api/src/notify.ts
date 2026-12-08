@@ -66,11 +66,21 @@ export async function listNotifications(db: DbOrTx, scope: OrgScope) {
   };
 }
 
-export async function markNotificationsSeen(db: DbOrTx, scope: OrgScope) {
+/**
+ * 읽음 표시. upTo(화면에 보인 가장 최근 알림 시각)를 주면 그때까지만 읽음으로 한다(목록을 받은 뒤 온 알림은 남긴다).
+ * 읽은 시점은 뒤로 가지 않는다.
+ */
+export async function markNotificationsSeen(db: DbOrTx, scope: OrgScope, upTo?: Date) {
   const now = new Date();
-  await db
+  // 화면에 온 시각은 밀리초까지라 DB(마이크로초)의 그 알림이 남지 않게 1ms 더한다
+  const at = upTo && upTo.getTime() + 1 < now.getTime() ? new Date(upTo.getTime() + 1) : now;
+  const [row] = await db
     .insert(notificationSeen)
-    .values({ orgId: scope.org.id, userId: scope.actor.userId, seenAt: now })
-    .onConflictDoUpdate({ target: [notificationSeen.orgId, notificationSeen.userId], set: { seenAt: now } });
-  return { seenAt: now };
+    .values({ orgId: scope.org.id, userId: scope.actor.userId, seenAt: at })
+    .onConflictDoUpdate({
+      target: [notificationSeen.orgId, notificationSeen.userId],
+      set: { seenAt: sql`greatest(${notificationSeen.seenAt}, excluded.seen_at)` },
+    })
+    .returning({ seenAt: notificationSeen.seenAt });
+  return { seenAt: row!.seenAt };
 }

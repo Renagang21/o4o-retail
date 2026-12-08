@@ -263,6 +263,8 @@ export const orders = pgTable(
     closedAt: timestamp('closed_at', { withTimezone: true }),
     closedBy: text('closed_by').references(() => user.id),
     closeReason: text('close_reason'),
+    /** 공급자가 수량을 줄여 접수했을 때 매장에 남긴 사유 */
+    adjustNote: text('adjust_note'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -285,10 +287,15 @@ export const orderItems = pgTable(
     quantity: integer('quantity').notNull(),
     /** 보낼 때 고정한 공급가(원). 초안에서는 비어 있다 */
     unitPriceWon: integer('unit_price_won'),
+    /** 공급자가 접수하며 수량을 줄였을 때 매장이 처음 요청한 수량. 바뀌지 않았으면 비어 있다 */
+    requestedQuantity: integer('requested_quantity'),
+    /** 접수 때 실제로 재고에서 뺀 수량(재고를 표시하지 않았으면 비어 있음). 접수 뒤 취소하면 이만큼만 되돌린다 */
+    stockTaken: integer('stock_taken'),
   },
   (t) => [
     primaryKey({ columns: [t.orderId, t.productId] }),
-    check('order_items_quantity_positive', sql`${t.quantity} > 0`),
+    // 0 은 공급자가 품절로 뺀 줄(요청 수량이 남는다)
+    check('order_items_quantity_positive', sql`${t.quantity} > 0 or (${t.quantity} = 0 and ${t.requestedQuantity} is not null)`),
     index('order_items_product_idx').on(t.productId),
   ],
 );
@@ -345,4 +352,24 @@ export const notificationSeen = pgTable(
     seenAt: timestamp('seen_at', { withTimezone: true }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.orgId, t.userId] })],
+);
+
+/**
+ * 내 알림: 사업체 범위 밖에서 이 계정 본인에게 오는 알림(구성원 승인·해제·역할 변경).
+ * 승인 대기·해제된 사람은 사업체 알림을 볼 수 없어 따로 둔다.
+ */
+export const userNotices = pgTable(
+  'user_notices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    message: text('message').notNull(),
+    orgId: uuid('org_id').references(() => organizations.id, { onDelete: 'set null' }),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('user_notices_user_idx').on(t.userId, t.createdAt)],
 );

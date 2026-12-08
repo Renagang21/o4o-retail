@@ -36,20 +36,20 @@ const fields: {
   {
     key: "phone",
     label: "전화",
-    hint: "공급자 배송 연락·매장 홈페이지에 보입니다",
+    hint: "매장: 공급자 배송 연락용, 매장 홈페이지(공개)에도 보입니다",
     max: 30,
     inputMode: "tel",
   },
   {
     key: "address",
     label: "주소",
-    hint: "매장은 발주 배송지로 쓰입니다(보낼 때의 주소가 발주에 남습니다)",
+    hint: "매장: 발주 배송지(보낼 때의 주소가 발주에 남음), 매장 홈페이지(공개)에도 보입니다",
     max: 200,
   },
   {
     key: "businessHours",
     label: "영업시간",
-    hint: "예: 평일 10:00~20:00, 일요일 휴무 — 매장 홈페이지에 보입니다",
+    hint: "예: 평일 10:00~20:00, 일요일 휴무 — 매장 홈페이지(공개)에 보입니다",
     max: 200,
   },
 ];
@@ -73,6 +73,18 @@ export function OrgProfile({ m }: { m: MembershipView }) {
     <div className="stack">
       <Section title="사업체 정보">
         <ErrorNote error={data.error} loads={[data]} />
+        {m.kind === "store" ? (
+          <p className="note small" role="note">
+            주소·전화·영업시간은 매장 홈페이지를 켜 두면 누구나 볼 수 있는
+            ‘찾아오는 길’에 나옵니다. 보이지 않게 하려면 그 칸을 비워 두세요.
+            사업자등록번호·대표자는 공개하지 않고 운영자만 봅니다.
+          </p>
+        ) : (
+          <p className="note small" role="note">
+            이 정보는 공개 화면에 나오지 않습니다. 운영자가 참여 승인 때
+            확인합니다.
+          </p>
+        )}
         <form
           className="form"
           onSubmit={(e) => {

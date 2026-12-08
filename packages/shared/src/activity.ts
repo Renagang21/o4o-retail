@@ -45,6 +45,9 @@ const targetLabel: Record<string, string> = {
   inquiry: '문의',
   policy: '약관',
   legal_profile: '사업자 정보',
+  consult: '상담 요청',
+  consult_request: '상담 요청',
+  funding_notice: '펀딩 공지',
 };
 const verbLabel: Record<string, string> = {
   create: '만듦',
@@ -130,6 +133,9 @@ const verbLabel: Record<string, string> = {
   termination_canceled: '해지 예약 취소',
   member_lookup: '회원 응답 조회',
   purged: '정리',
+  done: '처리 완료',
+  name_changed: '이름 변경',
+  password_changed: '비밀번호 변경',
 };
 
 export function activityLabel(action: string): string {

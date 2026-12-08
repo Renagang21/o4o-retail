@@ -14,6 +14,7 @@ import { closeNow } from '../contract.js';
 import { kstToday, memberPolicyState, recordResponses, requireParticipationConsent } from '../policy.js';
 import { z } from 'zod';
 import { notify } from '../notify.js';
+import { listUserNotices, noticeUser, readUserNotices, unreadUserNotices } from '../user-notice.js';
 import { audit } from '../audit.js';
 import { invitations, memberships, organizations, platformAdmins, user } from '../db/schema/index.js';
 import type { Db } from '../db/client.js';
@@ -36,6 +37,7 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
       user: actor,
       isPlatformAdmin: Boolean(admin),
       memberships: rows,
+      noticesUnread: await unreadUserNotices(db, actor.userId),
       mcpUrl: opts.mcpUrl,
       // 처음 가입한 회원의 동의(작업공간 전)와 응답하지 않은 개정 안내(막지 않음)
       ...(await memberPolicyState(db, actor.userId, kstToday(ctx.now?.())).then((s) => ({ pendingPolicies: s.required, policyChanges: s.changes }))),
@@ -106,7 +108,8 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
     const next = { approve: 'active', suspend: 'suspended', reactivate: 'active', close: 'closed' } as const;
     const allowedFrom = { approve: ['pending'], suspend: ['active'], reactivate: ['suspended'], close: ['pending', 'active', 'suspended'] } as const;
     return db.transaction(async (tx) => {
-      const org = await tx.query.organizations.findFirst({ where: eq(organizations.id, id) });
+      // 해지·정지를 동시에 눌러도 상태 확인과 변경 사이에 다른 결정이 끼지 않게 잠근다
+      const [org] = await tx.select().from(organizations).where(eq(organizations.id, id)).for('update');
       if (!org) throw notFound('사업체');
       if (!(allowedFrom[decision] as readonly string[]).includes(org.status)) {
         throw conflict('INVALID_STATE', `현재 상태(${org.status})에서는 ${decision} 할 수 없습니다.`);
@@ -301,6 +304,14 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
 
   /** 경영자 최종 승인·해제. 해제는 다음 요청부터 즉시 반영된다(매 요청 DB 확인). */
   /** 사업체 정보: 이름·사업자등록번호·대표자·전화·주소·영업시간 */
+  /** 내 알림(사업체 범위 밖) */
+  app.get('/api/me/notices', async (request) => listUserNotices(db, (await requireActor(ctx, request)).userId));
+  app.post('/api/me/notices/read', async (request) => {
+    const actor = await requireActor(ctx, request);
+    const { ids } = z.object({ ids: z.array(z.uuid()).max(50) }).parse(request.body);
+    return readUserNotices(db, actor.userId, ids);
+  });
+
   app.get('/api/org/profile', async (request) => {
     const scope = await requireOrg(ctx, request, 'org.read');
     const o = await db.query.organizations.findFirst({ where: eq(organizations.id, scope.org.id) });
@@ -338,6 +349,13 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
       if (m.role === role) return m;
       const [updated] = await tx.update(memberships).set({ role, updatedAt: new Date() }).where(eq(memberships.id, id)).returning();
       await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'member.role', targetType: 'membership', targetId: id, detail: { from: m.role, to: role } });
+      await noticeUser(tx, {
+        userId: m.userId,
+        kind: 'member.role',
+        message: `${scope.org.name}에서 역할이 ${role === 'manager' ? '관리자' : '직원'}(으)로 바뀌었습니다.`,
+        orgId: scope.org.id,
+        orgName: scope.org.name,
+      });
       return updated;
     });
   });
@@ -348,9 +366,11 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
       .extend({ decision: z.enum(['approve', 'revoke']) })
       .parse(request.params);
     return db.transaction(async (tx) => {
-      const m = await tx.query.memberships.findFirst({
-        where: and(eq(memberships.id, id), eq(memberships.orgId, scope.org.id)),
-      });
+      const [m] = await tx
+        .select()
+        .from(memberships)
+        .where(and(eq(memberships.id, id), eq(memberships.orgId, scope.org.id)))
+        .for('update');
       if (!m) throw notFound('구성원');
       if (m.role === 'owner') throw forbidden('경영자 자신의 권한은 여기서 바꿀 수 없습니다.');
       if (decision === 'approve' && m.status !== 'pending_approval') {
@@ -391,6 +411,17 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
         action: `member.${decision}`,
         targetType: 'membership',
         targetId: id,
+      });
+      // 본인에게: 승인 대기·해제된 사람은 사업체 알림을 못 보므로 내 알림·메일로
+      await noticeUser(tx, {
+        userId: m.userId,
+        kind: decision === 'approve' ? 'member.approved' : 'member.revoked',
+        message:
+          decision === 'approve'
+            ? `${scope.org.name}의 구성원으로 최종 승인되었습니다. 이제 업무를 시작할 수 있습니다.`
+            : `${scope.org.name}의 구성원 권한이 해제되었습니다. 필요하면 사업체 경영자에게 문의하세요.`,
+        orgId: scope.org.id,
+        orgName: scope.org.name,
       });
       return updated;
     });

@@ -185,7 +185,9 @@ function Signed() {
           </button>
           <button className={`org-btn ${active === ACCOUNT ? 'is-active' : ''}`} onClick={() => choose(ACCOUNT)}>
             <span className="org-name">내 계정 · 문의</span>
-            <span className="org-meta">문의·개선 요청·탈퇴</span>
+            <span className="org-meta">
+              {me.data?.noticesUnread ? `새 알림 ${me.data.noticesUnread} · ` : ''}문의·개선 요청·탈퇴
+            </span>
           </button>
           <button className={`org-btn org-new ${active === null ? 'is-active' : ''}`} onClick={() => choose(null)}>
             + 사업체 신청
@@ -215,7 +217,7 @@ function Signed() {
         {active === CREATOR ? (
           <CreatorPage />
         ) : active === ACCOUNT && me.data ? (
-          <AccountPage memberships={memberships} user={me.data.user} />
+          <AccountPage memberships={memberships} user={me.data.user} onChanged={me.reload} />
         ) : active === AI && me.data ? (
           <AiConnections mcpUrl={me.data.mcpUrl} />
         ) : active === ADMIN && me.data?.isPlatformAdmin ? (

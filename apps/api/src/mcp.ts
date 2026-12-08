@@ -236,7 +236,7 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
   server.registerTool(
     'search_products',
     {
-      description: '공통 상품 DB에서 상품을 찾습니다. 바코드는 정확히 일치, 상품명은 부분 일치 후보입니다.',
+      description: '공통 상품 DB에서 상품을 찾습니다. 바코드는 정확히 일치, 상품명은 부분 일치 후보, 분류(category)는 코드 또는 이름으로 정확히 거릅니다.',
       inputSchema: { orgId, ...productQuery.shape },
       annotations: readOnly,
     },
@@ -252,7 +252,7 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
   server.registerTool(
     'list_orders',
     {
-      description: '매장 발주 목록(상태·공급자·합계)을 봅니다. 상태·기간(만든 날, YYYY-MM-DD)으로 거르고, 더 보려면 마지막 행의 createdAt 을 before 로 넘기세요.',
+      description: '매장 발주 목록(상태·공급자·합계)을 봅니다. 상태·기간(보낸 날, 초안은 만든 날, YYYY-MM-DD)으로 거르고, 더 보려면 마지막 행의 createdAt 을 before 로 넘기세요.',
       inputSchema: { orgId, ...storeOrderQuery.shape },
       annotations: readOnly,
     },

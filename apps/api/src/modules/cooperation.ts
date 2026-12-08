@@ -22,13 +22,15 @@ import {
   type SaveFundingInput,
   type SaveRecruitmentInput,
   type CreatorNoticeKind,
+  creatorNoticeKindLabel,
 } from '@o4o-retail/shared';
-import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { notify } from '../notify.js';
+import { queueUserMail } from '../mail/outbox.js';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import {
@@ -193,7 +195,11 @@ export async function saveRecruitment(db: Db, scope: OrgScope, input: SaveRecrui
   });
 }
 
+/** 상태 변경·감사·알림을 한 처리 단위로 */
 export async function setRecruitmentStatus(db: Db, scope: OrgScope, id: string, status: 'recruiting' | 'closed') {
+  return db.transaction((tx) => setRecruitmentStatusTx(tx, scope, id, status));
+}
+async function setRecruitmentStatusTx(db: DbOrTx, scope: OrgScope, id: string, status: 'recruiting' | 'closed') {
   const [row] = await db
     .update(recruitments)
     .set({ status, updatedAt: new Date() })
@@ -491,7 +497,11 @@ export async function reviewFundingAccount(db: Db, actor: Actor, accountId: stri
   });
 }
 
+/** 상태 변경·감사·알림을 한 처리 단위로 */
 export async function ackFundingNotice(db: Db, scope: OrgScope, noticeId: string) {
+  return db.transaction((tx) => ackFundingNoticeTx(tx, scope, noticeId));
+}
+async function ackFundingNoticeTx(db: DbOrTx, scope: OrgScope, noticeId: string) {
   const [n] = await db
     .select({ id: fundingNotices.id })
     .from(fundingNotices)
@@ -499,7 +509,8 @@ export async function ackFundingNotice(db: Db, scope: OrgScope, noticeId: string
     .where(and(eq(fundingNotices.id, noticeId), eq(fundingParticipants.storeOrgId, scope.org.id)))
     .limit(1);
   if (!n) throw notFound('안내');
-  await db.insert(fundingNoticeAcks).values({ noticeId, storeOrgId: scope.org.id, ackedBy: scope.actor.userId }).onConflictDoNothing();
+  const ins = await db.insert(fundingNoticeAcks).values({ noticeId, storeOrgId: scope.org.id, ackedBy: scope.actor.userId }).onConflictDoNothing().returning({ noticeId: fundingNoticeAcks.noticeId });
+  if (ins.length) await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'funding_notice.ack', targetType: 'funding_notice', targetId: noticeId });
   return { id: noticeId, acked: true };
 }
 
@@ -520,9 +531,24 @@ export async function listFundings(db: Db, scope: OrgScope) {
     .select({ f: fundings, supplierName: organizations.name })
     .from(fundings)
     .innerJoin(organizations, eq(organizations.id, fundings.supplierOrgId))
-    .where(and(inArray(fundings.status, ['recruiting', 'development', 'closed']), eq(organizations.status, 'active')))
-    .orderBy(desc(fundings.updatedAt))
-    .limit(300);
+    .where(
+      and(
+        eq(organizations.status, 'active'),
+        // 모집 중과 우리 매장이 참여한 펀딩은 항상, 끝난 펀딩은 최근 것만(오래 모집 중인 펀딩이 밀려나지 않게)
+        or(
+          eq(fundings.status, 'recruiting'),
+          and(
+            inArray(fundings.status, ['development', 'closed']),
+            or(
+              gt(fundings.updatedAt, new Date(Date.now() - 180 * 86400_000)),
+              sql`exists (select 1 from ${fundingParticipants} fp where fp.funding_id = ${fundings.id} and fp.store_org_id = ${scope.org.id})`,
+            ),
+          ),
+        ),
+      ),
+    )
+    .orderBy(sql`(${fundings.status} = 'recruiting') desc`, desc(fundings.updatedAt))
+    .limit(500);
   const totals = await fundingTotals(db, rows.map((r) => r.f.id));
   const mine = rows.length
     ? await participantView(db, and(eq(fundingParticipants.storeOrgId, scope.org.id), inArray(fundingParticipants.fundingId, rows.map((r) => r.f.id))))
@@ -615,7 +641,11 @@ export async function saveFunding(db: Db, scope: OrgScope, input: SaveFundingInp
   });
 }
 
+/** 상태 변경·감사·알림을 한 처리 단위로 */
 export async function submitFunding(db: Db, scope: OrgScope, id: string) {
+  return db.transaction((tx) => submitFundingTx(tx, scope, id));
+}
+async function submitFundingTx(db: DbOrTx, scope: OrgScope, id: string) {
   const [row] = await db
     .update(fundings)
     .set({ status: 'submitted', version: sql`${fundings.version} + 1`, updatedAt: new Date() })
@@ -627,7 +657,11 @@ export async function submitFunding(db: Db, scope: OrgScope, id: string) {
 }
 
 /** 운영자: 검토(열기·돌려보내기), 결과 기록(달성·미달), 중단 */
+/** 상태 변경·감사·알림을 한 처리 단위로 */
 export async function reviewFunding(db: Db, actor: Actor, id: string, input: z.infer<typeof reviewFundingInput>) {
+  return db.transaction((tx) => reviewFundingTx(tx, actor, id, input));
+}
+async function reviewFundingTx(db: DbOrTx, actor: Actor, id: string, input: z.infer<typeof reviewFundingInput>) {
   const rule = {
     open: { from: ['submitted'], to: 'recruiting' },
     return: { from: ['submitted'], to: 'draft' },
@@ -873,7 +907,11 @@ export async function saveCampaign(db: Db, scope: OrgScope, input: SaveCampaignI
 const DAY = 86_400_000;
 
 /** 모집 시작(draft→open), 마감(open→closed), 모집 기간 한 번 연장 */
+/** 상태 변경·감사·알림을 한 처리 단위로 */
 export async function changeCampaign(db: Db, scope: OrgScope, id: string, action: 'open' | 'close' | 'extend') {
+  return db.transaction((tx) => changeCampaignTx(tx, scope, id, action));
+}
+async function changeCampaignTx(db: DbOrTx, scope: OrgScope, id: string, action: 'open' | 'close' | 'extend') {
   const c = await loadOwnCampaign(db, scope, id);
   if (c.hiddenAt) throw conflict('CAMPAIGN_HIDDEN', '운영자가 숨긴 캠페인입니다.', '운영자에게 문의하세요.');
   const now = new Date();
@@ -982,7 +1020,10 @@ export async function decideParticipation(db: Db, scope: OrgScope, id: string, d
 
 /** 크리에이터 개인 소식 남기기(같은 트랜잭션) */
 async function noticeCreator(db: DbOrTx, n: { userId: string; kind: CreatorNoticeKind; message: string; participationId?: string }) {
-  await db.insert(creatorNotices).values({ userId: n.userId, kind: n.kind, message: n.message.slice(0, 300), participationId: n.participationId ?? null });
+  const message = n.message.slice(0, 300);
+  await db.insert(creatorNotices).values({ userId: n.userId, kind: n.kind, message, participationId: n.participationId ?? null });
+  // 크리에이터는 사업체 알림을 받지 않으므로 메일로도 알린다(수신 거부·미인증이면 건너뜀)
+  await queueUserMail(db, { userId: n.userId, kind: n.kind, label: creatorNoticeKindLabel[n.kind], message, context: '크리에이터', path: '/?go=creator' });
 }
 
 export async function listCreatorNotices(db: DbOrTx, actor: Actor) {
@@ -999,7 +1040,11 @@ export async function listCreatorNotices(db: DbOrTx, actor: Actor) {
   return { items, unread };
 }
 
+/** 상태 변경·감사·알림을 한 처리 단위로 */
 export async function reviewDelivery(db: Db, scope: OrgScope, id: string, input: z.infer<typeof reviewDeliveryInput>) {
+  return db.transaction((tx) => reviewDeliveryTx(tx, scope, id, input));
+}
+async function reviewDeliveryTx(db: DbOrTx, scope: OrgScope, id: string, input: z.infer<typeof reviewDeliveryInput>) {
   const { p, c } = await loadParticipationForSupplier(db, scope, id);
   const [row] = await db
     .update(campaignParticipations)
@@ -1025,9 +1070,12 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};
 
 /** 채택된 결과물을 공급자 콘텐츠 초안으로 가져온다. 링크와 크리에이터 표기만 담고, 권리 확인을 받는다. */
 export async function importDelivery(db: Db, scope: OrgScope, id: string, input: z.infer<typeof importDeliveryInput>) {
-  const { p, c } = await loadParticipationForSupplier(db, scope, id);
+  // 두 탭에서 다른 요청으로 동시에 눌러도 콘텐츠가 하나만 생기게 참여 행을 잠근 처리 단위 안에서 한다
+  return db.transaction(async (tx) => {
+    await tx.select({ id: campaignParticipations.id }).from(campaignParticipations).where(eq(campaignParticipations.id, id)).for('update');
+    const { p, c } = await loadParticipationForSupplier(tx, scope, id);
   if (p.status !== 'accepted') throw conflict('DELIVERY_NOT_ACCEPTED', '채택한 결과물만 가져올 수 있습니다.');
-  const profile = await getCreatorProfile(db, p.userId);
+  const profile = await getCreatorProfile(tx, p.userId);
   const links = p.deliveryLinks ?? [];
   const body = [
     `<p>크리에이터 ${esc(profile?.displayName ?? '')} 님의 캠페인 결과물입니다.</p>`,
@@ -1036,13 +1084,13 @@ export async function importDelivery(db: Db, scope: OrgScope, id: string, input:
   ].join('');
   if (p.importedContentId) {
     // 같은 requestId 재전송이면 saveContent 가 앞선 결과를 돌려준다. 다른 요청이면 이미 가져온 것이다.
-    const replay = await db.query.importRequests.findFirst({
+    const replay = await tx.query.importRequests.findFirst({
       where: (t, { and: a, eq: e }) => a(e(t.orgId, scope.org.id), e(t.requestId, input.requestId)),
     });
     if (!replay) throw conflict('ALREADY_IMPORTED', '이미 콘텐츠로 가져온 결과물입니다.', '콘텐츠 자료함에서 확인하세요.');
   }
   const saved = await saveContent(
-    db,
+    tx,
     scope,
     {
       requestId: input.requestId,
@@ -1053,12 +1101,13 @@ export async function importDelivery(db: Db, scope: OrgScope, id: string, input:
     },
     `campaign:${c.id}`,
   );
-  await db
+  await tx
     .update(campaignParticipations)
     .set({ importedContentId: saved.id, updatedAt: new Date() })
     .where(and(eq(campaignParticipations.id, id), isNull(campaignParticipations.importedContentId)));
-  await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'campaign.import', targetType: 'campaign_participation', targetId: id, detail: { contentId: saved.id, rightsConfirmed: true } });
+  await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'campaign.import', targetType: 'campaign_participation', targetId: id, detail: { contentId: saved.id, rightsConfirmed: true } });
   return { contentId: saved.id, replayed: saved.replayed };
+  });
 }
 
 // 크리에이터 쪽 (사업체 없이 로그인 사용자 본인)
@@ -1079,15 +1128,20 @@ export async function listOpenCampaigns(db: Db, actor: Actor) {
     .from(campaigns)
     .innerJoin(organizations, eq(organizations.id, campaigns.supplierOrgId))
     .leftJoin(products, eq(products.id, campaigns.productId))
-    .where(eq(organizations.status, 'active'))
-    .orderBy(desc(campaigns.openedAt))
+    .where(
+      and(
+        eq(organizations.status, 'active'),
+        // 모집 중이거나 내가 지원한 캠페인만(초안·마감이 많아도 모집 중이 밀려나지 않게 SQL 에서 거른다)
+        or(
+          and(eq(campaigns.status, 'open'), isNull(campaigns.hiddenAt), gt(campaigns.recruitEndsAt, now)),
+          mineIds.length ? inArray(campaigns.id, mineIds) : sql`false`,
+        ),
+      ),
+    )
+    .orderBy(sql`${campaigns.openedAt} desc nulls last`, desc(campaigns.createdAt))
     .limit(500);
   const counts = await selectedCounts(db, rows.map((r) => r.c.id));
   return rows
-    .filter(
-      ({ c }) =>
-        mineIds.includes(c.id) || (c.status === 'open' && !c.hiddenAt && c.recruitEndsAt && c.recruitEndsAt > now),
-    )
     .map(({ c, supplierName, productName }) => {
       const m = mine.find((x) => x.campaignId === c.id);
       const n = counts.get(c.id) ?? {};

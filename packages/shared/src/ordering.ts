@@ -101,7 +101,16 @@ export type SupplierOrderQuery = z.input<typeof supplierOrderQuery>;
 
 export const supplierOrderActions = ['accept', 'reject', 'ship', 'deliver', 'cancel'] as const;
 export const supplierOrderActionInput = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('accept') }),
+  z.object({
+    action: z.literal('accept'),
+    /** 부분 접수: 줄마다 줄인 수량(0 = 품절로 뺌). 바꾼 줄만 보낸다 */
+    adjust: z
+      .array(z.object({ productId: z.uuid(), quantity: z.number().int().min(0).max(100_000) }))
+      .max(200)
+      .optional(),
+    /** 수량을 바꾸면 매장에 보낼 사유(필수) */
+    note: z.string().trim().min(2).max(300).optional(),
+  }).refine((v) => !v.adjust?.length || v.note, { message: '수량을 바꾸면 사유를 적어 주세요.', path: ['note'] }),
   z.object({ action: z.literal('reject'), reason }),
   z.object({
     action: z.literal('ship'),
@@ -222,3 +231,12 @@ export const requiredNoticeKinds: readonly NotificationKind[] = ['billing.renewa
 
 /** 메일 수신 설정 */
 export const mailSettingsInput = z.object({ notifyEmail: z.boolean() });
+
+/** 내 알림(사업체 범위 밖, 본인에게): 구성원 승인·해제·역할 변경 */
+export const userNoticeKinds = ['member.approved', 'member.revoked', 'member.role'] as const;
+export type UserNoticeKind = (typeof userNoticeKinds)[number];
+export const userNoticeKindLabel: Record<UserNoticeKind, string> = {
+  'member.approved': '구성원 승인',
+  'member.revoked': '구성원 권한 해제',
+  'member.role': '역할 변경',
+};

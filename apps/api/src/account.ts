@@ -15,6 +15,7 @@ import {
   session,
   user,
   userMailPrefs,
+  userNotices,
   verification,
   withdrawnAccounts,
 } from './db/schema/index.js';
@@ -57,6 +58,13 @@ export async function withdrawAccount(
   }
   const retainUntil = addYears(kstToday(now), WITHDRAWN_RETAIN_YEARS);
   await db.transaction(async (tx) => {
+    // 경영자 넘기기와 겹치지 않게 이 회원이 속한 사업체의 구성원 행을 잠근 뒤 다시 확인한다(넘기기도 같은 행을 잠근다)
+    const orgIds = (await tx.select({ orgId: memberships.orgId }).from(memberships).where(eq(memberships.userId, userId))).map((r) => r.orgId);
+    if (orgIds.length) await tx.select({ id: memberships.id }).from(memberships).where(inArray(memberships.orgId, orgIds)).for('update');
+    const soleNow = await soleOwnedOrgs(tx, userId);
+    if (soleNow.length > 0) {
+      throw conflict('LAST_OWNER', `혼자 경영자로 있는 사업체가 있어 탈퇴할 수 없습니다: ${soleNow.map((o) => o.name).join(', ')}`, '구성원 화면에서 경영자를 넘기거나, ‘계약·해지’에서 이용계약 해지를 먼저 신청하세요.');
+    }
     await tx.insert(withdrawnAccounts).values({ userId, email: u.email, name: u.name, reason: input.reason, processedBy: input.processedBy, withdrawnAt: now, retainUntil });
     await tx
       .update(user)
@@ -79,6 +87,7 @@ export async function withdrawAccount(
       .where(eq(creatorProfiles.userId, userId));
     await tx.delete(userMailPrefs).where(eq(userMailPrefs.userId, userId));
     await tx.delete(creatorNotices).where(eq(creatorNotices.userId, userId));
+    await tx.delete(userNotices).where(eq(userNotices.userId, userId));
     // 아직 안 보낸 메일은 보내지 않는다. 보낸 기록의 받는 주소도 익명 주소로 바꾼다
     await tx.update(mailOutbox).set({ status: 'skipped', lastError: '회원 탈퇴' }).where(and(eq(mailOutbox.userId, userId), eq(mailOutbox.status, 'pending')));
     await tx.update(mailOutbox).set({ toEmail: anonymizedEmail(userId) }).where(eq(mailOutbox.userId, userId));

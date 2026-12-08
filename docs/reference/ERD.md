@@ -3,7 +3,7 @@
 > 이 문서는 `apps/api/src/reference.ts` 가 drizzle 스키마(`apps/api/src/db/schema`)를 읽어 만든다. 손으로 고치지 않는다.
 > 다시 만들기: `pnpm --filter @o4o-retail/api docs:reference`.
 
-테이블 81개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
+테이블 82개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
 
 ```mermaid
 erDiagram
@@ -91,6 +91,7 @@ erDiagram
   auth_user ||--o{ trade_documents : "created_by"
   auth_user ||--o{ trade_documents : "updated_by"
   auth_user ||--o{ user_mail_prefs : "user_id"
+  auth_user ||--o{ user_notices : "user_id"
   auth_user ||--o{ withdrawn_accounts : "user_id"
   campaign_participations ||--o{ campaign_messages : "participation_id"
   campaign_participations ||--o{ creator_notices : "participation_id"
@@ -157,6 +158,7 @@ erDiagram
   organizations ||--o{ supplier_offers : "supplier_org_id"
   organizations ||--o{ trade_document_photos : "org_id"
   organizations ||--o{ trade_documents : "org_id"
+  organizations ||--o{ user_notices : "org_id"
   payments ||--o{ payment_refunds : "payment_id"
   pc_devices ||--o{ pc_designations : "device_id"
   pc_devices ||--o{ pc_jobs : "device_id"
@@ -921,6 +923,8 @@ erDiagram
 | product_id | uuid |  |  | products.id (삭제 시 no action) |
 | quantity | integer |  |  |  |
 | unit_price_won | integer | 예 |  |  |
+| requested_quantity | integer | 예 |  |  |
+| stock_taken | integer | 예 |  |  |
 
 색인: `order_items_product_idx`
 
@@ -947,6 +951,7 @@ erDiagram
 | closed_at | timestamp with time zone | 예 |  |  |
 | closed_by | text | 예 |  | auth_user.id (삭제 시 no action) |
 | close_reason | text | 예 |  |  |
+| adjust_note | text | 예 |  |  |
 | created_at | timestamp with time zone |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
 
@@ -1555,6 +1560,20 @@ erDiagram
 | user_id 🔑 | text |  |  | auth_user.id (삭제 시 cascade) |
 | notify_email | boolean |  | `true` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
+
+## user_notices
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| id 🔑 | uuid |  | `sql` |  |
+| user_id | text |  |  | auth_user.id (삭제 시 cascade) |
+| kind | text |  |  |  |
+| message | text |  |  |  |
+| org_id | uuid | 예 |  | organizations.id (삭제 시 set null) |
+| read_at | timestamp with time zone | 예 |  |  |
+| created_at | timestamp with time zone |  | `sql` |  |
+
+색인: `user_notices_user_idx`
 
 ## withdrawn_accounts
 

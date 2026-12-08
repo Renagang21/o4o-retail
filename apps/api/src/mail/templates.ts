@@ -75,6 +75,15 @@ export function noticeMail(to: string, orgName: string, kindLabel: string, messa
   };
 }
 
+/** 내 알림·크리에이터 알림(사업체 범위 밖, 본인에게) */
+export function userNoticeMail(to: string, context: string, kindLabel: string, message: string, url: string) {
+  return {
+    to,
+    subject: oneLine(`[O4O Retail] ${kindLabel} · ${context}`),
+    ...layout(kindLabel, [message], { label: '확인하기', url }, '업무 알림 메일은 내 계정 화면에서 끌 수 있습니다.'),
+  };
+}
+
 /** 약관 개정 개별 통지(수신 설정과 관계없이 보내는 법적 고지) */
 export function policyNoticeMail(
   to: string,

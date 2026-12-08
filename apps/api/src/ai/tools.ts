@@ -9,7 +9,9 @@ import { getTradeDocument, listTradeDocuments, tradeStats } from '../modules/led
 import { createPcJob, getPcJob, getPcRun, listPcJobs, listPcProcedures, listPcRuns, pcOverview, runPcProcedure } from '../modules/pc.js';
 import { listOffers } from '../modules/product-data.js';
 import { loadSupplierOrder, listSupplierOrders, searchSupplyOffers, supplierSummary, updateOffers } from '../modules/ordering.js';
-import { supplierOrderQuery, supplyOfferQuery, updateOffersInput } from '@o4o-retail/shared';
+import { storeOrderQuery, supplierOrderQuery, supplyOfferQuery, updateOffersInput } from '@o4o-retail/shared';
+import { eq } from 'drizzle-orm';
+import { organizations } from '../db/schema/index.js';
 import { createInquiry, listStoreCoopNotices } from '../modules/support.js';
 import { getProductGuide, listConsultRequests, qrStats } from '../modules/store-channels.js';
 import { qrStatsQuery } from '@o4o-retail/shared';
@@ -110,8 +112,29 @@ export const bizTools: BizTool[] = [
     run: (db, scope) => workSummary(db, scope),
   },
   {
+    name: 'get_org_profile',
+    description: '이 사업체의 기본 정보(이름·종류·전화·주소·영업시간, 공급자는 최소 주문 금액·발주 안내)를 봅니다. 사업자등록번호·대표자 이름은 돌려주지 않습니다.',
+    permission: 'org.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: z.object({}),
+    run: async (db, scope) => {
+      const o = await db.query.organizations.findFirst({ where: eq(organizations.id, scope.org.id) });
+      if (!o) throw notFound('사업체');
+      return {
+        name: o.name,
+        kind: o.kind,
+        phone: o.phone,
+        address: o.address,
+        businessHours: o.businessHours,
+        ...(o.kind === 'supplier' ? { minOrderWon: o.minOrderWon, orderNote: o.orderNote } : {}),
+      };
+    },
+  },
+  {
     name: 'search_products',
-    description: '공통 상품 DB 에서 상품을 찾습니다. 바코드는 정확히 일치, 상품명은 부분 일치 후보입니다.',
+    description: '공통 상품 DB 에서 상품을 찾습니다. 바코드는 정확히 일치, 상품명은 부분 일치 후보, 분류(category)는 코드 또는 이름으로 정확히 거릅니다.',
     permission: 'org.read',
     mcpScope: 'retail:read',
     write: false,
@@ -131,13 +154,13 @@ export const bizTools: BizTool[] = [
   },
   {
     name: 'list_orders',
-    description: '매장 발주 목록(작성 중·보냄·접수·출고·받음·거절·취소 상태와 공급자·합계)을 봅니다.',
+    description: '매장 발주 목록(작성 중·보냄·접수·출고·받음·거절·취소 상태와 공급자·합계)을 봅니다. 상태(status)와 기간(from·to, YYYY-MM-DD, 보낸 날 기준)으로 좁힐 수 있습니다.',
     permission: 'orders.read',
     mcpScope: 'retail:read',
     write: false,
     mcp: false,
-    input: z.object({}),
-    run: (db, scope) => listOrders(db, scope),
+    input: storeOrderQuery,
+    run: (db, scope, input: z.infer<typeof storeOrderQuery>) => listOrders(db, scope, input),
   },
   {
     name: 'get_order',

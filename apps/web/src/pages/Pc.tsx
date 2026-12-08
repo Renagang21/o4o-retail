@@ -79,7 +79,7 @@ interface Run {
   createdAt: string;
   nextAction?: string;
 }
-type DraftStep = { kind: PcTaskKind; input: Record<string, unknown>; label: string };
+type DraftStep = { kind: PcTaskKind; input: Record<string, unknown>; label: string; note?: string };
 
 const runTone = (s: PcRunStatus) => (s === 'completed' ? 'ok' : s === 'failed' || s === 'needs_review' ? 'bad' : s === 'waiting_for_user' ? 'warn' : 'neutral');
 const statusTone = (s: PcJobStatus) => (s === 'completed' ? 'ok' : s === 'failed' || s === 'needs_review' ? 'bad' : s === 'waiting_for_user' ? 'warn' : 'neutral');
@@ -103,6 +103,8 @@ export function PcWork({ m }: { m: MembershipView }) {
   const action = useAction();
   const [draft, setDraft] = useState<DraftStep[]>([]);
   const [draftName, setDraftName] = useState('');
+  // 고치는 중인 절차(없으면 새 절차). 설명·다음 단계는 그대로 이어 저장한다
+  const [editing, setEditing] = useState<{ id: string; description: string; followUp: string } | null>(null);
   const reload = () => Promise.all([ov.reload(), jobs.reload(), procs.reload(), runs.reload()]).then(() => undefined);
 
   // 처리 중인 업무가 있으면 자주 새로 본다
@@ -120,9 +122,11 @@ export function PcWork({ m }: { m: MembershipView }) {
     });
   const saveDraft = () =>
     action.run(async () => {
-      await api('/api/org/pc/procedures', { method: 'POST', org: m.orgId, body: { name: draftName, steps: draft.map((d) => ({ kind: d.kind, input: d.input })) } });
+      const body = { name: draftName, steps: draft.map((d) => ({ kind: d.kind, input: d.input, ...(d.note ? { note: d.note } : {}) })), ...(editing ? { description: editing.description, followUp: editing.followUp } : {}) };
+      await api(editing ? `/api/org/pc/procedures/${editing.id}` : '/api/org/pc/procedures', { method: 'POST', org: m.orgId, body });
       setDraft([]);
       setDraftName('');
+      setEditing(null);
       await procs.reload();
     });
 
@@ -146,12 +150,17 @@ export function PcWork({ m }: { m: MembershipView }) {
         />
       )}
       {!!draft.length && (
-        <Section title="새 작업 절차 만들기">
+        <Section title={editing ? '작업 절차 고치기' : '새 작업 절차 만들기'}>
           <p className="lead">위 ‘업무 요청’ 칸에서 ‘절차에 단계 추가’로 단계를 순서대로 넣습니다. 실행할 때 위험 단계가 있으면 한 번 확인하면 끝까지 차례로 진행되고, 한 단계라도 실패하면 멈춥니다.</p>
           <ol className="small">
             {draft.map((d, i) => (
               <li key={i}>
                 {d.label} · {inputText(d)}{' '}
+                {i > 0 && (
+                  <button className="btn btn-sm" aria-label={`${i + 1}단계 위로`} onClick={() => setDraft(draft.map((x, k) => (k === i - 1 ? draft[i]! : k === i ? draft[i - 1]! : x)))}>
+                    ↑
+                  </button>
+                )}{' '}
                 <button className="btn btn-sm" onClick={() => setDraft(draft.filter((_, k) => k !== i))}>
                   빼기
                 </button>
@@ -163,8 +172,24 @@ export function PcWork({ m }: { m: MembershipView }) {
             <button className="btn btn-primary btn-sm" disabled={action.busy || !draftName.trim()} onClick={() => void saveDraft()}>
               절차 저장
             </button>
-            <button className="btn btn-sm" onClick={() => setDraft([])}>
-              비우기
+            {editing && (
+              <input
+                aria-label="다음 단계 안내"
+                placeholder="다음 단계 안내 (선택)"
+                value={editing.followUp}
+                maxLength={1000}
+                onChange={(e) => setEditing({ ...editing, followUp: e.target.value })}
+              />
+            )}
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                setDraft([]);
+                setEditing(null);
+                setDraftName('');
+              }}
+            >
+              {editing ? '고치기 그만' : '비우기'}
             </button>
           </div>
         </Section>
@@ -208,6 +233,19 @@ export function PcWork({ m }: { m: MembershipView }) {
                 <td className="actions">
                   <button className="btn btn-sm btn-primary" disabled={action.busy || !ov.data?.designated} onClick={() => void runProcedure(p)}>
                     실행
+                  </button>
+                  <button
+                    className="btn btn-sm"
+                    disabled={action.busy}
+                    title="단계 순서·내용과 이름을 고칩니다. 업무 요청 칸에서 단계를 더 넣을 수 있습니다."
+                    onClick={() => {
+                      setDraft(p.steps.map((st) => ({ kind: st.kind as PcTaskKind, input: st.input, label: st.label, note: st.note })));
+                      setDraftName(p.name);
+                      setEditing({ id: p.id, description: p.description ?? '', followUp: p.followUp ?? '' });
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  >
+                    고치기
                   </button>
                   <button
                     className="btn btn-sm"
