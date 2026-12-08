@@ -113,13 +113,13 @@ export function Billing({ m }: { m: MembershipView }) {
     });
 
   const v = data.data;
-  if (!v) return <ErrorNote error={data.error} />;
+  if (!v) return <ErrorNote error={data.error} loads={[data]} />;
   const sub = v.subscription;
   const st = statusView[sub.status];
 
   return (
     <div className="stack">
-      <ErrorNote error={action.error ?? data.error} />
+      <ErrorNote error={action.error ?? data.error} loads={[data]} />
       <Section title="구독" aside={<Badge tone={st.tone}>{st.label}</Badge>}>
         <dl className="facts">
           <dt>월 이용료</dt>

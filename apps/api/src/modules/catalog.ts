@@ -4,8 +4,11 @@ import {
   createProductInput,
   normalizeGtin,
   reviewProductInput,
+  adminEditProductInput,
   storeOrderQuery,
   type CreateListingInput,
+  updateListingInput,
+  type UpdateListingInput,
   type StoreOrderQuery,
   type CreateOrderDraftInput,
 } from '@o4o-retail/shared';
@@ -107,6 +110,59 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
       .limit(200);
   });
 
+  /** 운영자 공통 상품 고치기(이름·브랜드·바코드). 고친 앞뒤를 감사 기록에 남긴다 */
+  app.post('/api/admin/products/:id', async (request) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    const input = adminEditProductInput.parse(request.body);
+    let barcode: string | null | undefined = input.barcode;
+    if (barcode) {
+      barcode = normalizeGtin(barcode);
+      if (!barcode) throw badRequest('INVALID_BARCODE', '바코드 형식(체크숫자)이 맞지 않습니다.');
+    } else if (barcode === '') barcode = null;
+    return db.transaction(async (tx) => {
+      const [before] = await tx.select().from(products).where(eq(products.id, id)).for('update');
+      if (!before) throw notFound('상품');
+      if (barcode && before.status === 'verified' && barcode !== before.barcode) {
+        const dup = await tx.query.products.findFirst({
+          where: and(eq(products.barcode, barcode), eq(products.status, 'verified'), ne(products.id, id)),
+          columns: { id: true },
+        });
+        if (dup) throw conflict('PRODUCT_EXISTS', '같은 바코드의 검수 상품이 이미 있습니다.', '중복 상품이면 한쪽을 반려하세요.');
+      }
+      const set: Partial<typeof products.$inferInsert> = { updatedAt: new Date() };
+      if (input.name !== undefined) set.name = input.name;
+      if (input.brand !== undefined) set.brand = input.brand || null;
+      if (barcode !== undefined) set.barcode = barcode;
+      const [updated] = await tx.update(products).set(set).where(eq(products.id, id)).returning(productColumns);
+      await audit(tx, {
+        actorUserId: actor.userId,
+        orgId: before.submittedByOrgId,
+        action: 'product.edit',
+        targetType: 'product',
+        targetId: id,
+        detail: { reason: input.reason, before: { name: before.name, brand: before.brand, barcode: before.barcode }, after: { name: updated!.name, brand: updated!.brand, barcode: updated!.barcode } },
+      });
+      return updated;
+    });
+  });
+
+  /** 잘못 반려한 상품을 검수 대기로 되돌린다 */
+  app.post('/api/admin/products/:id/reopen', async (request) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    return db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(products)
+        .set({ status: 'unverified', reviewedBy: null, reviewedAt: null, updatedAt: new Date() })
+        .where(and(eq(products.id, id), eq(products.status, 'rejected')))
+        .returning({ ...productColumns, submittedByOrgId: products.submittedByOrgId });
+      if (!updated) throw conflict('INVALID_STATE', '반려한 상품만 검수 대기로 되돌릴 수 있습니다.');
+      await audit(tx, { actorUserId: actor.userId, orgId: updated.submittedByOrgId, action: 'product.reopen', targetType: 'product', targetId: id });
+      return updated;
+    });
+  });
+
   app.post('/api/admin/products/:id/review', async (request) => {
     const actor = await requirePlatformAdmin(ctx, request);
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
@@ -149,6 +205,20 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
   app.post('/api/org/listings', async (request, reply) => {
     const scope = await requireOrg(ctx, request, 'listings.write');
     return reply.status(201).send(await createListing(db, scope, createListingInput.parse(request.body)));
+  });
+
+  /** 판매가 고치기·비우기 */
+  app.post('/api/org/listings/:id', async (request) => {
+    const scope = await requireOrg(ctx, request, 'listings.write');
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    return updateListing(db, scope, id, updateListingInput.parse(request.body));
+  });
+
+  /** 취급 중지(목록에서 뺌). 지난 발주·거래장·콘텐츠는 그대로 남는다 */
+  app.delete('/api/org/listings/:id', async (request) => {
+    const scope = await requireOrg(ctx, request, 'listings.write');
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    return removeListing(db, scope, id);
   });
 
   /** 주문 초안 목록·상세 */
@@ -244,6 +314,38 @@ export async function createListing(db: Db, scope: OrgScope, input: CreateListin
       detail: channel ? { channel } : undefined,
     });
     return row;
+  });
+}
+
+export async function updateListing(db: Db, scope: OrgScope, id: string, input: UpdateListingInput, channel?: string) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(storeListings)
+      .set({ priceWon: input.priceWon, updatedAt: new Date() })
+      .where(and(eq(storeListings.id, id), eq(storeListings.storeOrgId, scope.org.id)))
+      .returning({ id: storeListings.id, priceWon: storeListings.priceWon });
+    if (!row) throw notFound('취급상품');
+    await audit(tx, {
+      actorUserId: scope.actor.userId,
+      orgId: scope.org.id,
+      action: 'listing.update',
+      targetType: 'store_listing',
+      targetId: id,
+      detail: { priceWon: input.priceWon, ...(channel ? { channel } : {}) },
+    });
+    return row;
+  });
+}
+
+export async function removeListing(db: Db, scope: OrgScope, id: string) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .delete(storeListings)
+      .where(and(eq(storeListings.id, id), eq(storeListings.storeOrgId, scope.org.id)))
+      .returning({ id: storeListings.id, productId: storeListings.productId });
+    if (!row) throw notFound('취급상품');
+    await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'listing.stop', targetType: 'store_listing', targetId: id, detail: { productId: row.productId } });
+    return { removed: true };
   });
 }
 

@@ -102,7 +102,7 @@ export function AccountPage({ memberships, user }: { memberships: MembershipView
           <ErrorNote error={action.error} />
         </Section>
         <Section title="내 문의">
-          <ErrorNote error={list.error} />
+          <ErrorNote error={list.error} loads={[list]} />
           {list.data?.length === 0 && <Empty>남긴 문의가 없습니다.</Empty>}
           <ul className="plain notice-list">
             {list.data?.map((q) => (

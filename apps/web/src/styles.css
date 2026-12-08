@@ -375,3 +375,31 @@ a.btn { display: inline-block; text-decoration: none; color: inherit; }
   .auth-panel .btn-social { min-height: 48px; font-size: 16px; }
 }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* 공개 화면 자료 불러오기 실패 */
+.pub-load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #fff4f2;
+  color: #8a2a1b;
+  grid-column: 1 / -1;
+}
+
+/* 휴대폰: 표는 화면 안에서 옆으로 넘겨 보고(본문이 통째로 밀리지 않게), 누르는 곳은 44px 이상 */
+@media (max-width: 760px) {
+  .table:not(.table-scroll .table) { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .table td, .table th { white-space: nowrap; }
+  .table td.wrap, .table td:first-child { white-space: normal; min-width: 8em; }
+}
+@media (pointer: coarse) {
+  .btn, .btn-sm, .tabs button, .tabs-sm button, .pub-menu-btn { min-height: 44px; }
+  .btn-sm { padding-top: 8px; padding-bottom: 8px; }
+  .btn-link { min-height: 44px; display: inline-flex; align-items: center; }
+  .chip button { min-width: 32px; min-height: 32px; padding: 0 8px; }
+  input[type='checkbox'], input[type='radio'] { width: 22px; height: 22px; }
+  select, input:not([type='checkbox']):not([type='radio']), textarea { min-height: 44px; font-size: 16px; }
+}

@@ -10,6 +10,7 @@ import {
   contentStatuses,
   saveContentInput,
   createListingInput,
+  updateListingInput,
   createOrderDraftInput,
   matchProductsInput,
   pcTaskKinds,
@@ -34,6 +35,7 @@ import type { Permission } from './http/permissions.js';
 import { sendWeb, toWebRequest } from './http/web.js';
 import {
   createListing,
+  updateListing,
   createOrderDraft,
   listListings,
   listOrders,
@@ -273,6 +275,17 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
     },
     ({ orgId, ...input }) =>
       run('retail:write', async () => createListing(db, await scope(orgId, 'listings.write'), input, channel)),
+  );
+
+  server.registerTool(
+    'update_listing_price',
+    {
+      description: '매장 취급상품의 판매가를 고치거나 비웁니다(priceWon: null). listingId 는 list_listings 로 확인하세요.',
+      inputSchema: { orgId, listingId: z.uuid(), ...updateListingInput.shape },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ orgId, listingId, ...input }) =>
+      run('retail:write', async () => updateListing(db, await scope(orgId, 'listings.write'), listingId, input, channel)),
   );
 
   server.registerTool(

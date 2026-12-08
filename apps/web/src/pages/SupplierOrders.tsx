@@ -27,6 +27,8 @@ interface Summary {
   outOfStock: number;
   lowStockThreshold: number;
   customThreshold: number | null;
+  minOrderWon: number | null;
+  orderNote: string | null;
 }
 interface BulkResult {
   done: number;
@@ -150,6 +152,7 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
           </div>
         </div>
       )}
+      {summary.data && canManage && <OrderTermsForm m={m} summary={summary.data} onSaved={() => void summary.reload()} />}
       <Section
         title="받은 발주"
         aside={
@@ -313,8 +316,57 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
             )}
           </div>
         )}
-        <ErrorNote error={action.error ?? list.error} />
+        <ErrorNote error={action.error ?? list.error} loads={[list]} />
       </Section>
     </div>
+  );
+}
+
+/** 공급자 발주 조건(매장 화면에 안내만 한다. 대금은 O4O 밖에서 주고받는다) */
+function OrderTermsForm({ m, summary, onSaved }: { m: MembershipView; summary: Summary; onSaved: () => void }) {
+  const [min, setMin] = useState(summary.minOrderWon == null ? '' : String(summary.minOrderWon));
+  const [note, setNote] = useState(summary.orderNote ?? '');
+  const save = useAction();
+  const [saved, setSaved] = useState(false);
+  return (
+    <Section title="발주 조건 안내">
+      <p className="muted small">매장이 공급 상품을 고르고 발주를 보낼 때 보입니다. 최소 금액에 못 미쳐도 발주는 보낼 수 있고, 부족한 금액만 안내합니다.</p>
+      <form
+        className="form-inline"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setSaved(false);
+          const t = min.replace(/[,\s원]/g, '');
+          void save
+            .run(() =>
+              api('/api/org/supplier-settings', {
+                method: 'POST',
+                org: m.orgId,
+                body: { minOrderWon: t ? Number(t) : null, orderNote: note.trim() || null },
+              }),
+            )
+            .then((ok) => {
+              if (ok) {
+                setSaved(true);
+                onSaved();
+              }
+            });
+        }}
+      >
+        <label>
+          최소 주문 금액(원)
+          <input inputMode="numeric" value={min} onChange={(e) => setMin(e.target.value)} placeholder="없음" />
+        </label>
+        <label className="grow">
+          안내
+          <input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder="예: 오후 2시까지 받은 발주는 당일 출고, 토요일 휴무" />
+        </label>
+        <button className="btn btn-sm" disabled={save.busy}>
+          저장
+        </button>
+        {saved && <span className="muted small" role="status">저장했습니다.</span>}
+      </form>
+      <ErrorNote error={save.error} />
+    </Section>
   );
 }

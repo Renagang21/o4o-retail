@@ -140,6 +140,18 @@ export const participationStatuses = [
 ] as const;
 export type ParticipationStatus = (typeof participationStatuses)[number];
 
+/** 크리에이터(사업체 없는 개인)에게 가는 캠페인 소식 */
+export const creatorNoticeKinds = ['campaign.selected', 'campaign.rejected', 'campaign.revision', 'campaign.accepted', 'campaign.message', 'campaign.due_soon'] as const;
+export type CreatorNoticeKind = (typeof creatorNoticeKinds)[number];
+export const creatorNoticeKindLabel: Record<CreatorNoticeKind, string> = {
+  'campaign.selected': '선정',
+  'campaign.rejected': '미선정',
+  'campaign.revision': '수정 요청',
+  'campaign.accepted': '결과물 채택',
+  'campaign.message': '공급자 메시지',
+  'campaign.due_soon': '제출 마감 하루 전',
+};
+
 export const CAMPAIGN_NOTICE =
   '협찬·광고를 받은 게시물에는 "광고", "협찬" 등 경제적 이해관계를 밝혀야 합니다(표시·광고법, 추천·보증 심사지침). 건강·효능 표현은 관련 법령을 지켜야 합니다. 보상·이용 조건은 공급자와 크리에이터가 직접 정하며 O4O Retail 은 대금을 중개하지 않습니다.';
 

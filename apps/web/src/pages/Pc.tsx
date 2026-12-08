@@ -135,7 +135,7 @@ export function PcWork({ m }: { m: MembershipView }) {
   return (
     <div className="stack">
       <Connection m={m} ov={ov.data} reload={reload} />
-      <ErrorNote error={ov.error ?? jobs.error ?? action.error} />
+      <ErrorNote error={ov.error ?? jobs.error ?? action.error} loads={[ov, jobs]} />
       {ov.data?.designated && (
         <NewJob
           device={ov.data.designated}
@@ -159,7 +159,7 @@ export function PcWork({ m }: { m: MembershipView }) {
             ))}
           </ol>
           <div className="row-actions">
-            <input placeholder="절차 이름 (예: 포스에서 상품 찾기)" value={draftName} maxLength={80} onChange={(e) => setDraftName(e.target.value)} />
+            <input aria-label="절차 이름 (예: 포스에서 상품 찾기)" placeholder="절차 이름 (예: 포스에서 상품 찾기)" value={draftName} maxLength={80} onChange={(e) => setDraftName(e.target.value)} />
             <button className="btn btn-primary btn-sm" disabled={action.busy || !draftName.trim()} onClick={() => void saveDraft()}>
               절차 저장
             </button>
@@ -699,7 +699,7 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
       )}
       {detail && job.status === 'completed' && (
         <div className="row-actions">
-          <input placeholder="절차 이름 (예: 거래처 엑셀 읽기)" value={procName} maxLength={80} onChange={(e) => setProcName(e.target.value)} />
+          <input aria-label="절차 이름 (예: 거래처 엑셀 읽기)" placeholder="절차 이름 (예: 거래처 엑셀 읽기)" value={procName} maxLength={80} onChange={(e) => setProcName(e.target.value)} />
           <button
             className="btn btn-sm"
             disabled={action.busy || !procName.trim()}

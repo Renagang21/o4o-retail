@@ -192,7 +192,7 @@ export function ProductInfoUpload({ m }: { m: MembershipView }) {
           검토 요청
         </button>
       </div>
-      <ErrorNote error={action.error ?? subs.error} />
+      <ErrorNote error={action.error ?? subs.error} loads={[subs]} />
       {report && (
         <div
           className={`note ${report.bad.length ? "note-error" : "note-info"}`}

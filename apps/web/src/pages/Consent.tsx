@@ -73,7 +73,7 @@ export function ConsentPage() {
           AI 이름은 연결을 요청한 쪽이 직접 적은 정보입니다. 위 주소가 지금 사용하는 AI
           서비스(예: claude.ai, chatgpt.com)인지 확인하세요. 내가 시작하지 않은 연결 요청이면 거부하세요.
         </p>
-        <ErrorNote error={client.error ?? action.error} />
+        <ErrorNote error={client.error ?? action.error} loads={[client]} />
         <p>이 AI가 내 계정 권한으로 다음 일을 하도록 허용합니다.</p>
         <ul className="scope-list">
           {scopes.map((s) => (

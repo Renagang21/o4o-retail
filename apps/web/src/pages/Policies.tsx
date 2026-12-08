@@ -90,7 +90,7 @@ export function MyPolicies() {
   return (
     <Section title="약관 동의 내역">
       <p className="lead">나에게 적용되는 약관과 판별 동의·거절 기록입니다. 이전 판도 원문을 보고 내려받을 수 있습니다.</p>
-      <ErrorNote error={data.error ?? action.error} />
+      <ErrorNote error={data.error ?? action.error} loads={[data]} />
       {rows.length === 0 ? (
         <Empty>게시된 약관이 없습니다.</Empty>
       ) : (
@@ -162,7 +162,7 @@ export function ParticipationConsent({ audience, onChange }: { audience: PolicyA
   useEffect(() => {
     onChange({ ids: list.map((d) => d.id), ok: docs.data !== null && (list.length === 0 || agree) });
   }, [docs.data, docs.loading, agree]);
-  if (!list.length) return <ErrorNote error={docs.error} />;
+  if (!list.length) return <ErrorNote error={docs.error} loads={[docs]} />;
   return (
     <div className="notice">
       <strong>{policyAudienceLabel[audience]} 사업 참여 약관</strong>
@@ -200,7 +200,7 @@ export function Contract({ m }: { m: MembershipView }) {
   const [ack, setAck] = useState(false);
   const v = data.data;
   const isOwner = m.role === 'owner';
-  if (!v) return <ErrorNote error={data.error} />;
+  if (!v) return <ErrorNote error={data.error} loads={[data]} />;
   const t = v.termination;
   return (
     <div className="stack">

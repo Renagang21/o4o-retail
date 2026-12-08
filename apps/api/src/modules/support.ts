@@ -17,6 +17,7 @@ import {
   cooperativeMemberships,
   cooperativeNoticeAcks,
   cooperativeNotices,
+  contentItems,
   fundingAccounts,
   fundings,
   inquiries,
@@ -24,6 +25,7 @@ import {
   organizations,
   productInfoSubmissions,
   products,
+  supplierOffers,
   publicInquiries,
   storeListings,
   tradeDocuments,
@@ -145,6 +147,85 @@ export function supportRoutes(app: FastifyInstance, ctx: RequestContext) {
     const scope = await requireOrg(ctx, request, 'ledger.read');
     return sendCsv(reply, 'trade-ledger.csv', await tradeLedgerCsv(db, scope, dateRange.parse(request.query)));
   });
+  app.get('/api/org/offers/export', async (request, reply) => {
+    const scope = await requireOrg(ctx, request, 'offers.read');
+    return sendCsv(reply, 'supplier-offers.csv', await offersCsv(db, scope));
+  });
+  app.get('/api/org/contents/export', async (request, reply) => {
+    const scope = await requireOrg(ctx, request, 'content.read');
+    return sendCsv(reply, 'contents.csv', await contentsCsv(db, scope));
+  });
+  app.get('/api/org/cooperative-members/export', async (request, reply) => {
+    const scope = await requireOrg(ctx, request, 'cooperatives.decide');
+    return sendCsv(reply, 'cooperative-members.csv', await coopMembersCsv(db, scope));
+  });
+  app.get('/api/org/cooperative-notices/export', async (request, reply) => {
+    const scope = await requireOrg(ctx, request, 'coop_notices.manage');
+    return sendCsv(reply, 'cooperative-notices.csv', await coopNoticesCsv(db, scope));
+  });
+}
+
+export async function offersCsv(db: DbOrTx, scope: OrgScope) {
+  const rows = await db
+    .select({ name: products.name, barcode: products.barcode, brand: products.brand, code: supplierOffers.supplierCode, price: supplierOffers.supplyPriceWon, stock: supplierOffers.stock, active: supplierOffers.active })
+    .from(supplierOffers)
+    .innerJoin(products, eq(products.id, supplierOffers.productId))
+    .where(eq(supplierOffers.supplierOrgId, scope.org.id))
+    .orderBy(products.name)
+    .limit(50_000);
+  return csvRows(
+    ['상품명', '바코드', '브랜드', '공급자 상품코드', '공급가', '재고', '판매'],
+    rows.map((r) => [r.name, r.barcode, r.brand, r.code, r.price, r.stock, r.active ? '판매 중' : '중지']),
+  );
+}
+
+/** 콘텐츠 본문(정제된 HTML)까지 담는다. 사진 파일은 고객센터 요청(4-3) */
+export async function contentsCsv(db: DbOrTx, scope: OrgScope) {
+  const rows = await db
+    .select({ title: contentItems.title, origin: contentItems.origin, status: contentItems.status, summary: contentItems.summary, body: contentItems.body, sourceOrgName: contentItems.sourceOrgName, createdAt: contentItems.createdAt })
+    .from(contentItems)
+    .where(eq(contentItems.orgId, scope.org.id))
+    .orderBy(desc(contentItems.createdAt))
+    .limit(10_000);
+  return csvRows(
+    ['제목', '종류', '상태', '요약', '본문(HTML)', '원본 사업체', '만든 시각'],
+    rows.map((r) => [r.title, r.origin, r.status, r.summary, r.body, r.sourceOrgName, kstText(r.createdAt)]),
+  );
+}
+
+export async function coopMembersCsv(db: DbOrTx, scope: OrgScope) {
+  const rows = await db
+    .select({ name: organizations.name, status: cooperativeMemberships.status, createdAt: cooperativeMemberships.createdAt, decidedAt: cooperativeMemberships.decidedAt })
+    .from(cooperativeMemberships)
+    .innerJoin(organizations, eq(organizations.id, cooperativeMemberships.storeOrgId))
+    .where(eq(cooperativeMemberships.cooperativeOrgId, scope.org.id))
+    .orderBy(organizations.name)
+    .limit(50_000);
+  const label: Record<string, string> = { applied: '신청', approved: '참여', rejected: '거절', left: '탈퇴', removed: '제명' };
+  return csvRows(
+    ['매장', '상태', '신청 시각', '결정 시각'],
+    rows.map((r) => [r.name, label[r.status] ?? r.status, kstText(r.createdAt), r.decidedAt ? kstText(r.decidedAt) : '']),
+  );
+}
+
+export async function coopNoticesCsv(db: DbOrTx, scope: OrgScope) {
+  const rows = await db
+    .select({
+      title: cooperativeNotices.title,
+      body: cooperativeNotices.body,
+      requiresAck: cooperativeNotices.requiresAck,
+      createdAt: cooperativeNotices.createdAt,
+      archivedAt: cooperativeNotices.archivedAt,
+      acks: sql<number>`(select count(*)::int from ${cooperativeNoticeAcks} where ${cooperativeNoticeAcks.noticeId} = ${cooperativeNotices.id})`,
+    })
+    .from(cooperativeNotices)
+    .where(eq(cooperativeNotices.cooperativeOrgId, scope.org.id))
+    .orderBy(desc(cooperativeNotices.createdAt))
+    .limit(10_000);
+  return csvRows(
+    ['제목', '내용', '확인 요청', '확인한 매장 수', '보낸 시각', '보관 시각'],
+    rows.map((r) => [r.title, r.body, r.requiresAck ? '예' : '아니오', r.acks, kstText(r.createdAt), r.archivedAt ? kstText(r.archivedAt) : '']),
+  );
 }
 
 // ── 협동조합 공지 ──

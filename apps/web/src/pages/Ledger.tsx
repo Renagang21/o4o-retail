@@ -139,7 +139,7 @@ export function Ledger({ m }: { m: MembershipView }) {
           </span>
         }
       >
-        <ErrorNote error={stats.error} />
+        <ErrorNote error={stats.error} loads={[stats]} />
         {stats.data && stats.data.count === 0 && (
           <Empty>이번 달 확정한 거래명세서가 없습니다.</Empty>
         )}
@@ -188,7 +188,7 @@ export function Ledger({ m }: { m: MembershipView }) {
           </div>
         }
       >
-        <ErrorNote error={list.error} />
+        <ErrorNote error={list.error} loads={[list]} />
         {list.data?.length === 0 && (
           <Empty>
             기록이 없습니다. 위 안내대로 외부 AI 로 거래명세서 사진을 읽혀
@@ -384,7 +384,7 @@ function LedgerDetail({
         <button className="link" onClick={onBack}>
           ← 거래장 목록
         </button>
-        <ErrorNote error={loaded.error} />
+        <ErrorNote error={loaded.error} loads={[loaded]} />
       </div>
     );
   }

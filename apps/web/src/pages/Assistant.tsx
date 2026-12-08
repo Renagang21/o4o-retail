@@ -186,7 +186,7 @@ export function Assistant({ m }: { m: MembershipView }) {
         ))}
         {action.busy && <div className="small muted">확인하는 중…</div>}
       </div>
-      <ErrorNote error={action.error ?? status.error} />
+      <ErrorNote error={action.error ?? status.error} loads={[status]} />
       {action.error instanceof ApiFailure && action.error.code === 'AI_QUOTA' && <p className="small">이번 달 한도를 다 썼습니다.</p>}
       <form
         className="chat-input"
@@ -195,7 +195,7 @@ export function Assistant({ m }: { m: MembershipView }) {
           void send(text);
         }}
       >
-        <input value={text} maxLength={2000} placeholder="예: 이번 달 반품 많은 거래처 알려 줘" onChange={(e) => setText(e.target.value)} />
+        <input aria-label="예: 이번 달 반품 많은 거래처 알려 줘" value={text} maxLength={2000} placeholder="예: 이번 달 반품 많은 거래처 알려 줘" onChange={(e) => setText(e.target.value)} />
         {canVoice && (
           <button type="button" className={`btn ${listening ? 'btn-primary' : ''}`} onClick={listen} aria-label="음성으로 말하기">
             {listening ? '듣는 중…' : '🎤'}

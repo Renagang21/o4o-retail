@@ -35,7 +35,7 @@ export function Activity({ m }: { m: MembershipView }) {
   return (
     <Section title="활동 기록">
       <p className="muted small">구성원·외부 AI·업무 AI 가 이 사업체에서 한 일을 보여 줍니다. 기록은 2년 동안 보관합니다.</p>
-      <ErrorNote error={first.error ?? action.error} />
+      <ErrorNote error={first.error ?? action.error} loads={[first]} />
       {first.data?.length === 0 && <Empty>아직 기록이 없습니다.</Empty>}
       {rows.length > 0 && (
         <div className="table-scroll">

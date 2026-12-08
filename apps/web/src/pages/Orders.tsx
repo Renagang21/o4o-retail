@@ -8,7 +8,7 @@ interface SupplyOffer {
   supplyPriceWon: number;
   stockState: StockState;
   listed: boolean;
-  supplier: { id: string; name: string };
+  supplier: { id: string; name: string; minOrderWon: number | null; orderNote: string | null };
   product: { id: string; name: string; barcode: string | null; brand: string | null };
 }
 interface OrderSummary {
@@ -31,6 +31,8 @@ export interface OrderDetail extends OrderSummary {
   closedAt: string | null;
   closeReason: string | null;
   items: { productId: string; name: string; barcode: string | null; quantity: number; unitPriceWon: number | null }[];
+  /** 공급자 발주 조건(안내용) */
+  supplierTerms: { minOrderWon: number | null; orderNote: string | null; supplyTotalWon: number | null; shortWon: number | null } | null;
 }
 
 export const orderTone = (s: OrderStatus) =>
@@ -76,9 +78,9 @@ export function Orders({ m }: { m: MembershipView }) {
 
   // 고른 상품을 공급자별로 묶는다 (발주는 공급자마다 하나)
   const picked = (offers.data ?? []).filter((o) => Number(qty[o.offerId]) > 0);
-  const bySupplier = new Map<string, { name: string; items: SupplyOffer[] }>();
+  const bySupplier = new Map<string, { name: string; supplier: SupplyOffer['supplier']; items: SupplyOffer[] }>();
   for (const o of picked) {
-    const g = bySupplier.get(o.supplier.id) ?? { name: o.supplier.name, items: [] };
+    const g = bySupplier.get(o.supplier.id) ?? { name: o.supplier.name, supplier: o.supplier, items: [] };
     g.items.push(o);
     bySupplier.set(o.supplier.id, g);
   }
@@ -189,7 +191,22 @@ export function Orders({ m }: { m: MembershipView }) {
             </button>
           </div>
         )}
-        <ErrorNote error={offers.error} />
+        {[...bySupplier.values()]
+          .filter((g) => g.supplier.minOrderWon != null || g.supplier.orderNote)
+          .map((g) => {
+            const sum = g.items.reduce((a, o) => a + o.supplyPriceWon * Number(qty[o.offerId]), 0);
+            const short = g.supplier.minOrderWon != null ? g.supplier.minOrderWon - sum : 0;
+            return (
+              <p key={g.supplier.id} className="note small">
+                <strong>{g.name}</strong>
+                {g.supplier.minOrderWon != null && (
+                  <> · 최소 주문 {formatWon(g.supplier.minOrderWon)} {short > 0 ? `— ${formatWon(short)} 더 담으면 맞습니다` : '— 맞음'}</>
+                )}
+                {g.supplier.orderNote && <> · {g.supplier.orderNote}</>}
+              </p>
+            );
+          })}
+        <ErrorNote error={offers.error} loads={[offers]} />
       </Section>
 
       <Section
@@ -257,6 +274,20 @@ export function Orders({ m }: { m: MembershipView }) {
             <h3>
               {detail.supplierName ?? '공급자 미정'} <Badge tone={orderTone(detail.status)}>{orderStatusLabel[detail.status]}</Badge>
             </h3>
+            {detail.supplierTerms && (
+              <p className="note small">
+                공급자 안내
+                {detail.supplierTerms.minOrderWon != null && (
+                  <>
+                    {' '}
+                    · 최소 주문 {formatWon(detail.supplierTerms.minOrderWon)}
+                    {detail.status === 'draft' && detail.supplierTerms.shortWon != null &&
+                      (detail.supplierTerms.shortWon > 0 ? ` — 지금 공급가 합계로 ${formatWon(detail.supplierTerms.shortWon)} 부족(보낼 수는 있습니다)` : ' — 맞음')}
+                  </>
+                )}
+                {detail.supplierTerms.orderNote && <> · {detail.supplierTerms.orderNote}</>}
+              </p>
+            )}
             <table className="table">
               <thead>
                 <tr>
@@ -338,7 +369,7 @@ export function Orders({ m }: { m: MembershipView }) {
             )}
           </div>
         )}
-        <ErrorNote error={action.error ?? orders.error} />
+        <ErrorNote error={action.error ?? orders.error} loads={[orders]} />
       </Section>
     </div>
   );

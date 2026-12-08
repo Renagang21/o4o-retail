@@ -80,6 +80,9 @@ export const organizations = pgTable(
     filesPurgedAt: timestamp('files_purged_at', { withTimezone: true }),
     /** 공급자: 이 수량 이하면 매장에 ‘재고 적음’으로 보인다(없으면 기본 10) */
     lowStockThreshold: integer('low_stock_threshold'),
+    /** 공급자 발주 조건(안내용): 최소 주문 금액·안내 문구 */
+    minOrderWon: integer('min_order_won'),
+    orderNote: text('order_note'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

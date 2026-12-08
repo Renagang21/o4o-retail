@@ -13,6 +13,7 @@ const targetLabel: Record<string, string> = {
   product_info: '상품 정보',
   supplier: '공급 상품 등록',
   member: '구성원',
+  invitation: '초대',
   org: '사업체',
   organization: '사업체',
   cooperative: '협동조합',
@@ -81,6 +82,9 @@ const verbLabel: Record<string, string> = {
   status: '상태 변경',
   video: '영상 등록',
   homepage: '홈페이지 반영',
+  stop: '중지',
+  edit: '정보 수정',
+  reopen: '재검토',
 };
 
 export function activityLabel(action: string): string {

@@ -80,7 +80,7 @@ export function ProductGuideEditor({ m, productId }: { m: MembershipView; produc
           </button>
         )}
       </div>
-      <ErrorNote error={action.error ?? data.error} />
+      <ErrorNote error={action.error ?? data.error} loads={[data]} />
     </div>
   );
 }

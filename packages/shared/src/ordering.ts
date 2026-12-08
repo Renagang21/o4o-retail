@@ -23,8 +23,13 @@ export const STOCK_LOW_THRESHOLD = 10;
 /** threshold: 공급자가 정한 ‘재고 적음’ 기준(없으면 10) */
 export const stockState = (stock: number | null | undefined, threshold?: number | null): StockState =>
   stock === null || stock === undefined ? 'untracked' : stock <= 0 ? 'out' : stock <= (threshold ?? STOCK_LOW_THRESHOLD) ? 'low' : 'in_stock';
+/** 공급자 설정. 보낸 값만 바꾼다. 발주 조건은 매장에 보여 주는 안내일 뿐 대금은 다루지 않는다 */
 export const supplierSettingsInput = z.object({
-  lowStockThreshold: z.number().int().min(1).max(100000).nullable(),
+  lowStockThreshold: z.number().int().min(1).max(100000).nullable().optional(),
+  /** 최소 주문 금액(원, 공급가 합계 기준). 못 미쳐도 보낼 수는 있고 안내만 한다 */
+  minOrderWon: z.number().int().min(1).max(100_000_000).nullable().optional(),
+  /** 발주 안내(마감 시각·배송 요일 등) */
+  orderNote: z.string().trim().max(300).nullable().optional(),
 });
 export const stockStateLabel: Record<StockState, string> = {
   in_stock: '재고 있음',
@@ -166,6 +171,9 @@ export const notificationKinds = [
   'billing.refund',
   'contract.termination',
   'deadline.soon',
+  'campaign.applied',
+  'campaign.delivered',
+  'campaign.message',
 ] as const;
 export type NotificationKind = (typeof notificationKinds)[number];
 
@@ -186,6 +194,9 @@ export const notificationKindLabel: Record<NotificationKind, string> = {
   'inquiry.answered': '문의 답변',
   'consult.requested': '매장 직원 호출',
   'deadline.soon': '마감 하루 전',
+  'campaign.applied': '캠페인 참여 신청',
+  'campaign.delivered': '캠페인 결과물 제출',
+  'campaign.message': '캠페인 메시지',
   'billing.renewal': '자동결제 예정',
   'billing.price_change': '이용료 변경',
   'billing.refund': '이용료 환불',

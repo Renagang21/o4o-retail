@@ -144,7 +144,7 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
         약관 본문은 여기서 등록합니다. 초안은 고치거나 지울 수 있고, 게시하면 원문이 잠깁니다. 개정은 시행일 7일 전(일반), 30일 전(중대·이용자에게 불리)까지 게시해야 하며, 게시하면
         적용 대상 회원에게 개별 통지합니다. 약관 변경으로 회원의 이용을 막지 않습니다(처음 가입할 때만 동의를 받음).
       </p>
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {msg && <p className="small">{msg}</p>}
       {form && (
         <div className="review">
@@ -313,7 +313,7 @@ function MemberPolicyLookup() {
   return (
     <Section title="회원별 약관 적용·동의 조회">
       <div className="actions-left">
-        <input type="email" placeholder="회원 이메일" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input aria-label="회원 이메일" type="email" placeholder="회원 이메일" value={email} onChange={(e) => setEmail(e.target.value)} />
         <button className="btn btn-sm" disabled={action.busy || !email.includes('@')} onClick={() => void action.run(async () => setResult(await api(`/api/admin/policy-members?email=${encodeURIComponent(email.trim())}`)))}>
           조회
         </button>
@@ -367,7 +367,7 @@ function ContractsAdmin() {
   return (
     <Section title="이용계약 해지 현황">
       <p className="lead">경영자가 신청했거나 운영자가 지정한 해지입니다. 계약 종료일 다음 날 사업체가 종료되고, 파기 예정일에 사진·첨부 파일을 지웁니다(매일 정기 작업).</p>
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       <table className="table small">
         <tbody>
           {(list.data ?? []).map((r) => (
@@ -466,7 +466,7 @@ function PgReadiness({ version }: { version: number }) {
           이용요금 화면
         </a>
       </p>
-      <ErrorNote error={data.error} />
+      <ErrorNote error={data.error} loads={[data]} />
       {v && (
         <ul className="readiness">
           {v.items.map((i) => (
@@ -499,7 +499,7 @@ function LegalProfileForm({ onSaved }: { onSaved: () => void }) {
           </label>
         ))}
       </div>
-      <ErrorNote error={data.error ?? action.error} />
+      <ErrorNote error={data.error ?? action.error} loads={[data]} />
       <div className="row-actions">
         <button
           className="btn btn-primary"

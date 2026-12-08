@@ -101,7 +101,7 @@ export function AdminAi() {
             </label>
           </div>
         )}
-        <ErrorNote error={cur.error ?? action.error} />
+        <ErrorNote error={cur.error ?? action.error} loads={[cur]} />
         <div className="row-actions">
           <button className="btn btn-primary" disabled={action.busy || !form} onClick={() => void save()}>
             저장
@@ -109,8 +109,8 @@ export function AdminAi() {
           {saved && <span className="small muted">저장했습니다.</span>}
         </div>
       </Section>
-      <Section title="업무 AI 사용량·비용" aside={<input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />}>
-        <ErrorNote error={usage.error} />
+      <Section title="업무 AI 사용량·비용" aside={<input aria-label="조회 월" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />}>
+        <ErrorNote error={usage.error} loads={[usage]} />
         {usage.data && (
           <p className="small">
             {usage.data.month} · 요청 {usage.data.totals.requests.toLocaleString()}건 · 비용 약 {formatWon(usage.data.totals.costWon)}

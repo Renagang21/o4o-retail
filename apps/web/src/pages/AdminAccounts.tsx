@@ -54,7 +54,7 @@ export function AdminUsers() {
         </select>
         <button className="btn btn-sm">찾기</button>
       </form>
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {list.data?.length === 0 && <Empty>찾는 회원이 없습니다.</Empty>}
       {!!list.data?.length && (
         <table className="table">
@@ -209,7 +209,7 @@ export function AdminPayments() {
 
   return (
     <Section title="결제 내역 · 환불" aside={<span className="muted">최근 200건</span>}>
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {list.data?.length === 0 && <Empty>결제 내역이 없습니다.</Empty>}
       {!!list.data?.length && (
         <table className="table">

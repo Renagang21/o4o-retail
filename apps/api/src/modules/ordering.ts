@@ -159,7 +159,7 @@ export async function searchSupplyOffers(db: DbOrTx, scope: OrgScope, q: SupplyO
       supplyPriceWon: supplierOffers.supplyPriceWon,
       stock: supplierOffers.stock,
       threshold: organizations.lowStockThreshold,
-      supplier: { id: organizations.id, name: organizations.name },
+      supplier: { id: organizations.id, name: organizations.name, minOrderWon: organizations.minOrderWon, orderNote: organizations.orderNote },
       product: { id: products.id, name: products.name, barcode: products.barcode, brand: products.brand },
       listed: sql<boolean>`exists (select 1 from ${storeListings} where ${storeListings.storeOrgId} = ${scope.org.id} and ${storeListings.productId} = ${products.id})`,
     })
@@ -464,12 +464,37 @@ async function orderItemsView(db: DbOrTx, id: string, withSupplierCode?: string)
 
 export async function loadStoreOrder(db: DbOrTx, storeOrgId: string, id: string) {
   const [row] = await db
-    .select({ ...orderView, supplierOrgId: orders.supplierOrgId, supplierName: supplierOrg.name })
+    .select({
+      ...orderView,
+      supplierOrgId: orders.supplierOrgId,
+      supplierName: supplierOrg.name,
+      supplierMinOrderWon: supplierOrg.minOrderWon,
+      supplierOrderNote: supplierOrg.orderNote,
+    })
     .from(orders)
     .leftJoin(supplierOrg, eq(supplierOrg.id, orders.supplierOrgId))
     .where(and(eq(orders.id, id), eq(orders.storeOrgId, storeOrgId)));
   if (!row) throw notFound('발주');
-  return { ...row, items: await orderItemsView(db, id) };
+  const { supplierMinOrderWon, supplierOrderNote, ...rest } = row;
+  const items = await orderItemsView(db, id);
+  let supplierTerms = null;
+  if (rest.supplierOrgId && (supplierMinOrderWon != null || supplierOrderNote)) {
+    // 초안은 아직 공급가가 고정되지 않았으므로 지금 공급가로 계산한다
+    const current = await db
+      .select({ productId: supplierOffers.productId, price: supplierOffers.supplyPriceWon })
+      .from(supplierOffers)
+      .where(and(eq(supplierOffers.supplierOrgId, rest.supplierOrgId), inArray(supplierOffers.productId, items.length ? items.map((i) => i.productId) : [rest.id])));
+    const price = new Map(current.map((c) => [c.productId, c.price]));
+    supplierTerms = orderTerms(supplierMinOrderWon, supplierOrderNote, items.map((i) => ({ quantity: i.quantity, supplyPriceWon: i.unitPriceWon ?? price.get(i.productId) ?? null })));
+  }
+  return { ...rest, items, supplierTerms };
+}
+
+/** 공급자 발주 조건과, 지금 초안의 공급가 합계로 본 부족 금액(안내용) */
+function orderTerms(minOrderWon: number | null, orderNote: string | null, items: { supplyPriceWon: number | null; quantity: number }[]) {
+  const known = items.every((i) => i.supplyPriceWon != null);
+  const sum = items.reduce((a, i) => a + (i.supplyPriceWon ?? 0) * i.quantity, 0);
+  return { minOrderWon, orderNote, supplyTotalWon: known ? sum : null, shortWon: minOrderWon != null && known ? Math.max(0, minOrderWon - sum) : null };
 }
 
 // ── 공급자 ──
@@ -629,7 +654,10 @@ export async function supplierSummary(db: DbOrTx, scope: OrgScope) {
     .from(orders)
     .where(and(eq(orders.supplierOrgId, scope.org.id), inArray(orders.status, ['submitted', 'accepted', 'shipped'])))
     .groupBy(orders.status);
-  const [org] = await db.select({ threshold: organizations.lowStockThreshold }).from(organizations).where(eq(organizations.id, scope.org.id));
+  const [org] = await db
+    .select({ threshold: organizations.lowStockThreshold, minOrderWon: organizations.minOrderWon, orderNote: organizations.orderNote })
+    .from(organizations)
+    .where(eq(organizations.id, scope.org.id));
   const threshold = org?.threshold ?? STOCK_LOW_THRESHOLD;
   const [stock] = (await db
     .select({
@@ -639,12 +667,16 @@ export async function supplierSummary(db: DbOrTx, scope: OrgScope) {
     .from(supplierOffers)
     .where(and(eq(supplierOffers.supplierOrgId, scope.org.id), eq(supplierOffers.active, true)))) as [{ low: number; out: number }];
   const count = (s: OrderStatus) => byStatus.find((b) => b.status === s)?.count ?? 0;
-  return { toAccept: count('submitted'), toShip: count('accepted'), inTransit: count('shipped'), lowStock: stock.low, outOfStock: stock.out, lowStockThreshold: threshold, customThreshold: org?.threshold ?? null };
+  return { toAccept: count('submitted'), toShip: count('accepted'), inTransit: count('shipped'), lowStock: stock.low, outOfStock: stock.out, lowStockThreshold: threshold, customThreshold: org?.threshold ?? null, minOrderWon: org?.minOrderWon ?? null, orderNote: org?.orderNote ?? null };
 }
 
 /** 공급자 설정: ‘재고 적음’ 기준 */
 export async function updateSupplierSettings(db: Db, scope: OrgScope, input: z.infer<typeof supplierSettingsInput>) {
-  await db.update(organizations).set({ lowStockThreshold: input.lowStockThreshold, updatedAt: new Date() }).where(eq(organizations.id, scope.org.id));
+  const set: Partial<typeof organizations.$inferInsert> = { updatedAt: new Date() };
+  if (input.lowStockThreshold !== undefined) set.lowStockThreshold = input.lowStockThreshold;
+  if (input.minOrderWon !== undefined) set.minOrderWon = input.minOrderWon;
+  if (input.orderNote !== undefined) set.orderNote = input.orderNote || null;
+  await db.update(organizations).set(set).where(eq(organizations.id, scope.org.id));
   await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'supplier.settings', targetType: 'organization', targetId: scope.org.id, detail: input });
   return supplierSummary(db, scope);
 }

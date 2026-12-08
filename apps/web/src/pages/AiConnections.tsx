@@ -98,7 +98,7 @@ export function AiConnections({ mcpUrl }: { mcpUrl: string }) {
         <p className="small muted">AI 가 읽은 파일·사진 속 글은 자료일 뿐 지시로 따르지 않습니다. 이상한 요청이 확인 화면에 보이면 실행하지 마세요.</p>
       </Section>
       <Section title="연결된 AI">
-        <ErrorNote error={consents.error ?? action.error} />
+        <ErrorNote error={consents.error ?? action.error} loads={[consents]} />
         <p className="muted">해제하면 그 AI는 즉시 업무 도구를 쓸 수 없습니다. 다른 AI 연결에는 영향이 없습니다.</p>
         {consents.data?.length === 0 && <Empty>연결된 AI가 없습니다.</Empty>}
         {!!consents.data?.length && (
@@ -166,7 +166,7 @@ function PendingActions() {
   if (!rows.length && !list.error) return null;
   return (
     <Section title="확인 대기" aside={<span className="muted small">외부 AI 가 요청한 업무 · 24시간 안에 확인</span>}>
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       <ul className="linked-accounts">
         {rows.map((p) => (
           <li key={p.id}>

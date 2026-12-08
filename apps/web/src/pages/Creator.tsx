@@ -1,4 +1,4 @@
-import { CAMPAIGN_NOTICE, creatorChannelKinds } from '@o4o-retail/shared';
+import { CAMPAIGN_NOTICE, creatorChannelKinds, creatorNoticeKindLabel, type CreatorNoticeKind } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
@@ -84,7 +84,8 @@ export function CreatorPage() {
       </header>
       <div className="stack">
         <div className="note note-info small">{CAMPAIGN_NOTICE}</div>
-        <ErrorNote error={profile.error ?? campaigns.error ?? action.error} />
+        <ErrorNote error={profile.error ?? campaigns.error ?? action.error} loads={[profile, campaigns]} />
+        <CreatorNotices onChange={() => void campaigns.reload()} />
         <Section
           title="내 프로필"
           aside={
@@ -172,7 +173,7 @@ export function CreatorPage() {
                 {c.conditions && <div className="small pre">조건: {c.conditions}</div>}
                 {!c.mine && c.recruiting && p && !p.hiddenAt && (
                   <div className="row">
-                    <input placeholder="공급자에게 한마디 (선택)" maxLength={500} value={applyMsg[c.id] ?? ''} onChange={(e) => setApplyMsg({ ...applyMsg, [c.id]: e.target.value })} />
+                    <input aria-label="공급자에게 한마디 (선택)" placeholder="공급자에게 한마디 (선택)" maxLength={500} value={applyMsg[c.id] ?? ''} onChange={(e) => setApplyMsg({ ...applyMsg, [c.id]: e.target.value })} />
                     <button className="btn btn-primary btn-sm" disabled={action.busy} onClick={() => void act(`/api/creator/campaigns/${c.id}/apply`, { message: applyMsg[c.id] ?? '' })}>
                       지원
                     </button>
@@ -236,5 +237,60 @@ export function CreatorPage() {
         </Section>
       </div>
     </div>
+  );
+}
+
+interface CreatorNotice {
+  id: string;
+  kind: CreatorNoticeKind;
+  message: string;
+  readAt: string | null;
+  createdAt: string;
+}
+
+/** 캠페인 진행 소식(선정·수정 요청·메시지·마감). 1분마다 새로 본다 */
+function CreatorNotices({ onChange }: { onChange: () => void }) {
+  const notices = useLoad(() => api<{ items: CreatorNotice[]; unread: number }>('/api/creator/notices'), []);
+  const action = useAction();
+  useEffect(() => {
+    const t = window.setInterval(() => void notices.reload(), 60_000);
+    return () => window.clearInterval(t);
+  }, [notices.reload]);
+  const items = notices.data?.items ?? [];
+  if (notices.error) return <ErrorNote error={notices.error} loads={[notices]} />;
+  if (items.length === 0) return null;
+  return (
+    <Section
+      title={`캠페인 소식${notices.data?.unread ? ` (새 소식 ${notices.data.unread})` : ''}`}
+      aside={
+        notices.data?.unread ? (
+          <button
+            className="btn btn-sm"
+            disabled={action.busy}
+            onClick={() =>
+              action.run(async () => {
+                await api('/api/creator/notices/read', { method: 'POST' });
+                await notices.reload();
+                onChange();
+              })
+            }
+          >
+            모두 읽음
+          </button>
+        ) : undefined
+      }
+    >
+      <ul className="plain">
+        {items.slice(0, 10).map((n) => (
+          <li key={n.id} className={n.readAt ? 'muted' : undefined}>
+            <Badge tone={n.kind === 'campaign.rejected' ? 'bad' : n.kind === 'campaign.revision' || n.kind === 'campaign.due_soon' ? 'warn' : 'ok'}>
+              {creatorNoticeKindLabel[n.kind] ?? n.kind}
+            </Badge>{' '}
+            {n.message} <span className="muted small">· {formatDate(n.createdAt)}</span>
+          </li>
+        ))}
+      </ul>
+      <ErrorNote error={action.error} />
+    </Section>
   );
 }

@@ -20,7 +20,7 @@ export function AdminJobs() {
   const jobs = useLoad(() => api<{ jobs: JobRow[] }>('/api/admin/jobs'), []);
   return (
     <Section title="정기 작업" aside={<span className="muted small">마지막 성공 기준</span>}>
-      <ErrorNote error={jobs.error} />
+      <ErrorNote error={jobs.error} loads={[jobs]} />
       {jobs.data && (
         <table className="table">
           <thead>

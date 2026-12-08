@@ -196,7 +196,7 @@ export function LinkedAccounts() {
           {urlError}
         </div>
       )}
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {reauth && (
         <button className="btn btn-sm" onClick={() => void relogin()}>
           다시 로그인하기

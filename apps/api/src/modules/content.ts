@@ -618,10 +618,15 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
       .select({ id: contentAssets.id, name: contentAssets.name, mimeType: contentAssets.mimeType, size: contentAssets.size, createdAt: contentAssets.createdAt })
       .from(contentAssets)
       .where(eq(contentAssets.orgId, scope.org.id))
-      .orderBy(desc(contentAssets.createdAt));
+      .orderBy(desc(contentAssets.createdAt))
+      .limit(500);
+    const [used] = (await db
+      .select({ n: sql<number>`coalesce(sum(${contentAssets.size}), 0)::bigint` })
+      .from(contentAssets)
+      .where(eq(contentAssets.orgId, scope.org.id))) as [{ n: number | string }];
     return {
       items: rows.map((r) => ({ ...r, path: `/pub/m/${r.id}` })),
-      usedBytes: rows.reduce((n, r) => n + r.size, 0),
+      usedBytes: Number(used.n),
       quotaBytes: CONTENT_ASSET_QUOTA_BYTES,
     };
   });

@@ -357,6 +357,20 @@ describe('크리에이터 캠페인', () => {
     expect((await sup.owner.request('POST', `/api/org/campaign-participations/${p1.body.id}/import`, { org: sup.id, body: { requestId, rightsConfirmed: true } })).body.contentId).toBe(imp.body.contentId);
     const dupe = await sup.owner.request('POST', `/api/org/campaign-participations/${p1.body.id}/import`, { org: sup.id, body: { requestId: randomUUID(), rightsConfirmed: true } });
     expect(dupe.body.error.code).toBe('ALREADY_IMPORTED');
+
+    // 진행 알림: 크리에이터 개인 소식과 공급자 사업체 알림
+    const n1 = await c1.request('GET', '/api/creator/notices');
+    expect(n1.body.items.map((x: { kind: string }) => x.kind).sort()).toEqual(['campaign.accepted', 'campaign.message', 'campaign.revision', 'campaign.selected'].sort());
+    expect(n1.body.unread).toBe(4);
+    expect((await c1.request('POST', '/api/creator/notices/read')).status).toBe(200);
+    expect((await c1.request('GET', '/api/creator/notices')).body.unread).toBe(0);
+    // 다른 사람 소식은 보이지 않는다(c2 는 선정 안 됨 → 미선정 소식 없음: 철회했으므로)
+    expect((await c2.request('GET', '/api/creator/notices')).body.items).toHaveLength(0);
+    const supNotes = await sup.owner.request('GET', '/api/org/notifications', { org: sup.id });
+    const kinds = supNotes.body.items.map((x: { kind: string }) => x.kind);
+    expect(kinds.filter((k: string) => k === 'campaign.applied')).toHaveLength(2);
+    expect(kinds.filter((k: string) => k === 'campaign.delivered')).toHaveLength(2);
+    expect(kinds).toContain('campaign.message');
   });
 
   it('운영자가 캠페인·프로필을 숨기면 모집 목록에서 빠지고 지원할 수 없다', async () => {

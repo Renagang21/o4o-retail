@@ -37,6 +37,24 @@ describe('요청 제한', () => {
     expect((await t.app.inject({ method: 'GET', url: '/api/public/features' })).statusCode).toBe(200);
   });
 
+  it('공개 화면은 제한에 걸려도 안내 화면(HTML)을 보이고, 공개 이미지는 세지 않는다', async () => {
+    await t.db.delete(requestLimits).where(like(requestLimits.key, 'public-pages:%'));
+    await t.app.inject({ method: 'GET', url: '/pub/m/00000000-0000-4000-8000-000000000000' });
+    expect(await t.db.select().from(requestLimits).where(like(requestLimits.key, 'public-pages:%'))).toHaveLength(0);
+    // 계수를 한도 직전으로 맞춘 뒤 한 번 더
+    await t.app.inject({ method: 'GET', url: '/pub/s/unknown-screen-key' });
+    await t.db.update(requestLimits).set({ count: 600 }).where(like(requestLimits.key, 'public-pages:%'));
+    const limited = await t.app.inject({ method: 'GET', url: '/pub/s/unknown-screen-key' });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers['content-type']).toContain('text/html');
+    expect(limited.body).toContain('http-equiv="refresh"');
+    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+    const phone = await t.app.inject({ method: 'GET', url: '/pub/q/unknown-qr-code' });
+    expect(phone.statusCode).toBe(429);
+    expect(phone.body).toContain('다시 시도');
+    await t.db.delete(requestLimits).where(like(requestLimits.key, 'public-pages:%'));
+  });
+
   it('창이 지나면 다시 1부터 센다', async () => {
     await t.db.update(requestLimits).set({ windowStart: new Date(Date.now() - 3_600_000) }).where(like(requestLimits.key, 'pc-pair:%'));
     expect((await t.app.inject({ method: 'POST', url: '/api/pc-agent/pair', payload: { code: 'ZZZZZZZZ', name: '시험 PC' } })).statusCode).not.toBe(429);
