@@ -1,5 +1,6 @@
 import { contentRoutes } from './modules/content.js';
 import { cooperationRoutes } from './modules/cooperation.js';
+import { contractRoutes } from './modules/contract.js';
 import { legalRoutes } from './modules/legal.js';
 import { pcRoutes } from './modules/pc.js';
 import { ledgerRoutes } from './modules/ledger.js';
@@ -45,7 +46,7 @@ export async function buildApp(
   const auth = createAuth(db, env, mailer);
   const files =
     opts.files !== undefined ? opts.files : env.GCS_PRIVATE_BUCKET && env.GCS_PUBLIC_BUCKET ? createGcsStore({ private: env.GCS_PRIVATE_BUCKET, public: env.GCS_PUBLIC_BUCKET }) : null;
-  const ctx: RequestContext = { db, auth, files, mailer };
+  const ctx: RequestContext = { db, auth, files, mailer, ...(opts.now ? { now: opts.now } : {}) };
   const toss = opts.toss ?? (env.TOSS_SECRET_KEY ? createTossClient(env.TOSS_SECRET_KEY) : null);
   const box = env.BILLING_ENCRYPTION_KEY ? createSecretBox(env.BILLING_ENCRYPTION_KEY) : null;
   const billing = createBilling({ db, toss, box, ...(opts.now ? { now: opts.now } : {}) });
@@ -111,6 +112,7 @@ export async function buildApp(
   publicRoutes(app, ctx);
   cooperationRoutes(app, ctx);
   legalRoutes(app, ctx);
+  contractRoutes(app, ctx);
   pcRoutes(app, ctx);
   aiRoutes(app, ctx, {
     gemini: opts.gemini !== undefined ? opts.gemini : env.GEMINI_API_KEY ? createGeminiClient(env.GEMINI_API_KEY) : null,

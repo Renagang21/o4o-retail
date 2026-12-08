@@ -1,8 +1,9 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mailOutbox, user } from '../src/db/schema/index.js';
 import type { Mailer, MailMessage } from '../src/mail/mailer.js';
 import { dispatchMail, mailIdle, MAX_ATTEMPTS } from '../src/mail/outbox.js';
+import { addDays, kstToday } from '../src/policy.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /** 메일: 가입 인증, 비밀번호 찾기, 초대 메일, 업무 알림 메일 대기열·재시도, 수신 설정, 운영자 기록 */
@@ -188,6 +189,27 @@ describe('메일', () => {
     expect(r.body.counts.failed).toBeGreaterThanOrEqual(1);
     const someone = await signUp(t, 'mail-nobody');
     expect((await someone.request('GET', '/api/admin/mail')).status).toBe(403);
+  });
+
+  it('약관 개정 게시는 알림 메일을 끈 회원에게도 개별 통지 메일을 보낸다', async () => {
+    const off = await signUp(t, 'mail-policy');
+    await off.request('POST', '/api/me/mail-settings', { body: { notifyEmail: false } });
+    const mk = async (body: Record<string, unknown>) => (await admin.request('POST', '/api/admin/policies', { body: { kind: 'terms', title: '이용약관', content: '시험용 가상 약관 본문입니다.', ...body } })).body.id as string;
+    try {
+      const v1 = await mk({ effectiveDate: kstToday() });
+      expect((await admin.request('POST', `/api/admin/policies/${v1}/publish`)).status).toBe(200);
+      const v2 = await mk({ effectiveDate: addDays(kstToday(), 30), changeType: 'major', changeReason: '책임 범위 변경', content: '시험용 가상 약관 본문입니다. 바뀐 조항.' });
+      const pub = await admin.request('POST', `/api/admin/policies/${v2}/publish`);
+      expect(pub.body.mailed).toBeGreaterThan(0);
+      const rows = await t.db.select().from(mailOutbox).where(eq(mailOutbox.userId, off.userId));
+      const notice = rows.find((r) => r.kind === 'policy:notice');
+      expect(notice?.subject).toContain('이용약관 개정 안내');
+      expect(notice?.bodyText).toContain('책임 범위 변경');
+      expect(notice?.bodyText).toContain('수신 설정과 관계없이');
+      await settle();
+    } finally {
+      await t.db.execute(sql`truncate policy_notices, policy_acceptances, policy_documents`);
+    }
   });
 });
 

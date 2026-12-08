@@ -1,4 +1,4 @@
-import { mailedNotificationKinds, notificationKindLabel, type NotificationKind } from '@o4o-retail/shared';
+import { mailedNotificationKinds, notificationKindLabel, requiredNoticeKinds, type NotificationKind } from '@o4o-retail/shared';
 import { and, eq, inArray, lte, sql } from 'drizzle-orm';
 import type { Db, DbOrTx } from '../db/client.js';
 import { mailOutbox, memberships, organizations, user, userMailPrefs } from '../db/schema/index.js';
@@ -28,6 +28,7 @@ export async function queueNoticeMails(
   n: { orgId: string; kind: NotificationKind; message: string; audience: 'all' | 'managers' },
 ) {
   if (!config.enabled || !mailedNotificationKinds.includes(n.kind)) return 0;
+  const required = requiredNoticeKinds.includes(n.kind);
   const roles = n.audience === 'managers' ? (['owner', 'manager'] as const) : (['owner', 'manager', 'staff'] as const);
   const recipients = await db
     .select({ userId: user.id, email: user.email, orgName: organizations.name })
@@ -40,15 +41,16 @@ export async function queueNoticeMails(
         eq(memberships.orgId, n.orgId),
         eq(memberships.status, 'active'),
         inArray(memberships.role, [...roles]),
-        eq(user.emailVerified, true),
-        sql`coalesce(${userMailPrefs.notifyEmail}, true)`,
+        // 법적 고지(자동결제·이용료 변경·계약 해지)는 수신 설정·인증 여부와 관계없이 보낸다.
+        required ? undefined : eq(user.emailVerified, true),
+        required ? undefined : sql`coalesce(${userMailPrefs.notifyEmail}, true)`,
       ),
     );
   if (!recipients.length) return 0;
   const url = appLink(`/?org=${encodeURIComponent(n.orgId)}`);
   await db.insert(mailOutbox).values(
     recipients.map((r) => {
-      const m = noticeMail(r.email, r.orgName, notificationKindLabel[n.kind], n.message, url);
+      const m = noticeMail(r.email, r.orgName, notificationKindLabel[n.kind], n.message, url, required);
       return { kind: `notice:${n.kind}`, toEmail: r.email, userId: r.userId, orgId: n.orgId, subject: m.subject, bodyText: m.text, bodyHtml: m.html };
     }),
   );

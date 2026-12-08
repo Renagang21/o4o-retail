@@ -38,6 +38,8 @@ const uniqueMessages: Record<string, [code: string, message: string, nextAction?
   funding_participants_active_uq: ['ALREADY_JOINED', '이미 참여 의사를 등록한 펀딩입니다.'],
   funding_accounts_pending_uq: ['ACCOUNT_REVIEW_PENDING', '검토 중인 계좌 변경이 이미 있습니다.', '운영자 검토가 끝난 뒤 다시 요청하세요.'],
   campaign_participations_uq: ['ALREADY_APPLIED', '이미 지원한 캠페인입니다.'],
+  policy_documents_open_uq: ['POLICY_SCOPE_BUSY', '같은 약관을 동시에 게시하고 있습니다.', '화면을 새로 불러온 뒤 다시 시도하세요.'],
+  policy_documents_scope_version_uq: ['POLICY_VERSION_TAKEN', '같은 판 번호가 이미 있습니다.', '다시 시도하세요.'],
 };
 
 /** DB 유일 제약 위반(23505)을 409 로 바꾼다. 화면 API와 외부 AI 도구가 함께 쓴다. */

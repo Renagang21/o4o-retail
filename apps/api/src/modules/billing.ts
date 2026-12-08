@@ -1,12 +1,14 @@
-import { createSubsidyInput, pgReadinessKeys, registerCardInput, setPriceInput, type PgReadinessKey, type PolicyKind } from '@o4o-retail/shared';
-import { desc, eq, sql } from 'drizzle-orm';
+import { createSubsidyInput, PRICE_INCREASE_NOTICE_DAYS, pgReadinessKeys, registerCardInput, setPriceInput, type PgReadinessKey, type PolicyKind } from '@o4o-retail/shared';
+import { desc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import { MAX_FAILED_ATTEMPTS, type Billing } from '../billing/service.js';
-import { organizations, policyDocuments, subscriptionPrices, subsidyRecords } from '../db/schema/index.js';
+import { organizations, subscriptionPrices, subscriptions, subsidyRecords } from '../db/schema/index.js';
 import { requireOrg, requirePlatformAdmin, type RequestContext } from '../http/context.js';
-import { notFound } from '../http/errors.js';
+import { badRequest, notFound } from '../http/errors.js';
+import { notify } from '../notify.js';
+import { kstToday, livePolicies, phaseOf } from '../policy.js';
 
 /**
  * 단일 기본 SaaS 구독·결제.
@@ -66,11 +68,13 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
     await requirePlatformAdmin(ctx, request);
     const [profileRow, published, price] = await Promise.all([
       db.query.legalProfile.findFirst(),
-      db.select({ kind: policyDocuments.kind }).from(policyDocuments).where(eq(policyDocuments.status, 'published')),
+      livePolicies(db, { audience: 'all' }),
       billing.currentPrice(),
     ]);
     const profile = profileRow?.data ?? {};
-    const kinds = new Set(published.map((p) => p.kind));
+    // 공개 화면에 지금 시행 중인 판(전체 회원 대상)이 있어야 한다
+    const today = kstToday();
+    const kinds = new Set(published.filter((p) => phaseOf(p, today) === 'current').map((p) => p.kind));
     const ok: Record<PgReadinessKey, boolean> = Object.fromEntries(
       pgReadinessKeys.map((k) => {
         if (k.startsWith('profile.')) return [k, Boolean(profile[k.slice('profile.'.length)]?.trim())];
@@ -96,15 +100,41 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
   app.post('/api/admin/billing/price', async (request, reply) => {
     const actor = await requirePlatformAdmin(ctx, request);
     const input = setPriceInput.parse(request.body);
-    const [row] = await db
-      .insert(subscriptionPrices)
-      .values({
-        amountWon: input.amountWon,
-        effectiveFrom: input.effectiveFrom ? new Date(input.effectiveFrom) : new Date(),
-        createdBy: actor.userId,
-      })
-      .returning();
-    await audit(db, { actorUserId: actor.userId, action: 'billing.price_set', targetType: 'price', targetId: row!.id, detail: { amountWon: input.amountWon } });
+    const effectiveFrom = input.effectiveFrom ? new Date(input.effectiveFrom) : new Date();
+    const before = await billing.currentPrice(effectiveFrom);
+    // 이용 중인 매장(자동결제 대상)에게 알린다. 인상은 30일 전까지 알려야 한다.
+    const payers = await db
+      .select({ orgId: subscriptions.orgId })
+      .from(subscriptions)
+      .where(inArray(subscriptions.status, ['active', 'past_due']));
+    const increase = before !== null && input.amountWon > before.amountWon;
+    if (increase && payers.length) {
+      const min = new Date(Date.now() + PRICE_INCREASE_NOTICE_DAYS * 86_400_000);
+      if (effectiveFrom < min) {
+        throw badRequest(
+          'PRICE_NOTICE_PERIOD',
+          `이용 중인 매장이 있어 이용료 인상은 ${PRICE_INCREASE_NOTICE_DAYS}일 이상 앞서 알려야 합니다. 적용 시각을 ${kstToday(min)} 이후로 정하세요.`,
+        );
+      }
+    }
+    const row = await db.transaction(async (tx) => {
+      const [created] = await tx.insert(subscriptionPrices).values({ amountWon: input.amountWon, effectiveFrom, createdBy: actor.userId }).returning();
+      if (before && before.amountWon !== input.amountWon) {
+        const day = kstToday(effectiveFrom);
+        for (const p of payers) {
+          await notify(tx, {
+            orgId: p.orgId,
+            kind: 'billing.price_change',
+            audience: 'managers',
+            message: `월 이용료가 ${day} 이후 결제분부터 ${before.amountWon.toLocaleString('ko-KR')}원에서 ${input.amountWon.toLocaleString('ko-KR')}원(부가세 포함)으로 바뀝니다.${increase ? ' 동의하지 않으면 그 전에 ‘구독·결제’에서 해지를 예약할 수 있습니다.' : ''}`,
+            targetType: 'price',
+            targetId: created!.id,
+          });
+        }
+      }
+      await audit(tx, { actorUserId: actor.userId, action: 'billing.price_set', targetType: 'price', targetId: created!.id, detail: { amountWon: input.amountWon, previousWon: before?.amountWon ?? null, noticed: payers.length } });
+      return created!;
+    });
     return reply.status(201).send(row);
   });
 

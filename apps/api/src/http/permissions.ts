@@ -21,6 +21,9 @@ export const permissions = {
   'supplier_orders.manage': { kinds: ['supplier'], roles: ['owner', 'manager'] },
   'cooperatives.apply': { kinds: ['store'], roles: ['owner'] },
   'billing.read': { kinds: ['store'], roles: ['owner', 'manager'] },
+  /** 이용계약 보기·해지 신청(경영자 전용). 구독 해지(billing.manage)와 다르다 */
+  'contract.read': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'] },
+  'contract.manage': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner'] },
   /** 결제수단 등록·해지는 경영자 전용 (WO 4장: 경영자 전용 결정/결제 보호) */
   'billing.manage': { kinds: ['store'], roles: ['owner'] },
   /** 상품 AI 자료(외부 AI 조사 결과) 제출 */

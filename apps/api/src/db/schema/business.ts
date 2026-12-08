@@ -11,6 +11,7 @@ import {
 import { sql } from 'drizzle-orm';
 import {
   check,
+  date,
   index,
   integer,
   jsonb,
@@ -68,6 +69,13 @@ export const organizations = pgTable(
     reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
     /** 해지(closed) 시각. 7일 뒤 저장 파일을 지운다 */
     closedAt: timestamp('closed_at', { withTimezone: true }),
+    /** 계약 해지: 신청 시각·사유, 계약 종료일(이날까지 이용·자료 반환), 파일 파기 예정일 */
+    terminationRequestedAt: timestamp('termination_requested_at', { withTimezone: true }),
+    terminationRequestedBy: text('termination_requested_by'),
+    terminationReason: text('termination_reason'),
+    contractEndsOn: date('contract_ends_on'),
+    dataPurgeOn: date('data_purge_on'),
+    terminationRemindedAt: timestamp('termination_reminded_at', { withTimezone: true }),
     /** 해지 후 저장 파일을 지운 시각 */
     filesPurgedAt: timestamp('files_purged_at', { withTimezone: true }),
     createdAt: createdAt(),

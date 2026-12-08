@@ -1,31 +1,94 @@
 import { z } from 'zod';
 
 /*
- * 이용약관·개인정보처리방침 (약국 O4O 정책 문서 구조 계승).
- * 판(version)을 올려 게시하고, 사용자가 어느 판에 동의했는지 내용 해시와 함께 남긴다.
- * 다시 동의가 필요한 판이 게시되면 작업공간에 들어가기 전에 동의를 받는다.
+ * 약관 관리 (국내 표준약관·약관규제법 기준, 약국 O4O 정책 문서 구조 계승·보완).
+ * - 약관 본문은 코드에 두지 않는다. 운영자가 관리 화면에서 판(version)으로 등록·게시한다.
+ * - 판의 흐름: 초안(수정·삭제 가능) → 게시(공지 시작, 원문 잠금) → 시행일부터 적용 → 다음 판 시행 전날 적용 종료.
+ * - 개정은 시행일 7일 전(일반), 30일 전(중대·이용자에게 불리한 변경)에 게시(공지)해야 한다.
+ * - 처음 가입할 때만 동의를 받고, 개정은 접근을 막지 않는다. 개별 통지 후 동의·거절을 기록하고,
+ *   시행일까지 거절하지 않으면 동의한 것으로 본다(간주 동의). 거절한 회원은 계약을 해지할 수 있다.
  */
 
-export const policyKinds = ['terms', 'privacy', 'refund'] as const;
+export const policyKinds = ['terms', 'privacy', 'refund', 'participation'] as const;
 export type PolicyKind = (typeof policyKinds)[number];
-export const policyKindLabel: Record<PolicyKind, string> = { terms: '이용약관', privacy: '개인정보처리방침', refund: '해지·환불 정책' };
-/** 가입·변경 때 따로 동의를 받는 문서. 해지·환불 정책은 공개 안내 문서(이용약관에서 인용)로 동의 대상이 아니다. */
-export const consentPolicyKinds: readonly PolicyKind[] = ['terms', 'privacy'];
+export const policyKindLabel: Record<PolicyKind, string> = {
+  terms: '이용약관',
+  privacy: '개인정보처리방침',
+  refund: '해지·환불 정책',
+  participation: '사업 참여 약관',
+};
+/** 동의를 받는 문서. 해지·환불 정책은 공개 안내 문서(이용약관에서 인용)로 동의 대상이 아니다. */
+export const consentPolicyKinds: readonly PolicyKind[] = ['terms', 'privacy', 'participation'];
+/** 가입 때 동의를 받는 문서(적용 대상 '전체') */
+export const signupPolicyKinds: readonly PolicyKind[] = ['terms', 'privacy'];
 /** 공개 주소 */
-export const policyPath: Record<PolicyKind, string> = { terms: '/terms', privacy: '/privacy', refund: '/refund' };
+export const policyPath: Record<PolicyKind, string> = { terms: '/terms', privacy: '/privacy', refund: '/refund', participation: '/participation' };
 
+/** 적용 대상(사업 참여자 유형). 'all' 은 모든 회원 */
+export const policyAudiences = ['all', 'store', 'supplier', 'cooperative', 'creator'] as const;
+export type PolicyAudience = (typeof policyAudiences)[number];
+export const policyAudienceLabel: Record<PolicyAudience, string> = {
+  all: '전체 회원',
+  store: '매장',
+  supplier: '공급자',
+  cooperative: '협동조합',
+  creator: '크리에이터',
+};
+
+/** 개정 종류와 최소 사전 공지 일수 */
+export const policyChangeTypes = ['initial', 'minor', 'major'] as const;
+export type PolicyChangeType = (typeof policyChangeTypes)[number];
+export const policyChangeTypeLabel: Record<PolicyChangeType, string> = {
+  initial: '최초 제정',
+  minor: '일반 개정',
+  major: '중대한 개정(이용자에게 불리)',
+};
+export const policyNoticeDays: Record<PolicyChangeType, number> = { initial: 0, minor: 7, major: 30 };
+
+/** 화면에 보이는 판의 단계(날짜로 계산) */
+export const policyPhases = ['draft', 'scheduled', 'current', 'ended', 'withdrawn'] as const;
+export type PolicyPhase = (typeof policyPhases)[number];
+export const policyPhaseLabel: Record<PolicyPhase, string> = {
+  draft: '초안',
+  scheduled: '시행 예정(공지 중)',
+  current: '시행 중',
+  ended: '적용 종료',
+  withdrawn: '게시 취소',
+};
+
+/** 회원의 응답 상태 */
+export const policyResponseStates = ['accepted', 'rejected', 'deemed', 'none'] as const;
+export type PolicyResponseState = (typeof policyResponseStates)[number];
+export const policyResponseStateLabel: Record<PolicyResponseState, string> = {
+  accepted: '동의',
+  rejected: '거절',
+  deemed: '동의 간주(공지 후 거절 없음)',
+  none: '응답 없음',
+};
+
+const draftFields = {
+  title: z.string().trim().min(1).max(120),
+  content: z.string().trim().min(10).max(200_000),
+  effectiveDate: z.iso.date(),
+  changeType: z.enum(policyChangeTypes),
+  changeReason: z.string().trim().max(2000),
+  /** 운영자가 쓰는 신구 대조 설명(조항별 변경 요약). 본문 줄 단위 비교는 자동으로 만든다 */
+  comparison: z.string().trim().max(20_000),
+};
 export const savePolicyInput = z.object({
   kind: z.enum(policyKinds),
-  title: z.string().trim().min(1).max(120),
-  content: z.string().trim().min(10).max(100_000),
-  effectiveDate: z.iso.date(),
-  changeReason: z.string().trim().max(500).default(''),
-  /** 기존 이용자도 다시 동의해야 하는 변경인지 */
-  requiresReacceptance: z.boolean().default(false),
+  audience: z.enum(policyAudiences).default('all'),
+  ...draftFields,
+  changeType: draftFields.changeType.default('initial'),
+  changeReason: draftFields.changeReason.default(''),
+  comparison: draftFields.comparison.default(''),
 });
 export type SavePolicyInput = z.infer<typeof savePolicyInput>;
+/** 초안 고치기: 보낸 항목만 바꾼다. 종류·적용 대상은 바꾸지 않는다(새 초안으로 만든다) */
+export const updatePolicyInput = z.object(draftFields).partial();
 
-export const acceptPoliciesInput = z.object({ documentIds: z.array(z.uuid()).min(1).max(5) });
+export const acceptPoliciesInput = z.object({ documentIds: z.array(z.uuid()).min(1).max(10) });
+export const policyResponseInput = z.object({ documentId: z.uuid(), decision: z.enum(['accepted', 'rejected']) });
 
 /** 하단 사업자 정보. 비어 있으면 화면에 표시하지 않는다(값을 코드에 두지 않음). */
 const opt = (max: number) => z.string().trim().max(max).default('');
@@ -63,3 +126,39 @@ export const pgReadinessKeys = [
   'toss',
 ] as const;
 export type PgReadinessKey = (typeof pgReadinessKeys)[number];
+
+/*
+ * 계약 해지(사업체 이용계약 종료)는 구독 해지와 다르다.
+ * - 구독 해지: 다음 자동결제만 멈춘다. 사업체·자료는 그대로이고 다시 결제하면 이어서 쓴다.
+ * - 계약 해지: 경영자가 신청하면 자료 반환 기간(계약 종료일까지) 동안 그대로 쓰며 자료를 내려받고,
+ *   종료일 다음 날 사업체가 종료된다. 종료 뒤 파기 유예 기간이 지나면 사진·첨부 파일을 파기한다.
+ *   법령상 보관 의무가 있는 기록은 그 기간 보관한 뒤 파기한다.
+ */
+/** 해지 신청일부터 계약 종료일까지 최소 일수(자료 반환 기간) */
+export const CONTRACT_RETURN_DAYS = 30;
+/** 계약 종료일부터 파일 파기 예정일까지 일수 */
+export const CONTRACT_PURGE_DAYS = 7;
+/** 계약 종료 며칠 전에 다시 알릴지 */
+export const CONTRACT_REMINDER_DAYS = 7;
+/** 자동결제 며칠 전에 알릴지 */
+export const RENEWAL_NOTICE_DAYS = 7;
+/** 이용료 인상은 며칠 전에 알려야 하는지 */
+export const PRICE_INCREASE_NOTICE_DAYS = 30;
+
+export const requestTerminationInput = z.object({
+  reason: z.string().trim().max(1000).default(''),
+  /** 자료 반환(내려받기)·파기 안내를 확인했는지 */
+  acknowledged: z.literal(true, { error: '자료 반환·파기 안내를 확인해 주세요.' }),
+});
+export const adminTerminationInput = z.object({
+  endsOn: z.iso.date(),
+  reason: z.string().trim().min(1).max(1000),
+});
+
+/** 법령상 보관하는 기록 (개인정보처리방침·이용약관과 맞춘다. 기간은 법령 기준) */
+export const legalRetention: { item: string; period: string; basis: string }[] = [
+  { item: '계약·청약철회 기록', period: '5년', basis: '전자상거래법' },
+  { item: '대금결제·재화 공급 기록', period: '5년', basis: '전자상거래법' },
+  { item: '소비자 불만·분쟁 처리 기록', period: '3년', basis: '전자상거래법' },
+  { item: '접속 기록', period: '3개월', basis: '통신비밀보호법' },
+];

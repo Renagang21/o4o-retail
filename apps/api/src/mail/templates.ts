@@ -62,7 +62,7 @@ export function inviteMail(to: string, orgName: string, roleLabel: string, url: 
   };
 }
 
-export function noticeMail(to: string, orgName: string, kindLabel: string, message: string, url: string) {
+export function noticeMail(to: string, orgName: string, kindLabel: string, message: string, url: string, required = false) {
   return {
     to,
     subject: oneLine(`[O4O Retail] ${kindLabel} · ${orgName}`),
@@ -70,7 +70,33 @@ export function noticeMail(to: string, orgName: string, kindLabel: string, messa
       kindLabel,
       [message, `사업체: ${orgName}`],
       { label: '알림 확인하기', url },
-      '업무 알림 메일은 내 계정 화면에서 끌 수 있습니다.',
+      required ? REQUIRED_NOTICE_FOOTER : '업무 알림 메일은 내 계정 화면에서 끌 수 있습니다.',
     ),
   };
 }
+
+/** 약관 개정 개별 통지(수신 설정과 관계없이 보내는 법적 고지) */
+export function policyNoticeMail(
+  to: string,
+  p: { title: string; kindLabel: string; changeLabel: string; effectiveDate: string; changeReason: string },
+  url: string,
+) {
+  return {
+    to,
+    subject: oneLine(`[O4O Retail] ${p.kindLabel} 개정 안내 (${p.effectiveDate} 시행)`),
+    ...layout(
+      `${p.kindLabel} 개정 안내`,
+      [
+        `O4O Retail ${p.kindLabel}이(가) ${p.changeLabel}되어 ${p.effectiveDate}부터 시행됩니다.`,
+        `개정 사유: ${p.changeReason}`,
+        '아래 버튼에서 바뀌기 전과 후를 비교하고 동의 또는 거절을 선택할 수 있습니다. 시행일까지 거절 의사를 밝히지 않으면 개정 약관에 동의한 것으로 봅니다.',
+        '개정에 동의하지 않으면 시행일 전에 거절하고 이용계약을 해지할 수 있습니다. 해지하더라도 자료 반환 기간 동안 자료를 내려받을 수 있습니다.',
+      ],
+      { label: '개정 내용 확인하기', url },
+      '이 메일은 약관 개정에 관한 법적 고지로, 알림 메일 수신 설정과 관계없이 발송됩니다.',
+    ),
+  };
+}
+
+/** 필수 고지(자동결제·이용료 변경·계약 해지) 메일 바닥글 */
+export const REQUIRED_NOTICE_FOOTER = '이 메일은 결제·계약에 관한 필수 고지로, 알림 메일 수신 설정과 관계없이 발송됩니다.';

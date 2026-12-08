@@ -8,7 +8,8 @@ import {
 import { and, desc, eq, ne } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { pendingPolicies } from './legal.js';
+import { closeNow } from '../contract.js';
+import { kstToday, memberPolicyState, recordResponses, requireParticipationConsent } from '../policy.js';
 import { z } from 'zod';
 import { notify } from '../notify.js';
 import { audit } from '../audit.js';
@@ -34,8 +35,8 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
       isPlatformAdmin: Boolean(admin),
       memberships: rows,
       mcpUrl: opts.mcpUrl,
-      // 동의가 필요한 약관 판이 있으면 화면이 작업공간 전에 동의를 받는다
-      pendingPolicies: await pendingPolicies(db, actor.userId),
+      // 처음 가입한 회원의 동의(작업공간 전)와 응답하지 않은 개정 안내(막지 않음)
+      ...(await memberPolicyState(db, actor.userId, kstToday(ctx.now?.())).then((s) => ({ pendingPolicies: s.required, policyChanges: s.changes }))),
     };
   });
 
@@ -44,6 +45,8 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
     const actor = await requireActor(ctx, request);
     const input = createOrganizationInput.parse(request.body);
     const org = await db.transaction(async (tx) => {
+      // 그 유형의 사업 참여 약관이 게시돼 있으면 동의해야 신청할 수 있다
+      const docs = await requireParticipationConsent(tx, input.kind, input.policyDocumentIds, kstToday(ctx.now?.()));
       const [created] = await tx
         .insert(organizations)
         .values({ kind: input.kind, name: input.name, createdBy: actor.userId })
@@ -56,6 +59,15 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
         status: 'active',
         approvedBy: actor.userId,
         approvedAt: new Date(),
+      });
+      await recordResponses(tx, {
+        userId: actor.userId,
+        docs,
+        decision: 'accepted',
+        method: 'participation',
+        orgId: created.id,
+        ip: request.ip,
+        userAgent: String(request.headers['user-agent'] ?? '') || null,
       });
       await audit(tx, {
         actorUserId: actor.userId,
@@ -102,6 +114,8 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
         .set({ status: next[decision], reviewedBy: actor.userId, reviewedAt: new Date(), updatedAt: new Date(), ...(decision === 'close' ? { closedAt: new Date() } : {}) })
         .where(eq(organizations.id, id))
         .returning();
+      // 즉시 종료: 파기 예정일(7일 뒤)을 정하고 자동결제를 끝낸다
+      if (decision === 'close') await closeNow(tx, id, new Date());
       await audit(tx, {
         actorUserId: actor.userId,
         orgId: id,
