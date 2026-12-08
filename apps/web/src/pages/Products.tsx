@@ -235,7 +235,7 @@ export function Products({ m }: { m: MembershipView }) {
             void search();
           }}
         >
-          <input
+          <input aria-label="상품명 또는 바코드"
             placeholder="상품명 또는 바코드"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -245,7 +245,7 @@ export function Products({ m }: { m: MembershipView }) {
             검색
           </button>
         </form>
-        <ErrorNote error={action.error ?? listings.error} />
+        <ErrorNote error={action.error ?? listings.error} loads={[listings]} />
         {results?.length === 0 && (
           <Empty>
             찾는 상품이 없습니다. 아래에서 새 상품을 등록 요청할 수 있습니다.
@@ -272,7 +272,7 @@ export function Products({ m }: { m: MembershipView }) {
                         <span className="muted">취급 중</span>
                       ) : (
                         <>
-                          <input
+                          <input aria-label="판매가(선택)"
                             className="input-sm"
                             inputMode="numeric"
                             placeholder="판매가(선택)"

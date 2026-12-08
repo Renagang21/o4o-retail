@@ -1,5 +1,5 @@
 {
-  "id": "bdfefdf9-1b2b-4080-b9ea-00de9299f98d",
+  "id": "db5270d3-63d0-45a4-8027-de4f049a5064",
   "prevId": "54f5795f-4fb0-4041-b3a4-0ac85bef5967",
   "version": "7",
   "dialect": "postgresql",
@@ -5622,6 +5622,21 @@
           "columns": [
             {
               "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "qr_codes_content_idx": {
+          "name": "qr_codes_content_idx",
+          "columns": [
+            {
+              "expression": "content_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

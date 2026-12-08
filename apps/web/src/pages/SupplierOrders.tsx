@@ -316,7 +316,7 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
             )}
           </div>
         )}
-        <ErrorNote error={action.error ?? list.error} />
+        <ErrorNote error={action.error ?? list.error} loads={[list]} />
       </Section>
     </div>
   );

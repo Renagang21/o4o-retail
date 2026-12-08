@@ -208,7 +208,7 @@ function Signed() {
         </div>
       </aside>
       <main className="main">
-        <ErrorNote error={me.error} />
+        <ErrorNote error={me.error} loads={[me]} />
         {me.data && <PolicyChangeBanner changes={me.data.policyChanges ?? []} onDone={me.reload} />}
         {inviteToken && <InviteAccept token={inviteToken} onDone={(orgId) => choose(orgId)} />}
         {active === CREATOR ? (

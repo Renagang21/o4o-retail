@@ -132,11 +132,11 @@ export function MailSettingsSection({ email }: { email: string }) {
   const s = useLoad(() => api<MailSettings>('/api/me/mail-settings'), []);
   const action = useAction();
   const [resent, setResent] = useState(false);
-  if (!s.data) return <ErrorNote error={s.error} />;
+  if (!s.data) return <ErrorNote error={s.error} loads={[s]} />;
   const d = s.data;
   return (
     <Section title="메일">
-      <ErrorNote error={action.error ?? s.error} />
+      <ErrorNote error={action.error ?? s.error} loads={[s]} />
       {!d.mailEnabled ? (
         <p className="muted">메일 발송이 아직 설정되지 않았습니다.</p>
       ) : (
@@ -206,7 +206,7 @@ export function AdminMail() {
       title="메일 발송"
       aside={d && <span className="muted">{d.mailEnabled ? `24시간 ${d.counts.sent24h}통 · 대기 ${d.counts.pending} · 실패 ${d.counts.failed}` : '꺼짐'}</span>}
     >
-      <ErrorNote error={log.error} />
+      <ErrorNote error={log.error} loads={[log]} />
       {d?.alimtalk && (
         <p className="muted small">
           카카오 알림톡: {d.alimtalk.enabled ? `켜짐(${d.alimtalk.provider})` : '준비만 됨(꺼짐)'} · 검수용 템플릿 초안 {d.alimtalk.templates.length}개. 발송 대행사 계약·템플릿 승인·휴대전화

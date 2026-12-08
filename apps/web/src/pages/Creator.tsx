@@ -84,7 +84,7 @@ export function CreatorPage() {
       </header>
       <div className="stack">
         <div className="note note-info small">{CAMPAIGN_NOTICE}</div>
-        <ErrorNote error={profile.error ?? campaigns.error ?? action.error} />
+        <ErrorNote error={profile.error ?? campaigns.error ?? action.error} loads={[profile, campaigns]} />
         <CreatorNotices onChange={() => void campaigns.reload()} />
         <Section
           title="내 프로필"
@@ -173,7 +173,7 @@ export function CreatorPage() {
                 {c.conditions && <div className="small pre">조건: {c.conditions}</div>}
                 {!c.mine && c.recruiting && p && !p.hiddenAt && (
                   <div className="row">
-                    <input placeholder="공급자에게 한마디 (선택)" maxLength={500} value={applyMsg[c.id] ?? ''} onChange={(e) => setApplyMsg({ ...applyMsg, [c.id]: e.target.value })} />
+                    <input aria-label="공급자에게 한마디 (선택)" placeholder="공급자에게 한마디 (선택)" maxLength={500} value={applyMsg[c.id] ?? ''} onChange={(e) => setApplyMsg({ ...applyMsg, [c.id]: e.target.value })} />
                     <button className="btn btn-primary btn-sm" disabled={action.busy} onClick={() => void act(`/api/creator/campaigns/${c.id}/apply`, { message: applyMsg[c.id] ?? '' })}>
                       지원
                     </button>
@@ -257,7 +257,7 @@ function CreatorNotices({ onChange }: { onChange: () => void }) {
     return () => window.clearInterval(t);
   }, [notices.reload]);
   const items = notices.data?.items ?? [];
-  if (notices.error) return <ErrorNote error={notices.error} />;
+  if (notices.error) return <ErrorNote error={notices.error} loads={[notices]} />;
   if (items.length === 0) return null;
   return (
     <Section

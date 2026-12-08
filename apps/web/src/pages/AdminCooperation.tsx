@@ -71,7 +71,7 @@ export function AdminFundings() {
   return (
     <Section title="유통참여형 펀딩" aside={<span className="muted">{list.data?.filter((f) => f.status === 'submitted' || f.pendingAccount).length ?? 0}건 검토 대기</span>}>
       <p className="lead">결과는 자동으로 판정하지 않습니다. 입금·환불은 계좌에서 확인한 뒤 기록하세요.</p>
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {list.data && !list.data.length && <Empty>펀딩이 없습니다.</Empty>}
       <div className="stack">
         {list.data?.map((f) => (
@@ -92,7 +92,7 @@ export function AdminFundings() {
                 <span>{accountText(f.pendingAccount)}</span>
                 {f.pendingAccount.changeReason && <span>변경 사유: {f.pendingAccount.changeReason}</span>}
                 <div className="row-actions">
-                  <input placeholder="검토 메모 (반려는 필수)" value={note[`acc:${f.id}`] ?? ''} onChange={(e) => setNote({ ...note, [`acc:${f.id}`]: e.target.value })} />
+                  <input aria-label="검토 메모 (반려는 필수)" placeholder="검토 메모 (반려는 필수)" value={note[`acc:${f.id}`] ?? ''} onChange={(e) => setNote({ ...note, [`acc:${f.id}`]: e.target.value })} />
                   <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => void reviewAccount(f.pendingAccount!.id, 'approve', `acc:${f.id}`)}>
                     계좌 승인
                   </button>
@@ -104,7 +104,7 @@ export function AdminFundings() {
             )}
             {buttons[f.status] && (
               <div className="row-actions">
-                <input placeholder="메모 (돌려보내기·미달·중단은 필수)" maxLength={500} value={note[f.id] ?? ''} onChange={(e) => setNote({ ...note, [f.id]: e.target.value })} />
+                <input aria-label="메모 (돌려보내기·미달·중단은 필수)" placeholder="메모 (돌려보내기·미달·중단은 필수)" maxLength={500} value={note[f.id] ?? ''} onChange={(e) => setNote({ ...note, [f.id]: e.target.value })} />
                 {buttons[f.status]!.map(([d, label]) => (
                   <button key={d} className="btn btn-sm" disabled={action.busy || (needNote(d) && (note[f.id] ?? '').trim().length < 2)} onClick={() => void review(f.id, d)}>
                     {label}
@@ -142,7 +142,7 @@ function FundingEntries({ id, onChange }: { id: string; onChange: () => Promise<
     });
   return (
     <div className="table-scroll">
-      <ErrorNote error={detail.error ?? action.error} />
+      <ErrorNote error={detail.error ?? action.error} loads={[detail]} />
       <table className="table">
         <thead>
           <tr>
@@ -171,12 +171,12 @@ function FundingEntries({ id, onChange }: { id: string; onChange: () => Promise<
                 </td>
                 <td>
                   <div className="row-actions">
-                    <select value={f.kind} onChange={(e) => setForm({ ...form, [p.id]: { ...f, kind: e.target.value as 'deposit' | 'refund' } })}>
+                    <select aria-label="입금·환불 구분" value={f.kind} onChange={(e) => setForm({ ...form, [p.id]: { ...f, kind: e.target.value as 'deposit' | 'refund' } })}>
                       <option value="deposit">입금</option>
                       <option value="refund">환불</option>
                     </select>
-                    <input className="input-sm" inputMode="numeric" placeholder="금액" value={f.amount} onChange={(e) => setForm({ ...form, [p.id]: { ...f, amount: e.target.value.replace(/\D/g, '') } })} />
-                    <input className="input-sm" placeholder="메모" value={f.note} onChange={(e) => setForm({ ...form, [p.id]: { ...f, note: e.target.value } })} />
+                    <input aria-label="금액" className="input-sm" inputMode="numeric" placeholder="금액" value={f.amount} onChange={(e) => setForm({ ...form, [p.id]: { ...f, amount: e.target.value.replace(/\D/g, '') } })} />
+                    <input aria-label="메모" className="input-sm" placeholder="메모" value={f.note} onChange={(e) => setForm({ ...form, [p.id]: { ...f, note: e.target.value } })} />
                     <button className="btn btn-sm" disabled={action.busy || !f.amount} onClick={() => void record(p.id)}>
                       기록
                     </button>
@@ -224,7 +224,7 @@ export function AdminCampaigns() {
         </button>
       ) : (
         <>
-          <input className="input-sm" placeholder="숨길 이유" value={reason[key] ?? ''} onChange={(e) => setReason({ ...reason, [key]: e.target.value })} />
+          <input aria-label="숨길 이유" className="input-sm" placeholder="숨길 이유" value={reason[key] ?? ''} onChange={(e) => setReason({ ...reason, [key]: e.target.value })} />
           <button className="btn btn-sm" disabled={action.busy || (reason[key] ?? '').trim().length < 2} onClick={() => void toggle(path, key, true)}>
             숨기기
           </button>
@@ -234,7 +234,7 @@ export function AdminCampaigns() {
   );
   return (
     <Section title="크리에이터 캠페인 관리">
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {list.data && !list.data.campaigns.length && !list.data.creators.length && <Empty>캠페인·크리에이터가 없습니다.</Empty>}
       {!!list.data?.campaigns.length && (
         <table className="table">

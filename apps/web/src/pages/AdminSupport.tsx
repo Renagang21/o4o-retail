@@ -31,7 +31,7 @@ export function AdminOverview() {
   const o = useLoad(() => api<Overview>('/api/admin/overview'), []);
   return (
     <Section title="오늘 할 일">
-      <ErrorNote error={o.error} />
+      <ErrorNote error={o.error} loads={[o]} />
       {o.data && (
         <div className="overview-grid">
           {overviewItems.map(([k, label]) => (
@@ -72,7 +72,7 @@ export function AdminInquiries() {
         </div>
       }
     >
-      <ErrorNote error={action.error ?? list.error} />
+      <ErrorNote error={action.error ?? list.error} loads={[list]} />
       {list.data?.length === 0 && <Empty>해당하는 문의가 없습니다.</Empty>}
       <ul className="plain notice-list">
         {list.data?.map((q) => (
@@ -149,7 +149,7 @@ export function AdminPublicInquiries() {
           </button>
         ))}
       </div>
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {list.data?.length === 0 && <Empty>문의가 없습니다.</Empty>}
       <ul className="plain stack">
         {list.data?.map((q) => (

@@ -118,3 +118,55 @@ test('운영자: 정기 작업 표와 도입 문의 목록이 보인다', async 
   await expect(page.getByText('자동결제·계약 처리(하루 1번)')).toBeVisible();
   await ctx.close();
 });
+
+test('매장: 취급상품 판매가를 고치고 취급을 멈추며, 공급자 발주 조건이 발주 화면에 보인다', async ({ page }) => {
+  const sup = await request.newContext({ baseURL: BASE });
+  await signUp(sup, 'e2esup3');
+  const supOrg = await activeOrg(sup, admin, 'supplier', '조건시험 유통');
+  const [cream] = await supplierWithOffers(sup, admin, supOrg, 'tm');
+  await call(sup, 'POST', '/api/org/supplier-settings', { org: supOrg, body: { minOrderWon: 10000, orderNote: '오후 2시 마감' } });
+
+  await signUp(page.request, 'e2estore3');
+  const store = await activeOrg(page.request, admin, 'store', '조건시험 매장');
+  await call(page.request, 'POST', '/api/org/listings', { org: store, body: { productId: cream } });
+  await call(page.request, 'POST', '/api/org/orders', { org: store, body: { requestId: randomUUID(), supplierOrgId: supOrg, items: [{ productId: cream, quantity: 2 }] } });
+
+  await page.goto(`/?org=${store}`);
+  await page.getByRole('tab', { name: '취급상품' }).click();
+  await page.getByRole('button', { name: /판매가 고치기/ }).click();
+  await page.getByRole('textbox', { name: /판매가\(원\)/ }).fill('4,500');
+  await page.getByRole('button', { name: '저장' }).click();
+  await expect(page.getByText('4,500원')).toBeVisible();
+
+  page.once('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: '취급 중지' }).click();
+  await expect(page.getByRole('button', { name: '취급 중지' })).toHaveCount(0);
+
+  await page.getByRole('tab', { name: '발주', exact: true }).click();
+  await page.getByRole('button', { name: /조건시험 유통/ }).click();
+  await expect(page.locator('.detail')).toContainText('최소 주문 10,000원');
+  await expect(page.locator('.detail')).toContainText('오후 2시 마감');
+  await sup.dispose();
+});
+
+test('불러오기에 실패하면 안내와 ‘다시 시도’가 보이고, 누르면 다시 불러온다', async ({ page }) => {
+  let fail = true;
+  await page.route('**/api/public/pricing', (r) => (fail ? r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"code":"UNAVAILABLE","message":"잠시 쓸 수 없습니다."}}' }) : r.continue()));
+  await page.goto('/pricing');
+  await expect(page.getByText('가격을 불러오지 못했습니다')).toBeVisible();
+  fail = false;
+  await page.getByRole('button', { name: '다시 시도' }).click();
+  await expect(page.getByText('가격을 불러오지 못했습니다')).toHaveCount(0);
+
+  await signUp(page.request, 'e2eretry');
+  const store = await activeOrg(page.request, admin, 'store', '재시도 매장');
+  let failList = true;
+  await page.route('**/api/org/listings', (r) => (failList && r.request().method() === 'GET' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"code":"INTERNAL","message":"서버 오류입니다."}}' }) : r.continue()));
+  await page.goto(`/?org=${store}`);
+  await page.getByRole('tab', { name: '취급상품' }).click();
+  const retry = page.getByRole('alert').getByRole('button', { name: '다시 시도' });
+  await expect(retry).toBeVisible();
+  failList = false;
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+});

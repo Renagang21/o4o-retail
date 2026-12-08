@@ -206,7 +206,7 @@ export function Orders({ m }: { m: MembershipView }) {
               </p>
             );
           })}
-        <ErrorNote error={offers.error} />
+        <ErrorNote error={offers.error} loads={[offers]} />
       </Section>
 
       <Section
@@ -369,7 +369,7 @@ export function Orders({ m }: { m: MembershipView }) {
             )}
           </div>
         )}
-        <ErrorNote error={action.error ?? orders.error} />
+        <ErrorNote error={action.error ?? orders.error} loads={[orders]} />
       </Section>
     </div>
   );

@@ -144,7 +144,10 @@ describe('태블릿 직원 호출', () => {
     expect((await pub(first.headers.location as string)).text).toContain('직원을 불렀습니다');
     // 바로 다시 눌러도 하나만
     expect((await call(key, 'ask')).statusCode).toBe(303);
-    expect((await call(key, 'nope')).statusCode).toBe(410);
+    // 잘못된 버튼 값은 ‘종료’가 아니라 화면으로 돌려보낸다
+    const nope = await call(key, 'nope');
+    expect(nope.statusCode).toBe(303);
+    expect(nope.headers.location).toBe(`/pub/s/${key}`);
     expect((await call('unknown-key-123', 'find')).statusCode).toBe(410);
 
     const open = await staff.request('GET', '/api/org/consult-requests?status=open', { org: s.org });
@@ -172,5 +175,9 @@ describe('태블릿 직원 호출', () => {
     // 화면을 끄면 호출도 닫힌다
     await s.owner.request('POST', `/api/org/screens/${s2.body.id}`, { org: s.org, body: { name: '계산대 태블릿', enabled: false, items: [], consultEnabled: true } });
     expect((await call(key2, 'checkout')).statusCode).toBe(410);
+    // 꺼진 화면도 5분마다 다시 확인한다(다시 켜면 사람 손 없이 돌아옴)
+    const off = await pub(s2.body.path);
+    expect(off.status).toBe(410);
+    expect(off.text).toContain('http-equiv="refresh" content="300"');
   });
 });

@@ -252,3 +252,43 @@ describe('운영자 이용 실적', () => {
     expect(csvRes.body).toContain('usstore 매장');
   });
 });
+
+describe('약국(O4O)과 Retail 로그인 쿠키 분리 (ARCH 6-4)', () => {
+  // 약국 API 는 상위 도메인(.o4o 계열)에 accessToken·refreshToken 쿠키를 둔다. 같은 상위 도메인 아래에 Retail 이 있어도
+  // Retail 은 그 쿠키로 로그인되지 않고, Retail 쿠키는 자기 호스트에만 남으며 약국 쿠키 이름을 쓰거나 지우지 않는다.
+  const pharmacy = 'accessToken=pharmacy.jwt.value; refreshToken=pharmacy-refresh';
+
+  it('약국 쿠키만 있으면 Retail 은 로그인으로 보지 않는다', async () => {
+    const me = await t.app.inject({ method: 'GET', url: '/api/me', headers: { cookie: pharmacy } });
+    expect(me.statusCode).toBe(401);
+  });
+
+  it('Retail 세션 쿠키는 호스트 전용·HttpOnly 이고, 약국 쿠키 이름을 건드리지 않는다', async () => {
+    const email = `cookie-${randomUUID().slice(0, 8)}@example.test`;
+    const up = await t.app.inject({
+      method: 'POST',
+      url: '/api/auth/sign-up/email',
+      headers: { origin: 'http://localhost:5173', cookie: pharmacy },
+      payload: { email, password: 'correct-horse-battery', name: '쿠키 시험' },
+    });
+    expect(up.statusCode).toBe(200);
+    const set = ([] as string[]).concat(up.headers['set-cookie'] ?? []);
+    expect(set.length).toBeGreaterThan(0);
+    for (const c of set) {
+      const name = c.split('=')[0]!;
+      expect(['accessToken', 'refreshToken']).not.toContain(name);
+      expect(c.toLowerCase()).not.toContain('domain=');
+    }
+    const session = set.find((c) => c.includes('session_token'))!;
+    expect(session.toLowerCase()).toContain('httponly');
+
+    // 약국 쿠키가 함께 와도 Retail 세션으로만 판단하고, 로그아웃이 약국 쿠키를 지우지 않는다
+    const cookie = `${pharmacy}; ${set.map((c) => c.split(';')[0]).join('; ')}`;
+    const me = await t.app.inject({ method: 'GET', url: '/api/me', headers: { cookie } });
+    expect(me.statusCode).toBe(200);
+    expect(JSON.parse(me.body).user.email).toBe(email);
+    const out = await t.app.inject({ method: 'POST', url: '/api/auth/sign-out', headers: { cookie, origin: 'http://localhost:5173' } });
+    expect(out.statusCode).toBe(200);
+    for (const c of ([] as string[]).concat(out.headers['set-cookie'] ?? [])) expect(['accessToken', 'refreshToken']).not.toContain(c.split('=')[0]);
+  });
+});

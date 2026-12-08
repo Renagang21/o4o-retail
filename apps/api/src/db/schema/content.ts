@@ -135,7 +135,8 @@ export const qrCodes = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('qr_codes_org_idx').on(t.orgId)],
+  // 콘텐츠 공개 여부 확인(/pub/c 마다)에서 content_id 로 찾는다
+  (t) => [index('qr_codes_org_idx').on(t.orgId), index('qr_codes_content_idx').on(t.contentId)],
 );
 
 /** 익명 스캔 수 (하루 단위 합계만, 방문자 정보는 남기지 않는다) */

@@ -39,7 +39,7 @@ export function AdminProductInfo() {
       title="상품 AI 자료 검토"
       aside={<span className="muted">{list.data?.length ?? 0}건</span>}
     >
-      <ErrorNote error={list.error} />
+      <ErrorNote error={list.error} loads={[list]} />
       {list.data?.length === 0 && <Empty>검토할 AI 자료가 없습니다.</Empty>}
       <div className="stack">
         {list.data?.map((s) => (

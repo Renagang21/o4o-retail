@@ -79,8 +79,27 @@ function page(reply: FastifyReply, mode: Mode, opts: { title: string; html: stri
     .send(doc);
 }
 
+// 화면(TV)이 꺼진 동안에도 5분마다 다시 확인해, 매장이 다시 켜면 사람 손 없이 돌아온다
 const gone = (reply: FastifyReply, mode: Mode = 'public') =>
-  page(reply, mode, { title: '안내 종료', status: 410, html: '<p class="notice">이 안내는 더 이상 제공하지 않습니다.</p>' });
+  page(reply, mode, {
+    title: '안내 종료',
+    status: 410,
+    head: mode === 'screen' ? '<meta http-equiv="refresh" content="300">' : undefined,
+    html: '<p class="notice">이 안내는 더 이상 제공하지 않습니다.</p>',
+  });
+
+/** 일시 오류(서버·DB). 화면은 30초 뒤 스스로 다시 열고, 휴대폰은 다시 시도 링크를 보인다 */
+export function temporaryErrorPage(reply: FastifyReply, path: string, status = 503, retrySeconds = 30) {
+  if (path.startsWith('/pub/m/')) return reply.status(status).header('retry-after', String(retrySeconds)).header('cache-control', 'no-store').send();
+  const screen = path.startsWith('/pub/s/');
+  reply.header('retry-after', String(retrySeconds));
+  return page(reply, screen ? 'screen' : 'public', {
+    title: '잠시 후 다시 시도',
+    status,
+    head: screen ? `<meta http-equiv="refresh" content="${retrySeconds}">` : undefined,
+    html: `<p class="notice">잠시 연결이 원활하지 않습니다.${screen ? ' 곧 자동으로 다시 엽니다.' : ' <a href="">다시 시도</a>'}</p>`,
+  });
+}
 const missing = (reply: FastifyReply) =>
   page(reply, 'public', { title: '찾을 수 없음', status: 404, html: '<p class="notice">페이지를 찾을 수 없습니다.</p>' });
 
@@ -117,7 +136,20 @@ async function isPublished(db: Db, c: { id: string; orgId: string; onHomepage: b
 /** 공개해도 되는 매장 콘텐츠 조건: 매장 소유(원본 아님)·ready·매장 활성 */
 const publicContent = and(eq(contentItems.status, 'ready'), ne(contentItems.origin, 'original'), eq(organizations.status, 'active'), eq(organizations.kind, 'store'));
 
+/** 공개 경로의 오류는 JSON 대신 사람이 읽는 HTML 로(손님 휴대폰·매장 TV) */
 export function publicRoutes(app: FastifyInstance, ctx: RequestContext) {
+  app.register(async (pub) => {
+    pub.setErrorHandler((err, request, reply) => {
+      const status = (err as { statusCode?: number }).statusCode;
+      if (status && status >= 400 && status < 500) return missing(reply);
+      request.log.error({ err }, 'public page error');
+      return temporaryErrorPage(reply, request.url.split('?')[0]!);
+    });
+    registerPublicRoutes(pub, ctx);
+  });
+}
+
+function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext) {
   const { db } = ctx;
   const key = z.string().regex(/^[A-Za-z0-9_-]{8,40}$/);
 
@@ -169,11 +201,15 @@ export function publicRoutes(app: FastifyInstance, ctx: RequestContext) {
     if (!row) return missing(reply);
     if (!row.q.active || row.q.blockedAt || row.orgStatus !== 'active') return gone(reply);
     const q = row.q;
-    // 익명 스캔 수 (하루 합계). 방문자 정보는 남기지 않는다.
-    await db
-      .insert(qrScanDaily)
-      .values({ qrId: q.id, day: sql`current_date`, count: 1 })
-      .onConflictDoUpdate({ target: [qrScanDaily.qrId, qrScanDaily.day], set: { count: sql`${qrScanDaily.count} + 1` } });
+    // 익명 스캔 수 (하루 합계). 방문자 정보는 남기지 않는다. 세기가 실패해도 안내는 보인다.
+    try {
+      await db
+        .insert(qrScanDaily)
+        .values({ qrId: q.id, day: sql`current_date`, count: 1 })
+        .onConflictDoUpdate({ target: [qrScanDaily.qrId, qrScanDaily.day], set: { count: sql`${qrScanDaily.count} + 1` } });
+    } catch (err) {
+      request.log.warn({ err }, 'qr scan count failed');
+    }
     const store = `<p class="store">${esc(row.storeName)}</p>`;
 
     if (q.targetType === 'link' && q.url) {
@@ -305,7 +341,9 @@ export function publicRoutes(app: FastifyInstance, ctx: RequestContext) {
       const parsed = z.object({ key }).safeParse(request.params);
       const topic = z.object({ topic: z.enum(consultTopics) }).safeParse(request.body);
       if (!parsed.success) return missing(reply);
-      const res = topic.success ? await requestConsult(db, parsed.data.key, topic.data.topic as ConsultTopic) : null;
+      // 잘못된 버튼 값은 화면으로 돌려보낸다(꺼진 화면으로 오인하지 않게)
+      if (!topic.success) return reply.header('cache-control', 'no-store').redirect(`/pub/s/${parsed.data.key}`, 303);
+      const res = await requestConsult(db, parsed.data.key, topic.data.topic as ConsultTopic);
       if (!res) return gone(reply, 'screen');
       return reply.header('cache-control', 'no-store').redirect(`/pub/s/${parsed.data.key}?called=1`, 303);
     });

@@ -53,7 +53,7 @@ export function StoreCooperatives({ m }: { m: MembershipView }) {
             </li>
           ))}
         </ul>
-        <ErrorNote error={mine.error ?? (m.role === 'owner' ? null : action.error)} />
+        <ErrorNote error={mine.error ?? (m.role === 'owner' ? null : action.error)} loads={[mine]} />
       </Section>
       <StoreCoopNotices m={m} />
       {m.role === 'owner' && (
@@ -73,7 +73,7 @@ export function StoreCooperatives({ m }: { m: MembershipView }) {
               }
             }}
           >
-            <select value={choice} onChange={(e) => setChoice(e.target.value)} required>
+            <select aria-label="가입할 협동조합" value={choice} onChange={(e) => setChoice(e.target.value)} required>
               <option value="">협동조합 선택</option>
               {options.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -115,7 +115,7 @@ export function CoopApplications({ m }: { m: MembershipView }) {
 
   return (
     <Section title="참여 매장">
-      <ErrorNote error={action.error ?? list.error} />
+      <ErrorNote error={action.error ?? list.error} loads={[list]} />
       {list.data?.length === 0 && <Empty>참여 신청한 매장이 없습니다.</Empty>}
       <table className="table">
         <tbody>
@@ -169,7 +169,7 @@ function StoreCoopNotices({ m }: { m: MembershipView }) {
   if (!list.data?.length && !list.error) return null;
   return (
     <Section title="협동조합 공지" aside={<span className="muted">{list.data?.filter((n) => n.requiresAck && !n.ackAt).length ?? 0}건 확인 필요</span>}>
-      <ErrorNote error={action.error ?? list.error} />
+      <ErrorNote error={action.error ?? list.error} loads={[list]} />
       <ul className="plain notice-list">
         {list.data?.map((n) => (
           <li key={n.id}>
@@ -256,7 +256,7 @@ export function CoopNotices({ m }: { m: MembershipView }) {
         </form>
       </Section>
       <Section title="보낸 공지">
-        <ErrorNote error={action.error ?? list.error} />
+        <ErrorNote error={action.error ?? list.error} loads={[list]} />
         {list.data?.notices.length === 0 && <Empty>보낸 공지가 없습니다.</Empty>}
         <ul className="plain notice-list">
           {list.data?.notices.map((n) => (

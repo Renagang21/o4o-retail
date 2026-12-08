@@ -235,7 +235,7 @@ describe('마감 하루 전 알림', () => {
     expect(first.fundings).toBeGreaterThanOrEqual(1);
     expect(first.campaigns).toBeGreaterThanOrEqual(1);
     const again = await runDeadlineReminders(t.db, now);
-    expect(again).toEqual({ fundings: 0, campaigns: 0 });
+    expect(again).toEqual({ fundings: 0, campaigns: 0, deliveries: 0 });
 
     const supNotes = await t.db.select().from(notifications).where(and(eq(notifications.orgId, sup.org), eq(notifications.kind, 'deadline.soon')));
     expect(supNotes.map((n) => n.targetId).sort()).toEqual([f!.id, c!.id].sort());

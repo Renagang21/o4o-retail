@@ -64,7 +64,7 @@ export function Channels({ m }: { m: MembershipView }) {
           </button>
         ))}
       </div>
-      <ErrorNote error={contents.error} />
+      <ErrorNote error={contents.error} loads={[contents]} />
       {tab === 'qr' && <QrCodes m={m} canManage={canManage} contents={usable} />}
       {tab === 'stats' && <QrStats m={m} />}
       {tab === 'screen' && <Screens m={m} canManage={canManage} contents={usable} />}
@@ -132,7 +132,7 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
       }
     >
       <p className="lead">QR 주소는 한 번 만들면 바뀌지 않습니다. 인쇄한 뒤에도 연결 대상을 바꾸거나 끌 수 있습니다. 스캔 수는 익명 합계만 셉니다.</p>
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {editing && (
         <div className="review">
           <h3>{editing.id ? 'QR 고치기' : '새 QR'}</h3>
@@ -310,7 +310,7 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
       }
     >
       <p className="lead">화면 주소를 매장 TV·태블릿 브라우저에서 열어 두면 콘텐츠를 차례로 보여 줍니다. 바꾼 내용은 다음 넘김 때 반영됩니다.</p>
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {editing && (
         <div className="review">
           <h3>{editing.id ? '화면 고치기' : '새 화면'}</h3>
@@ -463,7 +463,7 @@ function Homepage({
     <>
       <Section title="매장 홈페이지">
         <p className="lead">홈페이지에 올린 사용 중 콘텐츠가 소식 목록으로 보입니다. 홈페이지를 끄면 그 경로로만 공개된 콘텐츠도 함께 닫힙니다.</p>
-        <ErrorNote error={site.error ?? action.error} />
+        <ErrorNote error={site.error ?? action.error} loads={[site]} />
         {current && (
           <p>
             {current.enabled ? <Badge tone="ok">공개 중</Badge> : <Badge>꺼짐</Badge>} <PublicLink path={current.path} origin={site.data?.publicOrigin} />
@@ -542,7 +542,7 @@ function QrStats({ m }: { m: MembershipView }) {
         </div>
       }
     >
-      <ErrorNote error={stats.error} />
+      <ErrorNote error={stats.error} loads={[stats]} />
       {stats.data && (
         <>
           <p className="summary-row">
@@ -627,7 +627,7 @@ function ConsultRequests({ m }: { m: MembershipView }) {
       }
     >
       <p className="muted small">‘TV·태블릿 화면’에서 직원 호출 버튼을 켠 화면에서 손님이 누르면 알림과 함께 여기에 쌓입니다.</p>
-      <ErrorNote error={action.error ?? list.error} />
+      <ErrorNote error={action.error ?? list.error} loads={[list]} />
       {list.data?.length === 0 && <Empty>{status === 'open' ? '기다리는 호출이 없습니다.' : '처리한 호출이 없습니다.'}</Empty>}
       <ul className="plain list-click">
         {list.data?.map((c) => (

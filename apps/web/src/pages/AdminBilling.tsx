@@ -107,7 +107,7 @@ export function AdminBilling() {
 
   return (
     <div className="stack">
-      <ErrorNote error={action.error ?? billing.error ?? subsidies.error ?? usage.error} />
+      <ErrorNote error={action.error ?? billing.error ?? subsidies.error ?? usage.error} loads={[billing, subsidies, usage]} />
       <Section
         title="구독 가격"
         aside={<span className="muted">현재 {billing.data?.priceWon == null ? '미정' : `${billing.data.priceWon.toLocaleString('ko-KR')}원`}</span>}

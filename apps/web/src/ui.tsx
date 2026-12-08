@@ -49,13 +49,36 @@ export function useAction() {
   return { busy, error, run, clear: () => setError(null) };
 }
 
-export function ErrorNote({ error }: { error: unknown }) {
-  if (!error) return null;
+/** 화면 자료 불러오기(useLoad) 결과: 처음 불러오는 중 표시와 실패 시 다시 시도 */
+export interface LoadState {
+  data: unknown;
+  error: unknown;
+  loading: boolean;
+  reload: () => Promise<void>;
+}
+
+/**
+ * 오류 안내. loads 를 주면 처음 불러오는 동안 ‘불러오는 중…’을 보이고,
+ * 불러오기 실패일 때 ‘다시 시도’ 버튼을 붙인다(저장 등 동작 실패에는 붙이지 않는다).
+ */
+export function ErrorNote({ error, loads = [] }: { error: unknown; loads?: LoadState[] }) {
+  const failed = loads.filter((l) => l.error);
+  const firstLoading = loads.some((l) => l.loading && l.data === null && !l.error);
+  if (!error) return firstLoading ? <p className="muted small" role="status">불러오는 중…</p> : null;
   const e = error instanceof ApiFailure ? error : null;
+  const fromLoad = failed.some((l) => l.error === error);
+  const busy = failed.some((l) => l.loading);
   return (
     <div className="note note-error" role="alert">
       <strong>{e?.message ?? (error instanceof Error ? error.message : '오류가 발생했습니다.')}</strong>
       {e?.nextAction && <span>{e.nextAction}</span>}
+      {fromLoad && (
+        <span>
+          <button className="btn btn-sm" disabled={busy} onClick={() => void Promise.all(failed.map((l) => l.reload()))}>
+            {busy ? '다시 불러오는 중…' : '다시 시도'}
+          </button>
+        </span>
+      )}
     </div>
   );
 }

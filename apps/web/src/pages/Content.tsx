@@ -105,7 +105,7 @@ function Library({ m, canWrite, onOpen }: { m: MembershipView; canWrite: boolean
           </div>
         }
       >
-        <ErrorNote error={list.error} />
+        <ErrorNote error={list.error} loads={[list]} />
         {list.data && !list.data.items.length && <Empty>아직 콘텐츠가 없습니다.</Empty>}
         {!!list.data?.items.length && (
           <div className="table-scroll">
@@ -193,7 +193,7 @@ function SharedList({ m, onOpen }: { m: MembershipView; onOpen: (id: string) => 
       <p className="lead">
         가져오면 우리 매장 사본(초안)이 생깁니다. 사본은 마음대로 고칠 수 있고, 공급자가 원본을 고쳐도 사본은 바뀌지 않습니다.
       </p>
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {list.data && !list.data.items.length && <Empty>공유된 공급자 콘텐츠가 없습니다.</Empty>}
       {!!list.data?.items.length && (
         <table className="table">
@@ -332,7 +332,7 @@ function ContentEditor({
           </>
         )}
       </div>
-      <ErrorNote error={detail.error ?? action.error} />
+      <ErrorNote error={detail.error ?? action.error} loads={[detail]} />
       {removed.length > 0 && (
         <div className="note note-info" role="status">
           <strong>저장하면서 안전하지 않은 내용을 지웠습니다.</strong>
@@ -545,7 +545,7 @@ function Assets({ m, onInsert }: { m: MembershipView; onInsert: (a: Asset) => vo
           }}
         />
       </label>
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {!!list.data?.items.length && (
         <div className="photo-list">
           {list.data.items.map((a) => (

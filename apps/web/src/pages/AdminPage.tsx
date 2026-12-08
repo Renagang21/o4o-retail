@@ -57,7 +57,7 @@ export function AdminPage() {
           </button>
         ))}
       </nav>
-      <ErrorNote error={action.error ?? orgs.error ?? products.error} />
+      <ErrorNote error={action.error ?? orgs.error ?? products.error} loads={[orgs, products]} />
       <div className="stack">
         <Anchor id="overview">
           <AdminOverview />
@@ -230,14 +230,14 @@ function OrgStatusAdmin() {
     <Section
       title="참여 사업체 관리"
       aside={
-        <select value={status} onChange={(e) => setStatus(e.target.value as OrgStatus)}>
+        <select aria-label="사업체 상태" value={status} onChange={(e) => setStatus(e.target.value as OrgStatus)}>
           <option value="active">이용 중</option>
           <option value="suspended">정지</option>
           <option value="closed">해지</option>
         </select>
       }
     >
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {list.data?.length === 0 && <Empty>해당 사업체가 없습니다.</Empty>}
       <table className="table">
         <tbody>

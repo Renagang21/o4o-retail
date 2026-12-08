@@ -95,7 +95,7 @@ export function Members({ m }: { m: MembershipView }) {
           </div>
         )}
       </Section>
-      <ErrorNote error={action.error ?? list.error} />
+      <ErrorNote error={action.error ?? list.error} loads={[list]} />
       <Section title="구성원">
         {list.data && list.data.members.length === 0 && <Empty>구성원이 없습니다.</Empty>}
         <table className="table">

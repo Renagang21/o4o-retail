@@ -79,7 +79,7 @@ export function StoreRecruitments({ m }: { m: MembershipView }) {
         </select>
         <button className="btn btn-sm">찾기</button>
       </form>
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {list.data && !list.data.length && <Empty>{applied.q || applied.only ? '조건에 맞는 모집이 없습니다.' : '지금 모집 중인 공급자가 없습니다.'}</Empty>}
       <div className="stack">
         {list.data?.map((r) => (
@@ -217,7 +217,7 @@ export function SupplierRecruitments({ m }: { m: MembershipView }) {
         }
       >
         <p className="lead">공급 상품을 취급할 매장을 모집합니다. 승인한 매장의 취급상품에 그 상품이 들어갑니다(검수 완료 상품일 때).</p>
-        <ErrorNote error={list.error ?? action.error} />
+        <ErrorNote error={list.error ?? action.error} loads={[list]} />
         {editing && (
           <div className="review">
             <h3>{editing.id ? '모집 고치기' : '새 모집'}</h3>
@@ -325,7 +325,7 @@ export function SupplierRecruitments({ m }: { m: MembershipView }) {
       </Section>
       {canManage && (
         <Section title="매장 신청">
-          <ErrorNote error={apps.error} />
+          <ErrorNote error={apps.error} loads={[apps]} />
           {apps.data && !apps.data.length && <Empty>들어온 신청이 없습니다.</Empty>}
           {!!apps.data?.length && (
             <div className="table-scroll">
@@ -354,7 +354,7 @@ export function SupplierRecruitments({ m }: { m: MembershipView }) {
                       <td>
                         {(a.status === 'pending' || a.status === 'approved') && (
                           <div className="row-actions">
-                            <input
+                            <input aria-label={a.status === 'pending' ? '반려 사유' : '종료 사유'}
                               className="input-sm"
                               placeholder={a.status === 'pending' ? '반려 사유' : '종료 사유'}
                               maxLength={300}
@@ -446,7 +446,7 @@ export function StoreFundings({ m }: { m: MembershipView }) {
   return (
     <Section title="유통참여형 펀딩">
       <div className="note note-info">{FUNDING_NOTICE}</div>
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {list.data && !list.data.length && <Empty>지금 진행 중인 펀딩이 없습니다.</Empty>}
       <div className="stack">
         {list.data?.map((f) => {
@@ -691,7 +691,7 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
       }
     >
       <p className="lead">매장의 참여 의사를 모읍니다. 작성 후 검토를 요청하면 운영자가 확인하고 엽니다. 입금·환불과 목표 달성 여부는 운영자가 기록합니다.</p>
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {editing && (
         <div className="review">
           <h3>{editing.id ? '펀딩 고치기' : '새 펀딩'}</h3>
@@ -936,7 +936,7 @@ export function SupplierCampaigns({ m }: { m: MembershipView }) {
       }
     >
       <div className="note note-info small">{CAMPAIGN_NOTICE}</div>
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {editing && (
         <div className="review">
           <h3>{editing.id ? '캠페인 고치기' : '새 캠페인'}</h3>
@@ -1083,7 +1083,7 @@ function Participants({ m, campaignId, onChange }: { m: MembershipView; campaign
     });
   return (
     <div className="stack">
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {list.data && !list.data.length && <Empty>아직 지원자가 없습니다.</Empty>}
       {list.data?.map((p) => (
         <div key={p.id} className="review-target">
@@ -1132,7 +1132,7 @@ function Participants({ m, campaignId, onChange }: { m: MembershipView; campaign
                 <button className="btn btn-primary btn-sm" disabled={action.busy} onClick={() => void post(p.id, 'review', { decision: 'accept' })}>
                   채택
                 </button>
-                <input className="input-sm" placeholder="수정 요청 내용" value={note[p.id] ?? ''} onChange={(e) => setNote({ ...note, [p.id]: e.target.value })} />
+                <input aria-label="수정 요청 내용" className="input-sm" placeholder="수정 요청 내용" value={note[p.id] ?? ''} onChange={(e) => setNote({ ...note, [p.id]: e.target.value })} />
                 <button className="btn btn-sm" disabled={action.busy || (note[p.id] ?? '').trim().length < 2} onClick={() => void post(p.id, 'review', { decision: 'revision', note: note[p.id] })}>
                   수정 요청
                 </button>
@@ -1188,9 +1188,9 @@ export function Messages({ base, org, me }: { base: string; org?: string; me: 's
           <div className="pre">{x.body}</div>
         </div>
       ))}
-      <ErrorNote error={list.error ?? action.error} />
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
       <div className="row">
-        <input value={body} maxLength={1000} placeholder="메시지" onChange={(e) => setBody(e.target.value)} />
+        <input aria-label="메시지" value={body} maxLength={1000} placeholder="메시지" onChange={(e) => setBody(e.target.value)} />
         <button className="btn btn-sm" disabled={action.busy || !body.trim()} onClick={() => void send()}>
           보내기
         </button>

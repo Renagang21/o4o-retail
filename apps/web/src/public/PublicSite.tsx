@@ -13,7 +13,7 @@ import {
   type PolicyKind,
 } from '@o4o-retail/shared';
 import { useEffect, useState, type ReactNode } from 'react';
-import { api, policyApi, type PolicyBrief } from '../api';
+import { ApiFailure, api, policyApi, type PolicyBrief } from '../api';
 import { useLoad } from '../ui';
 import { roles, workAreas, type RoleKey } from './content';
 
@@ -177,11 +177,24 @@ export function PublicFooter() {
           );
         })}
       </div>
+      {profile.error ? <LoadRetry what="사업자 정보" load={profile} /> : null}
       <p className="pub-foot-note">
         O4O Retail 이 받는 결제는 매장 이용료(월 구독)뿐입니다. B2B 발주 대금·펀딩 입금·캠페인 보상은 매장·공급자 등 당사자 사이에서 직접 주고받으며, O4O Retail 은 이를 받거나 정산하지 않습니다.
       </p>
       <p className="pub-foot-copy">COPYRIGHT © {data.companyName ?? 'O4O Retail'} ALL RIGHTS RESERVED.</p>
     </footer>
+  );
+}
+
+/** 공개 화면 자료를 못 불러왔을 때: 빈 값처럼 보이지 않게 알리고 다시 시도하게 한다 */
+function LoadRetry({ what, load }: { what: string; load: { loading: boolean; reload: () => Promise<void> } }) {
+  return (
+    <p className="pub-load-error" role="alert">
+      {what}를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.{' '}
+      <button className="btn btn-sm" disabled={load.loading} onClick={() => void load.reload()}>
+        {load.loading ? '다시 불러오는 중…' : '다시 시도'}
+      </button>
+    </p>
   );
 }
 
@@ -398,7 +411,7 @@ export function PricingPage({ signedIn }: { signedIn: boolean }) {
           <div className="pub-card pub-price">
             <strong>{p?.planName ?? '기본 이용료'}</strong>
             <span className="pub-price-amount">
-              {!p ? '불러오는 중…' : p.priceWon === null ? '가격 안내 준비 중' : `${won(p.priceWon)} / 월`}
+              {!p ? (pricing.error ? '가격을 불러오지 못했습니다' : '불러오는 중…') : p.priceWon === null ? '가격 안내 준비 중' : `${won(p.priceWon)} / 월`}
             </span>
             {p?.priceWon !== null && p?.vatIncluded && <small className="muted">부가가치세 포함 · 매장(사업체) 1곳 기준</small>}
             {p?.nextPrice && (
@@ -407,6 +420,7 @@ export function PricingPage({ signedIn }: { signedIn: boolean }) {
               </small>
             )}
           </div>
+          {pricing.error ? <LoadRetry what="이용요금" load={pricing} /> : null}
           <div className="pub-card">
             <strong>포함된 기능</strong>
             <span>상품 대조·취급상품, 사진 거래장, 콘텐츠·QR·매장 화면, B2B 발주·알림, 공급자 협력, 매장 PC 연결, 업무 AI·외부 AI 연결, 직원 계정</span>
@@ -457,6 +471,7 @@ export function SupportPage({ signedIn }: { signedIn: boolean }) {
         <p className="pub-lead">이용·결제·해지·환불 문의를 받습니다.</p>
       </section>
       <section className="pub-section">
+        {profile.error ? <LoadRetry what="고객센터 연락처" load={profile} /> : null}
         <div className="pub-cards">
           <div className="pub-card">
             <strong>전화</strong>
@@ -542,7 +557,16 @@ export function PolicyPage({ kind, signedIn }: { kind: PolicyKind; signedIn: boo
             ))}
           </div>
         )}
-        {main.error ? <p className="muted">게시된 문서가 아직 없습니다.</p> : null}
+        {main.error instanceof ApiFailure && main.error.status === 404 ? (
+          <p className="muted">게시된 문서가 아직 없습니다.</p>
+        ) : main.error ? (
+          <LoadRetry what="문서" load={main} />
+        ) : main.loading && !main.data ? (
+          <p className="muted" role="status">
+            불러오는 중…
+          </p>
+        ) : null}
+        {doc.error || diff.error ? <LoadRetry what="선택한 판" load={{ loading: doc.loading || diff.loading, reload: async () => void (await Promise.all([doc.reload(), diff.reload()])) }} /> : null}
         {main.data?.upcoming && main.data.upcoming.version !== shownVersion && (
           <div className="notice">
             <strong>
