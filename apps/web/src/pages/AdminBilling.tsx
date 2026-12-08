@@ -21,7 +21,7 @@ const subStatus: Record<string, string> = {
   canceled: '해지 예약',
   expired: '기간 종료',
 };
-const payStatus: Record<string, string> = { pending: '처리 중', done: '결제 완료', failed: '실패', canceled: '취소', subsidized: '지원사업' };
+const payStatus: Record<string, string> = { pending: '처리 중', done: '결제 완료', failed: '실패', canceled: '전액 취소', partial_canceled: '부분 취소', subsidized: '지원사업' };
 
 interface Subsidy {
   id: string;

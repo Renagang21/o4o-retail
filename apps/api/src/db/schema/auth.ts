@@ -19,6 +19,8 @@ export const user = pgTable("auth_user", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
+  /** 탈퇴(익명화) 시각. 값이 있으면 로그인·업무를 할 수 없다 */
+  withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

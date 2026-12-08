@@ -162,3 +162,14 @@ export const legalRetention: { item: string; period: string; basis: string }[] =
   { item: '소비자 불만·분쟁 처리 기록', period: '3년', basis: '전자상거래법' },
   { item: '접속 기록', period: '3개월', basis: '통신비밀보호법' },
 ];
+
+/** 운영자 환불 실행. amountWon 이 없으면 basis 에 따라 계산한 금액(전액·일할) */
+export const refundPaymentInput = z.object({
+  basis: z.enum(['full', 'prorated', 'custom']),
+  amountWon: z.number().int().positive().optional(),
+  reason: z.string().trim().min(1, '환불 사유를 적어 주세요.').max(200),
+  /** 환불과 함께 구독을 지금 끝낸다(중도해지) */
+  endSubscription: z.boolean().default(false),
+});
+/** 결제일로부터 이 기간 안이면 전액 환불 대상(사용하지 않은 경우, 해지·환불 정책 제6조) */
+export const FULL_REFUND_DAYS = 7;

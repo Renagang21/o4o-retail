@@ -22,7 +22,16 @@ interface Overview {
   devices: Device[];
   tasks: { kind: PcTaskKind; label: string; risk: 'read' | 'confirm'; guide: string }[];
   guide: string;
+  latestAgentVersion: string | null;
+  agentDownloadUrl: string | null;
 }
+
+/** a 가 b 보다 옛 버전인가 (x.y.z) */
+const olderThan = (a: string, b: string) => {
+  const [x, y] = [a.split('.').map(Number), b.split('.').map(Number)];
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
+  return false;
+};
 interface Job {
   id: string;
   kind: PcTaskKind;
@@ -260,9 +269,28 @@ function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null 
                 연결 코드 <strong className="mono pc-code">{code.code}</strong> <span className="small muted">{left}초 남음 · 한 번만 쓸 수 있습니다</span>
               </div>
               <ol className="small">
-                <li>매장 PC 에 Node.js 22 이상과 O4O 연결 프로그램(pc-agent)을 설치합니다.</li>
                 <li>
-                  PC 에서 실행: <code className="mono">node agent.mjs pair --server {server} --code {code.code} --name "카운터 PC"</code>
+                  매장 PC(Windows)에 Node.js 22 이상을 설치하고, O4O 연결 프로그램
+                  {ov?.agentDownloadUrl ? (
+                    <>
+                      {' '}
+                      <a href={ov.agentDownloadUrl} target="_blank" rel="noopener noreferrer">
+                        설치 파일(v{ov.latestAgentVersion})
+                      </a>
+                    </>
+                  ) : (
+                    ' 설치 파일'
+                  )}
+                  을 받아 압축을 풉니다.
+                </li>
+                <li>
+                  PowerShell 에서 실행(로그인할 때 자동으로 켜지게 등록됩니다):{' '}
+                  <code className="mono">
+                    powershell -ExecutionPolicy Bypass -File windows\install.ps1 -Server {server} -Code {code.code} -Name "카운터 PC"
+                  </code>
+                  <div className="muted">
+                    직접 실행할 때: <code className="mono">node agent.mjs pair --server {server} --code {code.code} --name "카운터 PC"</code>
+                  </div>
                 </li>
                 <li>
                   읽을 폴더·실행할 프로그램을 PC 에서 등록합니다: <code className="mono">node agent.mjs folder add 거래처엑셀 "C:\…\폴더"</code>
@@ -289,7 +317,14 @@ function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null 
                   <strong>{d.name}</strong> {d.designated && <Badge tone="ok">지정 PC</Badge>}{' '}
                   {d.status === 'revoked' ? <Badge tone="bad">해제됨</Badge> : d.online ? <Badge tone="ok">연결됨</Badge> : <Badge>꺼짐</Badge>}
                   <div className="small muted">
-                    {d.platform} · v{d.agentVersion} · 마지막 연결 {d.lastSeenAt ? formatDate(d.lastSeenAt) : '없음'}
+                    {d.platform} · v{d.agentVersion}
+                    {d.status === 'active' && ov?.latestAgentVersion && olderThan(d.agentVersion, ov.latestAgentVersion) && (
+                      <>
+                        {' '}
+                        <Badge tone="warn">새 버전 v{ov.latestAgentVersion}</Badge>
+                      </>
+                    )}{' '}
+                    · 마지막 연결 {d.lastSeenAt ? formatDate(d.lastSeenAt) : '없음'}
                     {!d.mine && ' · 다른 구성원의 PC'}
                   </div>
                   {d.status === 'active' && (
@@ -363,6 +398,8 @@ function NewJob({
   const [y, setY] = useState(0.5);
   const [text, setText] = useState('');
   const [key, setKey] = useState<'ENTER' | 'TAB' | 'ESC'>('ENTER');
+  const [elName, setElName] = useState('');
+  const [elAct, setElAct] = useState<'invoke' | 'set'>('invoke');
   const task = tasks.find((t) => t.kind === kind);
   const windowKind = kind.startsWith('window.');
   const input: Record<string, unknown> =
@@ -382,13 +419,18 @@ function NewJob({
                   : act === 'type'
                     ? { program, action: 'type', text }
                     : { program, action: 'key', key }
-                : {};
+                : kind === 'window.elements'
+                  ? { program }
+                  : kind === 'window.invoke'
+                    ? { program, name: elName.trim(), action: elAct, ...(elAct === 'set' ? { text } : {}) }
+                    : {};
   const ready =
     kind === 'system.info' ||
     (kind === 'files.list' && folder) ||
     (kind === 'excel.read' && folder && file.trim()) ||
     (kind === 'web.open' && /^https:\/\/.+/.test(url)) ||
-    ((kind === 'program.run' || kind === 'window.check' || kind === 'window.focus') && program) ||
+    ((kind === 'program.run' || kind === 'window.check' || kind === 'window.focus' || kind === 'window.elements') && program) ||
+    (kind === 'window.invoke' && program && elName.trim() && (elAct === 'invoke' || (text.length > 0 && !/[\u0000-\u001f]/.test(text)))) ||
     (kind === 'window.input' && program && (act !== 'type' || (text.length > 0 && !/[\u0000-\u001f]/.test(text))));
   return (
     <Section title={`업무 요청 — ${device.name}`}>
@@ -443,6 +485,27 @@ function NewJob({
             창 기다림(초)
             <input type="number" min={0} max={30} value={wait} onChange={(e) => setWait(Math.max(0, Math.min(30, Number(e.target.value) || 0)))} />
           </label>
+        )}
+        {kind === 'window.invoke' && (
+          <>
+            <label>
+              요소 이름
+              <input value={elName} placeholder="‘창 요소 보기’ 결과의 이름 (예: 저장)" onChange={(e) => setElName(e.target.value)} />
+            </label>
+            <label>
+              동작
+              <select value={elAct} onChange={(e) => setElAct(e.target.value as typeof elAct)}>
+                <option value="invoke">누르기</option>
+                <option value="set">입력칸에 넣기</option>
+              </select>
+            </label>
+            {elAct === 'set' && (
+              <label>
+                넣을 글자 (한 줄)
+                <input value={text} onChange={(e) => setText(e.target.value)} />
+              </label>
+            )}
+          </>
         )}
         {kind === 'window.input' && (
           <>

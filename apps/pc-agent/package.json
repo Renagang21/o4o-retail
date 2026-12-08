@@ -1,13 +1,18 @@
 {
   "name": "@o4o-retail/pc-agent",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "O4O Retail 매장 PC 연결 프로그램",
-  "bin": { "o4o-pc-agent": "agent.mjs" },
-  "engines": { "node": ">=22" },
+  "bin": {
+    "o4o-pc-agent": "agent.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "test": "node --test test/agent.test.mjs"
+    "test": "node --test test/agent.test.mjs",
+    "package": "node scripts/package.mjs"
   },
   "dependencies": {
     "papaparse": "5.7.1",

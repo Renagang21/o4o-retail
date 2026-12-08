@@ -374,7 +374,7 @@ export const bizTools: BizTool[] = [
   {
     name: 'request_pc_task',
     description:
-      '내 지정 PC 에 업무를 요청합니다(사용자 확인 후 요청). kind: system.info | files.list{folder} | excel.read{folder,file} | web.open{url} | program.run{program} | window.check{program,waitSeconds?} | window.focus{program,waitSeconds?} | window.input{program,action:click{x,y 0~1}|type{text 한 줄}|key{key:ENTER|TAB|ESC}}. 웹 열기·프로그램 실행·창 앞으로·창 입력은 PC 화면 확인이 한 번 더 필요합니다. 비밀번호·인증번호는 입력하지 않습니다.',
+      '내 지정 PC 에 업무를 요청합니다(사용자 확인 후 요청). kind: system.info | files.list{folder} | excel.read{folder,file} | web.open{url} | program.run{program} | window.check{program,waitSeconds?} | window.focus{program,waitSeconds?} | window.input{program,action:click{x,y 0~1}|type{text 한 줄}|key{key:ENTER|TAB|ESC}} | window.elements{program,type?} | window.invoke{program,name|automationId,type?,action:invoke|set,text?}. 웹 열기·프로그램 실행·창 앞으로·창 입력은 PC 화면 확인이 한 번 더 필요합니다. 비밀번호·인증번호는 입력하지 않습니다.',
     permission: 'pc.use',
     mcpScope: 'pc:use',
     write: true,

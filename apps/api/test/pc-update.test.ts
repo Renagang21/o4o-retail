@@ -1,0 +1,48 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { olderVersion } from '../src/modules/pc.js';
+import { activeOrg, createTestApp, makeAdmin, signUp } from './helpers.js';
+
+/** PC 연결 프로그램 새 버전 알림: 옛 버전이 heartbeat 하면 내려받기 주소·sha256 을 함께 알려 준다 */
+
+const SHA = 'a'.repeat(64);
+let t: Awaited<ReturnType<typeof createTestApp>>;
+
+beforeAll(async () => {
+  t = await createTestApp({
+    env: { PC_AGENT_LATEST_VERSION: '0.3.0', PC_AGENT_DOWNLOAD_URL: 'https://example.com/o4o-pc-agent-0.3.0.zip', PC_AGENT_DOWNLOAD_SHA256: SHA },
+  });
+});
+afterAll(async () => {
+  await t.app.close();
+});
+
+describe('PC 연결 프로그램 업데이트 알림', () => {
+  it('버전 비교', () => {
+    expect(olderVersion('0.2.0', '0.3.0')).toBe(true);
+    expect(olderVersion('0.3.0', '0.3.0')).toBe(false);
+    expect(olderVersion('0.10.0', '0.3.0')).toBe(false);
+    expect(olderVersion(undefined, '0.3.0')).toBe(true);
+  });
+
+  it('옛 버전에는 새 버전 정보를, 최신 버전에는 null 을 돌려준다', async () => {
+    const admin = await signUp(t, 'upadmin');
+    await makeAdmin(t, admin);
+    const owner = await signUp(t, 'upowner');
+    const org = await activeOrg(admin, owner, 'store', '업데이트 시험 매장');
+    const view = await owner.request('GET', '/api/org/pc', { org });
+    expect(view.body.latestAgentVersion).toBe('0.3.0');
+    expect(view.body.agentDownloadUrl).toContain('https://');
+
+    const code = await owner.request('POST', '/api/org/pc/pairing-codes', { org });
+    const pair = await t.app.inject({ method: 'POST', url: '/api/pc-agent/pair', payload: { code: code.body.code, name: '카운터', platform: 'windows', agentVersion: '0.2.0' } });
+    expect(pair.statusCode, pair.body).toBe(200);
+    const auth = { authorization: `Bearer ${JSON.parse(pair.body).credential}` };
+
+    const old = await t.app.inject({ method: 'POST', url: '/api/pc-agent/heartbeat', headers: auth, payload: { agentVersion: '0.2.0' } });
+    expect(old.statusCode, old.body).toBe(200);
+    expect(JSON.parse(old.body).update).toEqual({ latestVersion: '0.3.0', downloadUrl: 'https://example.com/o4o-pc-agent-0.3.0.zip', sha256: SHA });
+
+    const cur = await t.app.inject({ method: 'POST', url: '/api/pc-agent/heartbeat', headers: auth, payload: { agentVersion: '0.3.0' } });
+    expect(JSON.parse(cur.body).update).toBeNull();
+  });
+});

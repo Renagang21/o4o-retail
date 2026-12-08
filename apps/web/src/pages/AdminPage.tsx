@@ -1,6 +1,7 @@
 import type { OrgKind } from '@o4o-retail/shared';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { api, kindLabel, type Product } from '../api';
+import { AdminPayments, AdminUsers } from './AdminAccounts';
 import { AdminAi } from './AdminAi';
 import { AdminBilling } from './AdminBilling';
 import { AdminCampaigns, AdminFundings } from './AdminCooperation';
@@ -9,6 +10,31 @@ import { AdminProductInfo } from './AdminProductInfo';
 import { Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 import { AdminInquiries, AdminOverview } from './AdminSupport';
 import { AdminMail } from './MailPages';
+
+/** 운영 관리 바로가기 (한 화면이 길어 위쪽에 고정) */
+const adminNav: [string, string][] = [
+  ['overview', '요약'],
+  ['inquiries', '문의함'],
+  ['users', '회원'],
+  ['mail', '메일·알림톡'],
+  ['approvals', '참여 승인'],
+  ['products', '상품 검수'],
+  ['orgs', '사업체'],
+  ['productInfo', '상품 정보'],
+  ['qr', 'QR'],
+  ['cooperation', '펀딩·캠페인'],
+  ['ai', 'AI'],
+  ['legal', '약관·사업자 정보'],
+  ['billing', '이용료·환불'],
+];
+
+function Anchor({ id, children }: { id: string; children?: ReactNode }) {
+  return (
+    <div id={`admin-${id}`} className="stack admin-anchor">
+      {children}
+    </div>
+  );
+}
 
 /** 플랫폼 운영자: 사업 참여 승인·상품 검수·구독과 지원사업 */
 export function AdminPage() {
@@ -21,11 +47,28 @@ export function AdminPage() {
       <header className="page-head">
         <h1>운영 관리</h1>
       </header>
+      <nav className="admin-nav" aria-label="운영 관리 바로가기">
+        {adminNav.map(([id, label]) => (
+          <button key={id} className="btn btn-sm" onClick={() => document.getElementById(`admin-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+            {label}
+          </button>
+        ))}
+      </nav>
       <ErrorNote error={action.error ?? orgs.error ?? products.error} />
       <div className="stack">
-        <AdminOverview />
-        <AdminInquiries />
-        <AdminMail />
+        <Anchor id="overview">
+          <AdminOverview />
+        </Anchor>
+        <Anchor id="inquiries">
+          <AdminInquiries />
+        </Anchor>
+        <Anchor id="users">
+          <AdminUsers />
+        </Anchor>
+        <Anchor id="mail">
+          <AdminMail />
+        </Anchor>
+        <Anchor id="approvals" />
         <Section title="사업 참여 승인 대기" aside={<span className="muted">{orgs.data?.length ?? 0}건</span>}>
           {orgs.data?.length === 0 && <Empty>승인 대기 중인 사업체가 없습니다.</Empty>}
           <table className="table">
@@ -54,6 +97,7 @@ export function AdminPage() {
             </tbody>
           </table>
         </Section>
+        <Anchor id="products" />
         <Section title="상품 검수 대기" aside={<span className="muted">{products.data?.length ?? 0}건</span>}>
           {products.data?.length === 0 && <Empty>검수 대기 중인 상품이 없습니다.</Empty>}
           <table className="table">
@@ -87,14 +131,29 @@ export function AdminPage() {
             </tbody>
           </table>
         </Section>
-        <OrgStatusAdmin />
-        <AdminProductInfo />
-        <QrBlock />
-        <AdminFundings />
-        <AdminCampaigns />
-        <AdminAi />
-        <AdminLegal />
-        <AdminBilling />
+        <Anchor id="orgs">
+          <OrgStatusAdmin />
+        </Anchor>
+        <Anchor id="productInfo">
+          <AdminProductInfo />
+        </Anchor>
+        <Anchor id="qr">
+          <QrBlock />
+        </Anchor>
+        <Anchor id="cooperation">
+          <AdminFundings />
+          <AdminCampaigns />
+        </Anchor>
+        <Anchor id="ai">
+          <AdminAi />
+        </Anchor>
+        <Anchor id="legal">
+          <AdminLegal />
+        </Anchor>
+        <Anchor id="billing">
+          <AdminBilling />
+          <AdminPayments />
+        </Anchor>
       </div>
     </div>
   );

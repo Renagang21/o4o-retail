@@ -526,7 +526,7 @@ ${CONTENT_HTML_RULES}
     'request_pc_task',
     {
       description:
-        '내 지정 PC 에 업무를 요청합니다. kind: system.info | files.list{folder} | excel.read{folder,file,sheet?,maxRows?} | web.open{url(https)} | program.run{program} | window.check{program,waitSeconds?} | window.focus{program,waitSeconds?} | window.input{program,action:"click",x,y(창 안 0~1)}|{program,action:"type",text(한 줄)}|{program,action:"key",key:"ENTER"|"TAB"|"ESC"}. folder·program 은 get_pc_connection 의 별칭만 씁니다. 위험 업무(web.open·program.run·window.focus·window.input)는 waiting_for_user 로 남고 사용자가 화면에서 확인해야 실행됩니다. window.* 는 Windows PC 만 됩니다.',
+        '내 지정 PC 에 업무를 요청합니다. kind: system.info | files.list{folder} | excel.read{folder,file,sheet?,maxRows?} | web.open{url(https)} | program.run{program} | window.check{program,waitSeconds?} | window.focus{program,waitSeconds?} | window.input{program,action:"click",x,y(창 안 0~1)}|{program,action:"type",text(한 줄)}|{program,action:"key",key:"ENTER"|"TAB"|"ESC"} | window.elements{program,type?}(창 안 버튼·메뉴·입력칸 이름 보기) | window.invoke{program,name 또는 automationId,type?,action:"invoke"|"set",text?}(이름으로 요소 누르기·입력칸 채우기, 위치 클릭보다 안정적). folder·program 은 get_pc_connection 의 별칭만 씁니다. 위험 업무(web.open·program.run·window.focus·window.input·window.invoke)는 waiting_for_user 로 남고 사용자가 화면에서 확인해야 실행됩니다. window.* 는 Windows PC 만 됩니다.',
       inputSchema: {
         orgId,
         requestId: z.uuid().describe('요청마다 새 UUID. 재전송은 같은 업무를 돌려줍니다'),

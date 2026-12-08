@@ -4,6 +4,8 @@
  * - POST /v1/billing/authorizations/issue  {authKey, customerKey} → billingKey
  * - POST /v1/billing/{billingKey}          {customerKey, amount, orderId, orderName} → Payment
  * - GET  /v1/payments/{paymentKey}         웹훅 본문을 믿지 않고 다시 조회해 확인
+ * - GET  /v1/payments/orders/{orderId}     응답을 못 받은 결제를 주문번호로 다시 조회
+ * - POST /v1/payments/{paymentKey}/cancel  {cancelReason, cancelAmount?} 전액·부분 취소(환불)
  * 인증: Basic base64("{secretKey}:"), 재시도에는 Idempotency-Key 헤더.
  */
 
@@ -18,6 +20,8 @@ export interface TossPayment {
   orderId: string;
   status: string; // READY, IN_PROGRESS, DONE, CANCELED, PARTIAL_CANCELED, ABORTED, EXPIRED ...
   totalAmount: number;
+  /** 취소하고 남은 금액(부분 취소 뒤) */
+  balanceAmount?: number;
   approvedAt: string | null;
 }
 
@@ -42,6 +46,10 @@ export interface TossClient {
     idempotencyKey: string;
   }): Promise<TossPayment>;
   getPayment(paymentKey: string): Promise<TossPayment>;
+  /** 주문번호로 조회. 결제가 없으면 TossError(404) */
+  getPaymentByOrderId?(orderId: string): Promise<TossPayment>;
+  /** 전액(cancelAmount 없음) 또는 부분 취소 */
+  cancelPayment?(input: { paymentKey: string; cancelReason: string; cancelAmount?: number; idempotencyKey: string }): Promise<TossPayment>;
 }
 
 export function createTossClient(secretKey: string, baseUrl = 'https://api.tosspayments.com'): TossClient {
@@ -79,6 +87,12 @@ export function createTossClient(secretKey: string, baseUrl = 'https://api.tossp
     },
     getPayment(paymentKey) {
       return call<TossPayment>('GET', `/v1/payments/${encodeURIComponent(paymentKey)}`);
+    },
+    getPaymentByOrderId(orderId) {
+      return call<TossPayment>('GET', `/v1/payments/orders/${encodeURIComponent(orderId)}`);
+    },
+    cancelPayment({ paymentKey, idempotencyKey, ...body }) {
+      return call<TossPayment>('POST', `/v1/payments/${encodeURIComponent(paymentKey)}/cancel`, body, idempotencyKey);
     },
   };
 }

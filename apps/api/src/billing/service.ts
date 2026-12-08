@@ -1,13 +1,13 @@
-import { RENEWAL_NOTICE_DAYS } from '@o4o-retail/shared';
+import { FULL_REFUND_DAYS, RENEWAL_NOTICE_DAYS } from '@o4o-retail/shared';
 import { and, desc, eq, gt, gte, inArray, lte, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit.js';
 import type { Db } from '../db/client.js';
-import { payments, subscriptionPrices, subscriptions, subsidyRecords } from '../db/schema/index.js';
-import { AppError, badRequest } from '../http/errors.js';
+import { paymentRefunds, payments, subscriptionPrices, subscriptions, subsidyRecords } from '../db/schema/index.js';
+import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { notify } from '../notify.js';
 import type { SecretBox } from './crypto.js';
-import { TossError, type TossClient } from './toss.js';
+import { TossError, type TossClient, type TossPayment } from './toss.js';
 
 export interface BillingDeps {
   db: Db;
@@ -137,6 +137,21 @@ export function createBilling(deps: BillingDeps) {
       throw badRequest('NO_PAYMENT_METHOD', '등록된 결제수단이 없습니다.', '경영자가 결제 카드를 등록하세요.');
     }
 
+    // 지난 실행에서 응답을 받지 못한 결제: 먼저 주문번호로 결과를 확인한다(이미 승인됐으면 다시 청구하지 않음)
+    if (deps.toss.getPaymentByOrderId && p.createdAt.getTime() < now().getTime() - 60_000) {
+      const known = await deps.toss.getPaymentByOrderId(p.orderId).catch((e) => (e instanceof TossError && e.httpStatus === 404 ? null : Promise.reject(e)));
+      if (known?.status === 'DONE' && known.totalAmount === p.amountWon) {
+        [p] = (await db
+          .update(payments)
+          .set({ status: 'done', paymentKey: known.paymentKey, approvedAt: known.approvedAt ? new Date(known.approvedAt) : now(), updatedAt: now() })
+          .where(eq(payments.id, p.id))
+          .returning()) as [Payment];
+        await applyPaid(sub, p);
+        await audit(db, { actorUserId, orgId: sub.orgId, action: 'billing.reconciled', targetType: 'payment', targetId: p.id, detail: { amountWon: p.amountWon } });
+        return p;
+      }
+    }
+
     try {
       const res = await deps.toss.chargeBillingKey({
         billingKey: deps.box.open(sub.billingKeyEnc),
@@ -228,7 +243,135 @@ export function createBilling(deps: BillingDeps) {
     return row ?? null;
   }
 
+
+  /** 환불 금액 계산: 남은 이용일수 일할(원 단위 내림), 결제 후 7일 이내면 전액 대상 */
+  async function refundQuote(paymentId: string) {
+    const p = await db.query.payments.findFirst({ where: eq(payments.id, paymentId) });
+    if (!p) throw notFound('결제');
+    const day = 86_400_000;
+    const at = now();
+    const totalDays = Math.max(1, Math.round((p.periodEnd.getTime() - p.periodStart.getTime()) / day));
+    const usedDays = Math.min(totalDays, Math.max(0, Math.ceil((at.getTime() - p.periodStart.getTime()) / day)));
+    const refundable = Math.max(0, p.amountWon - p.refundedWon);
+    const prorated = Math.min(refundable, Math.floor((p.amountWon * (totalDays - usedDays)) / totalDays));
+    const fullEligible = !!p.approvedAt && at.getTime() - p.approvedAt.getTime() <= FULL_REFUND_DAYS * day;
+    return {
+      paymentId: p.id,
+      orgId: p.orgId,
+      status: p.status,
+      amountWon: p.amountWon,
+      refundedWon: p.refundedWon,
+      refundableWon: ['done', 'partial_canceled'].includes(p.status) && p.paymentKey ? refundable : 0,
+      totalDays,
+      usedDays,
+      proratedWon: prorated,
+      fullEligible,
+      fullRefundDays: FULL_REFUND_DAYS,
+    };
+  }
+
+  /**
+   * 운영자 환불 실행(토스 결제 취소). 한 결제에 진행 중 환불은 하나뿐이고,
+   * 응답을 받지 못하면 pending 으로 남겨 다시 실행할 때 같은 Idempotency-Key 를 쓴다(이중 환불 방지).
+   */
+  async function refund(
+    paymentId: string,
+    actorUserId: string,
+    input: { basis: 'full' | 'prorated' | 'custom'; amountWon?: number | undefined; reason: string; endSubscription: boolean },
+  ) {
+    if (!deps.toss?.cancelPayment) throw notConfigured();
+    const quote = await refundQuote(paymentId);
+    const p = (await db.query.payments.findFirst({ where: eq(payments.id, paymentId) }))!;
+    if (!quote.refundableWon) throw conflict('NOT_REFUNDABLE', '환불할 수 있는 결제가 아닙니다(결제 완료 건만, 남은 금액 없음).');
+    const amount = input.basis === 'full' ? quote.refundableWon : input.basis === 'prorated' ? quote.proratedWon : (input.amountWon ?? 0);
+    if (amount <= 0 || amount > quote.refundableWon) {
+      throw badRequest('REFUND_AMOUNT', `환불 금액은 1원 이상 ${quote.refundableWon.toLocaleString('ko-KR')}원 이하여야 합니다.`);
+    }
+    let r = await db.query.paymentRefunds.findFirst({ where: and(eq(paymentRefunds.paymentId, paymentId), eq(paymentRefunds.status, 'pending')) });
+    if (r && r.amountWon !== amount) {
+      throw conflict('REFUND_PENDING', `확인되지 않은 환불(${r.amountWon.toLocaleString('ko-KR')}원)이 있습니다. 같은 금액으로 다시 실행해 결과를 확인하세요.`);
+    }
+    if (!r) {
+      [r] = await db
+        .insert(paymentRefunds)
+        .values({ paymentId, orgId: p.orgId, amountWon: amount, basis: input.basis, reason: input.reason, endSubscription: input.endSubscription, requestedBy: actorUserId })
+        .returning();
+    }
+    const row = r!;
+    let res: TossPayment;
+    try {
+      res = await deps.toss.cancelPayment({
+        paymentKey: p.paymentKey!,
+        cancelReason: input.reason,
+        ...(amount < p.amountWon ? { cancelAmount: amount } : {}),
+        idempotencyKey: row.idempotencyKey,
+      });
+    } catch (err) {
+      if (!(err instanceof TossError)) throw err; // 결과를 모름: pending 유지, 다시 실행하면 같은 키
+      await db
+        .update(paymentRefunds)
+        .set({ status: 'failed', failureCode: err.code, failureMessage: err.message.slice(0, 300), completedAt: now() })
+        .where(eq(paymentRefunds.id, row.id));
+      throw new AppError(502, 'REFUND_FAILED', `환불하지 못했습니다: ${err.message}`, '토스 상점관리자에서 결제 상태를 확인하세요.');
+    }
+    const refunded = p.refundedWon + amount;
+    await db.transaction(async (tx) => {
+      await tx.update(paymentRefunds).set({ status: 'done', completedAt: now() }).where(eq(paymentRefunds.id, row.id));
+      await tx
+        .update(payments)
+        .set({ refundedWon: refunded, status: refunded >= p.amountWon || res.status === 'CANCELED' ? 'canceled' : 'partial_canceled', updatedAt: now() })
+        .where(eq(payments.id, p.id));
+      if (input.endSubscription) {
+        await tx
+          .update(subscriptions)
+          .set({ status: 'expired', cancelAtPeriodEnd: true, currentPeriodEnd: now(), updatedAt: now() })
+          .where(eq(subscriptions.id, p.subscriptionId));
+      }
+      await notify(tx, {
+        orgId: p.orgId,
+        kind: 'billing.refund',
+        audience: 'managers',
+        message: `이용료 ${amount.toLocaleString('ko-KR')}원을 환불(결제 취소)했습니다.${input.endSubscription ? ' 구독은 오늘로 끝났습니다.' : ''} 카드사 반영까지 며칠 걸릴 수 있습니다.`,
+        targetType: 'payment',
+        targetId: p.id,
+      });
+      await audit(tx, {
+        actorUserId,
+        orgId: p.orgId,
+        action: 'billing.refund',
+        targetType: 'payment',
+        targetId: p.id,
+        detail: { amountWon: amount, basis: input.basis, endSubscription: input.endSubscription },
+      });
+    });
+    return { ...(await refundQuote(paymentId)), refundId: row.id, refundedNow: amount };
+  }
+
+  async function adminPayments(orgId?: string) {
+    return db
+      .select({
+        id: payments.id,
+        orgId: payments.orgId,
+        amountWon: payments.amountWon,
+        refundedWon: payments.refundedWon,
+        status: payments.status,
+        periodStart: payments.periodStart,
+        periodEnd: payments.periodEnd,
+        approvedAt: payments.approvedAt,
+        failureMessage: payments.failureMessage,
+        pendingRefund: sql<boolean>`exists (select 1 from payment_refunds r where r.payment_id = "payments"."id" and r.status = 'pending')`,
+        orgName: sql<string>`(select o.name from organizations o where o.id = "payments"."org_id")`,
+      })
+      .from(payments)
+      .where(orgId ? eq(payments.orgId, orgId) : undefined)
+      .orderBy(desc(payments.createdAt))
+      .limit(200);
+  }
+
   return {
+    refundQuote,
+    refund,
+    adminPayments,
     /** 토스 시크릿 키·빌링키 암호화 키가 설정됐는지 */
     configured: Boolean(deps.toss && deps.box),
     currentPrice,
@@ -310,7 +453,12 @@ export function createBilling(deps: BillingDeps) {
       });
 
       if (sub.status === 'active' || sub.status === 'canceled') return { subscription: sub, payment: null };
-      const start = nextPeriodStart(sub);
+      // 결과를 모르는(pending) 첫 결제가 있으면 새 기간을 만들지 않고 그 결제를 확인·재시도한다(이중 청구 방지)
+      const unsettled = await db.query.payments.findFirst({
+        where: and(eq(payments.subscriptionId, sub.id), eq(payments.status, 'pending')),
+        orderBy: desc(payments.periodStart),
+      });
+      const start = unsettled?.periodStart ?? nextPeriodStart(sub);
       await resetFailed(sub.id, start);
       if (sub.status === 'past_due') {
         [sub] = (await db.update(subscriptions).set({ failedAttempts: 0 }).where(eq(subscriptions.id, sub.id)).returning()) as [Subscription];
@@ -442,8 +590,15 @@ export function createBilling(deps: BillingDeps) {
       if (!deps.toss) throw notConfigured();
       const fresh = await deps.toss.getPayment(row.paymentKey!);
       if (fresh.orderId !== row.orderId) return { handled: false };
-      if (fresh.status === 'CANCELED' && row.status !== 'canceled') {
-        await db.update(payments).set({ status: 'canceled', updatedAt: now() }).where(eq(payments.id, row.id));
+      // 상점관리자에서 취소·부분 취소한 경우도 반영한다
+      if (fresh.status === 'CANCELED' || fresh.status === 'PARTIAL_CANCELED') {
+        const refunded = fresh.status === 'CANCELED' ? row.amountWon : Math.max(0, row.amountWon - (fresh.balanceAmount ?? row.amountWon));
+        if (refunded !== row.refundedWon || (fresh.status === 'CANCELED') !== (row.status === 'canceled')) {
+          await db
+            .update(payments)
+            .set({ status: fresh.status === 'CANCELED' ? 'canceled' : 'partial_canceled', refundedWon: refunded, updatedAt: now() })
+            .where(eq(payments.id, row.id));
+        }
       }
       return { handled: true, status: fresh.status };
     },

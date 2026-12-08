@@ -120,6 +120,7 @@ export const notificationKinds = [
   'consult.requested',
   'billing.renewal',
   'billing.price_change',
+  'billing.refund',
   'contract.termination',
 ] as const;
 export type NotificationKind = (typeof notificationKinds)[number];
@@ -142,13 +143,14 @@ export const notificationKindLabel: Record<NotificationKind, string> = {
   'consult.requested': '매장 직원 호출',
   'billing.renewal': '자동결제 예정',
   'billing.price_change': '이용료 변경',
+  'billing.refund': '이용료 환불',
   'contract.termination': '계약 해지',
 };
 
 /** 메일로도 알리는 알림 종류. 직원 호출은 매장 화면에서 바로 봐야 해 메일로 보내지 않는다 */
 export const mailedNotificationKinds: readonly NotificationKind[] = notificationKinds.filter((k) => k !== 'consult.requested');
 /** 법적 고지 성격의 알림. 메일 수신을 꺼도, 이메일 인증 전이어도 등록한 주소로 보낸다 */
-export const requiredNoticeKinds: readonly NotificationKind[] = ['billing.renewal', 'billing.price_change', 'contract.termination'];
+export const requiredNoticeKinds: readonly NotificationKind[] = ['billing.renewal', 'billing.price_change', 'billing.refund', 'contract.termination'];
 
 /** 메일 수신 설정 */
 export const mailSettingsInput = z.object({ notifyEmail: z.boolean() });

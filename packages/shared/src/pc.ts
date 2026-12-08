@@ -42,6 +42,8 @@ const typedText = z
   .min(1)
   .max(500)
   .refine((v) => !/[\u0000-\u001f\u007f]/.test(v), '한 줄 글자만 입력합니다 (줄바꿈·제어문자 없음)');
+/** 화면 요소 인식(UI Automation)이 다루는 조작 요소 종류. 표·목록 내용은 읽지 않는다 */
+export const pcElementTypes = ['Button', 'MenuItem', 'TabItem', 'Hyperlink', 'CheckBox', 'RadioButton', 'Edit', 'ComboBox'] as const;
 const windowTarget = { program: alias, waitSeconds: z.number().int().min(0).max(30).default(0) };
 
 export const pcTaskInputs = {
@@ -59,6 +61,19 @@ export const pcTaskInputs = {
     z.object({ program: alias, action: z.literal('type'), text: typedText }).strict(),
     z.object({ program: alias, action: z.literal('key'), key: z.enum(['ENTER', 'TAB', 'ESC']) }).strict(),
   ]),
+  'window.elements': z.object({ ...windowTarget, type: z.enum(pcElementTypes).optional() }).strict(),
+  'window.invoke': z
+    .object({
+      program: alias,
+      name: z.string().trim().min(1).max(60).optional(),
+      automationId: z.string().trim().min(1).max(80).optional(),
+      type: z.enum(pcElementTypes).optional(),
+      action: z.enum(['invoke', 'set']),
+      text: typedText.optional(),
+    })
+    .strict()
+    .refine((v) => v.name || v.automationId, '요소 이름(name) 또는 자동화 ID(automationId) 가 필요합니다.')
+    .refine((v) => v.action !== 'set' || !!v.text, '입력칸에 넣을 글자(text) 가 필요합니다.'),
 } as const;
 export type PcTaskKind = keyof typeof pcTaskInputs;
 export const pcTaskKinds = Object.keys(pcTaskInputs) as PcTaskKind[];
@@ -75,6 +90,16 @@ export const pcTasks: Record<PcTaskKind, { label: string; risk: 'read' | 'confir
     label: '프로그램 창 입력',
     risk: 'confirm',
     guide: '앞에 있는 등록 프로그램 창 안에서 왼쪽 클릭 1회(창 안 위치 0~1) · 한 줄 입력 · ENTER/TAB/ESC 중 하나를 합니다(Windows). 대화상자·로그인 창이면 멈춥니다. 비밀번호·인증번호는 입력하지 마세요. 사람이 화면에서 확인해야 실행됩니다.',
+  },
+  'window.elements': {
+    label: '창 요소 보기',
+    risk: 'read',
+    guide: '등록한 프로그램 창 안의 버튼·메뉴·탭·입력칸 같은 조작 요소의 종류·이름·자동화 ID 를 봅니다(Windows, 최대 150개). 표·목록 내용과 입력칸 값, 비밀번호 칸 이름은 가져오지 않습니다. ‘요소 누르기’에 쓸 이름을 확인할 때 씁니다.',
+  },
+  'window.invoke': {
+    label: '창 요소 누르기·입력',
+    risk: 'confirm',
+    guide: '앞에 있는 등록 프로그램 창에서 이름 또는 자동화 ID 로 요소 하나를 찾아 누르거나(invoke) 입력칸에 한 줄을 넣습니다(set)(Windows). 정확히 하나일 때만 하고, 비밀번호 칸·로그인 창·대화상자면 멈춥니다. 위치 클릭보다 화면 크기·배치가 바뀌어도 안정적입니다. 사람이 화면에서 확인해야 실행됩니다.',
   },
 };
 

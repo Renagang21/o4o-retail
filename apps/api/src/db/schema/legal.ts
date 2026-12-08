@@ -59,9 +59,10 @@ export const policyAcceptances = pgTable(
   'policy_acceptances',
   {
     id: uuid('id').primaryKey().defaultRandom(),
+    /** 회원을 지우지 않는다(탈퇴는 익명화). 동의 증빙이 함께 사라지지 않게 연쇄 삭제하지 않는다 */
     userId: text('user_id')
       .notNull()
-      .references(() => user.id, { onDelete: 'cascade' }),
+      .references(() => user.id),
     documentId: uuid('document_id')
       .notNull()
       .references(() => policyDocuments.id),
@@ -94,7 +95,7 @@ export const policyNotices = pgTable(
       .references(() => policyDocuments.id),
     userId: text('user_id')
       .notNull()
-      .references(() => user.id, { onDelete: 'cascade' }),
+      .references(() => user.id),
     /** 메일 대기열에 넣었는지(메일이 꺼져 있으면 화면 안내만) */
     emailQueued: boolean('email_queued').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -108,4 +109,22 @@ export const legalProfile = pgTable('legal_profile', {
   data: jsonb('data').$type<Record<string, string>>().notNull(),
   updatedBy: text('updated_by').references(() => user.id),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * 탈퇴 회원의 법정 보존 정보(분리 보관). 회원 행은 익명화하고 원래 연락처는 여기에만 남긴다.
+ * 운영자만 조회(감사 기록), retain_until 이 지나면 보존기간 정리 작업이 지운다.
+ */
+export const withdrawnAccounts = pgTable('withdrawn_accounts', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id),
+  email: text('email').notNull(),
+  name: text('name').notNull(),
+  reason: text('reason').notNull().default(''),
+  /** self | admin:<운영자 id> */
+  processedBy: text('processed_by').notNull(),
+  withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }).notNull().defaultNow(),
+  /** 이 날 이후 파기(계약·동의 기록 5년) */
+  retainUntil: date('retain_until').notNull(),
 });

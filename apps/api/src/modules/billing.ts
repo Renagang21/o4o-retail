@@ -1,4 +1,4 @@
-import { createSubsidyInput, PRICE_INCREASE_NOTICE_DAYS, pgReadinessKeys, registerCardInput, setPriceInput, type PgReadinessKey, type PolicyKind } from '@o4o-retail/shared';
+import { refundPaymentInput, createSubsidyInput, PRICE_INCREASE_NOTICE_DAYS, pgReadinessKeys, registerCardInput, setPriceInput, type PgReadinessKey, type PolicyKind } from '@o4o-retail/shared';
 import { desc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -95,6 +95,24 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
       billing.adminSubscriptions(),
     ]);
     return { priceWon: price?.amountWon ?? null, priceHistory: history, subscriptions: subs.rows };
+  });
+
+  app.get('/api/admin/billing/payments', async (request) => {
+    await requirePlatformAdmin(ctx, request);
+    const { orgId } = z.object({ orgId: z.uuid().optional() }).parse(request.query);
+    return billing.adminPayments(orgId);
+  });
+
+  app.get('/api/admin/payments/:id/refund-quote', async (request) => {
+    await requirePlatformAdmin(ctx, request);
+    return billing.refundQuote(z.object({ id: z.uuid() }).parse(request.params).id);
+  });
+
+  /** 고객센터 환불 요청을 확인한 뒤 실행한다(해지·환불 정책 제6~9조). 결제 대금은 SaaS 이용료만 */
+  app.post('/api/admin/payments/:id/refund', async (request) => {
+    const admin = await requirePlatformAdmin(ctx, request);
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    return billing.refund(id, admin.userId, refundPaymentInput.parse(request.body));
   });
 
   app.post('/api/admin/billing/price', async (request, reply) => {

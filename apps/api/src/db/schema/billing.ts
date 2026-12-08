@@ -36,6 +36,7 @@ export const paymentStatus = pgEnum('payment_status', [
   'failed',
   'canceled',
   'subsidized', // 지원사업이 부담한 기간 (실결제 없음)
+  'partial_canceled', // 일부 환불(중도해지 일할 환불 등)
 ]);
 
 /** 기본 상품 가격 개정 이력. 적용 시작 시각이 지난 것 중 가장 최근 값이 현재 가격이다. */
@@ -99,6 +100,8 @@ export const payments = pgTable(
     failureCode: text('failure_code'),
     failureMessage: text('failure_message'),
     subsidyRecordId: uuid('subsidy_record_id').references(() => subsidyRecords.id),
+    /** 환불(결제 취소)한 누계. 전액이면 status=canceled, 일부면 partial_canceled */
+    refundedWon: integer('refunded_won').notNull().default(0),
     approvedAt: timestamp('approved_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -136,3 +139,39 @@ export const subsidyRecords = pgTable(
   ],
 );
 
+
+export const refundStatus = pgEnum('refund_status', ['pending', 'done', 'failed']);
+
+/**
+ * 환불(토스 결제 취소) 요청 기록. 운영자가 고객센터 요청을 확인해 실행한다.
+ * 응답을 받지 못하면 pending 으로 두고, 다시 실행하면 같은 Idempotency-Key 로 재시도한다(이중 환불 방지).
+ */
+export const paymentRefunds = pgTable(
+  'payment_refunds',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    paymentId: uuid('payment_id')
+      .notNull()
+      .references(() => payments.id),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id),
+    amountWon: integer('amount_won').notNull(),
+    /** full(전액) | prorated(잔여기간 일할) | custom(운영자 지정) */
+    basis: text('basis').notNull(),
+    reason: text('reason').notNull(),
+    endSubscription: boolean('end_subscription').notNull().default(false),
+    status: refundStatus('status').notNull().default('pending'),
+    idempotencyKey: uuid('idempotency_key').notNull().defaultRandom(),
+    failureCode: text('failure_code'),
+    failureMessage: text('failure_message'),
+    requestedBy: text('requested_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('payment_refunds_payment_idx').on(t.paymentId),
+    // 한 결제에 진행 중(pending) 환불은 하나뿐
+    uniqueIndex('payment_refunds_pending_uq').on(t.paymentId).where(sql`${t.status} = 'pending'`),
+  ],
+);

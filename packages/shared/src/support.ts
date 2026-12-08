@@ -48,3 +48,11 @@ export const transferOwnerInput = z.object({
   confirmEmail: z.email().max(254),
 });
 export type TransferOwnerInput = z.infer<typeof transferOwnerInput>;
+
+/** 회원 탈퇴: 확인 문구를 직접 입력해야 한다. 회원 정보는 익명화하고 법정 보존 정보만 분리 보관한다 */
+export const withdrawAccountInput = z.object({
+  confirm: z.literal('탈퇴', { error: '확인란에 ‘탈퇴’ 라고 입력하세요.' }),
+  reason: z.string().trim().max(500).default(''),
+});
+export const adminWithdrawInput = z.object({ reason: z.string().trim().min(1, '처리 사유를 적어 주세요.').max(500) });
+export const adminUserQuery = z.object({ q: z.string().trim().max(120).default(''), withdrawn: z.enum(['include', 'only', 'exclude']).default('exclude') });
