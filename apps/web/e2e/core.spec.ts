@@ -138,14 +138,51 @@ test('매장: 취급상품 판매가를 고치고 취급을 멈추며, 공급자
   await page.getByRole('button', { name: '저장' }).click();
   await expect(page.getByText('4,500원')).toBeVisible();
 
-  page.once('dialog', (d) => void d.accept());
   await page.getByRole('button', { name: '취급 중지' }).click();
+  // 브라우저 기본 창이 아니라 화면 안 확인 창
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('취급상품에서 뺄까요?');
+  await dialog.getByRole('button', { name: '확인' }).click();
   await expect(page.getByRole('button', { name: '취급 중지' })).toHaveCount(0);
 
   await page.getByRole('tab', { name: '발주', exact: true }).click();
   await page.getByRole('button', { name: /조건시험 유통/ }).click();
   await expect(page.locator('.detail')).toContainText('최소 주문 10,000원');
   await expect(page.locator('.detail')).toContainText('오후 2시 마감');
+  await sup.dispose();
+});
+
+test('매장: 사업체 정보에 주소를 적기 전에는 발주 초안에 경고가 보이고, 공급자는 보낸 발주의 배송지를 본다', async ({ page }) => {
+  const sup = await request.newContext({ baseURL: BASE });
+  const supUser = await signUp(sup, 'e2esup4');
+  const supOrg = await activeOrg(sup, admin, 'supplier', '배송지시험 유통');
+  const [cream] = await supplierWithOffers(sup, admin, supOrg, 'sp');
+
+  await signUp(page.request, 'e2estore4');
+  const store = await activeOrg(page.request, admin, 'store', '배송지시험 매장');
+  const d = await call<{ id: string }>(page.request, 'POST', '/api/org/orders', { org: store, body: { requestId: randomUUID(), supplierOrgId: supOrg, items: [{ productId: cream, quantity: 2 }] } });
+
+  await page.goto(`/?org=${store}`);
+  await page.getByRole('tab', { name: '발주', exact: true }).click();
+  await page.getByRole('button', { name: /배송지시험 유통/ }).click();
+  await expect(page.locator('.detail')).toContainText('매장 주소가 비어 있어');
+
+  await page.getByRole('tab', { name: '사업체 정보' }).click();
+  await page.getByLabel('주소').fill('가상시 가상로 7');
+  await page.getByLabel('전화').fill('02-000-7777');
+  await page.getByRole('button', { name: '저장' }).click();
+  await expect(page.getByText('저장했습니다.')).toBeVisible();
+
+  await call(page.request, 'POST', `/api/org/orders/${d.id}/submit`, { org: store, body: {} });
+  const supPage = await page.context().browser()!.newContext({ baseURL: BASE });
+  await signIn(supPage.request, supUser.email, PASSWORD);
+  const p2 = await supPage.newPage();
+  await p2.goto(`/?org=${supOrg}`);
+  await p2.getByRole('tab', { name: '받은 발주' }).click();
+  await p2.getByText('배송지시험 매장').first().click();
+  await expect(p2.locator('.detail')).toContainText('가상시 가상로 7');
+  await expect(p2.locator('.detail')).toContainText('02-000-7777');
+  await supPage.close();
   await sup.dispose();
 });
 

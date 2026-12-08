@@ -47,7 +47,7 @@ Retail은 약국의 **업무정책·특화 기능·운영 경험**은 적극 활
   2. typecheck · unit test (린트는 별도 도구 없이 typecheck로 대신한다. 필요가 측정되면 추가)
   3. PostgreSQL 서비스 컨테이너로 integration test와 빈 DB 마이그레이션 적용
   4. secret scan
-- Draft PR은 1·2·4단계만 실행하고, Ready for review와 main push에서 전체를 실행한다.
+- Draft PR은 secret scan · typecheck · 마이그레이션 정합성 검사만 실행하고, Ready for review와 main push에서 빌드·컨테이너 이미지·integration test·웹 브라우저 시험까지 전체를 실행한다(2026-12 현재 `ci.yml`). Draft 의 성공은 병합 근거로 쓰지 않는다.
 - `docs/**`만 바뀐 경우 빌드·테스트를 건너뛴다.
 - 정기(schedule) 전체 테스트, 별도 보안·스모크 workflow는 출시 전에는 만들지 않는다.
 
@@ -67,7 +67,7 @@ Retail은 약국의 **업무정책·특화 기능·운영 경험**은 적극 활
 
 ### 2.6 문서
 
-- 문서 폴더는 `adr` · `architecture` · `investigations` · `work-orders` · `checks` 다섯 개로 고정한다.
+- 문서 폴더는 `adr` · `architecture` · `investigations` · `work-orders` · `checks` 다섯 개를 기본으로 하고, 운영 절차는 `operations`, 코드에서 자동 생성하는 경로·ERD 목록은 `reference`(직접 고치지 않는다)에 둔다.
 - 개발 진행 결과는 기능마다 새 문서를 만들지 않고, 통합 WO의 **CHECK 보고서 하나**를 갱신한다.
 - 결정은 ADR, 기준은 architecture, 조사는 investigations에만 쓴다. 같은 내용을 여러 문서에 복제하지 않는다.
 
