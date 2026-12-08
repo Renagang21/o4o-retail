@@ -248,4 +248,27 @@ describe('매장 PC 연결과 업무', () => {
     expect((await other.owner.request('POST', `/api/org/pc/procedures/${saved.body.id}/run`, { org: other.id, body: { requestId: randomUUID() } })).status).toBe(404);
     expect((await s.owner.request('GET', '/api/org/pc/runs', { org: s.id })).body).toHaveLength(4);
   });
+
+  it('한 사람이 하루에 요청할 수 있는 PC 업무 수(300)를 넘으면 거절한다', async () => {
+    const s = await store('pclimit');
+    const code = await s.owner.request('POST', '/api/org/pc/pairing-codes', { org: s.id });
+    const paired = await agent.pair({ server, code: code.body.code, name: '한도 PC' });
+    await t.db.insert(pcJobs).values(
+      Array.from({ length: 300 }, () => ({
+        orgId: s.id,
+        deviceId: paired.deviceId as string,
+        requestedBy: s.owner.userId,
+        channel: 'web',
+        requestId: randomUUID(),
+        fingerprint: 'x',
+        kind: 'system.info',
+        input: {},
+        risk: 'read',
+        status: 'completed' as const,
+      })),
+    );
+    const res = await job(s.owner, s.id, { kind: 'system.info' });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('PC_DAILY_LIMIT');
+  });
 });

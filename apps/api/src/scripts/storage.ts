@@ -1,6 +1,7 @@
 import { createDb } from '../db/client.js';
 import { loadEnv } from '../env.js';
 import { createGcsStore } from '../storage.js';
+import { purgeOpsRecords, recordJobRun } from '../jobs.js';
 import { runRetention } from '../retention.js';
 import { census, migrate, orphans, purgeClosed, purgeReplacedPhotos, verify } from '../storage-tasks.js';
 
@@ -30,8 +31,17 @@ try {
     console.log(JSON.stringify(await retention(), null, 2));
   } else if (cmd === 'census') {
     console.log(JSON.stringify(await census(db), null, 2));
-  } else if (cmd === 'purge-closed' && !hasBuckets) {
-    console.log(JSON.stringify({ closed: '버킷 미설정: 건너뜀', replacedPhotos: await purgeReplacedPhotos(db, null, { dryRun: has('--dry-run') }), retention: await retention() }, null, 2));
+  } else if (cmd === 'purge-closed') {
+    // 매일 정기 작업(o4o-retail-storage-purge). 실행 기록을 남긴다(--dry-run 은 남기지 않음)
+    const dryRun = has('--dry-run');
+    const files = hasBuckets ? createGcsStore({ private: env.GCS_PRIVATE_BUCKET!, public: env.GCS_PUBLIC_BUCKET! }) : null;
+    const work = async () => ({
+      closed: files ? await purgeClosed(db, files, { dryRun }) : '버킷 미설정: 건너뜀',
+      replacedPhotos: await purgeReplacedPhotos(db, files, { dryRun }),
+      retention: await retention(),
+      ops: dryRun ? '건너뜀' : await purgeOpsRecords(db),
+    });
+    console.log(JSON.stringify(dryRun ? await work() : await recordJobRun(db, 'storage-purge', work), null, 2));
   } else {
     if (!env.GCS_PRIVATE_BUCKET || !env.GCS_PUBLIC_BUCKET) throw new Error('GCS_PRIVATE_BUCKET·GCS_PUBLIC_BUCKET 이 설정되지 않았습니다.');
     const files = createGcsStore({ private: env.GCS_PRIVATE_BUCKET, public: env.GCS_PUBLIC_BUCKET });
@@ -42,9 +52,7 @@ try {
           ? await verify(db, files)
           : cmd === 'orphans'
             ? await orphans(db, files, { delete: has('--delete') })
-            : cmd === 'purge-closed'
-              ? { closed: await purgeClosed(db, files, { dryRun: has('--dry-run') }), replacedPhotos: await purgeReplacedPhotos(db, files, { dryRun: has('--dry-run') }), retention: await retention() }
-              : null;
+            : null;
     if (!out) throw new Error('알 수 없는 명령입니다. census | migrate | verify | orphans | purge-closed');
     console.log(JSON.stringify(out, null, 2));
   }

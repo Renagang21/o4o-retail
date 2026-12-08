@@ -76,6 +76,8 @@ const schema = z.object({
   KAKAO_CLIENT_ID: z.string().min(10).optional(),
   /** 카카오 Client Secret(카카오 로그인 → 보안에서 발급·사용함) */
   KAKAO_CLIENT_SECRET: z.string().min(10).optional(),
+  /** 요청 제한(DB 공용 계수). 비우면 운영(production)에서만 켠다. 시험에서 확인할 때 on */
+  RATE_LIMITS: z.enum(['on', 'off']).optional(),
   ALIMTALK_PROVIDER: z.enum(['none']).default('none'),
 });
 

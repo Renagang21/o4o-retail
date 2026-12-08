@@ -6,7 +6,8 @@ import { z, ZodError } from 'zod';
 import { audit } from '../audit.js';
 import type { Db } from '../db/client.js';
 import { aiActionLogs, aiSettings, aiUsageLogs, organizations } from '../db/schema/index.js';
-import { requireOrg, requirePlatformAdmin, type OrgScope, type RequestContext } from '../http/context.js';
+import { requireActor, requireOrg, requirePlatformAdmin, type OrgScope, type RequestContext } from '../http/context.js';
+import { decidePendingAction, listPendingActions } from '../ai/pending.js';
 import { AppError, fromDbError } from '../http/errors.js';
 import { toGeminiSchema, type GeminiClient, type GeminiContent, type GeminiPart } from '../ai/gemini.js';
 import { recoveryFor, workGuides } from '../ai/knowledge.js';
@@ -191,6 +192,15 @@ export function aiRoutes(app: FastifyInstance, ctx: RequestContext, deps: { gemi
 
   app.post('/api/org/ai/chat', async (request) => aiChat(db, deps.gemini, await requireOrg(ctx, request, 'org.read'), request.body));
   app.post('/api/org/ai/actions', async (request) => aiExecute(db, await requireOrg(ctx, request, 'org.read'), request.body));
+
+  // 외부 AI 가 요청한 위험 업무: 내가 확인하고 실행·거절한다
+  app.get('/api/me/ai-pending', async (request) => listPendingActions(db, await requireActor(ctx, request)));
+  app.post('/api/me/ai-pending/:id', async (request) => {
+    const actor = await requireActor(ctx, request);
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    const { decision } = z.object({ decision: z.enum(['run', 'reject']) }).parse(request.body);
+    return decidePendingAction(db, actor, id, decision);
+  });
 
   const voiceReady = async () => {
     const s = await loadAiSettings(db);

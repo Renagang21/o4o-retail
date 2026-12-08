@@ -9,7 +9,6 @@ import {
   contentOrigins,
   contentStatuses,
   saveContentInput,
-  decideApplicationInput,
   createListingInput,
   createOrderDraftInput,
   matchProductsInput,
@@ -43,11 +42,13 @@ import {
   searchProducts,
 } from './modules/catalog.js';
 import { getContent, getSharedContent, listContents, listSharedContents, saveContent } from './modules/content.js';
-import { applyRecruitment, decideApplication, listApplications, listRecruitments } from './modules/cooperation.js';
+import { applyRecruitment, listApplications, listRecruitments } from './modules/cooperation.js';
 import { getTradeDocument, listTradeDocuments, prepareTradeDocument } from './modules/ledger.js';
 import { listMemberships } from './modules/organizations.js';
 import { createPcJob, getPcJob, listPcProcedures, pcOverview, runPcProcedure } from './modules/pc.js';
 import { bizTools, improvementRequestInput, runBizTool } from './ai/tools.js';
+import { requestDecideApplication } from './ai/pending.js';
+import { audit } from './audit.js';
 import { createInquiry } from './modules/support.js';
 import { saveProductGuide } from './modules/store-channels.js';
 import { productGuideInput } from '@o4o-retail/shared';
@@ -175,6 +176,17 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
 
 function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string) {
   const server = new McpServer({ name: 'o4o-retail', version: '1.0.0' }, { instructions: INSTRUCTIONS });
+  // 읽기 전용이 아닌 도구가 성공하면 외부 AI 경로(mcp:클라이언트)로 감사 기록을 남긴다
+  const register = server.registerTool.bind(server) as (name: string, config: { annotations?: { readOnlyHint?: boolean } }, cb: (...a: any[]) => any) => unknown;
+  (server as unknown as { registerTool: typeof register }).registerTool = (name, config, cb) =>
+    register(name, config, async (...a: any[]) => {
+      const res = await cb(...a);
+      if (config.annotations?.readOnlyHint === false && !res?.isError) {
+        const orgId = typeof a[0]?.orgId === 'string' ? a[0].orgId : null;
+        await audit(db, { actorUserId: actor.userId, orgId, action: 'mcp.write', targetType: 'mcp_tool', targetId: name, detail: { channel } }).catch(() => undefined);
+      }
+      return res;
+    });
 
   /** 토큰 범위 확인 → 사업체 범위·역할 검증 → 업무 함수. 오류는 {code, message, nextAction} 로 돌려준다. */
   const run = async (need: McpScope, fn: () => Promise<unknown>) => {
@@ -482,7 +494,8 @@ ${CONTENT_HTML_RULES}
   server.registerTool(
     'decide_recruitment_application',
     {
-      description: '공급자: 매장 신청을 승인(approve)·반려(reject, 사유 필수)하거나 승인된 거래를 종료(terminate, 사유 필수)합니다.',
+      description:
+        '공급자: 매장 신청 승인(approve)·반려(reject, 사유 필수)·승인된 거래 종료(terminate, 사유 필수)를 요청합니다. 바로 실행되지 않고, 사용자가 O4O Retail 화면의 ‘AI 연결 → 확인 대기’에서 확인해야 실행됩니다.',
       inputSchema: {
         orgId,
         applicationId: z.uuid(),
@@ -491,10 +504,8 @@ ${CONTENT_HTML_RULES}
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
-    ({ orgId, applicationId, ...input }) =>
-      run('retail:write', async () =>
-        decideApplication(db, await scope(orgId, 'recruitments.manage'), applicationId, decideApplicationInput.parse(input)),
-      ),
+    // 위험한 결정이라 바로 실행하지 않고 회원이 Retail 화면에서 확인하도록 요청만 만든다
+    ({ orgId, ...input }) => run('retail:write', async () => requestDecideApplication(db, await scope(orgId, 'recruitments.manage'), channel, input)),
   );
 
   // 내장 AI 와 같은 정의를 쓰는 조회 도구 (운영 요약·매입 분석·공급 상품·업무 안내)

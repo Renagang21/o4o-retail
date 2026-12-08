@@ -57,3 +57,31 @@ export const aiActionLogs = pgTable(
   },
   (t) => [uniqueIndex('ai_action_logs_request_uq').on(t.orgId, t.userId, t.requestId), index('ai_action_logs_created_idx').on(t.createdAt)],
 );
+
+/**
+ * 외부 AI(MCP)가 요청한 위험한 업무(예: 판매 매장 거래 종료)는 바로 실행하지 않고 여기에 쌓는다.
+ * 요청한 회원이 Retail 화면(AI 연결)에서 확인하면 그때 같은 권한으로 실행한다. 24시간이 지나면 만료.
+ */
+export const aiPendingActions = pgTable(
+  'ai_pending_actions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** 요청한 외부 AI 연결(mcp:클라이언트ID) */
+    channel: text('channel').notNull(),
+    tool: text('tool').notNull(),
+    args: jsonb('args').notNull(),
+    summary: text('summary').notNull(),
+    status: text('status').notNull().default('pending'),
+    result: jsonb('result'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+  },
+  (t) => [index('ai_pending_actions_user_idx').on(t.userId, t.status, t.createdAt)],
+);

@@ -5,6 +5,7 @@ import { createTossClient } from '../billing/toss.js';
 import { runContractTasks } from '../contract.js';
 import { createDb } from '../db/client.js';
 import { loadEnv } from '../env.js';
+import { recordJobRun } from '../jobs.js';
 import { createSmtpMailer } from '../mail/mailer.js';
 import { configureMail } from '../mail/outbox.js';
 
@@ -22,10 +23,13 @@ try {
   });
   // 법정 고지(자동결제 예정·계약 종료) 메일을 쌓으려면 메일 설정이 있어야 한다(보내기는 o4o-retail-mail 작업)
   configureMail({ enabled: Boolean(createSmtpMailer(env)), appOrigin: webOrigin(env) });
-  const notices = await billing.runRenewalNotices();
-  const contracts = await runContractTasks(db);
-  const renewals = await billing.runRenewals();
-  console.log(JSON.stringify({ notices, contracts, renewals }));
+  const out = await recordJobRun(db, 'billing-renew', async () => {
+    const notices = await billing.runRenewalNotices();
+    const contracts = await runContractTasks(db);
+    const renewals = await billing.runRenewals();
+    return { notices, contracts, renewals };
+  });
+  console.log(JSON.stringify(out));
 } finally {
   await pool.end();
 }
