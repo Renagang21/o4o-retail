@@ -265,6 +265,8 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
 export const productQuery = z.object({
   q: z.string().trim().max(100).optional(),
   barcode: z.string().trim().max(14).optional(),
+  /** 분류(부분 일치) */
+  category: z.string().trim().max(50).optional(),
   /** 다음 쪽: 50개씩 건너뛴다(이름순, 같은 이름은 ID 순) */
   offset: z.coerce.number().int().min(0).max(5000).optional(),
 });
@@ -281,6 +283,7 @@ export async function searchProducts(db: Db, scope: OrgScope, q: z.infer<typeof 
   const filters = [visible];
   if (q.barcode) filters.push(eq(products.barcode, q.barcode));
   if (q.q) filters.push(ilike(products.name, `%${escapeLike(q.q)}%`));
+  if (q.category) filters.push(ilike(products.category, `%${escapeLike(q.category)}%`));
   return db
     .select(productColumns)
     .from(products)
