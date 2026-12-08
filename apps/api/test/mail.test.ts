@@ -67,7 +67,7 @@ describe('메일', () => {
 
   it('메일이 켜져 있음을 알린다', async () => {
     const r = await t.app.inject({ method: 'GET', url: '/api/public/features' });
-    expect(r.json()).toEqual({ mail: true });
+    expect(r.json()).toEqual({ mail: true, social: [] });
   });
 
   it('가입하면 인증 메일이 가고, 링크로 인증된다', async () => {
@@ -217,7 +217,7 @@ describe('메일 꺼짐', () => {
   it('SMTP 가 없으면 메일 없이 동작한다(초대는 링크만, 대기열에 쌓지 않음)', async () => {
     const t = await createTestApp({ mailer: null });
     try {
-      expect((await t.app.inject({ method: 'GET', url: '/api/public/features' })).json()).toEqual({ mail: false });
+      expect((await t.app.inject({ method: 'GET', url: '/api/public/features' })).json()).toEqual({ mail: false, social: [] });
       const admin = await signUp(t, 'nomail-admin');
       await makeAdmin(t, admin);
       const owner = await signUp(t, 'nomail-owner');

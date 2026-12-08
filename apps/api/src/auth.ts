@@ -1,7 +1,9 @@
 import { oauthProvider } from '@better-auth/oauth-provider';
-import { betterAuth } from 'better-auth';
+import { betterAuth, type BetterAuthOptions } from 'better-auth';
+import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { jwt } from 'better-auth/plugins';
+import { audit } from './audit.js';
 import type { Db } from './db/client.js';
 import * as schema from './db/schema/index.js';
 import type { Env } from './env.js';
@@ -67,6 +69,65 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
           },
         }
       : {}),
+    socialProviders: socialProviders(env),
+    account: {
+      accountLinking: {
+        enabled: true,
+        // 이메일이 같다는 이유만으로 기존 회원에 자동으로 붙이지 않는다. 로그인한 회원이 직접 연결한다.
+        disableImplicitLinking: true,
+        // 연결은 로그인한 본인이 소셜 계정 인증까지 마쳐야 되므로, 소셜 쪽 이메일이 달라도 연결할 수 있다.
+        allowDifferentEmails: true,
+        trustedProviders: [...SOCIAL_PROVIDERS],
+        // 마지막 로그인 수단은 해제하지 못한다(FAILED_TO_UNLINK_LAST_ACCOUNT).
+        allowUnlinkingAll: false,
+        // 연결할 때 회원 이름·사진을 소셜 정보로 바꾸지 않는다.
+        updateUserInfoOnLink: false,
+      },
+    },
+    user: {
+      // 소셜로 새로 가입할 때는 제공자가 확인한 이메일이 있어야 한다(다른 사람 이메일 선점 방지).
+      validateUserInfo: ({ user, source }) => {
+        if (source.action !== 'create-user' || source.method !== 'oauth') return;
+        if (!user.email) return { error: 'email_not_found', errorDescription: '소셜 계정에 이메일이 없습니다.' };
+        if (!user.emailVerified) return { error: 'email_not_verified', errorDescription: '소셜 계정의 이메일이 인증되지 않았습니다.' };
+      },
+    },
+    databaseHooks: {
+      account: {
+        // 소셜 제공자의 토큰은 쓰지 않으므로 저장하지 않는다(로그인 확인에만 쓰고 버림).
+        create: {
+          before: async (data) => ({ data: data.providerId === 'credential' ? data : { ...data, ...NO_PROVIDER_TOKENS } }),
+          after: async (row) => {
+            if (row.providerId === 'credential') return;
+            await audit(db, { actorUserId: row.userId, action: 'auth.social_linked', targetType: 'auth_account', targetId: row.id, detail: { provider: row.providerId } });
+          },
+        },
+        update: {
+          before: async (data) => {
+            if (!('accessToken' in data || 'refreshToken' in data || 'idToken' in data)) return;
+            return { data: { ...data, ...NO_PROVIDER_TOKENS } };
+          },
+        },
+        delete: {
+          after: async (row) => {
+            if (row.providerId === 'credential') return;
+            await audit(db, { actorUserId: row.userId, action: 'auth.social_unlinked', targetType: 'auth_account', targetId: row.id, detail: { provider: row.providerId } });
+          },
+        },
+      },
+    },
+    hooks: {
+      // 소셜 계정 연결·해제는 최근에 다시 로그인한 세션에서만(본인 확인).
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== '/link-social' && ctx.path !== '/unlink-account') return;
+        const current = await getSessionFromCtx(ctx);
+        if (!current) return;
+        if (Date.now() - new Date(current.session.createdAt).getTime() > REAUTH_WINDOW_MS) {
+          throw new APIError('FORBIDDEN', { code: 'REAUTH_REQUIRED', message: '본인 확인을 위해 다시 로그인한 뒤 진행하세요.' });
+        }
+      }),
+    },
+    onAPIError: { errorURL: `${webOrigin(env)}/login` },
     session: {
       expiresIn: 60 * 60 * 24 * 7,
       updateAge: 60 * 60 * 24,
@@ -98,6 +159,39 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
 }
 
 export type Auth = ReturnType<typeof createAuth>;
+
+export const SOCIAL_PROVIDERS = ['kakao', 'google'] as const;
+export type SocialProvider = (typeof SOCIAL_PROVIDERS)[number];
+/** 소셜 계정 연결·해제 전에 다시 로그인해야 하는 시간 */
+export const REAUTH_WINDOW_MS = 10 * 60 * 1000;
+const NO_PROVIDER_TOKENS = { accessToken: null, refreshToken: null, idToken: null, accessTokenExpiresAt: null, refreshTokenExpiresAt: null };
+
+/**
+ * Retail 전용 카카오 앱·Google OAuth 클라이언트. 값이 있는 것만 켠다.
+ * 받는 정보는 최소로: 이메일·이름(닉네임)만 쓰고 프로필 사진은 받지 않거나 버린다.
+ */
+function socialProviders(env: Env): NonNullable<BetterAuthOptions['socialProviders']> {
+  const out: NonNullable<BetterAuthOptions['socialProviders']> = {};
+  if (env.KAKAO_CLIENT_ID && env.KAKAO_CLIENT_SECRET) {
+    out.kakao = {
+      clientId: env.KAKAO_CLIENT_ID,
+      clientSecret: env.KAKAO_CLIENT_SECRET,
+      // 기본 동의항목(프로필 사진 포함) 대신 이메일·닉네임만 요청한다.
+      disableDefaultScope: true,
+      scope: ['account_email', 'profile_nickname'],
+      mapProfileToUser: () => ({ image: undefined }),
+    };
+  }
+  if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
+    out.google = {
+      clientId: env.GOOGLE_CLIENT_ID,
+      clientSecret: env.GOOGLE_CLIENT_SECRET,
+      prompt: 'select_account',
+      mapProfileToUser: () => ({ image: undefined }),
+    };
+  }
+  return out;
+}
 
 /** 외부 AI에 허용하는 업무 범위 */
 /** 거래장은 매장 경영자료라 별도 범위로 동의받는다 (약국 O4O 같은 방식) */

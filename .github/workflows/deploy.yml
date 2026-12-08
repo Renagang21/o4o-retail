@@ -43,6 +43,9 @@ jobs:
       PC_AGENT_DOWNLOAD_URL: ${{ vars.PC_AGENT_DOWNLOAD_URL }}
       PC_AGENT_DOWNLOAD_SHA256: ${{ vars.PC_AGENT_DOWNLOAD_SHA256 }}
       PC_AGENT_DOWNLOAD_SIGNATURE: ${{ vars.PC_AGENT_DOWNLOAD_SIGNATURE }}
+      # 소셜로그인 클라이언트 ID(공개 값). 있으면 켜고 비밀키는 Secret Manager 의 retail-google-client-secret·retail-kakao-client-secret 를 붙인다
+      GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+      KAKAO_CLIENT_ID: ${{ vars.KAKAO_CLIENT_ID }}
       APP_ORIGIN: https://o4o-retail.co.kr
       PUBLIC_ORIGIN: https://pub.o4o-retail.co.kr
       SERVICE: o4o-retail
@@ -87,6 +90,14 @@ jobs:
           if [ -n "$SMTP_USER" ]; then
             ENV_VARS="${ENV_VARS},SMTP_HOST=smtp.gmail.com,SMTP_PORT=587,SMTP_SECURE=false,SMTP_USER=${SMTP_USER}"
             SECRETS="${SECRETS},SMTP_PASS=retail-smtp-pass:latest"
+          fi
+          if [ -n "$GOOGLE_CLIENT_ID" ]; then
+            ENV_VARS="${ENV_VARS},GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}"
+            SECRETS="${SECRETS},GOOGLE_CLIENT_SECRET=retail-google-client-secret:latest"
+          fi
+          if [ -n "$KAKAO_CLIENT_ID" ]; then
+            ENV_VARS="${ENV_VARS},KAKAO_CLIENT_ID=${KAKAO_CLIENT_ID}"
+            SECRETS="${SECRETS},KAKAO_CLIENT_SECRET=retail-kakao-client-secret:latest"
           fi
           {
             echo "RUN_SA=$RUN_SA"
