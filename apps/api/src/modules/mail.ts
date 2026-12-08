@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { user, userMailPrefs } from '../db/schema/index.js';
 import { requireActor, requirePlatformAdmin, type RequestContext } from '../http/context.js';
+import { SOCIAL_PROVIDERS } from '../auth.js';
 import { alimtalkStatus, disabledAlimtalk, type AlimtalkProvider } from '../alimtalk.js';
 import { recentMail } from '../mail/outbox.js';
 
@@ -11,7 +12,11 @@ export function mailRoutes(app: FastifyInstance, ctx: RequestContext, alimtalk: 
   const { db } = ctx;
 
   // 로그인 전 화면이 '비밀번호 찾기'를 보일지 정한다
-  app.get('/api/public/features', async () => ({ mail: !!ctx.mailer }));
+  // 로그인 화면이 켜진 기능만 보여 주도록: 메일, 소셜로그인(카카오·Google)
+  app.get('/api/public/features', async () => ({
+    mail: !!ctx.mailer,
+    social: SOCIAL_PROVIDERS.filter((p) => !!ctx.auth.options.socialProviders?.[p]),
+  }));
 
   app.get('/api/me/mail-settings', async (request) => {
     const actor = await requireActor(ctx, request);

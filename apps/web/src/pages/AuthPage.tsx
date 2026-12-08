@@ -1,7 +1,8 @@
 import { policyKindLabel, type PolicyKind } from '@o4o-retail/shared';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, authClient } from '../api';
-import { ForgotPassword, useMailFeature } from './MailPages';
+import { ForgotPassword } from './MailPages';
+import { SocialLoginButtons, socialErrorMessage, usePublicFeatures, useUrlError } from './SocialLogin';
 
 interface PublishedPolicy {
   id: string;
@@ -18,7 +19,8 @@ const nextPath = () => {
 
 export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup' }) {
   const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>(initial);
-  const mailOn = useMailFeature();
+  const { mail: mailOn, social } = usePublicFeatures();
+  const socialError = socialErrorMessage(useUrlError());
   const [policies, setPolicies] = useState<PublishedPolicy[]>([]);
   const [agreed, setAgreed] = useState(false);
   useEffect(() => {
@@ -69,9 +71,16 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
             회원가입
           </button>
         </div>
+        {socialError && mode !== 'forgot' && (
+          <div className="note note-error" role="alert">
+            {socialError}
+          </div>
+        )}
         {mode === 'forgot' ? (
           <ForgotPassword onBack={() => setMode('signin')} />
         ) : (
+        <>
+        <SocialLoginButtons providers={social} mode={mode} next={nextPath()} />
         <form className="form" onSubmit={submit}>
           {mode === 'signup' && (
             <label>
@@ -125,6 +134,7 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
           )}
           {mode === 'signup' && mailOn && <small className="muted">가입하면 이메일 주소 확인 메일을 보내 드립니다.</small>}
         </form>
+        </>
         )}
       </div>
     </div>

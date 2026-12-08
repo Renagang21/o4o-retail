@@ -56,8 +56,16 @@ export function App() {
   if (path === '/reset-password') return <ResetPasswordPage />;
   if (path === '/signup') return signedIn ? <Signed /> : <AuthPage initial="signup" />;
   if (!signedIn) return <HomePage signedIn={false} />;
-  if (path === '/consent') return <ConsentPage />;
+  if (path === '/consent') return <ConsentGate />;
   return <Signed />;
+}
+
+/** 외부 AI 연결 동의 전에도, 소셜로 막 가입한 회원처럼 약관 동의가 없는 회원은 먼저 동의를 받는다 */
+function ConsentGate() {
+  const me = useLoad(() => api<Me>('/api/me'), []);
+  if (me.loading && !me.data) return <div className="boot">불러오는 중…</div>;
+  if (me.data?.pendingPolicies?.length) return <PolicyGate pending={me.data.pendingPolicies} onDone={me.reload} />;
+  return <ConsentPage />;
 }
 
 /** 처음 이용하는 회원(동의 기록이 없는 회원)만 작업공간 전에 동의를 받는다. 약관 개정은 막지 않고 안내 띠로 알린다 */

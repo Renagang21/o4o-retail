@@ -353,3 +353,19 @@ a.btn { display: inline-block; text-decoration: none; color: inherit; }
 .contract-compare .notice { margin: 0; }
 .admin-anchor { scroll-margin-top: 64px; }
 .admin-anchor:empty { margin-top: -16px; }
+
+/* ── 소셜로그인(카카오·Google) ── 카카오 버튼은 카카오 디자인 가이드(노란 바탕·검은 말풍선) */
+.social-login { display: grid; gap: 8px; margin-bottom: 12px; }
+.btn-social { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; font-weight: 600; border-radius: 8px; }
+.btn-social svg { flex: none; }
+.btn-kakao { background: #fee500; color: rgba(0, 0, 0, 0.85); border: 1px solid #fee500; }
+.btn-kakao:hover:not(:disabled) { background: #f5dc00; }
+.btn-google { background: #fff; color: #1f1f1f; border: 1px solid #747775; }
+.btn-google:hover:not(:disabled) { background: #f8f9fa; }
+.divider { display: flex; align-items: center; gap: 10px; color: var(--muted, #6b7280); font-size: 13px; margin-top: 6px; }
+.divider::before, .divider::after { content: ''; flex: 1; border-top: 1px solid var(--line, #e5e7eb); }
+.linked-accounts { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 6px; }
+.linked-accounts li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line, #e5e7eb); border-radius: 8px; }
+@media (max-width: 600px) {
+  .auth-panel .btn-social { min-height: 48px; font-size: 16px; }
+}

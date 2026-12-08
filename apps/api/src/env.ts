@@ -66,6 +66,16 @@ const schema = z.object({
    * 카카오 알림톡(준비만, 기본 꺼짐). 발송 대행사 계약·발신 프로필·템플릿 승인·휴대전화 수집 동의가 모두 끝난 뒤 켠다.
    * 지금은 'none' 만 받는다. 대행사 키는 Secret Manager 에만 둔다.
    */
+  /**
+   * 소셜로그인(Retail 전용 앱·클라이언트). ID 와 비밀키가 둘 다 있을 때만 그 로그인 버튼이 켜진다.
+   * 콜백 주소: {BETTER_AUTH_URL}/api/auth/callback/google · /kakao. 비밀키는 Secret Manager 에만 둔다.
+   */
+  GOOGLE_CLIENT_ID: z.string().min(10).optional(),
+  GOOGLE_CLIENT_SECRET: z.string().min(10).optional(),
+  /** 카카오 REST API 키 */
+  KAKAO_CLIENT_ID: z.string().min(10).optional(),
+  /** 카카오 Client Secret(카카오 로그인 → 보안에서 발급·사용함) */
+  KAKAO_CLIENT_SECRET: z.string().min(10).optional(),
   ALIMTALK_PROVIDER: z.enum(['none']).default('none'),
 });
 
@@ -95,6 +105,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   if (d.REQUIRE_EMAIL_VERIFICATION === 'true' && !d.SMTP_HOST) {
     throw new Error('환경변수 설정 오류: REQUIRE_EMAIL_VERIFICATION 을 켜려면 메일 발송(SMTP_HOST)이 필요합니다.');
+  }
+  for (const p of ['GOOGLE', 'KAKAO'] as const) {
+    if (!!d[`${p}_CLIENT_ID`] !== !!d[`${p}_CLIENT_SECRET`]) {
+      throw new Error(`환경변수 설정 오류: ${p}_CLIENT_ID 와 ${p}_CLIENT_SECRET 은 함께 설정합니다.`);
+    }
   }
   if (d.PUBLIC_ORIGIN && new URL(d.PUBLIC_ORIGIN).origin !== d.PUBLIC_ORIGIN.replace(/\/$/, '')) {
     throw new Error('환경변수 설정 오류: PUBLIC_ORIGIN 은 경로 없는 출처(https://호스트)로 적습니다.');
