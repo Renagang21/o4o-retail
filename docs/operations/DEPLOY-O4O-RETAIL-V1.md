@@ -267,6 +267,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 
 - **마이그레이션 0021** `0021_commercial_readiness`: 회원 탈퇴(`auth_user.withdrawn_at`, `withdrawn_accounts`), 환불(`payments.refunded_won`, 결제 상태 `partial_canceled`, `payment_refunds`), 약관 동의·공지 기록의 회원 FK 를 cascade → no action(회원 행을 지워도 동의 증빙이 같이 사라지지 않게). 기존 자료 변경 없음.
 - **보존기간 정리**: 기존 정기 작업 `o4o-retail-storage-purge`(`storage purge-closed`, 04:40) 출력에 `retention`(기간 지난 건수)이 함께 나온다. 기본은 **건수만 보고**. 대표자가 보존기간을 확정하면 저장소 변수 `RETENTION_PURGE_ENABLED=true` 를 두고 배포하면 실제로 지운다([PRIVACY-FACTS-V1](PRIVACY-FACTS-V1.md) 3·4장). 새 작업·스케줄러는 필요 없다.
+- **요청 제한**: 운영은 기본 켜짐(로그인·가입 30회/10분, 외부 AI 120회/분 등, `apps/api/src/http/rate-limit.ts`). 접속자 IP 는 `TRUST_PROXY_HOPS=2` 로 판정한다. 정상 사용자가 잘못 막히는 비상시에는 저장소 변수 `RATE_LIMITS=off` 를 두고 다시 배포하면 꺼진다(문제 해결 뒤 변수를 지우고 재배포). `on`·`off` 외 값은 배포가 멈춘다.
 - **PC 연결 프로그램 배포판**
   0. **배포판 서명 키(한 번만)**: 서버·저장소 변수가 침해되어도 매장 PC 에 코드를 넣을 수 없게, PC 는 **자기에게 고정된 공개키**로 서명을 확인한 배포판만 받는다.
      - 대표자(또는 위임받은 사람)가 저장소 밖 안전한 PC 에서 `node apps/pc-agent/scripts/keygen.mjs <비밀키 경로>` → 비밀키 PEM 은 그 PC(와 오프라인 백업)에만 둔다. **Secret Manager·GitHub·채팅에 올리지 않는다.**
