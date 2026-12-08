@@ -124,6 +124,7 @@ describe('운영자 PG 신청 전 점검', () => {
         mailOrderNo: '제0000-가상-0000호',
         address: '가상시 가상구 가상로 1',
         phone: '00-0000-0000',
+        fax: '0000-000-0000',
         email: 'help@example.test',
         privacyOfficer: '홍길동',
         hosting: 'Google Cloud',
@@ -131,7 +132,9 @@ describe('운영자 PG 신청 전 점검', () => {
       },
     });
     expect(saved.status).toBe(200);
-    expect((await pub('/api/public/legal-profile')).body.supportHours).toBe('평일 10:00~17:00');
+    const shown = (await pub('/api/public/legal-profile')).body;
+    expect(shown.supportHours).toBe('평일 10:00~17:00');
+    expect(shown.fax).toBe('0000-000-0000');
     await publish('terms');
     await publish('privacy');
 

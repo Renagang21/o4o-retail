@@ -129,6 +129,7 @@ const fields: [string, string][] = [
   ['mailOrderNo', '통신판매업 신고번호'],
   ['address', '주소'],
   ['phone', '고객센터 전화'],
+  ['fax', '팩스(선택)'],
   ['email', '고객센터 이메일'],
   ['privacyOfficer', '개인정보 보호책임자'],
   ['hosting', '호스팅 제공자'],
