@@ -1,5 +1,5 @@
 {
-  "id": "b4aae5ec-d472-4dab-9450-660f740da119",
+  "id": "54f5795f-4fb0-4041-b3a4-0ac85bef5967",
   "prevId": "95721117-ea9a-4638-be35-66716c4c3ccf",
   "version": "7",
   "dialect": "postgresql",
@@ -2659,6 +2659,12 @@
         "files_purged_at": {
           "name": "files_purged_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "low_stock_threshold": {
+          "name": "low_stock_threshold",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
@@ -10377,6 +10383,145 @@
       },
       "isRLSEnabled": false
     },
+    "public.public_inquiries": {
+      "name": "public_inquiries",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "company_name": {
+          "name": "company_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contact_name": {
+          "name": "contact_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "phone": {
+          "name": "phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agreed_at": {
+          "name": "agreed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'open'"
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "handled_by": {
+          "name": "handled_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "handled_at": {
+          "name": "handled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "public_inquiries_status_created_idx": {
+          "name": "public_inquiries_status_created_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "public_inquiries_handled_by_auth_user_id_fk": {
+          "name": "public_inquiries_handled_by_auth_user_id_fk",
+          "tableFrom": "public_inquiries",
+          "tableTo": "auth_user",
+          "columnsFrom": [
+            "handled_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "public_inquiries_kind_ck": {
+          "name": "public_inquiries_kind_ck",
+          "value": "\"public_inquiries\".\"kind\" in ('store', 'supplier', 'cooperative', 'partnership', 'other')"
+        },
+        "public_inquiries_status_ck": {
+          "name": "public_inquiries_status_ck",
+          "value": "\"public_inquiries\".\"status\" in ('open', 'answered', 'closed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.mail_outbox": {
       "name": "mail_outbox",
       "schema": "",
@@ -10680,6 +10825,46 @@
       },
       "isRLSEnabled": false
     },
+    "public.reminder_sends": {
+      "name": "reminder_sends",
+      "schema": "",
+      "columns": {
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_id": {
+          "name": "target_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "reminder_sends_kind_target_id_pk": {
+          "name": "reminder_sends_kind_target_id_pk",
+          "columns": [
+            "kind",
+            "target_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.request_limits": {
       "name": "request_limits",
       "schema": "",
@@ -10738,7 +10923,8 @@
         "applied",
         "approved",
         "rejected",
-        "left"
+        "left",
+        "removed"
       ]
     },
     "public.invitation_status": {

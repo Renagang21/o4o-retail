@@ -4,7 +4,9 @@ import {
   createProductInput,
   normalizeGtin,
   reviewProductInput,
+  storeOrderQuery,
   type CreateListingInput,
+  type StoreOrderQuery,
   type CreateOrderDraftInput,
 } from '@o4o-retail/shared';
 import { and, desc, eq, ilike, inArray, ne, or } from 'drizzle-orm';
@@ -152,7 +154,7 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
   /** 주문 초안 목록·상세 */
   app.get('/api/org/orders', async (request) => {
     const scope = await requireOrg(ctx, request, 'orders.read');
-    return listOrders(db, scope);
+    return listStoreOrders(db, scope, storeOrderQuery.parse(request.query));
   });
 
   app.get('/api/org/orders/:id', async (request) => {
@@ -176,6 +178,8 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
 export const productQuery = z.object({
   q: z.string().trim().max(100).optional(),
   barcode: z.string().trim().max(14).optional(),
+  /** 다음 쪽: 50개씩 건너뛴다(이름순, 같은 이름은 ID 순) */
+  offset: z.coerce.number().int().min(0).max(5000).optional(),
 });
 
 /**
@@ -194,8 +198,9 @@ export async function searchProducts(db: Db, scope: OrgScope, q: z.infer<typeof 
     .select(productColumns)
     .from(products)
     .where(and(...filters))
-    .orderBy(products.name)
-    .limit(50);
+    .orderBy(products.name, products.id)
+    .limit(50)
+    .offset(q.offset ?? 0);
 }
 
 /** 매장 취급상품 */
@@ -243,8 +248,8 @@ export async function createListing(db: Db, scope: OrgScope, input: CreateListin
 }
 
 /** 발주 목록 (초안 포함) */
-export async function listOrders(db: Db, scope: OrgScope) {
-  return listStoreOrders(db, scope);
+export async function listOrders(db: Db, scope: OrgScope, q: StoreOrderQuery = {}) {
+  return listStoreOrders(db, scope, q);
 }
 
 export async function loadOrder(db: Db, storeOrgId: string, id: string) {

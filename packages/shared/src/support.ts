@@ -56,3 +56,42 @@ export const withdrawAccountInput = z.object({
 });
 export const adminWithdrawInput = z.object({ reason: z.string().trim().min(1, '처리 사유를 적어 주세요.').max(500) });
 export const adminUserQuery = z.object({ q: z.string().trim().max(120).default(''), withdrawn: z.enum(['include', 'only', 'exclude']).default('exclude') });
+
+// ── 로그인 전 공개 문의(도입·제휴) ──
+
+export const publicInquiryKinds = ['store', 'supplier', 'cooperative', 'partnership', 'other'] as const;
+export type PublicInquiryKind = (typeof publicInquiryKinds)[number];
+export const publicInquiryKindLabel: Record<PublicInquiryKind, string> = {
+  store: '매장 도입',
+  supplier: '공급자 입점',
+  cooperative: '협동조합 도입',
+  partnership: '제휴',
+  other: '기타',
+};
+/** 공개 문의 보관 기간: 접수 후 1년 지나면 지운다(개인정보: 이름·연락처) */
+export const PUBLIC_INQUIRY_RETENTION_DAYS = 365;
+export const PUBLIC_INQUIRY_PRIVACY_NOTICE =
+  '수집 항목: 이름, 이메일, 전화번호(선택), 회사·매장명, 문의 내용 / 목적: 도입·제휴 문의 답변 / 보관: 접수 후 1년 뒤 파기. 동의하지 않으면 문의를 접수할 수 없습니다.';
+
+export const createPublicInquiryInput = z.object({
+  kind: z.enum(publicInquiryKinds),
+  companyName: z.string().trim().min(1).max(100),
+  contactName: z.string().trim().min(1).max(50),
+  email: z.email().max(200),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^[0-9+\- ]{8,20}$/)
+    .optional()
+    .or(z.literal('').transform(() => undefined)),
+  message: z.string().trim().min(5).max(3000),
+  agreePrivacy: z.literal(true),
+  /** 자동 등록 막기: 사람에게는 보이지 않는 칸. 값이 있으면 접수한 척하고 버린다 */
+  website: z.string().max(200).optional(),
+});
+export type CreatePublicInquiryInput = z.input<typeof createPublicInquiryInput>;
+
+export const handlePublicInquiryInput = z.object({
+  status: z.enum(['answered', 'closed']),
+  note: z.string().trim().max(2000).optional(),
+});

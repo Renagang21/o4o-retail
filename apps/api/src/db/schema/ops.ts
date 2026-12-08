@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 /**
  * 요청 제한 계수(여러 서버 인스턴스가 함께 센다).
@@ -34,4 +34,15 @@ export const jobRuns = pgTable(
     index('job_runs_job_started_idx').on(t.job, t.startedAt),
     check('job_runs_status_ck', sql`${t.status} in ('running', 'ok', 'failed')`),
   ],
+);
+
+/** 마감 하루 전 알림을 한 번만 보내기 위한 기록(종류 + 대상 ID) */
+export const reminderSends = pgTable(
+  'reminder_sends',
+  {
+    kind: text('kind').notNull(),
+    targetId: uuid('target_id').notNull(),
+    sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.targetId] })],
 );

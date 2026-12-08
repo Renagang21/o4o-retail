@@ -77,6 +77,11 @@ input, select { font: inherit; color: inherit; }
 .list-click { gap: 2px; }
 .row-btn { width: 100%; display: flex; gap: 12px; align-items: center; background: none; border: 0; padding: 8px 10px; border-radius: 6px; text-align: left; }
 .row-btn:hover { background: var(--accent-soft); }
+.row-pick { display: flex; align-items: center; gap: 8px; }
+.row-pick .input-sm { width: 9rem; }
+.signals { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.signal { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--warn, #d97706); border-radius: 999px; padding: 4px 12px; background: none; cursor: pointer; }
+.signal strong { color: var(--warn, #d97706); }
 .detail { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 
 /* 배지·안내 */
@@ -369,3 +374,4 @@ a.btn { display: inline-block; text-decoration: none; color: inherit; }
 @media (max-width: 600px) {
   .auth-panel .btn-social { min-height: 48px; font-size: 16px; }
 }
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

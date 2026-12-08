@@ -78,6 +78,8 @@ export const organizations = pgTable(
     terminationRemindedAt: timestamp('termination_reminded_at', { withTimezone: true }),
     /** 해지 후 저장 파일을 지운 시각 */
     filesPurgedAt: timestamp('files_purged_at', { withTimezone: true }),
+    /** 공급자: 이 수량 이하면 매장에 ‘재고 적음’으로 보인다(없으면 기본 10) */
+    lowStockThreshold: integer('low_stock_threshold'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

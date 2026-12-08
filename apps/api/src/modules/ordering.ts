@@ -2,15 +2,21 @@ import {
   cancelOrderInput,
   orderStatusLabel,
   stockState,
+  STOCK_LOW_THRESHOLD,
+  supplierSettingsInput,
   submitOrderInput,
   supplierOrderActionInput,
+  supplierOrderBulkInput,
+  storeOrderQuery,
   supplierOrderQuery,
   supplyOfferQuery,
   updateOffersInput,
   updateOrderDraftInput,
   type OrderStatus,
+  type StoreOrderQuery,
   type SubmitOrderInput,
   type SupplierOrderActionInput,
+  type SupplierOrderBulkInput,
   type SupplierOrderQuery,
   type SupplyOfferQuery,
   type UpdateOffersInput,
@@ -34,7 +40,7 @@ import {
   supplierOffers,
 } from '../db/schema/index.js';
 import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
-import { badRequest, conflict, notFound } from '../http/errors.js';
+import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { listNotifications, markNotificationsSeen, notify } from '../notify.js';
 
 /*
@@ -108,6 +114,14 @@ export function orderingRoutes(app: FastifyInstance, ctx: RequestContext) {
     const q = supplierOrderQuery.parse(request.query);
     return sendCsv(reply, `supplier-orders-${q.from ?? 'all'}.csv`, await orderLines(db, { supplierOrgId: scope.org.id }, q));
   });
+  app.post('/api/org/supplier-settings', async (request) => {
+    const scope = await requireOrg(ctx, request, 'offers.write');
+    return updateSupplierSettings(db, scope, supplierSettingsInput.parse(request.body));
+  });
+  app.post('/api/org/supplier-orders/bulk', async (request) => {
+    const scope = await requireOrg(ctx, request, 'supplier_orders.manage');
+    return supplierOrderBulk(db, scope, supplierOrderBulkInput.parse(request.body));
+  });
   app.get('/api/org/supplier-orders/:id', async (request) => {
     const scope = await requireOrg(ctx, request, 'supplier_orders.read');
     return loadSupplierOrder(db, scope, idParam(request.params));
@@ -144,6 +158,7 @@ export async function searchSupplyOffers(db: DbOrTx, scope: OrgScope, q: SupplyO
       offerId: supplierOffers.id,
       supplyPriceWon: supplierOffers.supplyPriceWon,
       stock: supplierOffers.stock,
+      threshold: organizations.lowStockThreshold,
       supplier: { id: organizations.id, name: organizations.name },
       product: { id: products.id, name: products.name, barcode: products.barcode, brand: products.brand },
       listed: sql<boolean>`exists (select 1 from ${storeListings} where ${storeListings.storeOrgId} = ${scope.org.id} and ${storeListings.productId} = ${products.id})`,
@@ -154,7 +169,7 @@ export async function searchSupplyOffers(db: DbOrTx, scope: OrgScope, q: SupplyO
     .where(and(...filters))
     .orderBy(products.name, organizations.name)
     .limit(q.limit);
-  return rows.map(({ stock, ...r }) => ({ ...r, stockState: stockState(stock) }));
+  return rows.map(({ stock, threshold, ...r }) => ({ ...r, stockState: stockState(stock, threshold) }));
 }
 
 // ── 매장 발주 ──
@@ -251,6 +266,18 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
       .from(organizations)
       .where(and(eq(organizations.id, supplierOrgId), eq(organizations.kind, 'supplier'), eq(organizations.status, 'active')));
     if (!supplier) throw notFound('공급자');
+
+    if (input.expected) {
+      const now = await tx.select({ productId: orderItems.productId, quantity: orderItems.quantity }).from(orderItems).where(eq(orderItems.orderId, id));
+      const key = (rows: { productId: string; quantity: number }[]) =>
+        rows
+          .map((r) => `${r.productId}:${r.quantity}`)
+          .sort()
+          .join(',');
+      if (key(now) !== key(input.expected)) {
+        throw conflict('CART_CHANGED', '보고 계신 뒤에 발주 품목·수량이 바뀌었습니다.', '발주를 다시 열어 바뀐 내용을 확인한 뒤 보내세요.');
+      }
+    }
 
     const items = await tx
       .select({
@@ -388,7 +415,8 @@ const orderView = {
 };
 
 /** 매장 발주 목록 (초안 포함) */
-export async function listStoreOrders(db: DbOrTx, scope: OrgScope, status?: OrderStatus) {
+export async function listStoreOrders(db: DbOrTx, scope: OrgScope, raw: StoreOrderQuery = {}) {
+  const q = storeOrderQuery.parse(raw);
   const rows = await db
     .select({
       ...orderView,
@@ -398,9 +426,17 @@ export async function listStoreOrders(db: DbOrTx, scope: OrgScope, status?: Orde
     })
     .from(orders)
     .leftJoin(supplierOrg, eq(supplierOrg.id, orders.supplierOrgId))
-    .where(and(eq(orders.storeOrgId, scope.org.id), status ? eq(orders.status, status) : undefined))
+    .where(
+      and(
+        eq(orders.storeOrgId, scope.org.id),
+        q.status ? eq(orders.status, q.status) : undefined,
+        q.from ? gte(orders.createdAt, kstStart(q.from)) : undefined,
+        q.to ? lt(orders.createdAt, kstEnd(q.to)) : undefined,
+        q.before ? lt(orders.createdAt, new Date(q.before)) : undefined,
+      ),
+    )
     .orderBy(desc(orders.createdAt))
-    .limit(100);
+    .limit(q.limit);
   return rows;
 }
 
@@ -438,7 +474,8 @@ export async function loadStoreOrder(db: DbOrTx, storeOrgId: string, id: string)
 
 // ── 공급자 ──
 
-export async function listSupplierOrders(db: DbOrTx, scope: OrgScope, q: SupplierOrderQuery) {
+export async function listSupplierOrders(db: DbOrTx, scope: OrgScope, raw: SupplierOrderQuery) {
+  const q = supplierOrderQuery.parse(raw);
   return db
     .select({
       ...orderView,
@@ -455,10 +492,11 @@ export async function listSupplierOrders(db: DbOrTx, scope: OrgScope, q: Supplie
         q.status ? eq(orders.status, q.status) : undefined,
         q.from ? gte(orders.submittedAt, kstStart(q.from)) : undefined,
         q.to ? lt(orders.submittedAt, kstEnd(q.to)) : undefined,
+        q.before ? lt(orders.submittedAt, new Date(q.before)) : undefined,
       ),
     )
     .orderBy(desc(orders.submittedAt))
-    .limit(200);
+    .limit(q.limit);
 }
 
 export async function loadSupplierOrder(db: DbOrTx, scope: OrgScope, id: string) {
@@ -478,6 +516,29 @@ const transitions: Record<SupplierOrderActionInput['action'], { from: OrderStatu
   deliver: { from: 'shipped', to: 'delivered', kind: 'order.delivered', need: '출고한 발주만 배송 완료로 표시할 수 있습니다.' },
   cancel: { from: 'accepted', to: 'cancelled', kind: 'order.cancelled', need: '접수 후 출고 전 발주만 취소할 수 있습니다. 접수 전이면 거절하세요.' },
 };
+
+/** 여러 건 처리: 건마다 같은 상태 전이·재고·알림 규칙을 따른다 */
+export async function supplierOrderBulk(db: Db, scope: OrgScope, input: SupplierOrderBulkInput) {
+  if (input.action === 'ship' && !input.carrier) throw badRequest('CARRIER_REQUIRED', '택배사를 입력하세요.', '출고는 택배사가 필요합니다.');
+  const ids = new Set<string>();
+  const results: { orderId: string; ok: boolean; status?: OrderStatus; error?: { code: string; message: string } }[] = [];
+  for (const item of input.items) {
+    if (ids.has(item.orderId)) continue;
+    ids.add(item.orderId);
+    const action: SupplierOrderActionInput =
+      input.action === 'ship'
+        ? { action: 'ship', carrier: input.carrier!, ...(item.trackingNumber ? { trackingNumber: item.trackingNumber } : {}) }
+        : { action: input.action };
+    try {
+      const r = await supplierOrderAction(db, scope, item.orderId, action);
+      results.push({ orderId: item.orderId, ok: true, status: r.status });
+    } catch (err) {
+      if (!(err instanceof AppError)) throw err;
+      results.push({ orderId: item.orderId, ok: false, error: { code: err.code, message: err.message } });
+    }
+  }
+  return { done: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results };
+}
 
 export async function supplierOrderAction(db: Db, scope: OrgScope, id: string, input: SupplierOrderActionInput) {
   const t = transitions[input.action];
@@ -568,15 +629,24 @@ export async function supplierSummary(db: DbOrTx, scope: OrgScope) {
     .from(orders)
     .where(and(eq(orders.supplierOrgId, scope.org.id), inArray(orders.status, ['submitted', 'accepted', 'shipped'])))
     .groupBy(orders.status);
+  const [org] = await db.select({ threshold: organizations.lowStockThreshold }).from(organizations).where(eq(organizations.id, scope.org.id));
+  const threshold = org?.threshold ?? STOCK_LOW_THRESHOLD;
   const [stock] = (await db
     .select({
-      low: sql<number>`count(*) filter (where ${supplierOffers.stock} > 0 and ${supplierOffers.stock} <= 10)::int`,
+      low: sql<number>`count(*) filter (where ${supplierOffers.stock} > 0 and ${supplierOffers.stock} <= ${threshold})::int`,
       out: sql<number>`count(*) filter (where ${supplierOffers.stock} = 0)::int`,
     })
     .from(supplierOffers)
     .where(and(eq(supplierOffers.supplierOrgId, scope.org.id), eq(supplierOffers.active, true)))) as [{ low: number; out: number }];
   const count = (s: OrderStatus) => byStatus.find((b) => b.status === s)?.count ?? 0;
-  return { toAccept: count('submitted'), toShip: count('accepted'), inTransit: count('shipped'), lowStock: stock.low, outOfStock: stock.out };
+  return { toAccept: count('submitted'), toShip: count('accepted'), inTransit: count('shipped'), lowStock: stock.low, outOfStock: stock.out, lowStockThreshold: threshold, customThreshold: org?.threshold ?? null };
+}
+
+/** 공급자 설정: ‘재고 적음’ 기준 */
+export async function updateSupplierSettings(db: Db, scope: OrgScope, input: z.infer<typeof supplierSettingsInput>) {
+  await db.update(organizations).set({ lowStockThreshold: input.lowStockThreshold, updatedAt: new Date() }).where(eq(organizations.id, scope.org.id));
+  await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'supplier.settings', targetType: 'organization', targetId: scope.org.id, detail: input });
+  return supplierSummary(db, scope);
 }
 
 /**

@@ -6,7 +6,7 @@ import { notify } from '../notify.js';
 import { audit } from '../audit.js';
 import { cooperativeMemberships, organizations } from '../db/schema/index.js';
 import { requireActor, requireOrg, type RequestContext } from '../http/context.js';
-import { conflict, notFound } from '../http/errors.js';
+import { badRequest, conflict, notFound } from '../http/errors.js';
 
 /**
  * 매장 ↔ 협동조합 참여.
@@ -91,6 +91,29 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
     return reply.status(201).send(row);
   });
 
+  /** 매장: 협동조합 탈퇴(참여 중) 또는 신청 철회(결정 전). 매장 자료·구독은 그대로다 */
+  app.post('/api/org/cooperatives/:cooperativeOrgId/leave', async (request) => {
+    const scope = await requireOrg(ctx, request, 'cooperatives.apply');
+    const { cooperativeOrgId } = z.object({ cooperativeOrgId: z.uuid() }).parse(request.params);
+    return db.transaction(async (tx) => {
+      const where = and(eq(cooperativeMemberships.cooperativeOrgId, cooperativeOrgId), eq(cooperativeMemberships.storeOrgId, scope.org.id));
+      const existing = await tx.query.cooperativeMemberships.findFirst({ where });
+      if (!existing) throw notFound('협동조합 참여');
+      if (existing.status !== 'approved' && existing.status !== 'applied') throw conflict('INVALID_STATE', '참여 중이거나 신청한 협동조합이 아닙니다.');
+      const [left] = await tx.update(cooperativeMemberships).set({ status: 'left', updatedAt: new Date() }).where(where).returning();
+      await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: existing.status === 'approved' ? 'cooperative.leave' : 'cooperative.withdraw', targetType: 'organization', targetId: cooperativeOrgId });
+      await notify(tx, {
+        orgId: cooperativeOrgId,
+        kind: 'cooperative.applied',
+        audience: 'managers',
+        message: existing.status === 'approved' ? `${scope.org.name}이(가) 협동조합에서 탈퇴했습니다.` : `${scope.org.name}이(가) 참여 신청을 철회했습니다.`,
+        targetType: 'organization',
+        targetId: scope.org.id,
+      });
+      return left;
+    });
+  });
+
   /** 협동조합 운영자: 참여 신청 매장 목록 */
   app.get('/api/org/cooperative-members', async (request) => {
     const scope = await requireOrg(ctx, request, 'cooperatives.decide');
@@ -109,8 +132,10 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
   app.post('/api/org/cooperative-members/:storeOrgId/:decision', async (request) => {
     const scope = await requireOrg(ctx, request, 'cooperatives.decide');
     const { storeOrgId, decision } = z
-      .object({ storeOrgId: z.uuid(), decision: z.enum(['approve', 'reject']) })
+      .object({ storeOrgId: z.uuid(), decision: z.enum(['approve', 'reject', 'remove']) })
       .parse(request.params);
+    const { reason } = z.object({ reason: z.string().trim().min(2).max(300).optional() }).parse(request.body ?? {});
+    if (decision === 'remove' && !reason) throw badRequest('REASON_REQUIRED', '제명 사유를 적어 주세요.', '매장에 사유가 함께 안내됩니다.');
     return db.transaction(async (tx) => {
       const where = and(
         eq(cooperativeMemberships.cooperativeOrgId, scope.org.id),
@@ -118,6 +143,17 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
       );
       const existing = await tx.query.cooperativeMemberships.findFirst({ where });
       if (!existing) throw notFound('참여 신청');
+      if (decision === 'remove') {
+        if (existing.status !== 'approved') throw conflict('INVALID_STATE', '참여 중인 매장만 제명할 수 있습니다.');
+        const [removed] = await tx
+          .update(cooperativeMemberships)
+          .set({ status: 'removed', decidedBy: scope.actor.userId, decidedAt: new Date(), updatedAt: new Date() })
+          .where(where)
+          .returning();
+        await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'cooperative.remove', targetType: 'organization', targetId: storeOrgId, detail: { reason } });
+        await notify(tx, { orgId: storeOrgId, kind: 'cooperative.decided', audience: 'managers', message: `${scope.org.name} 협동조합에서 제명되었습니다. 사유: ${reason}`, targetType: 'organization', targetId: scope.org.id });
+        return removed;
+      }
       if (existing.status !== 'applied') throw conflict('INVALID_STATE', '결정 대기 중인 신청이 아닙니다.');
       const [updated] = await tx
         .update(cooperativeMemberships)

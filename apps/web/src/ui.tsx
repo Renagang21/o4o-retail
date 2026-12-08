@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiFailure } from './api';
 
 /** 목록 조회 상태를 한 곳에서 관리한다. */
@@ -28,7 +28,11 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
 export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // 화면이 다시 그려지기 전 두 번 누른 경우에도 한 번만 실행한다(중복 전송 방지)
+  const running = useRef(false);
   const run = useCallback(async (fn: () => Promise<unknown>) => {
+    if (running.current) return false;
+    running.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -38,6 +42,7 @@ export function useAction() {
       setError(e);
       return false;
     } finally {
+      running.current = false;
       setBusy(false);
     }
   }, []);

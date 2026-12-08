@@ -8,7 +8,7 @@ import { AdminCampaigns, AdminFundings } from './AdminCooperation';
 import { AdminLegal } from './AdminLegal';
 import { AdminProductInfo } from './AdminProductInfo';
 import { Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
-import { AdminInquiries, AdminOverview } from './AdminSupport';
+import { AdminInquiries, AdminOverview, AdminPublicInquiries } from './AdminSupport';
 import { AdminMail } from './MailPages';
 import { AdminJobs } from './AdminJobs';
 
@@ -63,6 +63,7 @@ export function AdminPage() {
         </Anchor>
         <Anchor id="inquiries">
           <AdminInquiries />
+          <AdminPublicInquiries />
         </Anchor>
         <Anchor id="users">
           <AdminUsers />

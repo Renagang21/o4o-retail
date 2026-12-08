@@ -441,12 +441,17 @@ function ProductPicker({
 }) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState<Product[] | null>(null);
+  const [lastPageFull, setLastPageFull] = useState(false);
   const action = useAction();
-  const search = () =>
+  const PAGE = 50;
+  const search = (more = false) =>
     action.run(async () => {
       const t = q.trim();
       const param = /^[0-9]{8,14}$/.test(t) ? `barcode=${t}` : `q=${encodeURIComponent(t)}`;
-      setResults(await api<Product[]>(`/api/products?${param}`, { org: m.orgId }));
+      const offset = more ? (results?.length ?? 0) : 0;
+      const page = await api<Product[]>(`/api/products?${param}&offset=${offset}`, { org: m.orgId });
+      setResults(more ? [...(results ?? []), ...page] : page);
+      setLastPageFull(page.length === PAGE);
     });
   return (
     <div className="field">
@@ -498,6 +503,13 @@ function ProductPicker({
               </button>
             </li>
           ))}
+          {lastPageFull && (
+            <li>
+              <button type="button" className="btn btn-sm" disabled={action.busy} onClick={() => void search(true)}>
+                더 보기
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </div>

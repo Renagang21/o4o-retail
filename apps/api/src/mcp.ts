@@ -1,4 +1,4 @@
-import { updateOffersInput } from '@o4o-retail/shared';
+import { storeOrderQuery, updateOffersInput } from '@o4o-retail/shared';
 import { oauthProviderAuthServerMetadata, oauthProviderOpenIdConfigMetadata } from '@better-auth/oauth-provider';
 import { oauthProviderResourceClient } from '@better-auth/oauth-provider/resource-client';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -49,7 +49,7 @@ import { createPcJob, getPcJob, listPcProcedures, pcOverview, runPcProcedure } f
 import { bizTools, improvementRequestInput, runBizTool } from './ai/tools.js';
 import { requestDecideApplication } from './ai/pending.js';
 import { audit } from './audit.js';
-import { createInquiry } from './modules/support.js';
+import { createInquiry, listMyInquiries } from './modules/support.js';
 import { saveProductGuide } from './modules/store-channels.js';
 import { productGuideInput } from '@o4o-retail/shared';
 import { updateOffers } from './modules/ordering.js';
@@ -249,8 +249,12 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
 
   server.registerTool(
     'list_orders',
-    { description: '매장 발주 목록(상태·공급자·합계)을 봅니다.', inputSchema: { orgId }, annotations: readOnly },
-    ({ orgId }) => run('retail:read', async () => listOrders(db, await scope(orgId, 'orders.read'))),
+    {
+      description: '매장 발주 목록(상태·공급자·합계)을 봅니다. 상태·기간(만든 날, YYYY-MM-DD)으로 거르고, 더 보려면 마지막 행의 createdAt 을 before 로 넘기세요.',
+      inputSchema: { orgId, ...storeOrderQuery.shape },
+      annotations: readOnly,
+    },
+    ({ orgId, ...q }) => run('retail:read', async () => listOrders(db, await scope(orgId, 'orders.read'), q)),
   );
 
   server.registerTool(
@@ -579,6 +583,20 @@ ${CONTENT_HTML_RULES}
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     ({ orgId, ...input }) => run('retail:write', async () => createInquiry(db, (await scope(orgId, 'org.read')).actor, { ...input, orgId })),
+  );
+  server.registerTool(
+    'list_improvement_requests',
+    {
+      description: '사용자가 O4O 운영자에게 남긴 개선 요청·오류 신고·이용 문의와 그 답변·처리 상태를 봅니다(최근 100건, 이 사업체 업무로 남긴 것만).',
+      inputSchema: { orgId },
+      annotations: readOnly,
+    },
+    ({ orgId }) =>
+      run('retail:read', async () => {
+        const sc = await scope(orgId, 'org.read');
+        const rows = await listMyInquiries(db, sc.actor);
+        return rows.filter((r) => r.orgId === sc.org.id && r.category !== 'withdrawal');
+      }),
   );
   server.registerTool(
     'save_product_guide',

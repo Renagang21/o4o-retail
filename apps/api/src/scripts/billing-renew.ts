@@ -6,11 +6,12 @@ import { runContractTasks } from '../contract.js';
 import { createDb } from '../db/client.js';
 import { loadEnv } from '../env.js';
 import { recordJobRun } from '../jobs.js';
+import { runDeadlineReminders } from '../reminders.js';
 import { createSmtpMailer } from '../mail/mailer.js';
 import { configureMail } from '../mail/outbox.js';
 
 /**
- * 하루 한 번 실행하는 작업: 자동결제 사전 안내(7일 전) → 계약 해지 알림·종료 → 구독 갱신.
+ * 하루 한 번 실행하는 작업: 자동결제 사전 안내(7일 전) → 계약 해지 알림·종료 → 구독 갱신 → 마감 하루 전 알림.
  * 여러 번 실행해도 이중 청구·중복 안내가 없다.
  */
 const env = loadEnv();
@@ -29,7 +30,9 @@ try {
     const renewals = await billing.runRenewals();
     return { notices, contracts, renewals };
   });
-  console.log(JSON.stringify(out));
+  // 마감 하루 전 알림(같은 하루 작업에서 따로 기록)
+  const reminders = await recordJobRun(db, 'reminders', () => runDeadlineReminders(db));
+  console.log(JSON.stringify({ ...out, reminders }));
 } finally {
   await pool.end();
 }

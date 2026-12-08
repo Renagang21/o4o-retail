@@ -8,6 +8,7 @@ const statusView: Record<CooperativeMembershipStatus, [string, 'ok' | 'warn' | '
   approved: ['참여 중', 'ok'],
   rejected: ['거절', 'bad'],
   left: ['탈퇴', 'neutral'],
+  removed: ['제명', 'bad'],
 };
 
 /** 매장: 여러 협동조합에 참여할 수 있다. 신청은 경영자만. */
@@ -33,9 +34,26 @@ export function StoreCooperatives({ m }: { m: MembershipView }) {
           {mine.data?.map((c) => (
             <li key={c.cooperativeOrgId}>
               {c.name} <Badge tone={statusView[c.status][1]}>{statusView[c.status][0]}</Badge>
+              {m.role === 'owner' && (c.status === 'approved' || c.status === 'applied') && (
+                <button
+                  className="btn btn-sm"
+                  disabled={action.busy}
+                  onClick={() =>
+                    action.run(async () => {
+                      const word = c.status === 'approved' ? '탈퇴' : '신청 철회';
+                      if (!window.confirm(`${c.name} 협동조합 ${word}할까요? 매장 자료와 Retail 이용은 그대로입니다. 다시 참여하려면 새로 신청합니다.`)) return;
+                      await api(`/api/org/cooperatives/${c.cooperativeOrgId}/leave`, { method: 'POST', org: m.orgId });
+                      await mine.reload();
+                    })
+                  }
+                >
+                  {c.status === 'approved' ? '탈퇴' : '신청 철회'}
+                </button>
+              )}
             </li>
           ))}
         </ul>
+        <ErrorNote error={mine.error ?? (m.role === 'owner' ? null : action.error)} />
       </Section>
       <StoreCoopNotices m={m} />
       {m.role === 'owner' && (
@@ -85,11 +103,15 @@ export function CoopApplications({ m }: { m: MembershipView }) {
     [m.orgId],
   );
   const action = useAction();
-  const decide = (id: string, d: 'approve' | 'reject') =>
+  const decide = (id: string, d: 'approve' | 'reject' | 'remove', reason?: string) =>
     action.run(async () => {
-      await api(`/api/org/cooperative-members/${id}/${d}`, { method: 'POST', org: m.orgId });
+      await api(`/api/org/cooperative-members/${id}/${d}`, { method: 'POST', org: m.orgId, body: reason ? { reason } : {} });
       await list.reload();
     });
+  const remove = (id: string, name: string) => {
+    const reason = window.prompt(`${name} 매장을 제명합니다. 매장에 안내할 사유를 적어 주세요(2자 이상).`);
+    if (reason && reason.trim().length >= 2) void decide(id, 'remove', reason.trim());
+  };
 
   return (
     <Section title="참여 매장">
@@ -114,6 +136,11 @@ export function CoopApplications({ m }: { m: MembershipView }) {
                       거절
                     </button>
                   </>
+                )}
+                {s.status === 'approved' && (
+                  <button className="btn btn-sm" disabled={action.busy} onClick={() => remove(s.storeOrgId, s.name)}>
+                    제명
+                  </button>
                 )}
               </td>
             </tr>

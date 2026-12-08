@@ -33,6 +33,7 @@ import { supportRoutes } from './modules/support.js';
 import { storeChannelRoutes } from './modules/store-channels.js';
 import { catalogRoutes } from './modules/catalog.js';
 import { cooperativeRoutes } from './modules/cooperatives.js';
+import { workspaceRoutes } from './modules/workspace.js';
 import { organizationRoutes } from './modules/organizations.js';
 import { mailRoutes } from './modules/mail.js';
 import { createSmtpMailer, type Mailer } from './mail/mailer.js';
@@ -104,6 +105,7 @@ export async function buildApp(
 
   organizationRoutes(app, ctx, { mcpUrl: mcpResource(env) });
   cooperativeRoutes(app, ctx);
+  workspaceRoutes(app, ctx);
   catalogRoutes(app, ctx);
   orderingRoutes(app, ctx);
   supportRoutes(app, ctx);
