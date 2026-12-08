@@ -134,7 +134,7 @@ export const bizTools: BizTool[] = [
   },
   {
     name: 'search_products',
-    description: '공통 상품 DB 에서 상품을 찾습니다. 바코드는 정확히 일치, 상품명·분류(category)는 부분 일치 후보입니다.',
+    description: '공통 상품 DB 에서 상품을 찾습니다. 바코드는 정확히 일치, 상품명은 부분 일치 후보, 분류(category)는 코드 또는 이름으로 정확히 거릅니다.',
     permission: 'org.read',
     mcpScope: 'retail:read',
     write: false,

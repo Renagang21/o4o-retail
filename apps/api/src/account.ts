@@ -15,6 +15,7 @@ import {
   session,
   user,
   userMailPrefs,
+  userNotices,
   verification,
   withdrawnAccounts,
 } from './db/schema/index.js';
@@ -86,6 +87,7 @@ export async function withdrawAccount(
       .where(eq(creatorProfiles.userId, userId));
     await tx.delete(userMailPrefs).where(eq(userMailPrefs.userId, userId));
     await tx.delete(creatorNotices).where(eq(creatorNotices.userId, userId));
+    await tx.delete(userNotices).where(eq(userNotices.userId, userId));
     // 아직 안 보낸 메일은 보내지 않는다. 보낸 기록의 받는 주소도 익명 주소로 바꾼다
     await tx.update(mailOutbox).set({ status: 'skipped', lastError: '회원 탈퇴' }).where(and(eq(mailOutbox.userId, userId), eq(mailOutbox.status, 'pending')));
     await tx.update(mailOutbox).set({ toEmail: anonymizedEmail(userId) }).where(eq(mailOutbox.userId, userId));

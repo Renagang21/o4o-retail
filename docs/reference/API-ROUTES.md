@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 258개
+전체 261개
 
 ## /api/admin/ai
 
@@ -235,6 +235,8 @@
 | POST | `/api/me/ai-pending/:id` | 로그인 | modules/ai.ts |
 | GET | `/api/me/mail-settings` | 로그인 | modules/mail.ts |
 | POST | `/api/me/mail-settings` | 로그인 | modules/mail.ts |
+| GET | `/api/me/notices` | 로그인 | modules/organizations.ts |
+| POST | `/api/me/notices/read` | 로그인 | modules/organizations.ts |
 | GET | `/api/me/policies` | 로그인 | modules/legal.ts |
 | POST | `/api/me/policy-acceptances` | 로그인 | modules/legal.ts |
 | POST | `/api/me/policy-responses` | 로그인 | modules/legal.ts |
@@ -454,6 +456,7 @@
 | POST | `/api/org/pc/pairing-codes` | 사업체 권한 `pc.use` | modules/pc.ts |
 | GET | `/api/org/pc/procedures` | 사업체 권한 `pc.use` | modules/pc.ts |
 | POST | `/api/org/pc/procedures` | 사업체 권한 `pc.use` | modules/pc.ts |
+| POST | `/api/org/pc/procedures/:id` | 사업체 권한 `pc.use` | modules/pc.ts |
 | POST | `/api/org/pc/procedures/:id/archive` | 사업체 권한 `pc.use` | modules/pc.ts |
 | POST | `/api/org/pc/procedures/:id/run` | 사업체 권한 `pc.use` | modules/pc.ts |
 | GET | `/api/org/pc/runs` | 사업체 권한 `pc.use` | modules/pc.ts |

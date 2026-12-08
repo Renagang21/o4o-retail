@@ -207,3 +207,76 @@ test('불러오기에 실패하면 안내와 ‘다시 시도’가 보이고, �
   await retry.click();
   await expect(retry).toHaveCount(0);
 });
+
+test('공급자: 일부 수량으로 접수(사유 필요)하고, 송장 파일로 출고를 채우며, 매장은 바뀐 수량과 공급자 연락처를 본다', async ({ page }) => {
+  await signUp(page.request, 'e2esup4');
+  const supOrg = await activeOrg(page.request, admin, 'supplier', '4차 유통');
+  await call(page.request, 'POST', '/api/org/profile', { org: supOrg, body: { phone: '02-000-4444' } });
+  const [cream, hand] = await supplierWithOffers(page.request, admin, supOrg, 'r4');
+
+  const st = await request.newContext({ baseURL: BASE });
+  await signUp(st, 'e2estore4');
+  const store = await activeOrg(st, admin, 'store', '4차 매장');
+  const ids: string[] = [];
+  for (const qty of [3, 1]) {
+    const d = await call<{ id: string }>(st, 'POST', '/api/org/orders', { org: store, body: { requestId: randomUUID(), supplierOrgId: supOrg, items: [{ productId: cream, quantity: qty }, { productId: hand, quantity: 2 }] } });
+    await call(st, 'POST', `/api/org/orders/${d.id}/submit`, { org: store, body: {} });
+    ids.push(d.id);
+  }
+
+  // 첫 발주: 수분크림 3 → 1, 핸드크림 품절(0)
+  await page.goto(`/?org=${supOrg}`);
+  await page.getByRole('tab', { name: '받은 발주' }).click();
+  await page.locator('.row-btn').filter({ hasText: '4차 매장' }).last().click();
+  await page.getByLabel('r4 수분크림 접수 수량').fill('1');
+  await page.getByLabel('r4 핸드크림 접수 수량').fill('0');
+  const accept = page.getByRole('button', { name: '일부 수량으로 접수(2줄 바꿈)' });
+  await expect(accept).toBeDisabled();
+  await page.getByLabel('수량 바꾼 사유').fill('재고 부족');
+  await accept.click();
+  await expect(page.getByText('수량 바꾼 사유: 재고 부족')).toBeVisible();
+
+  // 두 번째는 그대로 접수 → 출고 대기에서 송장 파일로 채워 한 번에 출고
+  await call(page.request, 'POST', `/api/org/supplier-orders/${ids[1]}`, { org: supOrg, body: { action: 'accept' } });
+  // 화면 접수로 이미 ‘출고 대기’에 와 있으므로, 다른 칸을 거쳐 새로 읽는다
+  await page.getByRole('tab', { name: '전체' }).click();
+  await page.getByRole('tab', { name: '출고 대기' }).click();
+  const csv = `발주번호,택배사,송장번호\n${ids[0]!.slice(0, 8)},가상택배,T-0001\n${ids[1]!.slice(0, 8)},가상택배,T-0002\nzzzzzzzz,가상택배,T-9999\n`;
+  await page.getByLabel('송장 파일').setInputFiles({ name: '송장.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+  await expect(page.getByRole('status').filter({ hasText: '2건에 송장번호를 채우고 골랐습니다.' })).toBeVisible();
+  await expect(page.getByText('화면에 없는 발주')).toBeVisible();
+  await expect(page.getByLabel('택배사(공통)')).toHaveValue('가상택배');
+  await page.getByRole('button', { name: '고른 발주 출고 (2)' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '2건 처리했습니다.' })).toBeVisible();
+
+  // 매장: 바뀐 수량·사유·공급자 연락처
+  const sp = await st.storageState();
+  const ctx = await page.context().browser()!.newContext({ baseURL: BASE, storageState: sp });
+  const p2 = await ctx.newPage();
+  await p2.goto(`/?org=${store}`);
+  await p2.getByRole('tab', { name: '발주', exact: true }).click();
+  await p2.locator('.row-btn').filter({ hasText: '4차 유통' }).last().click();
+  await expect(p2.getByText('공급자가 일부 수량을 바꿔 접수했습니다: 재고 부족')).toBeVisible();
+  await expect(p2.getByText('공급자 연락처: 02-000-4444')).toBeVisible();
+  await expect(p2.getByText('품절')).toBeVisible();
+  await expect(p2.getByRole('button', { name: '발주서 인쇄' })).toBeVisible();
+  await ctx.close();
+  await st.dispose();
+});
+
+test('구성원: 승인되면 내 알림에 뜨고, 내 계정에서 보면 읽음이 된다', async ({ page }) => {
+  const ow = await request.newContext({ baseURL: BASE });
+  await signUp(ow, 'e2eown5');
+  const store = await activeOrg(ow, admin, 'store', '알림 매장');
+  const me = await signUp(page.request, 'e2estaff5');
+  const inv = await call<{ token: string }>(ow, 'POST', '/api/org/invitations', { org: store, body: { email: me.email, role: 'staff' } });
+  const acc = await call<{ membershipId: string }>(page.request, 'POST', '/api/invitations/accept', { body: { token: inv.token } });
+  await call(ow, 'POST', `/api/org/members/${acc.membershipId}/approve`, { org: store, body: {} });
+
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: /내 계정 · 문의.*새 알림 1/ })).toBeVisible();
+  await page.getByRole('button', { name: /내 계정 · 문의/ }).click();
+  await expect(page.getByText('알림 매장의 구성원으로 최종 승인되었습니다.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /새 알림/ })).toHaveCount(0);
+  await ow.dispose();
+});

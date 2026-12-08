@@ -126,8 +126,7 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
           if (Object.keys(body).some((k) => k !== 'name') || name.length < 1 || name.length > 50) {
             throw new APIError('BAD_REQUEST', { code: 'INVALID_NAME', message: '이름은 1~50자로 적어 주세요.' });
           }
-          ctx.body = { name };
-          return;
+          return { context: { body: { name } } };
         }
         if (ctx.path !== '/link-social' && ctx.path !== '/unlink-account') return;
         const current = await getSessionFromCtx(ctx);
