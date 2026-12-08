@@ -22,6 +22,7 @@ import {
   type SaveFundingInput,
   type SaveRecruitmentInput,
   type CreatorNoticeKind,
+  creatorNoticeKindLabel,
 } from '@o4o-retail/shared';
 import { and, asc, desc, eq, gt, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 
@@ -29,6 +30,7 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { notify } from '../notify.js';
+import { queueUserMail } from '../mail/outbox.js';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import {
@@ -1018,7 +1020,10 @@ export async function decideParticipation(db: Db, scope: OrgScope, id: string, d
 
 /** 크리에이터 개인 소식 남기기(같은 트랜잭션) */
 async function noticeCreator(db: DbOrTx, n: { userId: string; kind: CreatorNoticeKind; message: string; participationId?: string }) {
-  await db.insert(creatorNotices).values({ userId: n.userId, kind: n.kind, message: n.message.slice(0, 300), participationId: n.participationId ?? null });
+  const message = n.message.slice(0, 300);
+  await db.insert(creatorNotices).values({ userId: n.userId, kind: n.kind, message, participationId: n.participationId ?? null });
+  // 크리에이터는 사업체 알림을 받지 않으므로 메일로도 알린다(수신 거부·미인증이면 건너뜀)
+  await queueUserMail(db, { userId: n.userId, kind: n.kind, label: creatorNoticeKindLabel[n.kind], message, context: '크리에이터', path: '/?go=creator' });
 }
 
 export async function listCreatorNotices(db: DbOrTx, actor: Actor) {

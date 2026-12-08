@@ -1,5 +1,5 @@
-import { inquiryCategories, inquiryCategoryLabel, inquiryStatusLabel, type InquiryCategory, type InquiryStatus } from '@o4o-retail/shared';
-import { useState } from 'react';
+import { inquiryCategories, inquiryCategoryLabel, inquiryStatusLabel, userNoticeKindLabel, type InquiryCategory, type InquiryStatus, type UserNoticeKind } from '@o4o-retail/shared';
+import { useEffect, useState } from 'react';
 import { api, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 import { MailSettingsSection } from './MailPages';
@@ -25,7 +25,15 @@ export const inquiryTone = (s: InquiryStatus) => (s === 'open' ? 'warn' : 'ok');
  * 내 계정 · 문의함: 이용 문의·개선 요청·오류 신고·회원 탈퇴 요청을 운영자에게 남기고 답변을 본다.
  * 회원 탈퇴는 본인이 바로 하거나(확인 문구 입력) 문의로 요청한다. 경영자로 혼자 있는 사업체가 있으면 먼저 경영자를 넘기거나 계약을 해지해야 한다.
  */
-export function AccountPage({ memberships, user }: { memberships: MembershipView[]; user: { name: string; email: string } }) {
+export function AccountPage({
+  memberships,
+  user,
+  onNoticesRead,
+}: {
+  memberships: MembershipView[];
+  user: { name: string; email: string };
+  onNoticesRead?: () => void | Promise<void>;
+}) {
   const list = useLoad(() => api<Inquiry[]>('/api/inquiries'), []);
   const [category, setCategory] = useState<InquiryCategory>('question');
   const [orgId, setOrgId] = useState('');
@@ -40,6 +48,7 @@ export function AccountPage({ memberships, user }: { memberships: MembershipView
         <h1>내 계정 · 문의</h1>
       </header>
       <div className="stack">
+        <MyNotices onRead={onNoticesRead} />
         <Section title="내 계정">
           <p>
             {user.name} <span className="muted">· {user.email}</span>
@@ -177,6 +186,41 @@ function WithdrawSection() {
           <ErrorNote error={action.error} />
         </form>
       )}
+    </Section>
+  );
+}
+
+interface UserNotice {
+  id: string;
+  kind: UserNoticeKind;
+  message: string;
+  orgId: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+/** 내 알림: 승인 대기·해제된 사람도 볼 수 있도록 사업체가 아니라 사람에게 오는 소식(구성원 승인·해제·역할 변경) */
+function MyNotices({ onRead }: { onRead?: () => void | Promise<void> }) {
+  const notices = useLoad(() => api<{ items: UserNotice[]; unread: number }>('/api/me/notices'), []);
+  const items = notices.data?.items ?? [];
+  // 화면에 보인 안 읽은 알림만 읽음 처리
+  useEffect(() => {
+    const ids = items.filter((n) => !n.readAt).map((n) => n.id);
+    if (!ids.length) return;
+    void api('/api/me/notices/read', { method: 'POST', body: { ids } }).then(() => onRead?.()).catch(() => undefined);
+  }, [notices.data]);
+  if (notices.error) return <ErrorNote error={notices.error} loads={[notices]} />;
+  if (!items.length) return null;
+  return (
+    <Section title={`내 알림${notices.data?.unread ? ` (새 알림 ${notices.data.unread})` : ''}`}>
+      <ul className="list">
+        {items.map((n) => (
+          <li key={n.id}>
+            <Badge tone={n.readAt ? 'neutral' : 'warn'}>{userNoticeKindLabel[n.kind]}</Badge> {n.message}{' '}
+            <small className="muted">{formatDate(n.createdAt)}</small>
+          </li>
+        ))}
+      </ul>
     </Section>
   );
 }

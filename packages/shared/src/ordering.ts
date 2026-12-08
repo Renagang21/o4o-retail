@@ -231,3 +231,12 @@ export const requiredNoticeKinds: readonly NotificationKind[] = ['billing.renewa
 
 /** 메일 수신 설정 */
 export const mailSettingsInput = z.object({ notifyEmail: z.boolean() });
+
+/** 내 알림(사업체 범위 밖, 본인에게): 구성원 승인·해제·역할 변경 */
+export const userNoticeKinds = ['member.approved', 'member.revoked', 'member.role'] as const;
+export type UserNoticeKind = (typeof userNoticeKinds)[number];
+export const userNoticeKindLabel: Record<UserNoticeKind, string> = {
+  'member.approved': '구성원 승인',
+  'member.revoked': '구성원 권한 해제',
+  'member.role': '역할 변경',
+};

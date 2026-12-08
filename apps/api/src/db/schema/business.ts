@@ -353,3 +353,23 @@ export const notificationSeen = pgTable(
   },
   (t) => [primaryKey({ columns: [t.orgId, t.userId] })],
 );
+
+/**
+ * 내 알림: 사업체 범위 밖에서 이 계정 본인에게 오는 알림(구성원 승인·해제·역할 변경).
+ * 승인 대기·해제된 사람은 사업체 알림을 볼 수 없어 따로 둔다.
+ */
+export const userNotices = pgTable(
+  'user_notices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    message: text('message').notNull(),
+    orgId: uuid('org_id').references(() => organizations.id, { onDelete: 'set null' }),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('user_notices_user_idx').on(t.userId, t.createdAt)],
+);

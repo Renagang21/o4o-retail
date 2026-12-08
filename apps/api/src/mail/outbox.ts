@@ -3,7 +3,7 @@ import { and, eq, inArray, lte, sql } from 'drizzle-orm';
 import type { Db, DbOrTx } from '../db/client.js';
 import { mailOutbox, memberships, organizations, user, userMailPrefs } from '../db/schema/index.js';
 import { safeMailError, type Mailer, type MailMessage } from './mailer.js';
-import { noticeMail } from './templates.js';
+import { noticeMail, userNoticeMail } from './templates.js';
 
 /*
  * 메일 대기열.
@@ -56,6 +56,24 @@ export async function queueNoticeMails(
   );
   hint.pending = true;
   return recipients.length;
+}
+
+/**
+ * 한 사람에게 가는 알림 메일(내 알림·크리에이터 알림). 사업체 알림과 같은 대기열·수신 설정을 따른다.
+ * 이메일 인증을 마치고 알림 메일을 끄지 않은 사람에게만.
+ */
+export async function queueUserMail(db: DbOrTx, n: { userId: string; kind: string; label: string; message: string; context: string; path?: string }) {
+  if (!config.enabled) return 0;
+  const [r] = await db
+    .select({ email: user.email })
+    .from(user)
+    .leftJoin(userMailPrefs, eq(userMailPrefs.userId, user.id))
+    .where(and(eq(user.id, n.userId), eq(user.emailVerified, true), sql`${user.withdrawnAt} is null`, sql`coalesce(${userMailPrefs.notifyEmail}, true)`));
+  if (!r) return 0;
+  const m = userNoticeMail(r.email, n.context, n.label, n.message, appLink(n.path ?? '/'));
+  await db.insert(mailOutbox).values({ kind: `user:${n.kind}`, toEmail: r.email, userId: n.userId, orgId: null, subject: m.subject, bodyText: m.text, bodyHtml: m.html });
+  hint.pending = true;
+  return 1;
 }
 
 /** 대기 중인 알림 메일을 보낸다. 여러 인스턴스가 함께 돌아도 같은 행을 두 번 잡지 않는다 */

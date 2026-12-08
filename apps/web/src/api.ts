@@ -59,6 +59,8 @@ export interface Me {
   pendingPolicies: PolicyBrief[];
   /** 응답하지 않은 약관 개정 안내. 막지 않고 화면 위 안내 띠로 보인다 */
   policyChanges: (PolicyBrief & { state: PolicyResponseState })[];
+  /** 내 알림(구성원 승인·해제·역할 변경) 중 안 읽은 수 */
+  noticesUnread?: number;
 }
 
 /** 약관 판 요약 (서버 policyBrief) */
