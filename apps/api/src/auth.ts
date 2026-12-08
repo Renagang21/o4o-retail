@@ -119,12 +119,35 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
     hooks: {
       // 소셜 계정 연결·해제는 최근에 다시 로그인한 세션에서만(본인 확인).
       before: createAuthMiddleware(async (ctx) => {
+        // 회원 정보 고치기는 이름만(1~50자). 이메일은 따로, 그 밖의 칸은 받지 않는다.
+        if (ctx.path === '/update-user') {
+          const body = (ctx.body ?? {}) as Record<string, unknown>;
+          const name = typeof body.name === 'string' ? body.name.trim() : '';
+          if (Object.keys(body).some((k) => k !== 'name') || name.length < 1 || name.length > 50) {
+            throw new APIError('BAD_REQUEST', { code: 'INVALID_NAME', message: '이름은 1~50자로 적어 주세요.' });
+          }
+          ctx.body = { name };
+          return;
+        }
         if (ctx.path !== '/link-social' && ctx.path !== '/unlink-account') return;
         const current = await getSessionFromCtx(ctx);
         if (!current) return;
         if (Date.now() - new Date(current.session.createdAt).getTime() > REAUTH_WINDOW_MS) {
           throw new APIError('FORBIDDEN', { code: 'REAUTH_REQUIRED', message: '본인 확인을 위해 다시 로그인한 뒤 진행하세요.' });
         }
+      }),
+      // 이름·비밀번호를 바꾸면 감사 기록(바꾼 값은 남기지 않는다)
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== '/update-user' && ctx.path !== '/change-password') return;
+        if (ctx.context.returned instanceof APIError) return;
+        const current = ctx.context.newSession ?? (await getSessionFromCtx(ctx));
+        if (!current) return;
+        await audit(db, {
+          actorUserId: current.user.id,
+          action: ctx.path === '/update-user' ? 'account.name_changed' : 'account.password_changed',
+          targetType: 'user',
+          targetId: current.user.id,
+        });
       }),
     },
     onAPIError: { errorURL: `${webOrigin(env)}/login` },

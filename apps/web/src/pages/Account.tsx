@@ -1,6 +1,6 @@
 import { inquiryCategories, inquiryCategoryLabel, inquiryStatusLabel, userNoticeKindLabel, type InquiryCategory, type InquiryStatus, type UserNoticeKind } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
-import { api, type MembershipView } from '../api';
+import { api, authClient, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 import { MailSettingsSection } from './MailPages';
 import { MyPolicies } from './Policies';
@@ -28,11 +28,11 @@ export const inquiryTone = (s: InquiryStatus) => (s === 'open' ? 'warn' : 'ok');
 export function AccountPage({
   memberships,
   user,
-  onNoticesRead,
+  onChanged,
 }: {
   memberships: MembershipView[];
   user: { name: string; email: string };
-  onNoticesRead?: () => void | Promise<void>;
+  onChanged?: () => void | Promise<void>;
 }) {
   const list = useLoad(() => api<Inquiry[]>('/api/inquiries'), []);
   const [category, setCategory] = useState<InquiryCategory>('question');
@@ -48,7 +48,7 @@ export function AccountPage({
         <h1>내 계정 · 문의</h1>
       </header>
       <div className="stack">
-        <MyNotices onRead={onNoticesRead} />
+        <MyNotices onRead={onChanged} />
         <Section title="내 계정">
           <p>
             {user.name} <span className="muted">· {user.email}</span>
@@ -57,6 +57,7 @@ export function AccountPage({
             사업체별 자료 내려받기: 취급상품(취급상품 화면), 확정 거래기록(거래장 화면), 발주 내역(발주 화면)에서 CSV 로 받을 수 있습니다.
           </p>
         </Section>
+        <ProfileForms name={user.name} onChanged={onChanged} />
         <LinkedAccounts />
         <MailSettingsSection email={user.email} />
         <MyPolicies />
@@ -221,6 +222,82 @@ function MyNotices({ onRead }: { onRead?: () => void | Promise<void> }) {
           </li>
         ))}
       </ul>
+    </Section>
+  );
+}
+
+const authMessage: Record<string, string> = {
+  INVALID_PASSWORD: '현재 비밀번호가 맞지 않습니다.',
+  CREDENTIAL_ACCOUNT_NOT_FOUND: '소셜 로그인으로만 가입한 계정은 비밀번호가 없습니다. 로그인 화면의 ‘비밀번호 찾기’로 새로 만들 수 있습니다.',
+  PASSWORD_TOO_SHORT: '새 비밀번호는 10자 이상이어야 합니다.',
+  PASSWORD_TOO_LONG: '새 비밀번호가 너무 깁니다.',
+};
+const authError = (e: { code?: string; message?: string } | null) =>
+  e ? (e.code && authMessage[e.code]) || e.message || '처리하지 못했습니다. 잠시 후 다시 시도하세요.' : null;
+
+/** 이름 바꾸기·비밀번호 바꾸기 (better-auth 기본 기능. 비밀번호를 바꾸면 다른 기기의 로그인은 끊는다) */
+function ProfileForms({ name, onChanged }: { name: string; onChanged?: () => void | Promise<void> }) {
+  const [newName, setNewName] = useState(name);
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const run = async (f: () => Promise<{ error: { code?: string; message?: string } | null }>, done: string) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await f();
+      setMsg(r.error ? { ok: false, text: authError(r.error)! } : { ok: true, text: done });
+      return !r.error;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section title="이름 · 비밀번호">
+      <form
+        className="form-inline"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (await run(() => authClient.updateUser({ name: newName.trim() }), '이름을 바꿨습니다.')) await onChanged?.();
+        }}
+      >
+        <label>
+          이름 <input value={newName} maxLength={50} required onChange={(e) => setNewName(e.target.value)} />
+        </label>
+        <button className="btn" disabled={busy || !newName.trim() || newName.trim() === name}>
+          이름 저장
+        </button>
+      </form>
+      <form
+        className="form-inline"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const ok = await run(
+            () => authClient.changePassword({ currentPassword: current, newPassword: next, revokeOtherSessions: true }),
+            '비밀번호를 바꿨습니다. 다른 기기의 로그인은 끊었습니다.',
+          );
+          if (ok) {
+            setCurrent('');
+            setNext('');
+          }
+        }}
+      >
+        <label>
+          현재 비밀번호 <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+        </label>
+        <label>
+          새 비밀번호 <input type="password" autoComplete="new-password" minLength={10} maxLength={128} value={next} onChange={(e) => setNext(e.target.value)} />
+        </label>
+        <button className="btn" disabled={busy || !current || next.length < 10}>
+          비밀번호 바꾸기
+        </button>
+      </form>
+      {msg && (
+        <div className={`note ${msg.ok ? 'note-info' : 'note-error'}`} role={msg.ok ? 'status' : 'alert'}>
+          {msg.text}
+        </div>
+      )}
     </Section>
   );
 }

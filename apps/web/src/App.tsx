@@ -217,7 +217,7 @@ function Signed() {
         {active === CREATOR ? (
           <CreatorPage />
         ) : active === ACCOUNT && me.data ? (
-          <AccountPage memberships={memberships} user={me.data.user} onNoticesRead={me.reload} />
+          <AccountPage memberships={memberships} user={me.data.user} onChanged={me.reload} />
         ) : active === AI && me.data ? (
           <AiConnections mcpUrl={me.data.mcpUrl} />
         ) : active === ADMIN && me.data?.isPlatformAdmin ? (
