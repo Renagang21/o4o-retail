@@ -107,6 +107,7 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .btn-primary:hover:not(:disabled) { background: #0e5f53; color: #fff; }
 .btn-sm { padding: 5px 12px; font-size: 0.85rem; }
+.btn-link { border: 0; background: none; color: var(--accent, #0b69a3); padding: 4px 0; font-weight: 500; text-decoration: underline; }
 .row { display: flex; gap: 8px; }
 
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }

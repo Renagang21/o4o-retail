@@ -31,16 +31,21 @@ import { storeChannelRoutes } from './modules/store-channels.js';
 import { catalogRoutes } from './modules/catalog.js';
 import { cooperativeRoutes } from './modules/cooperatives.js';
 import { organizationRoutes } from './modules/organizations.js';
+import { mailRoutes } from './modules/mail.js';
+import { createSmtpMailer, type Mailer } from './mail/mailer.js';
+import { configureMail, kickDispatch, mailIdle } from './mail/outbox.js';
 
 export async function buildApp(
   env: Env,
-  opts: { logger?: boolean; toss?: TossClient; now?: () => Date; files?: FileStore | null; gemini?: GeminiClient | null; voice?: VoiceClient | null } = {},
+  opts: { logger?: boolean; toss?: TossClient; now?: () => Date; files?: FileStore | null; gemini?: GeminiClient | null; voice?: VoiceClient | null; mailer?: Mailer | null } = {},
 ) {
   const { db, pool } = createDb(env.DATABASE_URL, { max: env.DB_POOL_MAX });
-  const auth = createAuth(db, env);
+  const mailer = opts.mailer !== undefined ? opts.mailer : createSmtpMailer(env);
+  configureMail({ enabled: !!mailer, appOrigin: webOrigin(env) });
+  const auth = createAuth(db, env, mailer);
   const files =
     opts.files !== undefined ? opts.files : env.GCS_PRIVATE_BUCKET && env.GCS_PUBLIC_BUCKET ? createGcsStore({ private: env.GCS_PRIVATE_BUCKET, public: env.GCS_PUBLIC_BUCKET }) : null;
-  const ctx: RequestContext = { db, auth, files };
+  const ctx: RequestContext = { db, auth, files, mailer };
   const toss = opts.toss ?? (env.TOSS_SECRET_KEY ? createTossClient(env.TOSS_SECRET_KEY) : null);
   const box = env.BILLING_ENCRYPTION_KEY ? createSecretBox(env.BILLING_ENCRYPTION_KEY) : null;
   const billing = createBilling({ db, toss, box, ...(opts.now ? { now: opts.now } : {}) });
@@ -53,6 +58,8 @@ export async function buildApp(
     trustProxy: (_address: string, hop: number) => hop < env.TRUST_PROXY_HOPS,
   });
   app.addHook('onClose', async () => {
+    // 응답 뒤 보내던 메일을 마치고 닫는다
+    await mailIdle();
     await pool.end();
   });
 
@@ -62,6 +69,8 @@ export async function buildApp(
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
   });
   registerErrorHandler(app);
+  // 요청 중 쌓인 알림 메일을 응답 뒤 한 번 보낸다(못 보낸 것은 정기 작업 o4o-retail-mail 이 보낸다)
+  if (mailer) app.addHook('onResponse', async () => kickDispatch(db, mailer, (err) => app.log.error({ err }, 'mail dispatch failed')));
   hostRouting(app, { appOrigin: webOrigin(env), publicOrigin: publicOrigin(env) });
   // 살아 있음(DB 와 무관) / 요청 받을 준비(DB 연결 확인)
   app.get('/health', async () => ({ ok: true }));
@@ -93,6 +102,7 @@ export async function buildApp(
   catalogRoutes(app, ctx);
   orderingRoutes(app, ctx);
   supportRoutes(app, ctx);
+  mailRoutes(app, ctx);
   storeChannelRoutes(app, ctx);
   billingRoutes(app, ctx, billing, env.TOSS_CLIENT_KEY ?? null);
   productDataRoutes(app, ctx);
@@ -108,7 +118,7 @@ export async function buildApp(
   });
   mcpRoutes(app, { db, auth, env });
 
-  return { app, db, auth, billing, files };
+  return { app, db, auth, billing, files, mailer };
 }
 
 /**

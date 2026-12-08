@@ -3,6 +3,7 @@ import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { DbOrTx } from './db/client.js';
 import { notificationSeen, notifications } from './db/schema/index.js';
 import type { OrgScope } from './http/context.js';
+import { queueNoticeMails } from './mail/outbox.js';
 
 /**
  * 사업체 알림 남기기. 업무 처리와 같은 트랜잭션에서 부른다(처리가 취소되면 알림도 남지 않음).
@@ -27,6 +28,8 @@ export async function notify(
     targetType: n.targetType ?? null,
     targetId: n.targetId ?? null,
   });
+  // 메일이 켜져 있으면 같은 트랜잭션에서 알림 메일도 쌓는다
+  await queueNoticeMails(db, { orgId: n.orgId, kind: n.kind, message: n.message.slice(0, 300), audience: n.audience ?? 'all' });
 }
 
 const audiences = (scope: OrgScope) => (scope.role === 'staff' ? ['all'] : ['all', 'managers']);

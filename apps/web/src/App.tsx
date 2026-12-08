@@ -7,6 +7,7 @@ import { AccountPage } from './pages/Account';
 import { AdminPage } from './pages/AdminPage';
 import { AiConnections } from './pages/AiConnections';
 import { AuthPage } from './pages/AuthPage';
+import { ResetPasswordPage } from './pages/MailPages';
 import { ConsentPage } from './pages/Consent';
 import { CreatorPage } from './pages/Creator';
 import { InviteAccept } from './pages/InviteAccept';
@@ -48,6 +49,7 @@ export function App() {
 
   // 외부 AI 연결: 로그인 → 동의 화면. 로그인 후에는 서버가 동의 화면으로 이어 보낸다.
   if (path === '/login') return <AuthPage />;
+  if (path === '/reset-password') return <ResetPasswordPage />;
   if (path === '/signup') return signedIn ? <Signed /> : <AuthPage initial="signup" />;
   if (!signedIn) return <HomePage signedIn={false} />;
   if (path === '/consent') return <ConsentPage />;

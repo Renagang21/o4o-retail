@@ -2,6 +2,7 @@ import { inquiryCategories, inquiryCategoryLabel, inquiryStatusLabel, type Inqui
 import { useState } from 'react';
 import { api, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { MailSettingsSection } from './MailPages';
 
 export interface Inquiry {
   id: string;
@@ -45,6 +46,7 @@ export function AccountPage({ memberships, user }: { memberships: MembershipView
             사업체별 자료 내려받기: 취급상품(취급상품 화면), 확정 거래기록(거래장 화면), 발주 내역(발주 화면)에서 CSV 로 받을 수 있습니다.
           </p>
         </Section>
+        <MailSettingsSection email={user.email} />
         <Section title="운영자에게 문의하기">
           <form
             className="stack-sm"

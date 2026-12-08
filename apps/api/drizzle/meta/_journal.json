@@ -127,6 +127,13 @@
       "when": 1796646657284,
       "tag": "0017_store_channels",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796689606543,
+      "tag": "0018_mail",
+      "breakpoints": true
     }
   ]
 }

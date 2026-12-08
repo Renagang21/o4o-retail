@@ -20,6 +20,7 @@ export function Members({ m }: { m: MembershipView }) {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'staff' | 'manager'>('staff');
   const [link, setLink] = useState<string | null>(null);
+  const [mailed, setMailed] = useState(false);
   const isOwner = m.role === 'owner';
 
   const decide = (id: string, decision: 'approve' | 'revoke') =>
@@ -36,12 +37,13 @@ export function Members({ m }: { m: MembershipView }) {
           onSubmit={async (e) => {
             e.preventDefault();
             await action.run(async () => {
-              const res = await api<{ token: string }>('/api/org/invitations', {
+              const res = await api<{ token: string; mailed: boolean }>('/api/org/invitations', {
                 method: 'POST',
                 org: m.orgId,
                 body: { email, role },
               });
               setLink(`${window.location.origin}/?invite=${encodeURIComponent(res.token)}`);
+              setMailed(res.mailed);
               setEmail('');
               await list.reload();
             });
@@ -58,7 +60,11 @@ export function Members({ m }: { m: MembershipView }) {
         </form>
         {link && (
           <div className="note note-info">
-            <strong>초대 링크는 지금 한 번만 표시됩니다. 초대받는 분에게 직접 전달하세요.</strong>
+            <strong>
+              {mailed
+                ? '초대 메일을 보냈습니다. 메일이 안 왔다면 아래 링크를 직접 전달하세요(지금 한 번만 표시됩니다).'
+                : '초대 링크는 지금 한 번만 표시됩니다. 초대받는 분에게 직접 전달하세요.'}
+            </strong>
             <code className="copy">{link}</code>
             <button className="btn btn-sm" onClick={() => navigator.clipboard.writeText(link)}>
               복사

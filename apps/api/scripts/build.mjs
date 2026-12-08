@@ -7,7 +7,7 @@ const external = Object.keys(pkg.dependencies ?? {}).filter((d) => !d.startsWith
 
 rmSync(new URL('../dist', import.meta.url), { recursive: true, force: true });
 await build({
-  entryPoints: ['src/server.ts', 'src/db/migrate.ts', 'src/scripts/grant-admin.ts', 'src/scripts/billing-renew.ts', 'src/scripts/storage.ts'],
+  entryPoints: ['src/server.ts', 'src/db/migrate.ts', 'src/scripts/grant-admin.ts', 'src/scripts/billing-renew.ts', 'src/scripts/storage.ts', 'src/scripts/mail-dispatch.ts'],
   outdir: 'dist',
   outbase: 'src',
   bundle: true,

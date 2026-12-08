@@ -243,6 +243,22 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 | 로그 | Cloud Logging 기본 보관 30일, 무료 범위(월 50GiB) 안 | 오류는 `severity>=ERROR` 로 조회. 알림 정책: 5xx 증가·작업 실패 메일 |
 | 비용 | 결제 계정 예산 알림, Artifact Registry 정리 정책, 로그 무료 범위 유지 | 매달 청구서 확인 |
 
+### 6-1. 메일 (Gmail SMTP)
+
+- **방식**: 약국과 같은 Gmail 계정으로 `smtp.gmail.com:587`(STARTTLS) 발송. 발송 업체·비용 없음.
+  - 한도: Gmail 하루 약 500통(일반 계정)을 약국과 나눠 쓴다. 넘으면 다음 날까지 실패 → 대기열이 재시도. 사용량이 늘면 발송 업체로 교체(코드는 `Mailer` 하나만 바꿈).
+- **보내는 메일**
+  - 바로 보냄(본문 저장 안 함, 결과만 `mail_outbox` 기록): 가입 이메일 인증, 비밀번호 재설정(1시간, 바꾸면 다른 세션 모두 로그아웃), 구성원 초대.
+  - 대기열(`mail_outbox`): 업무 알림. 알림센터 기록과 같은 트랜잭션에 넣는다. 이메일 인증을 마쳤고 알림 메일을 끄지 않은 active 구성원에게만. 매장 상담 요청은 메일 제외.
+  - 응답 직후 한 번 보내기를 시도하고, 정기 작업이 남은 것을 보낸다. 실패하면 1·2·4·8분 뒤 다시, 5번 실패하면 `failed`.
+- **설정 (병합·배포 세션, 대표자 승인 후)**
+  1. Secret Manager 에 `retail-smtp-pass` 를 만들고 약국 쪽에 저장된 Gmail **앱 비밀번호**를 값으로 넣는다. 실행 계정(`o4o-retail-run`)에 이 비밀의 Secret Accessor 를 준다. 값은 채팅·로그·저장소에 쓰지 않는다.
+  2. 저장소 변수 `SMTP_USER` = 그 Gmail 주소. 있으면 `deploy.yml` 이 `SMTP_HOST=smtp.gmail.com`·`SMTP_PORT=587`·`SMTP_SECURE=false`·`SMTP_USER` 와 비밀 `SMTP_PASS` 를 서비스·작업에 붙인다. 없으면 메일 기능이 꺼진 채로 배포된다.
+  3. 배포 후 정기 작업 `o4o-retail-mail`(`dist/scripts/mail-dispatch.js`, 배포 때 정의 갱신)을 Cloud Scheduler 로 **10분마다** 실행(기존 정기 작업과 같은 방식). 비용 월 약 $0.5 이하.
+  4. 실제 도착 확인(가입 인증·비밀번호 재설정·초대). 운영자 화면 '메일 발송 기록'에서 실패 확인.
+  5. 확인 뒤 필요하면 `REQUIRE_EMAIL_VERIFICATION=true`(이메일 인증 전 로그인 차단)를 켠다. 켜기 전 가입한 계정은 인증이 안 된 상태이므로 공지 후 켠다.
+- 발신 표시 이름은 `EMAIL_FROM_NAME`(기본 `O4O Retail`). 보내는 주소는 Gmail 계정 주소로 표시된다.
+
 ## 7. 예상 비용 (서울, A안, 2026-12 공개 가격 기준 추정)
 
 생성 직전에 공식 가격표로 다시 확인한다. 환율은 $1 = ₩1,400 으로 계산했다.
@@ -275,7 +291,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 | 토스페이먼츠 자동결제 | 구현(카드 등록·정기 청구·웹훅·재조회 검증) | `TOSS_SECRET_KEY`·`BILLING_ENCRYPTION_KEY` → Secret Manager, `TOSS_CLIENT_KEY` → 저장소 변수. 웹훅 주소 `https://o4o-retail.co.kr/api/billing/toss/webhook` | 가맹 계약(**자동결제(빌링) 별도 계약**), 테스트 키 → 운영 키 발급, 개발자센터에 웹훅 등록 |
 | Gemini(내장 AI) | 구현 | `GEMINI_API_KEY` → Secret Manager | Retail 프로젝트에서 **유료 등급** API 키 발급(무료 등급은 입력 자료가 Google 품질 개선에 쓰일 수 있어 업무 자료에 쓰지 않음), 월 사용 한도 결정 |
 | Google 음성(STT/TTS) | 구현(ADC) | Speech·TTS API 켜기, 실행 계정에 Speech Client | 없음(프로젝트 승인에 포함) |
-| 메일(가입 인증·초대·비밀번호 찾기·알림) | **미구현** | 발송 업체 키 + DNS(SPF·DKIM·DMARC) | 발송 업체 선택. 한 업체로 메일·문자·알림톡을 함께 쓰는 국내 업체(NHN Cloud 등), 또는 메일 전용 업체(AWS SES·Resend 등). 발신 주소(예: `no-reply@o4o-retail.co.kr`) |
+| 메일(가입 인증·초대·비밀번호 찾기·알림) | 구현(Gmail SMTP, 6-1) | 저장소 변수 `SMTP_USER`, Secret Manager `retail-smtp-pass`, 정기 작업 `o4o-retail-mail` | 약국과 같은 Gmail 계정 사용(2026-12-08 결정). 앱 비밀번호는 채팅·저장소에 쓰지 않고 병합·배포 세션이 Secret Manager 로만 옮긴다 |
 | 카카오 알림톡 | **미구현** | 대행사 API 키 | 카카오톡 채널 개설·비즈니스 인증, 대행사 계약, 알림 문구 템플릿 심사 |
 | ChatGPT·Claude 등 외부 AI | 구현(OAuth 2.1 + MCP, 동적 등록) | 주소 `https://o4o-retail.co.kr/mcp`. 별도 키 없음 | 배포 후 각 서비스 커넥터 화면에서 주소 등록·시험. ChatGPT 는 사용자 지정 커넥터를 쓸 수 있는 요금제·설정 필요 |
 | Windows PC 연결 프로그램 | 구현(연결·엑셀 읽기·창 조작·절차) | 서버 주소 `https://o4o-retail.co.kr` | 시험용 Windows PC 준비. 설치 파일·자동 시작은 **미구현**(현재 Node 22 설치 후 실행). 코드 서명 인증서 필요 여부는 배포 방식 결정 때 |
@@ -286,10 +302,9 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 - **첫 배포 가능**
   - 코드·이미지·배포 절차는 준비됐다.
   - 대표자 승인과 계정 조치(10장)가 끝나면 병합·배포 세션이 5장 순서로 배포할 수 있다.
-  - 메일·알림톡이 없어도 로그인·업무 기능은 동작한다. 이메일 인증은 꺼져 있다.
+  - 메일 설정이 없어도 로그인·업무 기능은 동작한다(메일 기능만 꺼짐). 로그인 때 이메일 인증 요구는 기본 꺼짐.
 - **통합 시험 전 남은 개발** (CHECK 4-3)
-  - 메일 발송: 가입 인증·초대·비밀번호 찾기. 업체가 정해지면 개발한다.
-  - 알림톡.
+  - 알림톡·문자(발송 업체와 함께 나중에).
   - 탈퇴 자료 파기 자동화.
   - PC 연결 프로그램 설치 파일.
   - 앱 화면 스크립트 출처 제한(CSP)을 실제 토스 결제창으로 확인한 뒤 강화한다.
@@ -313,10 +328,10 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 4. **GitHub**: 환경 `production` 의 배포 승인자를 지정한다(대표자 본인 권장).
 5. **토스페이먼츠**: 가맹·자동결제 계약, 운영 키 발급, 웹훅 등록.
 6. **Gemini**: 유료 등급 API 키 발급(Retail 프로젝트), 월 한도.
-7. **메일 발송 업체**와 **카카오 알림톡**(채널·대행사·템플릿)을 정한다. 정해지면 개발 세션이 연동을 개발한다.
+7. **메일**: 약국 Gmail 계정 공유로 결정(2026-12-08). 남은 일은 병합·배포 세션의 설정(6-1). **카카오 알림톡**(채널·대행사·템플릿)은 나중에 정한다.
 8. **약관·개인정보처리방침 본문, 사업자 정보**를 입력한다(공개 운영 전).
    - B안이면 국외 이전 항목이 필요하다.
-9. **운영자 계정**: 배포 후 대표자 메일로 회원가입 → 병합·배포 세션이 운영자 권한을 준다.
+9. ~~**운영자 계정**~~: 완료(2026-12-08).
 10. **시험용 Windows PC**: 통합 시험 때 준비한다.
 11. **저장소 공개 상태**: 지시 전까지 Public 을 유지한다.
     - 비밀값·식별값은 저장소에 없다. 저장소 변수·Secret Manager 에만 둔다.

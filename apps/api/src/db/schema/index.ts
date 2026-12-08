@@ -9,3 +9,4 @@ export * from './legal.js';
 export * from './pc.js';
 export * from './ai.js';
 export * from './support.js';
+export * from './mail.js';

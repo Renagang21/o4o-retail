@@ -8,6 +8,7 @@ import { AdminLegal } from './AdminLegal';
 import { AdminProductInfo } from './AdminProductInfo';
 import { Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 import { AdminInquiries, AdminOverview } from './AdminSupport';
+import { AdminMail } from './MailPages';
 
 /** 플랫폼 운영자: 사업 참여 승인·상품 검수·구독과 지원사업 */
 export function AdminPage() {
@@ -24,6 +25,7 @@ export function AdminPage() {
       <div className="stack">
         <AdminOverview />
         <AdminInquiries />
+        <AdminMail />
         <Section title="사업 참여 승인 대기" aside={<span className="muted">{orgs.data?.length ?? 0}건</span>}>
           {orgs.data?.length === 0 && <Empty>승인 대기 중인 사업체가 없습니다.</Empty>}
           <table className="table">
