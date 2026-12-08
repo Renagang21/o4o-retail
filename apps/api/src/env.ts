@@ -58,6 +58,8 @@ const schema = z.object({
   PC_AGENT_LATEST_VERSION: z.string().regex(/^\d+\.\d+\.\d+$/).optional(),
   PC_AGENT_DOWNLOAD_URL: z.url({ protocol: /^https$/ }).optional(),
   PC_AGENT_DOWNLOAD_SHA256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  /** 배포판 서명(Ed25519, base64). PC 는 자기에게 고정된 공개키로 확인하고, 맞지 않으면 업데이트하지 않는다 */
+  PC_AGENT_DOWNLOAD_SIGNATURE: z.string().regex(/^[A-Za-z0-9+/]{86}==$/).optional(),
   /** 보존기간이 지난 기록을 실제로 지운다. 끄면(기본) 지울 건수만 보고한다(개인정보처리방침 제3조 기준) */
   RETENTION_PURGE_ENABLED: z.enum(['true', 'false']).default('false'),
   /**

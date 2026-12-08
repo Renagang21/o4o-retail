@@ -549,6 +549,8 @@ export interface PcAgentRelease {
   latestVersion: string | null;
   downloadUrl: string | null;
   sha256: string | null;
+  /** (버전·sha256) Ed25519 서명. PC 가 고정 공개키로 확인한다 */
+  signature: string | null;
 }
 
 /** a < b (x.y.z) */
@@ -559,11 +561,11 @@ export const olderVersion = (a: string | null | undefined, b: string) => {
   return false;
 };
 
-export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcAgentRelease = { latestVersion: null, downloadUrl: null, sha256: null }) {
+export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcAgentRelease = { latestVersion: null, downloadUrl: null, sha256: null, signature: null }) {
   /** 새 버전이 있으면 연결 프로그램에 알린다(내려받기 주소·sha256 이 함께 있을 때만 자동 업데이트 가능) */
   const updateFor = (agentVersion: string | null | undefined) =>
     release.latestVersion && olderVersion(agentVersion, release.latestVersion)
-      ? { latestVersion: release.latestVersion, downloadUrl: release.downloadUrl, sha256: release.sha256 }
+      ? { latestVersion: release.latestVersion, downloadUrl: release.downloadUrl, sha256: release.sha256, signature: release.signature }
       : null;
   const { db } = ctx;
   const idParam = z.object({ id: z.uuid() });

@@ -120,6 +120,7 @@ export async function buildApp(
     latestVersion: env.PC_AGENT_LATEST_VERSION ?? null,
     downloadUrl: env.PC_AGENT_DOWNLOAD_URL ?? null,
     sha256: env.PC_AGENT_DOWNLOAD_SHA256 ?? null,
+    signature: env.PC_AGENT_DOWNLOAD_SIGNATURE ?? null,
   });
   aiRoutes(app, ctx, {
     gemini: opts.gemini !== undefined ? opts.gemini : env.GEMINI_API_KEY ? createGeminiClient(env.GEMINI_API_KEY) : null,
