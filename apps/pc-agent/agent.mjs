@@ -20,13 +20,13 @@
  *   node agent.mjs program add 포스 "C:\\POS\\pos.exe"
  *   node agent.mjs status
  *   node agent.mjs run
- *   node agent.mjs update            서버가 알려 준 새 버전을 내려받아(sha256 확인) 설치 폴더에 풀기(Windows)
+ *   node agent.mjs update            서버가 알려 준 새 버전을 내려받아(고정 공개키 서명·sha256 확인) 설치 폴더에 풀기(Windows)
  *   node agent.mjs auto-update on|off  새 버전이 있으면 스스로 업데이트하고 다시 시작(예약 작업이 다시 띄움)
  *
  * 설치·자동 시작(Windows): windows/install.ps1 — 사용자 폴더에 복사하고, 로그인할 때 시작하는 예약 작업을 등록한다.
  */
 import { execFile, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, createPublicKey, verify as verifySignature } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, stat, writeFile, chmod } from 'node:fs/promises';
 import { homedir, platform as osPlatform, release, arch } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep, win32 } from 'node:path';
@@ -322,9 +322,38 @@ export function isOlder(a, b) {
   return false;
 }
 
-/** 내려받은 배포판의 sha256 이 서버가 알려 준 값과 같을 때만 쓴다 */
-export async function downloadVerified(update, fetchImpl = fetch) {
+/**
+ * 배포판 서명 공개키(Ed25519, SPKI DER 를 base64 로). 이 파일에 고정한다 — 서버가 알려 주는 값은 믿지 않는다.
+ * 비어 있으면 자동·수동 업데이트를 하지 않는다(설치 파일을 새로 받아 설치).
+ * 키 만들기: `node scripts/keygen.mjs <비밀키 저장 경로(저장소 밖)>` 가 출력하는 공개키를 여기에 넣는다.
+ * 키를 바꿀 때는 새 키를 먼저 추가한 판을 배포한 뒤 옛 키를 뺀다.
+ */
+export const RELEASE_PUBLIC_KEYS = [];
+
+/** 서명 대상: 버전과 sha256 을 함께 묶어, 옛 판을 새 버전으로 바꿔 내미는 것도 막는다 */
+export const releaseMessage = (version, sha256) => Buffer.from(`o4o-pc-agent:${version}:${sha256}`, 'utf8');
+
+export function signatureValid(update, keys = RELEASE_PUBLIC_KEYS) {
+  if (!update?.signature || !keys.length) return false;
+  const sig = Buffer.from(String(update.signature), 'base64');
+  const msg = releaseMessage(update.latestVersion, update.sha256);
+  return keys.some((k) => {
+    try {
+      return verifySignature(null, msg, createPublicKey({ key: Buffer.from(k, 'base64'), format: 'der', type: 'spki' }), sig);
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * 배포판을 내려받아 확인한다: ① 이 프로그램에 고정한 공개키로 (버전·sha256) 서명 확인 ② https ③ 내려받은 파일 sha256 일치.
+ * 서버·저장소 설정이 침해되어도 서명 비밀키 없이는 매장 PC 에 코드를 넣을 수 없게 한다.
+ */
+export async function downloadVerified(update, fetchImpl = fetch, keys = RELEASE_PUBLIC_KEYS) {
   if (!update?.downloadUrl || !update?.sha256) throw new Error('서버에 업데이트 내려받기 정보(주소·sha256)가 없습니다. 설치 파일을 새로 받아 설치하세요.');
+  if (!keys.length) throw new Error('이 판에는 배포판 서명 공개키가 없어 업데이트할 수 없습니다. 설치 파일을 새로 받아 설치하세요.');
+  if (!signatureValid(update, keys)) throw new Error('배포판 서명이 맞지 않아 업데이트를 멈췄습니다.');
   const url = new URL(update.downloadUrl);
   if (url.protocol !== 'https:') throw new Error('https 주소에서만 내려받습니다.');
   const res = await fetchImpl(url, { signal: AbortSignal.timeout(120_000) });
@@ -385,10 +414,16 @@ export async function pollOnce(config, credential, log = () => {}) {
     tasks: TASKS,
   });
   if (beat.update && isOlder(AGENT_VERSION, beat.update.latestVersion)) {
-    if (config.autoUpdate && process.platform === 'win32' && !beat.job) return { pollAfterMs: 0, job: null, update: beat.update };
-    if (!pollOnce.noted) {
-      pollOnce.noted = true;
-      log(`새 버전 ${beat.update.latestVersion} 이 있습니다. 'node agent.mjs update' 로 업데이트하세요.`);
+    // 서명이 맞는 배포판만 자동 업데이트한다. 맞지 않으면 한 번만 알리고 업무는 계속한다
+    const signed = signatureValid(beat.update);
+    if (signed && config.autoUpdate && process.platform === 'win32' && !beat.job) return { pollAfterMs: 0, job: null, update: beat.update };
+    if (pollOnce.noted !== beat.update.latestVersion) {
+      pollOnce.noted = beat.update.latestVersion;
+      log(
+        signed
+          ? `새 버전 ${beat.update.latestVersion} 이 있습니다. 'node agent.mjs update' 로 업데이트하세요.`
+          : `새 버전 ${beat.update.latestVersion} 이 있지만 이 프로그램이 확인할 수 있는 서명이 없습니다. 설치 파일을 새로 받아 설치하세요.`,
+      );
     }
   }
   if (!beat.job) return { pollAfterMs: beat.pollAfterMs ?? 5000, job: null };

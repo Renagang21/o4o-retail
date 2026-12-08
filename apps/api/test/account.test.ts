@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { anonymizedEmail } from '../src/account.js';
-import { auditLogs, memberships, policyAcceptances, policyDocuments, user, withdrawnAccounts } from '../src/db/schema/index.js';
+import { auditLogs, memberships, policyAcceptances, policyDocuments, user, verification, withdrawnAccounts } from '../src/db/schema/index.js';
 import { contentHash, kstToday } from '../src/policy.js';
 import { runRetention } from '../src/retention.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
@@ -56,6 +56,11 @@ describe('회원 탈퇴', () => {
       .returning();
     await t.db.insert(policyAcceptances).values({ userId: staff.userId, documentId: doc!.id, kind: 'terms', audience: 'store', version: doc!.version, contentHash: doc!.contentHash });
 
+    // 인증 코드: 탈퇴 회원의 비밀번호 재설정 코드는 지우고, 다른 회원 것은 남긴다
+    const soon = new Date(Date.now() + 3_600_000);
+    const [mine] = await t.db.insert(verification).values({ id: `v-${staff.userId}`, identifier: 'reset-password:mine', value: staff.userId, expiresAt: soon }).returning();
+    const [others] = await t.db.insert(verification).values({ id: `v-${owner.userId}`, identifier: 'reset-password:others', value: owner.userId, expiresAt: soon }).returning();
+
     const res = await staff.request('POST', '/api/me/withdraw', { body: { confirm: '탈퇴', reason: '폐업' } });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.retainUntil).toBe(`${Number(kstToday().slice(0, 4)) + 5}${kstToday().slice(4)}`);
@@ -68,6 +73,10 @@ describe('회원 탈퇴', () => {
     // 세션이 끊기고 다시 로그인할 수 없다
     expect((await staff.request('GET', '/api/me')).status).toBe(401);
     expect((await signIn(staff.email)).statusCode).not.toBe(200);
+
+    expect(await t.db.query.verification.findFirst({ where: eq(verification.id, mine!.id) })).toBeUndefined();
+    expect(await t.db.query.verification.findFirst({ where: eq(verification.id, others!.id) })).toBeTruthy();
+    await t.db.delete(verification).where(eq(verification.id, others!.id));
 
     const m = await t.db.query.memberships.findFirst({ where: eq(memberships.userId, staff.userId) });
     expect(m?.status).toBe('revoked');

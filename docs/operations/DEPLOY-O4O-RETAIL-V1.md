@@ -268,10 +268,14 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 - **마이그레이션 0021** `0021_commercial_readiness`: 회원 탈퇴(`auth_user.withdrawn_at`, `withdrawn_accounts`), 환불(`payments.refunded_won`, 결제 상태 `partial_canceled`, `payment_refunds`), 약관 동의·공지 기록의 회원 FK 를 cascade → no action(회원 행을 지워도 동의 증빙이 같이 사라지지 않게). 기존 자료 변경 없음.
 - **보존기간 정리**: 기존 정기 작업 `o4o-retail-storage-purge`(`storage purge-closed`, 04:40) 출력에 `retention`(기간 지난 건수)이 함께 나온다. 기본은 **건수만 보고**. 대표자가 보존기간을 확정하면 저장소 변수 `RETENTION_PURGE_ENABLED=true` 를 두고 배포하면 실제로 지운다([PRIVACY-FACTS-V1](PRIVACY-FACTS-V1.md) 3·4장). 새 작업·스케줄러는 필요 없다.
 - **PC 연결 프로그램 배포판**
-  1. `pnpm --filter @o4o-retail/pc-agent package` → `apps/pc-agent/dist/o4o-pc-agent-<버전>.zip` 과 sha256 (dist 는 커밋하지 않음).
-  2. 파일을 https 로 내려받을 수 있는 곳에 올린다(예: 공개 버킷 `GCS_PUBLIC_BUCKET` 의 `agent/` 경로, 또는 저장소 Release). 위치는 병합·배포 세션이 정한다.
-  3. 저장소 변수 `PC_AGENT_LATEST_VERSION`·`PC_AGENT_DOWNLOAD_URL`(https)·`PC_AGENT_DOWNLOAD_SHA256` 세 개를 두고 배포. 셋 중 하나라도 없으면 안내·자동 업데이트를 하지 않는다.
-  4. 이후 매장 PC 화면에 설치 파일 링크와 ‘새 버전’ 표시가 나오고, 연결 프로그램은 heartbeat 응답으로 새 버전을 알게 된다. 자동 업데이트는 PC 에서 `node agent.mjs auto-update on` 을 켠 경우에만, sha256 이 맞을 때만 한다.
+  0. **배포판 서명 키(한 번만)**: 서버·저장소 변수가 침해되어도 매장 PC 에 코드를 넣을 수 없게, PC 는 **자기에게 고정된 공개키**로 서명을 확인한 배포판만 받는다.
+     - 대표자(또는 위임받은 사람)가 저장소 밖 안전한 PC 에서 `node apps/pc-agent/scripts/keygen.mjs <비밀키 경로>` → 비밀키 PEM 은 그 PC(와 오프라인 백업)에만 둔다. **Secret Manager·GitHub·채팅에 올리지 않는다.**
+     - 출력된 공개키를 `apps/pc-agent/agent.mjs` 의 `RELEASE_PUBLIC_KEYS` 에 넣는 PR 을 낸다(개발 세션). 공개키가 들어간 판부터 업데이트가 된다. **지금 0.3.0 은 공개키가 비어 있어 업데이트하지 않는다** — 첫 서명 판은 매장에서 설치 파일로 새로 설치한다.
+     - 키 교체: 새 공개키를 추가한 판 배포 → 모든 PC 가 그 판이 된 뒤 옛 키 제거.
+  1. 비밀키가 있는 PC 에서 `pnpm --filter @o4o-retail/pc-agent package -- --key <비밀키 경로>` → `dist/o4o-pc-agent-<버전>.zip`, sha256, 서명(`.sig`) (dist 는 커밋하지 않음).
+  2. zip 을 https 로 내려받을 수 있는 곳에 올린다(예: 공개 버킷 `GCS_PUBLIC_BUCKET` 의 `agent/` 경로, 또는 저장소 Release). 위치는 병합·배포 세션이 정한다.
+  3. 저장소 변수 `PC_AGENT_LATEST_VERSION`·`PC_AGENT_DOWNLOAD_URL`(https)·`PC_AGENT_DOWNLOAD_SHA256`·`PC_AGENT_DOWNLOAD_SIGNATURE` 네 개를 두고 배포. 하나라도 없으면 안내·자동 업데이트를 하지 않는다.
+  4. 이후 매장 PC 화면에 설치 파일 링크와 ‘새 버전’ 표시가 나오고, 연결 프로그램은 heartbeat 응답으로 새 버전을 알게 된다. 업데이트는 ① 고정 공개키로 (버전·sha256) 서명 확인 ② https ③ 받은 파일 sha256 일치일 때만 하고, 자동 업데이트는 PC 에서 `node agent.mjs auto-update on` 을 켠 경우에만 한다. 서명이 맞지 않으면 한 번 알리고 업무는 계속한다.
 - **카카오 알림톡**: `ALIMTALK_PROVIDER=none`(기본) 고정. 대행사·템플릿 승인·휴대전화 수집 동의 전에는 바꾸지 않는다(코드에도 `none` 만 있음).
 - **환불**: 운영자 화면 ‘결제 내역 · 환불’에서 실행(토스 결제 취소 API). 토스 운영 키가 있어야 동작하고, 키가 없으면 ‘설정되지 않음’ 오류.
 

@@ -5,11 +5,12 @@ import { activeOrg, createTestApp, makeAdmin, signUp } from './helpers.js';
 /** PC 연결 프로그램 새 버전 알림: 옛 버전이 heartbeat 하면 내려받기 주소·sha256 을 함께 알려 준다 */
 
 const SHA = 'a'.repeat(64);
+const SIG = `${'A'.repeat(86)}==`;
 let t: Awaited<ReturnType<typeof createTestApp>>;
 
 beforeAll(async () => {
   t = await createTestApp({
-    env: { PC_AGENT_LATEST_VERSION: '0.3.0', PC_AGENT_DOWNLOAD_URL: 'https://example.com/o4o-pc-agent-0.3.0.zip', PC_AGENT_DOWNLOAD_SHA256: SHA },
+    env: { PC_AGENT_LATEST_VERSION: '0.3.0', PC_AGENT_DOWNLOAD_URL: 'https://example.com/o4o-pc-agent-0.3.0.zip', PC_AGENT_DOWNLOAD_SHA256: SHA, PC_AGENT_DOWNLOAD_SIGNATURE: SIG },
   });
 });
 afterAll(async () => {
@@ -40,7 +41,7 @@ describe('PC 연결 프로그램 업데이트 알림', () => {
 
     const old = await t.app.inject({ method: 'POST', url: '/api/pc-agent/heartbeat', headers: auth, payload: { agentVersion: '0.2.0' } });
     expect(old.statusCode, old.body).toBe(200);
-    expect(JSON.parse(old.body).update).toEqual({ latestVersion: '0.3.0', downloadUrl: 'https://example.com/o4o-pc-agent-0.3.0.zip', sha256: SHA });
+    expect(JSON.parse(old.body).update).toEqual({ latestVersion: '0.3.0', downloadUrl: 'https://example.com/o4o-pc-agent-0.3.0.zip', sha256: SHA, signature: SIG });
 
     const cur = await t.app.inject({ method: 'POST', url: '/api/pc-agent/heartbeat', headers: auth, payload: { agentVersion: '0.3.0' } });
     expect(JSON.parse(cur.body).update).toBeNull();

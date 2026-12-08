@@ -64,7 +64,8 @@ export async function withdrawAccount(
     // 로그인 수단·세션·외부 AI 연결을 모두 끊는다
     await tx.delete(session).where(eq(session.userId, userId));
     await tx.delete(account).where(eq(account.userId, userId));
-    await tx.delete(verification).where(or(eq(verification.identifier, u.email), ilike(verification.identifier, `%${u.email}%`)));
+    // 인증 코드: 비밀번호 재설정은 value=회원 ID, 이메일 기준 코드는 identifier=이메일(정확 일치. LIKE 는 _·% 가 와일드카드라 쓰지 않음)
+    await tx.delete(verification).where(or(eq(verification.value, userId), eq(verification.identifier, u.email)));
     await tx.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId));
     await tx.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId));
     await tx.delete(oauthConsent).where(eq(oauthConsent.userId, userId));
@@ -87,7 +88,7 @@ export async function withdrawAccount(
 
 /** 운영자: 탈퇴 회원 보존 정보 조회(이메일 일부로). 조회 자체를 감사 기록에 남긴다 */
 export async function findWithdrawn(db: DbOrTx, actorUserId: string, email: string) {
-  const rows = await db.select().from(withdrawnAccounts).where(ilike(withdrawnAccounts.email, `%${email}%`)).limit(20);
+  const rows = await db.select().from(withdrawnAccounts).where(ilike(withdrawnAccounts.email, `%${email.replace(/[\\%_]/g, '\\$&')}%`)).limit(20);
   await audit(db, { actorUserId, action: 'account.withdrawn_lookup', targetType: 'withdrawn_accounts', targetId: 'lookup', detail: { query: email, found: rows.length } });
   return rows;
 }

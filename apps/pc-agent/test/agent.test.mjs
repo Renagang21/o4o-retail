@@ -3,8 +3,8 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createHash } from 'node:crypto';
-import { downloadVerified, isOlder, runTask } from '../agent.mjs';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { RELEASE_PUBLIC_KEYS, downloadVerified, isOlder, releaseMessage, runTask, signatureValid } from '../agent.mjs';
 import { makeXlsx } from './xlsx.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'agent-'));
@@ -137,15 +137,31 @@ test('창 요소 누르기·입력: 앞에 있을 때만, 대상이 있어야 �
   assert.equal(login.calls.length, 0);
 });
 
-test('업데이트: 버전 비교와 sha256 확인', async () => {
+test('업데이트: 버전 비교, 고정 공개키 서명, sha256 확인', async () => {
   assert.equal(isOlder('0.2.9', '0.3.0'), true);
   assert.equal(isOlder('0.3.0', '0.3.0'), false);
   assert.equal(isOlder('1.0.0', '0.9.9'), false);
   const body = Buffer.from('배포판');
   const sha256 = createHash('sha256').update(body).digest('hex');
   const fake = async () => ({ ok: true, status: 200, arrayBuffer: async () => body });
-  assert.deepEqual(await downloadVerified({ downloadUrl: 'https://example.com/a.zip', sha256 }, fake), body);
-  await assert.rejects(downloadVerified({ downloadUrl: 'https://example.com/a.zip', sha256: '0'.repeat(64) }, fake), /sha256/);
-  await assert.rejects(downloadVerified({ downloadUrl: 'http://example.com/a.zip', sha256 }, fake), /https/);
-  await assert.rejects(downloadVerified({ downloadUrl: 'https://example.com/a.zip' }, fake), /sha256/);
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const keys = [publicKey.export({ type: 'spki', format: 'der' }).toString('base64')];
+  const other = generateKeyPairSync('ed25519').privateKey;
+  const sig = (v, h, k = privateKey) => sign(null, releaseMessage(v, h), k).toString('base64');
+  const good = { latestVersion: '0.4.0', downloadUrl: 'https://example.com/a.zip', sha256, signature: sig('0.4.0', sha256) };
+
+  assert.deepEqual(await downloadVerified(good, fake, keys), body);
+  // 공개키가 없는 판은 업데이트하지 않는다(지금 배포판)
+  assert.equal(RELEASE_PUBLIC_KEYS.length, 0);
+  await assert.rejects(downloadVerified(good, fake), /공개키/);
+  // 서명 없음·다른 키·버전 바꿔치기·sha256 바꿔치기는 거부
+  await assert.rejects(downloadVerified({ ...good, signature: undefined }, fake, keys), /서명/);
+  await assert.rejects(downloadVerified({ ...good, signature: sig('0.4.0', sha256, other) }, fake, keys), /서명/);
+  assert.equal(signatureValid({ ...good, latestVersion: '0.5.0' }, keys), false);
+  const evil = createHash('sha256').update('악성').digest('hex');
+  assert.equal(signatureValid({ ...good, sha256: evil }, keys), false);
+  // 서명은 맞지만 내려받은 파일이 다르면 거부
+  await assert.rejects(downloadVerified({ ...good, sha256: evil, signature: sig('0.4.0', evil) }, fake, keys), /sha256/);
+  await assert.rejects(downloadVerified({ ...good, downloadUrl: 'http://example.com/a.zip' }, fake, keys), /https/);
+  await assert.rejects(downloadVerified({ ...good, sha256: undefined }, fake, keys), /sha256/);
 });
