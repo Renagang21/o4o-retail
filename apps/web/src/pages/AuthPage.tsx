@@ -1,6 +1,7 @@
 import { policyKindLabel, type PolicyKind } from '@o4o-retail/shared';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, authClient } from '../api';
+import { ForgotPassword, useMailFeature } from './MailPages';
 
 interface PublishedPolicy {
   id: string;
@@ -16,7 +17,8 @@ const nextPath = () => {
 };
 
 export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup' }) {
-  const [mode, setMode] = useState<'signin' | 'signup'>(initial);
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>(initial);
+  const mailOn = useMailFeature();
   const [policies, setPolicies] = useState<PublishedPolicy[]>([]);
   const [agreed, setAgreed] = useState(false);
   useEffect(() => {
@@ -35,7 +37,7 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
     const res =
       mode === 'signin'
         ? await authClient.signIn.email({ email, password })
-        : await authClient.signUp.email({ email, password, name: String(f.get('name')) });
+        : await authClient.signUp.email({ email, password, name: String(f.get('name')), callbackURL: '/?verified=1' });
     if (res.error) {
       setBusy(false);
       return setError(res.error.message ?? '처리하지 못했습니다.');
@@ -67,6 +69,9 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
             회원가입
           </button>
         </div>
+        {mode === 'forgot' ? (
+          <ForgotPassword onBack={() => setMode('signin')} />
+        ) : (
         <form className="form" onSubmit={submit}>
           {mode === 'signup' && (
             <label>
@@ -113,7 +118,14 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
           <button className="btn btn-primary" disabled={busy || (mode === 'signup' && !!policies.length && !agreed)}>
             {mode === 'signin' ? '로그인' : '가입하기'}
           </button>
+          {mode === 'signin' && mailOn && (
+            <button type="button" className="btn btn-link" onClick={() => setMode('forgot')}>
+              비밀번호를 잊으셨나요?
+            </button>
+          )}
+          {mode === 'signup' && mailOn && <small className="muted">가입하면 이메일 주소 확인 메일을 보내 드립니다.</small>}
         </form>
+        )}
       </div>
     </div>
   );

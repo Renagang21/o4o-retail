@@ -1,3 +1,5 @@
+import { appLink, sendDirect } from '../mail/outbox.js';
+import { inviteMail } from '../mail/templates.js';
 import {
   acceptInvitationInput,
   createOrganizationInput,
@@ -142,7 +144,7 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
 
   /**
    * 직원 초대. 토큰은 응답에서 한 번만 돌려주고 DB에는 해시만 남긴다.
-   * 메일 발송 수단이 정해지기 전까지는 초대한 사람이 링크를 직접 전달한다.
+   * 메일이 켜져 있으면 초대 메일도 보낸다(실패해도 초대는 만들어지고 링크를 직접 전달할 수 있다).
    * manager는 staff만 초대할 수 있다.
    */
   app.post('/api/org/invitations', async (request, reply) => {
@@ -194,7 +196,14 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
       });
       return row;
     });
-    return reply.status(201).send({ ...created, token });
+    const mailed = await sendDirect(
+      db,
+      ctx.mailer,
+      'invite',
+      inviteMail(email, scope.org.name, input.role === 'manager' ? '관리자' : '직원', appLink(`/?invite=${encodeURIComponent(token)}`)),
+      { orgId: scope.org.id },
+    );
+    return reply.status(201).send({ ...created, token, mailed });
   });
 
   /** 초대 수락: 로그인한 계정의 이메일이 초대 이메일과 같아야 한다. 수락 후에도 경영자 승인 전에는 접근할 수 없다. */

@@ -1,3 +1,4 @@
+import type { Mailer } from '../mail/mailer.js';
 import { ORG_HEADER, type MemberRole, type OrgKind } from '@o4o-retail/shared';
 import { and, eq } from 'drizzle-orm';
 import { fromNodeHeaders } from 'better-auth/node';
@@ -27,6 +28,8 @@ export interface RequestContext {
   auth: Auth;
   /** 파일 저장소. 없으면 파일을 DB 에 둔다(개발용) */
   files: FileStore | null;
+  /** 메일 발송. 없으면 메일 기능이 꺼진다 */
+  mailer: Mailer | null;
 }
 
 const actorCache = new WeakMap<FastifyRequest, Actor | null>();

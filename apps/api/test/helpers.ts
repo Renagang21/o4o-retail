@@ -7,9 +7,10 @@ import { loadEnv } from '../src/env.js';
 import type { FileStore } from '../src/storage.js';
 import type { GeminiClient } from '../src/ai/gemini.js';
 import type { VoiceClient } from '../src/ai/voice.js';
+import type { Mailer } from '../src/mail/mailer.js';
 
 export async function createTestApp(
-  opts: { toss?: TossClient; now?: () => Date; files?: FileStore | null; gemini?: GeminiClient | null; voice?: VoiceClient | null; env?: Record<string, string> } = {},
+  opts: { toss?: TossClient; now?: () => Date; files?: FileStore | null; gemini?: GeminiClient | null; voice?: VoiceClient | null; mailer?: Mailer | null; env?: Record<string, string> } = {},
 ) {
   const { env: extraEnv, ...appOpts } = opts;
   const env = loadEnv({

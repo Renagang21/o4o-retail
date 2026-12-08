@@ -1,0 +1,39 @@
+import { mailSettingsInput } from '@o4o-retail/shared';
+import { eq } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { user, userMailPrefs } from '../db/schema/index.js';
+import { requireActor, requirePlatformAdmin, type RequestContext } from '../http/context.js';
+import { recentMail } from '../mail/outbox.js';
+
+/** 메일 관련 화면 API: 메일 사용 여부(로그인 전 화면), 내 메일 설정, 운영자 발송 기록 */
+export function mailRoutes(app: FastifyInstance, ctx: RequestContext) {
+  const { db } = ctx;
+
+  // 로그인 전 화면이 '비밀번호 찾기'를 보일지 정한다
+  app.get('/api/public/features', async () => ({ mail: !!ctx.mailer }));
+
+  app.get('/api/me/mail-settings', async (request) => {
+    const actor = await requireActor(ctx, request);
+    const [row] = await db
+      .select({ emailVerified: user.emailVerified, notifyEmail: userMailPrefs.notifyEmail })
+      .from(user)
+      .leftJoin(userMailPrefs, eq(userMailPrefs.userId, user.id))
+      .where(eq(user.id, actor.userId));
+    return { mailEnabled: !!ctx.mailer, emailVerified: !!row?.emailVerified, notifyEmail: row?.notifyEmail ?? true };
+  });
+
+  app.post('/api/me/mail-settings', async (request) => {
+    const actor = await requireActor(ctx, request);
+    const input = mailSettingsInput.parse(request.body);
+    await db
+      .insert(userMailPrefs)
+      .values({ userId: actor.userId, notifyEmail: input.notifyEmail })
+      .onConflictDoUpdate({ target: userMailPrefs.userId, set: { notifyEmail: input.notifyEmail, updatedAt: new Date() } });
+    return { notifyEmail: input.notifyEmail };
+  });
+
+  app.get('/api/admin/mail', async (request) => {
+    await requirePlatformAdmin(ctx, request);
+    return { mailEnabled: !!ctx.mailer, ...(await recentMail(db)) };
+  });
+}

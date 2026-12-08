@@ -39,6 +39,21 @@ const schema = z.object({
   WEB_DIST_DIR: z.string().min(1).optional(),
   /** DB 연결 수 상한. 작은 Cloud SQL 은 연결 수가 적어 인스턴스 수 × 이 값이 한도를 넘지 않게 둔다. */
   DB_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
+  /**
+   * 메일 발송(SMTP). 비우면 메일 기능만 꺼진다(초대는 링크 직접 전달).
+   * 운영은 Gmail SMTP(smtp.gmail.com:587, STARTTLS, 앱 비밀번호). SMTP_PASS 는 Secret Manager 에만 둔다.
+   */
+  SMTP_HOST: z.string().min(1).optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  /** true = 처음부터 TLS(465). false = STARTTLS(587) */
+  SMTP_SECURE: z.enum(['true', 'false']).default('false'),
+  SMTP_USER: z.string().min(1).optional(),
+  SMTP_PASS: z.string().min(1).optional(),
+  /** 보내는 주소. 비우면 SMTP_USER */
+  EMAIL_FROM: z.email().optional(),
+  EMAIL_FROM_NAME: z.string().min(1).max(60).default('O4O Retail'),
+  /** true 면 이메일 인증 전에는 로그인할 수 없다. 메일 발송이 확인된 뒤 켠다 */
+  REQUIRE_EMAIL_VERIFICATION: z.enum(['true', 'false']).default('false'),
 });
 
 export type Env = z.infer<typeof schema>;
@@ -62,6 +77,12 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     throw new Error('환경변수 설정 오류: 거래 자료(비공개)와 공개 콘텐츠는 다른 버킷을 씁니다.');
   }
   const d = parsed.data;
+  if (d.SMTP_HOST && (!d.SMTP_USER || !d.SMTP_PASS)) {
+    throw new Error('환경변수 설정 오류: SMTP_HOST 를 쓰려면 SMTP_USER·SMTP_PASS 가 필요합니다.');
+  }
+  if (d.REQUIRE_EMAIL_VERIFICATION === 'true' && !d.SMTP_HOST) {
+    throw new Error('환경변수 설정 오류: REQUIRE_EMAIL_VERIFICATION 을 켜려면 메일 발송(SMTP_HOST)이 필요합니다.');
+  }
   if (d.PUBLIC_ORIGIN && new URL(d.PUBLIC_ORIGIN).origin !== d.PUBLIC_ORIGIN.replace(/\/$/, '')) {
     throw new Error('환경변수 설정 오류: PUBLIC_ORIGIN 은 경로 없는 출처(https://호스트)로 적습니다.');
   }

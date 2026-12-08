@@ -6,12 +6,15 @@ import type { Db } from './db/client.js';
 import * as schema from './db/schema/index.js';
 import type { Env } from './env.js';
 import { CLIENT_IP_HEADER } from './http/web.js';
+import type { Mailer } from './mail/mailer.js';
+import { sendDirect } from './mail/outbox.js';
+import { resetPasswordMail, verifyEmailMail } from './mail/templates.js';
 
 /**
  * Better Auth 설정 (ADR-0001 확정).
  * 사업체·역할은 Better Auth organization 플러그인을 쓰지 않고 business.ts 원장으로 관리한다 (ARCH 2.2).
  */
-export function createAuth(db: Db, env: Env) {
+export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
   return betterAuth({
     appName: 'O4O Retail',
     secret: env.BETTER_AUTH_SECRET,
@@ -38,9 +41,32 @@ export function createAuth(db: Db, env: Env) {
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 10,
-      // 메일 발송 수단이 정해지기 전까지 인증 메일을 요구하지 않는다.
-      requireEmailVerification: false,
+      // 메일 발송이 확인된 뒤 REQUIRE_EMAIL_VERIFICATION=true 로 켠다(그전까지는 인증 없이 로그인).
+      requireEmailVerification: env.REQUIRE_EMAIL_VERIFICATION === 'true',
+      // 비밀번호 찾기: 메일이 꺼져 있으면 보내지 않는다(같은 응답). 바꾸면 다른 기기의 로그인을 모두 끊는다.
+      ...(mailer
+        ? {
+            sendResetPassword: async ({ user, url }) => {
+              await sendDirect(db, mailer, 'auth.reset', resetPasswordMail(user.email, user.name, url), { userId: user.id });
+            },
+          }
+        : {}),
+      revokeSessionsOnPasswordReset: true,
+      resetPasswordTokenExpiresIn: 60 * 60,
     },
+    ...(mailer
+      ? {
+          emailVerification: {
+            sendOnSignUp: true,
+            sendOnSignIn: env.REQUIRE_EMAIL_VERIFICATION === 'true',
+            autoSignInAfterVerification: true,
+            expiresIn: 60 * 60,
+            sendVerificationEmail: async ({ user, url }) => {
+              await sendDirect(db, mailer, 'auth.verify', verifyEmailMail(user.email, user.name, url), { userId: user.id });
+            },
+          },
+        }
+      : {}),
     session: {
       expiresIn: 60 * 60 * 24 * 7,
       updateAge: 60 * 60 * 24,

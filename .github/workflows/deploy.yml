@@ -34,6 +34,8 @@ jobs:
       OPTIONAL_SECRETS: ${{ vars.RUN_OPTIONAL_SECRETS }}
       # 토스 클라이언트 키는 공개 값이라 변수로 둔다.
       TOSS_CLIENT_KEY: ${{ vars.TOSS_CLIENT_KEY }}
+      # 메일(Gmail SMTP) 계정 주소. 있으면 메일을 켜고 앱 비밀번호는 Secret Manager 의 retail-smtp-pass 를 붙인다.
+      SMTP_USER: ${{ vars.SMTP_USER }}
       APP_ORIGIN: https://o4o-retail.co.kr
       PUBLIC_ORIGIN: https://pub.o4o-retail.co.kr
       SERVICE: o4o-retail
@@ -71,6 +73,10 @@ jobs:
           if [ -n "$TOSS_CLIENT_KEY" ]; then ENV_VARS="${ENV_VARS},TOSS_CLIENT_KEY=${TOSS_CLIENT_KEY}"; fi
           SECRETS="DATABASE_URL=retail-database-url:latest,BETTER_AUTH_SECRET=retail-auth-secret:latest"
           if [ -n "$OPTIONAL_SECRETS" ]; then SECRETS="${SECRETS},${OPTIONAL_SECRETS}"; fi
+          if [ -n "$SMTP_USER" ]; then
+            ENV_VARS="${ENV_VARS},SMTP_HOST=smtp.gmail.com,SMTP_PORT=587,SMTP_SECURE=false,SMTP_USER=${SMTP_USER}"
+            SECRETS="${SECRETS},SMTP_PASS=retail-smtp-pass:latest"
+          fi
           {
             echo "RUN_SA=$RUN_SA"
             echo "SQL=$SQL"
@@ -103,7 +109,7 @@ jobs:
 
       - name: Update scheduled jobs
         run: |
-          for spec in "o4o-retail-billing-renew|dist/scripts/billing-renew.js" "o4o-retail-storage-purge|dist/scripts/storage.js,purge-closed"; do
+          for spec in "o4o-retail-billing-renew|dist/scripts/billing-renew.js" "o4o-retail-storage-purge|dist/scripts/storage.js,purge-closed" "o4o-retail-mail|dist/scripts/mail-dispatch.js"; do
             NAME="${spec%%|*}"; ARGS="${spec#*|}"
             gcloud run jobs deploy "$NAME" --quiet \
               --project "$PROJECT" --region "$REGION" --image "$IMAGE" \

@@ -120,3 +120,27 @@ export const notificationKinds = [
   'consult.requested',
 ] as const;
 export type NotificationKind = (typeof notificationKinds)[number];
+
+/** 알림 종류 이름 (알림 메일 제목·화면) */
+export const notificationKindLabel: Record<NotificationKind, string> = {
+  'order.submitted': '새 발주',
+  'order.accepted': '발주 접수',
+  'order.rejected': '발주 반려',
+  'order.shipped': '출고',
+  'order.delivered': '배송 완료',
+  'order.cancelled': '발주 취소',
+  'recruitment.applied': '판매 매장 신청',
+  'recruitment.decided': '판매 매장 신청 결과',
+  'member.pending': '구성원 승인 요청',
+  'cooperative.applied': '협동조합 참여 신청',
+  'cooperative.decided': '협동조합 참여 결과',
+  'cooperative.notice': '협동조합 공지',
+  'inquiry.answered': '문의 답변',
+  'consult.requested': '매장 직원 호출',
+};
+
+/** 메일로도 알리는 알림 종류. 직원 호출은 매장 화면에서 바로 봐야 해 메일로 보내지 않는다 */
+export const mailedNotificationKinds: readonly NotificationKind[] = notificationKinds.filter((k) => k !== 'consult.requested');
+
+/** 메일 수신 설정 */
+export const mailSettingsInput = z.object({ notifyEmail: z.boolean() });
