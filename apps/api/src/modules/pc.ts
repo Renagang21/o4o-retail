@@ -330,6 +330,30 @@ export async function savePcProcedure(db: Db, scope: OrgScope, raw: unknown, sou
   return { id: p.id };
 }
 
+/** 절차 고치기: 이름·설명·단계·다음 단계. 직원은 자기가 만든 절차만(보관과 같은 기준) */
+export async function updatePcProcedure(db: Db, scope: OrgScope, id: string, raw: unknown) {
+  const input = savePcProcedureInput.parse(raw);
+  const steps = input.steps.map((st) => ({ kind: st.kind, input: parsePcTaskInput(st.kind, st.input), note: st.note }));
+  return db.transaction(async (tx) => {
+    const [proc] = await tx
+      .select({ createdBy: pcProcedures.createdBy, name: pcProcedures.name })
+      .from(pcProcedures)
+      .where(and(eq(pcProcedures.id, id), eq(pcProcedures.orgId, scope.org.id), isNull(pcProcedures.archivedAt)))
+      .for('update');
+    if (!proc) throw notFound('절차');
+    if (proc.createdBy !== scope.actor.userId && !hasPermission(scope.org.kind, scope.role, 'pc.manage')) {
+      throw forbidden('다른 사람이 만든 절차는 경영자·관리자만 고칠 수 있습니다.');
+    }
+    if (input.name !== proc.name) {
+      const dup = await tx.query.pcProcedures.findFirst({ where: and(eq(pcProcedures.orgId, scope.org.id), eq(pcProcedures.name, input.name), isNull(pcProcedures.archivedAt)) });
+      if (dup) throw conflict('PC_PROCEDURE_NAME', `'${input.name}' 이름의 절차가 이미 있습니다.`, '다른 이름을 쓰세요.');
+    }
+    await tx.update(pcProcedures).set({ name: input.name, description: input.description, steps, followUp: input.followUp }).where(eq(pcProcedures.id, id));
+    await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'pc_procedure.update', targetType: 'pc_procedure', targetId: id, detail: { steps: steps.length } });
+    return { id };
+  });
+}
+
 // ── 절차 실행 ─────────────────────────────────────
 
 type RunRow = typeof pcProcedureRuns.$inferSelect;
@@ -631,6 +655,9 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
     const body = z.object({ sourceJobId: z.uuid().optional() }).passthrough().parse(request.body);
     return savePcProcedure(db, scope, body, body.sourceJobId);
   });
+  app.post('/api/org/pc/procedures/:id', async (request) =>
+    updatePcProcedure(db, await requireOrg(ctx, request, 'pc.use'), idParam.parse(request.params).id, request.body),
+  );
   app.post('/api/org/pc/procedures/:id/run', async (request) => {
     const scope = await requireOrg(ctx, request, 'pc.use');
     const body = z.object({ requestId: z.uuid(), deviceId: z.uuid().optional() }).parse(request.body);
