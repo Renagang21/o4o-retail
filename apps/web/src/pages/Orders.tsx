@@ -12,7 +12,7 @@ import {
 } from '@o4o-retail/shared';
 import { useRef, useState } from 'react';
 import { api, downloadFile, type MembershipView } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, formatWon, useAction, useLoad } from '../ui';
+import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, formatWon, useAction, useLoad } from '../ui';
 
 interface SupplyOffer {
   offerId: string;
@@ -51,7 +51,9 @@ export interface OrderDetail extends OrderSummary {
   closeReason: string | null;
   /** 보낼 때 남긴 매장 배송지 */
   shipTo: { name: string; address: string | null; phone: string | null } | null;
-  items: { productId: string; name: string; barcode: string | null; quantity: number; unitPriceWon: number | null }[];
+  items: { productId: string; name: string; barcode: string | null; quantity: number; requestedQuantity: number | null; unitPriceWon: number | null }[];
+  /** 공급자가 수량을 줄여 접수했을 때의 사유 */
+  adjustNote: string | null;
   /** 공급자 발주 조건(안내용) */
   supplierTerms: { minOrderWon: number | null; orderNote: string | null; supplyTotalWon: number | null; shortWon: number | null } | null;
 }
@@ -101,13 +103,27 @@ export function Orders({ m }: { m: MembershipView }) {
   }, [m.orgId, filter.status, filter.from, filter.to]);
   const orderList = [...(orders.data ?? []), ...more];
   const hasMore = orders.data?.length === PAGE && morePageFull;
-  const [qty, setQty] = useState<Record<string, string>>({});
+  // 담은 상품: 검색·분류를 바꿔도 남도록 공급 상품 정보와 함께 따로 보관한다
+  const [cart, setCart] = useState<Record<string, { offer: SupplyOffer; qty: string }>>({});
+  const qtyOf = (offerId: string) => cart[offerId]?.qty ?? '';
+  const setQty = (o: SupplyOffer, v: string) =>
+    setCart((c) => {
+      const next = { ...c };
+      if (v === '' || Number(v) <= 0) delete next[o.offerId];
+      else next[o.offerId] = { offer: o, qty: v };
+      return next;
+    });
   const [detail, setDetail] = useState<OrderDetail | null>(null);
   const action = useAction();
+  const draftAction = useAction();
+  const [cancelReason, setCancelReason] = useState('');
   const requestIds = useRef<Record<string, string>>({});
 
   // 고른 상품을 공급자별로 묶는다 (발주는 공급자마다 하나)
-  const picked = (offers.data ?? []).filter((o) => Number(qty[o.offerId]) > 0);
+  const picked = Object.values(cart)
+    .filter((c) => Number(c.qty) > 0)
+    .map((c) => c.offer);
+  const qty: Record<string, string> = Object.fromEntries(Object.entries(cart).map(([k, v]) => [k, v.qty]));
   const bySupplier = new Map<string, { name: string; supplier: SupplyOffer['supplier']; items: SupplyOffer[] }>();
   for (const o of picked) {
     const g = bySupplier.get(o.supplier.id) ?? { name: o.supplier.name, supplier: o.supplier, items: [] };
@@ -116,7 +132,7 @@ export function Orders({ m }: { m: MembershipView }) {
   }
 
   const makeDrafts = () =>
-    action.run(async () => {
+    draftAction.run(async () => {
       let last: OrderDetail | null = null;
       for (const [supplierOrgId, g] of bySupplier) {
         requestIds.current[supplierOrgId] ??= crypto.randomUUID();
@@ -130,8 +146,10 @@ export function Orders({ m }: { m: MembershipView }) {
           },
         });
         delete requestIds.current[supplierOrgId];
+        // 이 공급자 초안은 만들었으니 담은 목록에서 바로 뺀다(뒤 공급자에서 실패해 다시 눌러도 중복되지 않게)
+        const done = new Set(g.items.map((o) => o.offerId));
+        setCart((c) => Object.fromEntries(Object.entries(c).filter(([k]) => !done.has(k))));
       }
-      setQty({});
       show(last);
       await orders.reload();
     });
@@ -219,8 +237,8 @@ export function Orders({ m }: { m: MembershipView }) {
                         min={0}
                         max={100000}
                         disabled={o.stockState === 'out'}
-                        value={qty[o.offerId] ?? ''}
-                        onChange={(e) => setQty({ ...qty, [o.offerId]: e.target.value })}
+                        value={qtyOf(o.offerId)}
+                        onChange={(e) => setQty(o, e.target.value)}
                         aria-label={`${o.product.name} 수량`}
                       />
                     </td>
@@ -231,15 +249,28 @@ export function Orders({ m }: { m: MembershipView }) {
           </div>
         )}
         {bySupplier.size > 0 && (
-          <div className="form-inline">
-            <span>
-              {[...bySupplier.values()].map((g) => `${g.name} ${g.items.length}개`).join(', ')} — 공급자마다 초안을 하나씩 만듭니다.
-            </span>
-            <button className="btn btn-primary" disabled={action.busy} onClick={makeDrafts}>
-              발주 초안 만들기
-            </button>
+          <div className="cart" aria-label="담은 상품">
+            <ul className="small">
+              {picked.map((o) => (
+                <li key={o.offerId}>
+                  {o.product.name} × {qty[o.offerId]} <span className="muted">({o.supplier.name})</span>{' '}
+                  <button className="link" onClick={() => setQty(o, '')} aria-label={`${o.product.name} 빼기`}>
+                    빼기
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="form-inline">
+              <span>
+                {[...bySupplier.values()].map((g) => `${g.name} ${g.items.length}개`).join(', ')} — 공급자마다 초안을 하나씩 만듭니다.
+              </span>
+              <button className="btn btn-primary" disabled={draftAction.busy} onClick={makeDrafts}>
+                발주 초안 만들기
+              </button>
+            </div>
           </div>
         )}
+        <ErrorNote error={draftAction.error} />
         {[...bySupplier.values()]
           .filter((g) => g.supplier.minOrderWon != null || g.supplier.orderNote)
           .map((g) => {
@@ -261,7 +292,17 @@ export function Orders({ m }: { m: MembershipView }) {
       <Section
         title="발주 목록"
         aside={
-          <button className="btn btn-sm" onClick={() => action.run(() => downloadFile('/api/org/orders/export', m.orgId, '발주내역.csv'))}>
+          <button className="btn btn-sm" disabled={action.busy}
+            title="지금 거르기 조건(상태·기간)대로 내려받습니다. 초안은 빠집니다"
+            onClick={() => {
+              // 화면에서 고른 상태·기간 그대로(초안은 보낸 발주가 아니라 CSV 에 없음)
+              const p = new URLSearchParams();
+              if (filter.status && filter.status !== 'draft') p.set('status', filter.status);
+              if (filter.from) p.set('from', filter.from);
+              if (filter.to) p.set('to', filter.to);
+              void action.run(() => downloadFile(`/api/org/orders/export${p.size ? `?${p}` : ''}`, m.orgId, '발주내역.csv'));
+            }}
+          >
             내려받기(CSV)
           </button>
         }
@@ -371,6 +412,10 @@ export function Orders({ m }: { m: MembershipView }) {
                           onChange={(e) => setEdit({ ...edit, [i.productId]: e.target.value })}
                           aria-label={`초안 ${i.name} 수량`}
                         />
+                      ) : i.requestedQuantity != null ? (
+                        <span title={`요청 ${i.requestedQuantity}개`}>
+                          <s className="muted">{i.requestedQuantity}</s> → {i.quantity === 0 ? <Badge tone="bad">품절</Badge> : i.quantity}
+                        </span>
                       ) : (
                         i.quantity
                       )}
@@ -390,6 +435,11 @@ export function Orders({ m }: { m: MembershipView }) {
               </div>
             )}
             {detail.totalWon != null && <p>합계 {formatWon(detail.totalWon)} (보낼 때 공급가로 고정)</p>}
+            {detail.adjustNote && (
+              <p className="note note-warn small" role="status">
+                공급자가 일부 수량을 바꿔 접수했습니다: {detail.adjustNote}
+              </p>
+            )}
             {detail.memo && <p className="muted">메모: {detail.memo}</p>}
             {detail.carrier && (
               <p>
@@ -411,10 +461,39 @@ export function Orders({ m }: { m: MembershipView }) {
                     공급자에게 보내기
                   </button>
                 )}
-                {(detail.status === 'draft' || detail.status === 'submitted') && (
-                  <button className="btn" disabled={action.busy} onClick={() => act('cancel', {})}>
-                    {detail.status === 'draft' ? '초안 버리기' : '발주 취소'}
+                {detail.status === 'draft' && (
+                  <button
+                    className="btn"
+                    disabled={action.busy}
+                    onClick={async () => {
+                      if (await confirmDialog('이 초안을 버릴까요?', { confirmLabel: '초안 버리기', danger: true })) await act('cancel', {});
+                    }}
+                  >
+                    초안 버리기
                   </button>
+                )}
+                {detail.status === 'submitted' && (
+                  <>
+                    <input
+                      placeholder="취소 사유(공급자에게 보냄)"
+                      value={cancelReason}
+                      maxLength={300}
+                      onChange={(e) => setCancelReason(e.target.value)}
+                      aria-label="발주 취소 사유"
+                    />
+                    <button
+                      className="btn"
+                      disabled={action.busy || cancelReason.trim().length < 2}
+                      onClick={async () => {
+                        if (await confirmDialog('공급자에게 보낸 발주를 취소할까요? 공급자에게 사유와 함께 알림이 갑니다.', { confirmLabel: '발주 취소', danger: true })) {
+                          await act('cancel', { reason: cancelReason.trim() });
+                          setCancelReason('');
+                        }
+                      }}
+                    >
+                      발주 취소
+                    </button>
+                  </>
                 )}
                 {detail.status === 'shipped' && (
                   <button className="btn btn-primary" disabled={action.busy} onClick={() => act('received')}>

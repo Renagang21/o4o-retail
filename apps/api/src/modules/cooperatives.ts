@@ -97,7 +97,8 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
     const { cooperativeOrgId } = z.object({ cooperativeOrgId: z.uuid() }).parse(request.params);
     return db.transaction(async (tx) => {
       const where = and(eq(cooperativeMemberships.cooperativeOrgId, cooperativeOrgId), eq(cooperativeMemberships.storeOrgId, scope.org.id));
-      const existing = await tx.query.cooperativeMemberships.findFirst({ where });
+      // 탈퇴와 승인·제명이 동시에 와도 한쪽이 다른 쪽을 덮지 않게 행을 잠근다
+      const [existing] = await tx.select().from(cooperativeMemberships).where(where).for('update');
       if (!existing) throw notFound('협동조합 참여');
       if (existing.status !== 'approved' && existing.status !== 'applied') throw conflict('INVALID_STATE', '참여 중이거나 신청한 협동조합이 아닙니다.');
       const [left] = await tx.update(cooperativeMemberships).set({ status: 'left', updatedAt: new Date() }).where(where).returning();
@@ -141,7 +142,8 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
         eq(cooperativeMemberships.cooperativeOrgId, scope.org.id),
         eq(cooperativeMemberships.storeOrgId, storeOrgId),
       );
-      const existing = await tx.query.cooperativeMemberships.findFirst({ where });
+      // 탈퇴와 승인·제명이 동시에 와도 한쪽이 다른 쪽을 덮지 않게 행을 잠근다
+      const [existing] = await tx.select().from(cooperativeMemberships).where(where).for('update');
       if (!existing) throw notFound('참여 신청');
       if (decision === 'remove') {
         if (existing.status !== 'approved') throw conflict('INVALID_STATE', '참여 중인 매장만 제명할 수 있습니다.');

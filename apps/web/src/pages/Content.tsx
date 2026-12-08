@@ -526,6 +526,7 @@ function Assets({ m, onInsert }: { m: MembershipView; onInsert: (a: Asset) => vo
     });
   const remove = (a: Asset) =>
     action.run(async () => {
+      if (!(await confirmDialog(`이미지 「${a.name}」을 지울까요? 본문에 넣은 이미지도 보이지 않게 됩니다.`, { confirmLabel: '지우기', danger: true }))) return;
       await api(`/api/org/content-assets/${a.id}/delete`, { method: 'POST', org: m.orgId });
       await list.reload();
     });
@@ -555,7 +556,7 @@ function Assets({ m, onInsert }: { m: MembershipView; onInsert: (a: Asset) => vo
                 <button className="link" onClick={() => onInsert(a)}>
                   본문에 넣기
                 </button>
-                <button className="link" onClick={() => void remove(a)}>
+                <button className="link" disabled={action.busy} onClick={() => void remove(a)}>
                   지우기
                 </button>
               </figcaption>

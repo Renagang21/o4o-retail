@@ -219,7 +219,7 @@ async function replay(tx: DbOrTx, scope: OrgScope, requestId: string, fp: string
 }
 
 /** 만들기·고치기. 외부 AI 경로(mcp:*)는 draft 만 고칠 수 있다. */
-export async function saveContent(db: Db, scope: OrgScope, input: SaveContentInput, channel: string) {
+export async function saveContent(db: DbOrTx, scope: OrgScope, input: SaveContentInput, channel: string) {
   const fp = sha(['content.save', input]);
   const result = await db.transaction(async (tx) => {
     await tx.execute(lock(scope.org.id));

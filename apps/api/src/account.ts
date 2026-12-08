@@ -57,6 +57,13 @@ export async function withdrawAccount(
   }
   const retainUntil = addYears(kstToday(now), WITHDRAWN_RETAIN_YEARS);
   await db.transaction(async (tx) => {
+    // 경영자 넘기기와 겹치지 않게 이 회원이 속한 사업체의 구성원 행을 잠근 뒤 다시 확인한다(넘기기도 같은 행을 잠근다)
+    const orgIds = (await tx.select({ orgId: memberships.orgId }).from(memberships).where(eq(memberships.userId, userId))).map((r) => r.orgId);
+    if (orgIds.length) await tx.select({ id: memberships.id }).from(memberships).where(inArray(memberships.orgId, orgIds)).for('update');
+    const soleNow = await soleOwnedOrgs(tx, userId);
+    if (soleNow.length > 0) {
+      throw conflict('LAST_OWNER', `혼자 경영자로 있는 사업체가 있어 탈퇴할 수 없습니다: ${soleNow.map((o) => o.name).join(', ')}`, '구성원 화면에서 경영자를 넘기거나, ‘계약·해지’에서 이용계약 해지를 먼저 신청하세요.');
+    }
     await tx.insert(withdrawnAccounts).values({ userId, email: u.email, name: u.name, reason: input.reason, processedBy: input.processedBy, withdrawnAt: now, retainUntil });
     await tx
       .update(user)

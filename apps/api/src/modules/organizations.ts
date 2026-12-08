@@ -106,7 +106,8 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
     const next = { approve: 'active', suspend: 'suspended', reactivate: 'active', close: 'closed' } as const;
     const allowedFrom = { approve: ['pending'], suspend: ['active'], reactivate: ['suspended'], close: ['pending', 'active', 'suspended'] } as const;
     return db.transaction(async (tx) => {
-      const org = await tx.query.organizations.findFirst({ where: eq(organizations.id, id) });
+      // 해지·정지를 동시에 눌러도 상태 확인과 변경 사이에 다른 결정이 끼지 않게 잠근다
+      const [org] = await tx.select().from(organizations).where(eq(organizations.id, id)).for('update');
       if (!org) throw notFound('사업체');
       if (!(allowedFrom[decision] as readonly string[]).includes(org.status)) {
         throw conflict('INVALID_STATE', `현재 상태(${org.status})에서는 ${decision} 할 수 없습니다.`);

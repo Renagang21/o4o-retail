@@ -152,6 +152,7 @@ export async function finishConsultRequest(db: Db, scope: OrgScope, id: string) 
     if (!exists) throw notFound('호출');
     throw conflict('INVALID_STATE', '이미 처리한 호출입니다.');
   }
+  await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'consult.done', targetType: 'consult_request', targetId: id });
   return row;
 }
 

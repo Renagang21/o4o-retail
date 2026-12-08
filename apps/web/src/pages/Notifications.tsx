@@ -37,7 +37,9 @@ export function Notifications({ m }: { m: MembershipView }) {
     const next = !open;
     setOpen(next);
     if (next && list.data?.unread) {
-      await api('/api/org/notifications/seen', { method: 'POST', org: m.orgId, body: {} }).catch(() => undefined);
+      // 화면에 보인 가장 최근 알림까지만 읽음으로(목록을 받은 뒤 온 알림은 다음에 보이게)
+      const upTo = list.data.items[0]?.createdAt;
+      await api('/api/org/notifications/seen', { method: 'POST', org: m.orgId, body: upTo ? { upTo } : {} }).catch(() => undefined);
     }
     if (!next) void list.reload();
   };

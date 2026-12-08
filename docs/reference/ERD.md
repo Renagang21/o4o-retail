@@ -921,6 +921,8 @@ erDiagram
 | product_id | uuid |  |  | products.id (삭제 시 no action) |
 | quantity | integer |  |  |  |
 | unit_price_won | integer | 예 |  |  |
+| requested_quantity | integer | 예 |  |  |
+| stock_taken | integer | 예 |  |  |
 
 색인: `order_items_product_idx`
 
@@ -947,6 +949,7 @@ erDiagram
 | closed_at | timestamp with time zone | 예 |  |  |
 | closed_by | text | 예 |  | auth_user.id (삭제 시 no action) |
 | close_reason | text | 예 |  |  |
+| adjust_note | text | 예 |  |  |
 | created_at | timestamp with time zone |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
 
