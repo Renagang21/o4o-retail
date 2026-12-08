@@ -55,7 +55,7 @@ GitHub Actions(수동 실행·승인) ─WIF▶ Artifact Registry 이미지 → 
 | Artifact Registry | 저장소 `o4o-retail` (Docker) | 최근 이미지 10개만 남기는 정리 정책 |
 | Cloud Run 서비스 | `o4o-retail` | 아래 2-2 |
 | Cloud Run Jobs | `o4o-retail-migrate`, `o4o-retail-billing-renew`, `o4o-retail-storage-purge` | 같은 이미지·다른 명령 |
-| Cloud Scheduler | 매일 04:10 KST 구독 갱신, 매일 04:40 KST 파일 정리 | 작업 3개까지 무료 |
+| Cloud Scheduler | 매일 04:10 KST 구독 갱신(+ 자동결제 7일 전 안내·계약 해지 알림·종료, 2026-12-08), 매일 04:40 KST 파일 정리(파기 예정일 기준) | 작업 3개까지 무료 |
 | Cloud SQL | 인스턴스 `o4o-retail-db`, PostgreSQL 16, Enterprise, `db-f1-micro`, SSD 10GB(자동 증가), 단일 영역 | DB `retail`, 사용자 `retail` |
 | GCS | `<프로젝트>-private`(비공개 거래 자료), `<프로젝트>-public`(공개 콘텐츠 이미지) | 둘 다 공개 접근 차단·균일 권한. 앱이 `/pub/m/*` 로 대신 내므로 공개 버킷도 인터넷에 직접 열지 않는다 |
 | Secret Manager | `retail-database-url`, `retail-auth-secret`, (선택) `retail-toss-secret-key`, `retail-billing-encryption-key`, `retail-gemini-api-key` | 값은 대표자·병합 세션만 입력 |

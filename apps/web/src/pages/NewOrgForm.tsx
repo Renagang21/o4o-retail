@@ -2,6 +2,7 @@ import { orgKinds, type OrgKind } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, kindLabel } from '../api';
 import { ErrorNote, useAction } from '../ui';
+import { ParticipationConsent } from './Policies';
 
 const kindHelp: Record<OrgKind, string> = {
   store: '오프라인 전문매장. 한 매장이 여러 협동조합에 참여할 수 있습니다.',
@@ -16,6 +17,7 @@ export function NewOrgForm({ onCreated }: { onCreated: (id: string) => Promise<v
     return (orgKinds as readonly string[]).includes(want ?? '') ? (want as OrgKind) : 'store';
   });
   const [name, setName] = useState('');
+  const [consent, setConsent] = useState<{ ids: string[]; ok: boolean }>({ ids: [], ok: false });
   const action = useAction();
 
   return (
@@ -29,7 +31,7 @@ export function NewOrgForm({ onCreated }: { onCreated: (id: string) => Promise<v
         onSubmit={async (e) => {
           e.preventDefault();
           await action.run(async () => {
-            const org = await api<{ id: string }>('/api/organizations', { method: 'POST', body: { kind, name } });
+            const org = await api<{ id: string }>('/api/organizations', { method: 'POST', body: { kind, name, policyDocumentIds: consent.ids } });
             await onCreated(org.id);
           });
         }}
@@ -48,8 +50,9 @@ export function NewOrgForm({ onCreated }: { onCreated: (id: string) => Promise<v
           사업체 이름
           <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} />
         </label>
+        <ParticipationConsent audience={kind} onChange={setConsent} />
         <ErrorNote error={action.error} />
-        <button className="btn btn-primary" disabled={action.busy}>
+        <button className="btn btn-primary" disabled={action.busy || !consent.ok}>
           신청하기
         </button>
       </form>

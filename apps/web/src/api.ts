@@ -1,4 +1,4 @@
-import { ORG_HEADER, type ApiError, type MemberRole, type MemberStatus, type OrgKind, type OrgStatus } from '@o4o-retail/shared';
+import { ORG_HEADER, policyPath, type ApiError, type MemberRole, type MemberStatus, type OrgKind, type OrgStatus, type PolicyAudience, type PolicyChangeType, type PolicyKind, type PolicyPhase, type PolicyResponseState } from '@o4o-retail/shared';
 import { oauthProviderClient } from '@better-auth/oauth-provider/client';
 import { createAuthClient } from 'better-auth/react';
 
@@ -22,7 +22,7 @@ export class ApiFailure extends Error {
 }
 
 /** 업무 API 호출. 활성 사업체가 있으면 헤더로 보낸다. */
-export async function api<T>(path: string, opts: { method?: 'GET' | 'POST'; body?: unknown; org?: string | null } = {}) {
+export async function api<T>(path: string, opts: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; org?: string | null } = {}) {
   const headers: Record<string, string> = {};
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
   if (opts.org) headers[ORG_HEADER] = opts.org;
@@ -55,9 +55,38 @@ export interface Me {
   memberships: MembershipView[];
   /** 외부 AI에 넣을 MCP 주소 */
   mcpUrl: string;
-  /** 동의가 필요한 약관 판. 있으면 작업공간 전에 동의를 받는다 */
-  pendingPolicies: { id: string; kind: 'terms' | 'privacy'; version: number; title: string; effectiveDate: string; changeReason: string }[];
+  /** 처음 가입한 회원이 아직 동의하지 않은 약관. 있으면 작업공간 전에 동의를 받는다 */
+  pendingPolicies: PolicyBrief[];
+  /** 응답하지 않은 약관 개정 안내. 막지 않고 화면 위 안내 띠로 보인다 */
+  policyChanges: (PolicyBrief & { state: PolicyResponseState })[];
 }
+
+/** 약관 판 요약 (서버 policyBrief) */
+export interface PolicyBrief {
+  id: string;
+  kind: PolicyKind;
+  audience: PolicyAudience;
+  version: number;
+  title: string;
+  effectiveDate: string;
+  effectiveTo: string | null;
+  changeType: PolicyChangeType;
+  changeReason: string;
+  publishedAt: string | null;
+  phase: PolicyPhase;
+}
+
+/** 공개 주소 (대상이 '전체'가 아니면 audience 를 붙인다) */
+export const policyHref = (d: { kind: PolicyKind; audience: PolicyAudience; version?: number }, extra = '') => {
+  const q = new URLSearchParams();
+  if (d.audience !== 'all') q.set('audience', d.audience);
+  if (d.version) q.set('version', String(d.version));
+  const qs = q.toString() + (extra ? `${q.toString() ? '&' : ''}${extra}` : '');
+  return `${policyPath[d.kind]}${qs ? `?${qs}` : ''}`;
+};
+/** 공개 API 주소 */
+export const policyApi = (d: { kind: PolicyKind; audience: PolicyAudience; version: number }, tail = '') =>
+  `/api/public/policies/${d.kind}/versions/${d.version}${tail}${d.audience !== 'all' ? `?audience=${d.audience}` : ''}`;
 
 export interface Product {
   id: string;

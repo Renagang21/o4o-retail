@@ -27,6 +27,8 @@ let admin: Client;
 
 beforeAll(async () => {
   t = await createTestApp({ toss });
+  // 다른 시험 파일이 남긴 이용 중 구독이 있으면 즉시 가격 인상이 막히므로(30일 공지) 끝낸다
+  await t.db.execute(sql`update subscriptions set status = 'expired' where status in ('active', 'past_due')`);
   admin = await signUp(t, 'pgadmin');
   await makeAdmin(t, admin);
 });

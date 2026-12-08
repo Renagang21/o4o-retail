@@ -37,31 +37,31 @@ beforeAll(async () => {
   t = await createTestApp({ toss, files, now: () => clock });
   admin = await signUp(t, 'cadmin');
   await makeAdmin(t, admin);
-  // 이전 시험 파일이 남긴 가격과 섞이지 않게 지금 가격을 정한다(이용 중 매장이 있으면 인하는 바로 된다)
-  await t.db.execute(sql`delete from subscription_prices where amount_won in (21000, 25000)`);
-  const set = await admin.request('POST', '/api/admin/billing/price', { body: { amountWon: 21000, effectiveFrom: new Date(Date.now() - 60_000).toISOString() } });
-  if (set.status !== 201) {
-    // 이용 중 매장이 있고 이전 가격이 더 낮으면 즉시 인상이 막힌다: 그 경우는 DB 에 직접 넣는다
-    await t.db.execute(sql`insert into subscription_prices (amount_won, effective_from, created_by) values (21000, now() - interval '1 minute', ${admin.userId})`);
-  }
+  // 같은 DB 를 쓰는 다른 시험 파일이 남긴 구독은 이 파일의 ‘이용 중 매장’ 판단에 섞이지 않게 끝낸다
+  await t.db.execute(sql`update subscriptions set status = 'expired' where status in ('active', 'past_due')`);
+  await t.db.execute(sql`delete from subscription_prices where amount_won in (21000, 990000)`);
+  expect((await admin.request('POST', '/api/admin/billing/price', { body: { amountWon: 21000, effectiveFrom: new Date(Date.now() - 3_600_000).toISOString() } })).status).toBe(201);
   owner = await signUp(t, 'cowner');
   store = await activeOrg(admin, owner, 'store', '해지 시험 매장');
   myOrgs.push(store);
   const view = await owner.request('GET', '/api/org/billing', { org: store });
   const card = await owner.request('POST', '/api/org/billing/card', { org: store, body: { authKey: 'c1', customerKey: view.body.subscription.customerKey, agreeRecurring: true } });
-  expect(card.status).toBe(200);
+  expect(card.status, JSON.stringify(card.body)).toBe(200);
 });
 afterAll(async () => {
   // 다른 시험 파일의 가격 변경 규칙에 영향을 주지 않게 정리한다
   await t.db.update(subscriptions).set({ status: 'expired' }).where(inArray(subscriptions.orgId, myOrgs));
-  await t.db.execute(sql`delete from subscription_prices where amount_won in (21000, 25000)`);
+  await t.db.execute(sql`delete from subscription_prices where amount_won in (21000, 990000)`);
   await t.app.close();
 });
 
 describe('자동결제 사전 안내', () => {
   it('결제 화면에 다음 결제 예정을 보이고, 7일 전에 한 번 알린다', async () => {
     const view = await owner.request('GET', '/api/org/billing', { org: store });
-    expect(view.body.nextCharge).toMatchObject({ amountWon: 21000, noticeDays: 7 });
+    // 결제일 기준 가격(다른 시험이 정해 둔 미래 가격이 있으면 그 값)
+    expect(view.body.nextCharge).toMatchObject({ noticeDays: 7 });
+    const amount: number = view.body.nextCharge.amountWon;
+    expect(typeof amount).toBe('number');
     const end = new Date(view.body.subscription.currentPeriodEnd);
 
     clock = new Date(end.getTime() - 10 * 86_400_000);
@@ -77,19 +77,19 @@ describe('자동결제 사전 안내', () => {
     const notes = await owner.request('GET', '/api/org/notifications', { org: store });
     const renewal = notes.body.items.filter((n: { kind: string }) => n.kind === 'billing.renewal');
     expect(renewal).toHaveLength(1);
-    expect(renewal[0].message).toContain('21,000원');
+    expect(renewal[0].message).toContain(`${amount.toLocaleString('ko-KR')}원`);
     expect(again.noticed).toBeGreaterThanOrEqual(0);
     clock = new Date();
   });
 
   it('이용 중 매장이 있으면 이용료 인상은 30일 전까지 공지해야 하고, 매장에 알린다', async () => {
-    const soon = await admin.request('POST', '/api/admin/billing/price', { body: { amountWon: 25000, effectiveFrom: new Date(Date.now() + 10 * 86_400_000).toISOString() } });
+    const soon = await admin.request('POST', '/api/admin/billing/price', { body: { amountWon: 990000, effectiveFrom: new Date(Date.now() + 10 * 86_400_000).toISOString() } });
     expect(soon.status).toBe(400);
     expect(soon.body.error.code).toBe('PRICE_NOTICE_PERIOD');
-    const ok = await admin.request('POST', '/api/admin/billing/price', { body: { amountWon: 25000, effectiveFrom: new Date(Date.now() + 31 * 86_400_000).toISOString() } });
+    const ok = await admin.request('POST', '/api/admin/billing/price', { body: { amountWon: 990000, effectiveFrom: new Date(Date.now() + 31 * 86_400_000).toISOString() } });
     expect(ok.status).toBe(201);
     const notes = await owner.request('GET', '/api/org/notifications', { org: store });
-    expect(notes.body.items.find((n: { kind: string }) => n.kind === 'billing.price_change').message).toContain('25,000원');
+    expect(notes.body.items.find((n: { kind: string }) => n.kind === 'billing.price_change').message).toContain('990,000원');
   });
 });
 

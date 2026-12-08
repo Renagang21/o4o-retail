@@ -311,3 +311,19 @@ a.btn { display: inline-block; text-decoration: none; color: inherit; }
 .notice ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .readiness { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 16px; }
 .readiness li { display: flex; gap: 8px; align-items: center; }
+
+/* 약관·계약 */
+.btn-danger { border-color: #b42318; color: #b42318; }
+.btn-danger:hover:not(:disabled) { background: #b42318; color: #fff; border-color: #b42318; }
+.policy-banner { border: 1px solid #f0c36d; background: #fffaeb; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px; }
+.policy-banner-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.policy-scroll { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: #fff; }
+.policy-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.diff { border: 1px solid var(--line); border-radius: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; overflow: auto; max-height: 480px; }
+.diff div { padding: 1px 8px; white-space: pre-wrap; word-break: break-word; }
+.diff .d-add { background: #e7f6ec; }
+.diff .d-add::before { content: '+ '; color: #067647; }
+.diff .d-del { background: #fdecea; text-decoration: line-through; color: #7a271a; }
+.diff .d-del::before { content: '- '; }
+.diff .d-same::before { content: '  '; }
+.contract-compare .notice { margin: 0; }

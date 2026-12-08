@@ -1,6 +1,15 @@
-import { policyKindLabel, policyPath, type PolicyKind } from '@o4o-retail/shared';
+import {
+  policyAudienceLabel,
+  policyAudiences,
+  policyChangeTypeLabel,
+  policyKindLabel,
+  policyPath,
+  policyPhaseLabel,
+  type PolicyAudience,
+  type PolicyKind,
+} from '@o4o-retail/shared';
 import { useEffect, useState, type ReactNode } from 'react';
-import { api } from '../api';
+import { api, policyApi, type PolicyBrief } from '../api';
 import { useLoad } from '../ui';
 import { roles, workAreas, type RoleKey } from './content';
 
@@ -107,6 +116,7 @@ export function PublicFooter() {
           <strong>개인정보처리방침</strong>
         </Link>
         <Link href={policyPath.refund}>해지·환불 정책</Link>
+        <Link href={policyPath.participation}>사업 참여 약관</Link>
         <Link href="/pricing">이용요금</Link>
         <Link href="/support">고객센터</Link>
         <Link href="/about">서비스 소개</Link>
@@ -320,14 +330,6 @@ export function AiGuidePage({ signedIn }: { signedIn: boolean }) {
   );
 }
 
-interface PolicyDoc {
-  kind: PolicyKind;
-  version: number;
-  title: string;
-  content: string;
-  effectiveDate: string;
-  history: { version: number; effectiveDate: string; changeReason: string }[];
-}
 
 interface PricingView {
   planName: string;
@@ -448,35 +450,149 @@ export function SupportPage({ signedIn }: { signedIn: boolean }) {
   );
 }
 
+type PubDoc = PolicyBrief & { content: string; comparison: string; contentHash: string };
+type PubPolicy = PubDoc & { upcoming: PolicyBrief | null; history: PolicyBrief[] };
+interface PubDiff {
+  from: PolicyBrief | null;
+  to: PolicyBrief;
+  comparison: string;
+  lines: { op: 'same' | 'add' | 'del'; text: string }[];
+}
+
+const participationAudiences: PolicyAudience[] = ['store', 'supplier', 'cooperative', 'creator'];
+
+/**
+ * 약관 공개 화면: 지금 판(또는 ?version= 판) 원문, 시행 예정 판 안내, 모든 이전 판 목록·내려받기, 신구 비교(?compare=1).
+ * 사업 참여 약관은 대상(?audience=)별로 따로 있다.
+ */
 export function PolicyPage({ kind, signedIn }: { kind: PolicyKind; signedIn: boolean }) {
-  const [doc, setDoc] = useState<PolicyDoc | null | 'missing'>(null);
-  useEffect(() => {
-    api<PolicyDoc>(`/api/public/policies/${kind}`).then(setDoc, () => setDoc('missing'));
-  }, [kind]);
+  const q = new URLSearchParams(window.location.search);
+  const [audience, setAudience] = useState<PolicyAudience>(() => {
+    const a = q.get('audience') as PolicyAudience | null;
+    if (a && (policyAudiences as readonly string[]).includes(a)) return a;
+    return kind === 'participation' ? 'store' : 'all';
+  });
+  const [version, setVersion] = useState<number | null>(() => Number(q.get('version')) || null);
+  const [compare, setCompare] = useState(q.get('compare') === '1');
+  const main = useLoad(() => api<PubPolicy>(`/api/public/policies/${kind}${audience !== 'all' ? `?audience=${audience}` : ''}`), [kind, audience]);
+  const shownVersion = version ?? (compare && main.data?.upcoming ? main.data.upcoming.version : (main.data?.version ?? null));
+  const doc = useLoad(
+    async () => (shownVersion && main.data && shownVersion !== main.data.version ? api<PubDoc>(policyApi({ kind, audience, version: shownVersion })) : (main.data ?? null)),
+    [main.data, shownVersion],
+  );
+  const diff = useLoad(async () => (compare && shownVersion ? api<PubDiff>(policyApi({ kind, audience, version: shownVersion }, '/diff')) : null), [compare, shownVersion, kind, audience]);
+  const d = doc.data;
+  const pick = (v: number | null, cmp = false) => {
+    setVersion(v);
+    setCompare(cmp);
+    window.scrollTo(0, 0);
+  };
   return (
     <PublicLayout signedIn={signedIn}>
       <article className="pub-section pub-doc">
         <h1>{policyKindLabel[kind]}</h1>
-        {doc === 'missing' && <p className="muted">게시된 문서가 아직 없습니다.</p>}
-        {doc && doc !== 'missing' && (
+        {kind === 'participation' && (
+          <div className="tabs" role="tablist">
+            {participationAudiences.map((a) => (
+              <button key={a} role="tab" aria-selected={a === audience} className={a === audience ? 'is-active' : ''} onClick={() => (setAudience(a), pick(null))}>
+                {policyAudienceLabel[a]}
+              </button>
+            ))}
+          </div>
+        )}
+        {main.error ? <p className="muted">게시된 문서가 아직 없습니다.</p> : null}
+        {main.data?.upcoming && main.data.upcoming.version !== shownVersion && (
+          <div className="notice">
+            <strong>
+              개정 예정: 제{main.data.upcoming.version}판 · {main.data.upcoming.effectiveDate} 시행 ({policyChangeTypeLabel[main.data.upcoming.changeType]})
+            </strong>
+            <span className="small">개정 사유: {main.data.upcoming.changeReason}</span>
+            <span>
+              <button className="btn btn-sm" onClick={() => pick(main.data!.upcoming!.version, true)}>
+                바뀐 내용 비교
+              </button>
+            </span>
+          </div>
+        )}
+        {d && (
           <>
-            <p className="small muted">
-              제{doc.version}판 · 시행일 {doc.effectiveDate}
-            </p>
-            <div className="pre">{doc.content}</div>
-            {doc.history.length > 1 && (
-              <details>
-                <summary className="small">변경 이력</summary>
-                <ul className="small">
-                  {doc.history.map((h) => (
-                    <li key={h.version}>
-                      제{h.version}판 · {h.effectiveDate} {h.changeReason && `· ${h.changeReason}`}
-                    </li>
+            <div className="policy-meta small muted">
+              <span>
+                제{d.version}판 · {policyPhaseLabel[d.phase]} · 적용 기간 {d.effectiveDate} ~ {d.effectiveTo ?? ''}
+              </span>
+              {d.changeType !== 'initial' && <span>· {policyChangeTypeLabel[d.changeType]} · 사유: {d.changeReason}</span>}
+              <a href={policyApi(d, '/download')}>원문 내려받기</a>
+              {d.changeType !== 'initial' && (
+                <button className="btn-link" onClick={() => setCompare(!compare)}>
+                  {compare ? '본문 보기' : '이전 판과 비교'}
+                </button>
+              )}
+              {version !== null && (
+                <button className="btn-link" onClick={() => pick(null)}>
+                  지금 판 보기
+                </button>
+              )}
+            </div>
+            {compare && diff.data ? (
+              <>
+                <h2>
+                  신구 비교: {diff.data.from ? `제${diff.data.from.version}판` : '이전 판 없음'} → 제{diff.data.to.version}판
+                </h2>
+                {diff.data.comparison && (
+                  <div className="notice">
+                    <strong>변경 내용 요약</strong>
+                    <div className="pre small">{diff.data.comparison}</div>
+                  </div>
+                )}
+                <div className="diff">
+                  {diff.data.lines.map((l, i) => (
+                    <div key={i} className={`d-${l.op}`}>
+                      {l.text || ' '}
+                    </div>
                   ))}
-                </ul>
-              </details>
+                </div>
+              </>
+            ) : (
+              <div className="pre">{d.content}</div>
             )}
           </>
+        )}
+        {main.data && main.data.history.length > 0 && (
+          <section>
+            <h2>모든 판</h2>
+            <table className="table small">
+              <thead>
+                <tr>
+                  <th>판</th>
+                  <th>적용 기간</th>
+                  <th>구분</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {main.data.history.map((h) => (
+                  <tr key={h.id}>
+                    <td>
+                      제{h.version}판 · {policyPhaseLabel[h.phase]}
+                    </td>
+                    <td>
+                      {h.effectiveDate} ~ {h.effectiveTo ?? ''}
+                    </td>
+                    <td>
+                      {policyChangeTypeLabel[h.changeType]}
+                      {h.changeReason && ` · ${h.changeReason}`}
+                    </td>
+                    <td className="actions">
+                      <button className="btn-link" onClick={() => pick(h.version)}>
+                        보기
+                      </button>
+                      <a href={policyApi(h, '/download')}>내려받기</a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
         )}
       </article>
     </PublicLayout>

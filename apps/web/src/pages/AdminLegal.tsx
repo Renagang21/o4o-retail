@@ -1,124 +1,425 @@
-import { policyKindLabel, policyKinds, type PgReadinessKey, type PolicyKind } from '@o4o-retail/shared';
+import {
+  policyAudienceLabel,
+  policyAudiences,
+  policyChangeTypeLabel,
+  policyChangeTypes,
+  policyKindLabel,
+  policyKinds,
+  policyNoticeDays,
+  policyPhaseLabel,
+  policyResponseStateLabel,
+  type OrgKind,
+  type PgReadinessKey,
+  type PolicyAudience,
+  type PolicyChangeType,
+  type PolicyKind,
+  type PolicyPhase,
+  type PolicyResponseState,
+} from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
-import { api } from '../api';
+import { api, type PolicyBrief } from '../api';
 import { Badge, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 
-interface PolicyRow {
-  id: string;
+interface PolicyRow extends PolicyBrief {
+  status: 'draft' | 'published' | 'archived' | 'withdrawn';
+  updatedAt: string;
+  responses: { accepted: number; rejected: number; noticed: number };
+}
+type PolicyDetail = PolicyRow & {
+  content: string;
+  comparison: string;
+  diff: { from: PolicyBrief | null; lines: { op: 'same' | 'add' | 'del'; text: string }[]; comparison: string };
+};
+interface DraftForm {
+  id?: string;
   kind: PolicyKind;
-  version: number;
+  audience: PolicyAudience;
   title: string;
-  status: 'draft' | 'published' | 'archived';
+  content: string;
   effectiveDate: string;
-  requiresReacceptance: boolean;
-  publishedAt: string | null;
-  accepted: number;
+  changeType: PolicyChangeType;
+  changeReason: string;
+  comparison: string;
 }
 
 const today = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+const plusDays = (n: number) => new Date(Date.now() + 9 * 3600_000 + n * 86_400_000).toISOString().slice(0, 10);
+const phaseTone: Record<PolicyPhase, 'ok' | 'warn' | 'bad' | 'neutral'> = { draft: 'neutral', scheduled: 'warn', current: 'ok', ended: 'neutral', withdrawn: 'bad' };
 
-/** 운영자: 약관 판 작성·게시, 하단 사업자 정보 */
+/** 운영자: 약관 판 작성·게시·게시 취소, 응답 집계, 회원별 조회, 계약 해지 현황, 하단 사업자 정보 */
 export function AdminLegal() {
-  const list = useLoad(() => api<PolicyRow[]>('/api/admin/policies'), []);
-  const action = useAction();
   const [ver, setVer] = useState(0);
-  const [form, setForm] = useState<{ kind: PolicyKind; title: string; content: string; effectiveDate: string; changeReason: string; requiresReacceptance: boolean } | null>(null);
-  const save = () =>
-    action.run(async () => {
-      await api('/api/admin/policies', { method: 'POST', body: form });
-      setForm(null);
-      await list.reload();
-    });
-  const publish = (id: string) =>
-    action.run(async () => {
-      await api(`/api/admin/policies/${id}/publish`, { method: 'POST' });
-      await list.reload();
-      setVer((n) => n + 1);
-    });
   return (
     <>
       <PgReadiness version={ver} />
-      <Section
-        title="이용약관 · 개인정보처리방침 · 해지·환불 정책"
-        aside={
-          <button className="btn btn-sm" onClick={() => setForm({ kind: 'terms', title: '이용약관', content: '', effectiveDate: today(), changeReason: '', requiresReacceptance: false })}>
-            새 판 작성
-          </button>
-        }
-      >
-        <p className="lead">게시한 판은 고치지 않습니다. 바꿀 때는 새 판을 만들어 게시하고, 기존 이용자의 동의가 필요한 변경이면 ‘다시 동의’를 켭니다.</p>
-        <ErrorNote error={list.error ?? action.error} />
-        {form && (
-          <div className="review">
-            <div className="form">
-              <label>
-                종류
-                <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as PolicyKind, title: policyKindLabel[e.target.value as PolicyKind] })}>
-                  {policyKinds.map((k) => (
-                    <option key={k} value={k}>
-                      {policyKindLabel[k]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                제목
-                <input value={form.title} maxLength={120} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-              </label>
-              <label>
-                시행일
-                <input type="date" value={form.effectiveDate} onChange={(e) => setForm({ ...form, effectiveDate: e.target.value })} />
-              </label>
-              <label>
-                본문
-                <textarea rows={10} value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} />
-              </label>
-              <label>
-                변경 사유
-                <input value={form.changeReason} maxLength={500} onChange={(e) => setForm({ ...form, changeReason: e.target.value })} />
-              </label>
-              <label className="check">
-                <input type="checkbox" checked={form.requiresReacceptance} onChange={(e) => setForm({ ...form, requiresReacceptance: e.target.checked })} />
-                기존 이용자도 다시 동의해야 함
-              </label>
-            </div>
-            <div className="row-actions">
-              <button className="btn btn-primary" disabled={action.busy || form.content.trim().length < 10} onClick={() => void save()}>
-                작성 중으로 저장
-              </button>
-              <button className="btn" onClick={() => setForm(null)}>
-                취소
-              </button>
-            </div>
-          </div>
-        )}
-        <table className="table">
-          <tbody>
-            {list.data?.map((d) => (
-              <tr key={d.id}>
-                <td>
-                  {policyKindLabel[d.kind]} 제{d.version}판 <span className="small muted">시행 {d.effectiveDate}</span>
-                  {d.requiresReacceptance && <Badge tone="warn">다시 동의</Badge>}
-                </td>
-                <td>
-                  <Badge tone={d.status === 'published' ? 'ok' : 'neutral'}>{{ draft: '작성 중', published: '게시 중', archived: '이전 판' }[d.status]}</Badge>
-                  {d.publishedAt && <span className="small muted"> {formatDate(d.publishedAt)}</span>}
-                </td>
-                <td className="num small">동의 {d.accepted}명</td>
-                <td className="actions">
-                  {d.status === 'draft' && (
-                    <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => void publish(d.id)}>
-                      게시
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Section>
+      <PolicyAdmin onChanged={() => setVer((n) => n + 1)} />
+      <MemberPolicyLookup />
+      <ContractsAdmin />
       <LegalProfileForm onSaved={() => setVer((n) => n + 1)} />
     </>
+  );
+}
+
+function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
+  const list = useLoad(() => api<PolicyRow[]>('/api/admin/policies'), []);
+  const action = useAction();
+  const [form, setForm] = useState<DraftForm | null>(null);
+  const [detail, setDetail] = useState<PolicyDetail | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const rows = list.data ?? [];
+  const live = (k: PolicyKind, a: PolicyAudience) => rows.some((r) => r.kind === k && r.audience === a && (r.phase === 'current' || r.phase === 'scheduled'));
+
+  const startNew = (kind: PolicyKind = 'terms', audience: PolicyAudience = 'all') => {
+    const revision = live(kind, audience);
+    setDetail(null);
+    setForm({
+      kind,
+      audience,
+      title: policyKindLabel[kind],
+      content: '',
+      effectiveDate: revision ? plusDays(7) : today(),
+      changeType: revision ? 'minor' : 'initial',
+      changeReason: '',
+      comparison: '',
+    });
+  };
+  const edit = (id: string) =>
+    action.run(async () => {
+      const d = await api<PolicyDetail>(`/api/admin/policies/${id}`);
+      setDetail(null);
+      setForm({ id, kind: d.kind, audience: d.audience, title: d.title, content: d.content, effectiveDate: d.effectiveDate, changeType: d.changeType, changeReason: d.changeReason, comparison: d.comparison });
+    });
+  const show = (id: string) =>
+    action.run(async () => {
+      setForm(null);
+      setDetail(await api<PolicyDetail>(`/api/admin/policies/${id}`));
+    });
+  const save = () =>
+    action.run(async () => {
+      if (!form) return;
+      const { id, kind, audience, ...fields } = form;
+      if (id) await api(`/api/admin/policies/${id}`, { method: 'PATCH', body: fields });
+      else await api('/api/admin/policies', { method: 'POST', body: { kind, audience, ...fields } });
+      setForm(null);
+      setMsg('초안을 저장했습니다. 내용을 확인한 뒤 게시하세요.');
+      await list.reload();
+    });
+  const run = (fn: () => Promise<string>) =>
+    action.run(async () => {
+      setMsg(await fn());
+      await list.reload();
+      onChanged();
+    });
+  const publish = (r: PolicyRow) =>
+    run(async () => {
+      const notice = r.changeType === 'initial' ? '' : ' 적용 대상 회원 모두에게 개정 안내(알림·메일)를 보냅니다.';
+      if (!window.confirm(`${policyKindLabel[r.kind]}(${policyAudienceLabel[r.audience]}) 제${r.version}판을 게시할까요? 게시한 원문은 고칠 수 없습니다.${notice}`)) return '';
+      const res = await api<{ noticed: number; mailed: number }>(`/api/admin/policies/${r.id}/publish`, { method: 'POST' });
+      return r.changeType === 'initial' ? '게시했습니다.' : `게시했습니다. 회원 ${res.noticed}명에게 통지했습니다(메일 ${res.mailed}통).`;
+    });
+  const withdraw = (r: PolicyRow) =>
+    run(async () => {
+      if (!window.confirm(`시행 전인 제${r.version}판의 게시를 취소할까요? 앞 판이 계속 적용됩니다. 이미 보낸 안내는 되돌릴 수 없으니 회원에게 따로 알려 주세요.`)) return '';
+      await api(`/api/admin/policies/${r.id}/withdraw`, { method: 'POST' });
+      return '게시를 취소했습니다.';
+    });
+  const remove = (r: PolicyRow) =>
+    run(async () => {
+      if (!window.confirm('이 초안을 지울까요?')) return '';
+      await api(`/api/admin/policies/${r.id}`, { method: 'DELETE' });
+      return '초안을 지웠습니다.';
+    });
+
+  const minDate = form ? (form.changeType === 'initial' ? today() : plusDays(policyNoticeDays[form.changeType])) : today();
+  return (
+    <Section
+      title="약관 관리"
+      aside={
+        <button className="btn btn-sm" onClick={() => startNew()}>
+          새 초안
+        </button>
+      }
+    >
+      <p className="lead">
+        약관 본문은 여기서 등록합니다. 초안은 고치거나 지울 수 있고, 게시하면 원문이 잠깁니다. 개정은 시행일 7일 전(일반), 30일 전(중대·이용자에게 불리)까지 게시해야 하며, 게시하면
+        적용 대상 회원에게 개별 통지합니다. 약관 변경으로 회원의 이용을 막지 않습니다(처음 가입할 때만 동의를 받음).
+      </p>
+      <ErrorNote error={list.error ?? action.error} />
+      {msg && <p className="small">{msg}</p>}
+      {form && (
+        <div className="review">
+          <h3>{form.id ? '초안 고치기' : '새 초안'}</h3>
+          <div className="form grid-2">
+            <label>
+              종류
+              <select disabled={!!form.id} value={form.kind} onChange={(e) => startNew(e.target.value as PolicyKind, form.audience)}>
+                {policyKinds.map((k) => (
+                  <option key={k} value={k}>
+                    {policyKindLabel[k]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              적용 대상
+              <select disabled={!!form.id} value={form.audience} onChange={(e) => startNew(form.kind, e.target.value as PolicyAudience)}>
+                {policyAudiences.map((a) => (
+                  <option key={a} value={a}>
+                    {policyAudienceLabel[a]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              개정 종류
+              <select value={form.changeType} onChange={(e) => setForm({ ...form, changeType: e.target.value as PolicyChangeType })}>
+                {policyChangeTypes.map((c) => (
+                  <option key={c} value={c}>
+                    {policyChangeTypeLabel[c]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              시행일 <small>{form.changeType === 'initial' ? '오늘 이후' : `${minDate} 이후(공지 ${policyNoticeDays[form.changeType]}일)`}</small>
+              <input type="date" min={minDate} value={form.effectiveDate} onChange={(e) => setForm({ ...form, effectiveDate: e.target.value })} />
+            </label>
+          </div>
+          <div className="form">
+            <label>
+              제목
+              <input value={form.title} maxLength={120} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+            </label>
+            {form.changeType !== 'initial' && (
+              <>
+                <label>
+                  개정 사유 <small>회원 안내·메일에 그대로 보입니다</small>
+                  <input value={form.changeReason} maxLength={2000} onChange={(e) => setForm({ ...form, changeReason: e.target.value })} />
+                </label>
+                <label>
+                  신구 대조 설명 <small>조항별로 무엇이 바뀌는지. 본문 줄 단위 비교는 자동으로 만들어 함께 보입니다</small>
+                  <textarea rows={4} value={form.comparison} onChange={(e) => setForm({ ...form, comparison: e.target.value })} />
+                </label>
+              </>
+            )}
+            <label>
+              본문
+              <textarea rows={14} value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} />
+            </label>
+          </div>
+          <div className="row-actions">
+            <button className="btn btn-primary" disabled={action.busy || form.content.trim().length < 10 || !form.title.trim()} onClick={() => void save()}>
+              초안 저장
+            </button>
+            <button className="btn" onClick={() => setForm(null)}>
+              닫기
+            </button>
+          </div>
+        </div>
+      )}
+      {detail && (
+        <div className="review">
+          <h3>
+            {policyKindLabel[detail.kind]} · {policyAudienceLabel[detail.audience]} 제{detail.version}판 <Badge tone={phaseTone[detail.phase]}>{policyPhaseLabel[detail.phase]}</Badge>
+          </h3>
+          <p className="small">
+            적용 {detail.effectiveDate} ~ {detail.effectiveTo ?? ''} · {policyChangeTypeLabel[detail.changeType]}
+            {detail.changeReason && ` · 사유: ${detail.changeReason}`} · 통지 {detail.responses.noticed}명 · 동의 {detail.responses.accepted} · 거절 {detail.responses.rejected}
+          </p>
+          {detail.comparison && <div className="pre small">{detail.comparison}</div>}
+          <p className="small muted">{detail.diff.from ? `제${detail.diff.from.version}판과 비교` : '이전 판 없음(전체 본문)'}</p>
+          <div className="diff">
+            {detail.diff.lines.map((l, i) => (
+              <div key={i} className={`d-${l.op}`}>
+                {l.text || ' '}
+              </div>
+            ))}
+          </div>
+          <div className="row-actions">
+            <button className="btn" onClick={() => setDetail(null)}>
+              닫기
+            </button>
+          </div>
+        </div>
+      )}
+      <table className="table">
+        <thead>
+          <tr>
+            <th>약관</th>
+            <th>단계</th>
+            <th>적용 기간</th>
+            <th className="num">통지·동의·거절</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((d) => (
+            <tr key={d.id}>
+              <td>
+                {policyKindLabel[d.kind]} · {policyAudienceLabel[d.audience]} 제{d.version}판
+                <div className="small muted">
+                  {policyChangeTypeLabel[d.changeType]}
+                  {d.changeReason && ` · ${d.changeReason}`}
+                </div>
+              </td>
+              <td>
+                <Badge tone={phaseTone[d.phase]}>{policyPhaseLabel[d.phase]}</Badge>
+                {d.publishedAt && <div className="small muted">게시 {formatDate(d.publishedAt)}</div>}
+              </td>
+              <td className="small">
+                {d.effectiveDate} ~ {d.effectiveTo ?? ''}
+              </td>
+              <td className="num small">
+                {d.responses.noticed} · {d.responses.accepted} · {d.responses.rejected}
+              </td>
+              <td className="actions">
+                <button className="btn btn-sm" disabled={action.busy} onClick={() => void show(d.id)}>
+                  비교·집계
+                </button>
+                {d.phase === 'draft' && (
+                  <>
+                    <button className="btn btn-sm" disabled={action.busy} onClick={() => void edit(d.id)}>
+                      고치기
+                    </button>
+                    <button className="btn btn-sm" disabled={action.busy} onClick={() => void remove(d)}>
+                      삭제
+                    </button>
+                    <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => void publish(d)}>
+                      게시
+                    </button>
+                  </>
+                )}
+                {d.phase === 'scheduled' && !d.effectiveTo && (
+                  <button className="btn btn-sm" disabled={action.busy} onClick={() => void withdraw(d)}>
+                    게시 취소
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Section>
+  );
+}
+
+type MemberApplied = PolicyBrief & { state: PolicyResponseState; respondedAt: string | null; method: string | null; noticedAt: string | null };
+
+/** 회원별 적용 약관·응답 조회 */
+function MemberPolicyLookup() {
+  const [email, setEmail] = useState('');
+  const [result, setResult] = useState<{ user: { name: string; email: string }; audiences: PolicyAudience[]; applied: MemberApplied[] } | null>(null);
+  const action = useAction();
+  return (
+    <Section title="회원별 약관 적용·동의 조회">
+      <div className="actions-left">
+        <input type="email" placeholder="회원 이메일" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <button className="btn btn-sm" disabled={action.busy || !email.includes('@')} onClick={() => void action.run(async () => setResult(await api(`/api/admin/policy-members?email=${encodeURIComponent(email.trim())}`)))}>
+          조회
+        </button>
+      </div>
+      <ErrorNote error={action.error} />
+      {result && (
+        <>
+          <p className="small">
+            {result.user.name} · 적용 대상: {result.audiences.map((a) => policyAudienceLabel[a]).join(', ')}
+          </p>
+          <table className="table small">
+            <tbody>
+              {result.applied.map((d) => (
+                <tr key={d.id}>
+                  <td>
+                    {policyKindLabel[d.kind]} · {policyAudienceLabel[d.audience]} 제{d.version}판
+                  </td>
+                  <td>{policyPhaseLabel[d.phase]}</td>
+                  <td>
+                    {policyResponseStateLabel[d.state]} {d.respondedAt && formatDate(d.respondedAt)}
+                  </td>
+                  <td className="muted">{d.noticedAt ? `통지 ${formatDate(d.noticedAt)}` : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </Section>
+  );
+}
+
+interface ContractRow {
+  id: string;
+  name: string;
+  kind: OrgKind;
+  status: string;
+  requestedAt: string | null;
+  reason: string | null;
+  endsOn: string;
+  purgeOn: string | null;
+  filesPurgedAt: string | null;
+  byOperator: boolean;
+}
+
+/** 이용계약 해지 현황과 운영자 지정 해지 */
+function ContractsAdmin() {
+  const list = useLoad(() => api<ContractRow[]>('/api/admin/contracts'), []);
+  const action = useAction();
+  const [form, setForm] = useState({ orgId: '', endsOn: plusDays(30), reason: '' });
+  return (
+    <Section title="이용계약 해지 현황">
+      <p className="lead">경영자가 신청했거나 운영자가 지정한 해지입니다. 계약 종료일 다음 날 사업체가 종료되고, 파기 예정일에 사진·첨부 파일을 지웁니다(매일 정기 작업).</p>
+      <ErrorNote error={list.error ?? action.error} />
+      <table className="table small">
+        <tbody>
+          {(list.data ?? []).map((r) => (
+            <tr key={r.id}>
+              <td>
+                {r.name} <span className="muted">{r.byOperator ? '운영자 지정' : '경영자 신청'}</span>
+                {r.reason && <div className="muted">{r.reason}</div>}
+              </td>
+              <td>종료 {r.endsOn}</td>
+              <td>파기 {r.purgeOn ?? '—'}{r.filesPurgedAt ? ' (완료)' : ''}</td>
+              <td>{r.status === 'closed' ? '종료됨' : '진행 중'}</td>
+              <td className="actions">
+                {r.status !== 'closed' && (
+                  <button className="btn btn-sm" disabled={action.busy} onClick={() => void action.run(async () => (await api(`/api/admin/organizations/${r.id}/termination/cancel`, { method: 'POST' }), await list.reload()))}>
+                    철회
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <details>
+        <summary className="small">운영자 해지 지정(약관 위반 등)</summary>
+        <div className="form grid-2">
+          <label>
+            사업체 ID
+            <input value={form.orgId} onChange={(e) => setForm({ ...form, orgId: e.target.value.trim() })} />
+          </label>
+          <label>
+            계약 종료일
+            <input type="date" min={today()} value={form.endsOn} onChange={(e) => setForm({ ...form, endsOn: e.target.value })} />
+          </label>
+          <label>
+            사유 <small>경영자에게 알림으로 보입니다</small>
+            <input value={form.reason} maxLength={1000} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
+          </label>
+        </div>
+        <button
+          className="btn btn-sm btn-danger"
+          disabled={action.busy || !form.orgId || !form.reason.trim()}
+          onClick={() =>
+            void action.run(async () => {
+              await api(`/api/admin/organizations/${form.orgId}/termination`, { method: 'POST', body: { endsOn: form.endsOn, reason: form.reason } });
+              await list.reload();
+            })
+          }
+        >
+          해지 지정
+        </button>
+      </details>
+    </Section>
   );
 }
 
@@ -146,9 +447,9 @@ const readinessLabel: Record<PgReadinessKey, string> = {
   'profile.email': '고객센터 이메일',
   'profile.privacyOfficer': '개인정보 보호책임자',
   'profile.supportHours': '고객센터 운영시간',
-  'policy.terms': '이용약관 게시',
-  'policy.privacy': '개인정보처리방침 게시',
-  'policy.refund': '해지·환불 정책 게시',
+  'policy.terms': '이용약관 시행 중(전체 회원)',
+  'policy.privacy': '개인정보처리방침 시행 중(전체 회원)',
+  'policy.refund': '해지·환불 정책 시행 중(전체 회원)',
   price: '월 이용료 설정(구독 관리)',
   toss: '토스 결제 키 설정(배포 환경)',
 };

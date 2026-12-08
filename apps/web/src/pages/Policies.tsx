@@ -1,0 +1,307 @@
+import {
+  legalRetention,
+  policyAudienceLabel,
+  policyChangeTypeLabel,
+  policyKindLabel,
+  policyPhaseLabel,
+  policyResponseStateLabel,
+  type PolicyAudience,
+  type PolicyResponseState,
+} from '@o4o-retail/shared';
+import { useEffect, useState } from 'react';
+import { api, downloadFile, policyApi, policyHref, type Me, type MembershipView, type PolicyBrief } from '../api';
+import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+
+/*
+ * 회원 쪽 약관 화면: 개정 안내 띠(막지 않음), 내 약관 동의 내역, 사업 참여 약관 동의, 이용계약 해지.
+ */
+
+const stateTone: Record<PolicyResponseState, 'ok' | 'warn' | 'bad' | 'neutral'> = { accepted: 'ok', deemed: 'ok', rejected: 'bad', none: 'neutral' };
+
+const respond = (documentId: string, decision: 'accepted' | 'rejected') =>
+  api<{ nextAction?: string }>('/api/me/policy-responses', { method: 'POST', body: { documentId, decision } });
+
+/** 약관 개정 안내 띠. 작업은 그대로 할 수 있고, 동의·거절하면 사라진다 */
+export function PolicyChangeBanner({ changes, onDone }: { changes: Me['policyChanges']; onDone: () => Promise<void> }) {
+  const action = useAction();
+  const [note, setNote] = useState<string | null>(null);
+  if (!changes.length && !note) return null;
+  return (
+    <div className="policy-banner" role="status">
+      {changes.map((c) => (
+        <div key={c.id} className="policy-banner-item">
+          <div>
+            <strong>
+              {policyKindLabel[c.kind]}
+              {c.audience !== 'all' && `(${policyAudienceLabel[c.audience]})`} 개정 안내
+            </strong>{' '}
+            <Badge tone={c.changeType === 'major' ? 'warn' : 'neutral'}>{policyChangeTypeLabel[c.changeType]}</Badge>
+            <div className="small">
+              {c.effectiveDate} 시행 · 사유: {c.changeReason}
+              {c.phase === 'scheduled' ? ' · 시행일까지 거절하지 않으면 동의한 것으로 봅니다.' : ' · 시행되었습니다.'}
+            </div>
+          </div>
+          <div className="row-actions">
+            <a className="btn btn-sm" href={policyHref(c, 'compare=1')} target="_blank" rel="noopener">
+              바뀐 내용 보기
+            </a>
+            <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => void action.run(async () => (await respond(c.id, 'accepted'), await onDone()))}>
+              동의
+            </button>
+            <button
+              className="btn btn-sm"
+              disabled={action.busy}
+              onClick={() =>
+                void action.run(async () => {
+                  if (!window.confirm('개정 약관에 동의하지 않습니까? 거절해도 지금 바로 이용이 막히지는 않으며, 이용계약 해지를 신청할 수 있습니다.')) return;
+                  const r = await respond(c.id, 'rejected');
+                  setNote(r.nextAction ?? null);
+                  await onDone();
+                })
+              }
+            >
+              거절
+            </button>
+          </div>
+        </div>
+      ))}
+      {note && (
+        <div className="small">
+          {note}{' '}
+          <button className="link" onClick={() => setNote(null)}>
+            닫기
+          </button>
+        </div>
+      )}
+      <ErrorNote error={action.error} />
+    </div>
+  );
+}
+
+type Applied = PolicyBrief & { state: PolicyResponseState; respondedAt: string | null; method: string | null; noticedAt: string | null };
+
+const methodLabel: Record<string, string> = { signup: '가입', notice: '개정 안내', participation: '사업 참여 신청' };
+
+/** 내 계정: 적용 약관과 동의·거절 기록 */
+export function MyPolicies() {
+  const data = useLoad(() => api<{ applied: Applied[] }>('/api/me/policies'), []);
+  const action = useAction();
+  const rows = data.data?.applied ?? [];
+  return (
+    <Section title="약관 동의 내역">
+      <p className="lead">나에게 적용되는 약관과 판별 동의·거절 기록입니다. 이전 판도 원문을 보고 내려받을 수 있습니다.</p>
+      <ErrorNote error={data.error ?? action.error} />
+      {rows.length === 0 ? (
+        <Empty>게시된 약관이 없습니다.</Empty>
+      ) : (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>약관</th>
+              <th>적용 기간</th>
+              <th>내 응답</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((d) => (
+              <tr key={d.id}>
+                <td>
+                  {policyKindLabel[d.kind]}
+                  {d.audience !== 'all' && ` · ${policyAudienceLabel[d.audience]}`} 제{d.version}판 <Badge>{policyPhaseLabel[d.phase]}</Badge>
+                </td>
+                <td className="small">
+                  {d.effectiveDate} ~ {d.effectiveTo ?? ''}
+                </td>
+                <td>
+                  <Badge tone={stateTone[d.state]}>{policyResponseStateLabel[d.state]}</Badge>
+                  {d.respondedAt && (
+                    <span className="small muted">
+                      {' '}
+                      {formatDate(d.respondedAt)} · {methodLabel[d.method ?? ''] ?? ''}
+                    </span>
+                  )}
+                </td>
+                <td className="actions">
+                  <a className="btn btn-sm" href={policyHref(d)} target="_blank" rel="noopener">
+                    보기
+                  </a>
+                  <a className="btn btn-sm" href={policyApi(d, '/download')}>
+                    내려받기
+                  </a>
+                  {(d.phase === 'scheduled' || d.phase === 'current') && d.changeType !== 'initial' && d.state !== 'accepted' && (
+                    <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => void action.run(async () => (await respond(d.id, 'accepted'), await data.reload()))}>
+                      동의
+                    </button>
+                  )}
+                  {(d.phase === 'scheduled' || d.phase === 'current') && d.changeType !== 'initial' && d.state !== 'rejected' && (
+                    <button className="btn btn-sm" disabled={action.busy} onClick={() => void action.run(async () => (await respond(d.id, 'rejected'), await data.reload()))}>
+                      거절
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Section>
+  );
+}
+
+type FullDoc = PolicyBrief & { content: string };
+
+/** 사업 참여 신청·크리에이터 등록 때 보여 주는 참여 약관과 동의 체크. 게시된 약관이 없으면 아무것도 보이지 않는다 */
+export function ParticipationConsent({ audience, onChange }: { audience: PolicyAudience; onChange: (v: { ids: string[]; ok: boolean }) => void }) {
+  const docs = useLoad(() => api<FullDoc[]>(`/api/public/participation-policies/${audience}`), [audience]);
+  const [agree, setAgree] = useState(false);
+  const list = docs.data ?? [];
+  useEffect(() => {
+    setAgree(false);
+  }, [audience]);
+  useEffect(() => {
+    onChange({ ids: list.map((d) => d.id), ok: docs.data !== null && (list.length === 0 || agree) });
+  }, [docs.data, docs.loading, agree]);
+  if (!list.length) return <ErrorNote error={docs.error} />;
+  return (
+    <div className="notice">
+      <strong>{policyAudienceLabel[audience]} 사업 참여 약관</strong>
+      {list.map((d) => (
+        <details key={d.id}>
+          <summary className="small">
+            {d.title} 제{d.version}판 · {d.phase === 'scheduled' ? `${d.effectiveDate} 시행 예정` : `${d.effectiveDate} 시행`}
+          </summary>
+          <div className="pre small policy-scroll">{d.content}</div>
+        </details>
+      ))}
+      <label className="check">
+        <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} /> 위 사업 참여 약관을 확인했고 동의합니다.
+      </label>
+    </div>
+  );
+}
+
+interface ContractView {
+  status: string;
+  termination: { requestedAt: string | null; reason: string | null; byOperator: boolean; endsOn: string; purgeOn: string | null } | null;
+  subscription: { status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null;
+  earliestEndOn: string;
+  returnDays: number;
+  purgeDays: number;
+  exports: { label: string; path: string }[];
+  retention: typeof legalRetention;
+}
+
+/** 작업공간 ‘계약·해지’: 구독 해지와 계약 해지의 차이, 자료 반환·파기 안내, 해지 신청·철회 */
+export function Contract({ m }: { m: MembershipView }) {
+  const data = useLoad(() => api<ContractView>('/api/org/contract', { org: m.orgId }), [m.orgId]);
+  const action = useAction();
+  const [reason, setReason] = useState('');
+  const [ack, setAck] = useState(false);
+  const v = data.data;
+  const isOwner = m.role === 'owner';
+  if (!v) return <ErrorNote error={data.error} />;
+  const t = v.termination;
+  return (
+    <div className="stack">
+      <ErrorNote error={action.error} />
+      <Section title="이용계약" aside={t ? <Badge tone="warn">해지 예정 · {t.endsOn} 종료</Badge> : <Badge tone="ok">이용 중</Badge>}>
+        <div className="grid-2 contract-compare">
+          <div className="notice">
+            <strong>구독 해지 (‘구독·결제’)</strong>
+            <span className="small">다음 자동결제만 멈춥니다. 사업체·자료·구성원은 그대로이고, 카드를 다시 등록하면 이어서 씁니다.</span>
+          </div>
+          <div className="notice">
+            <strong>이용계약 해지 (이 화면)</strong>
+            <span className="small">
+              O4O Retail 이용을 끝냅니다. 신청일부터 최소 {v.returnDays}일(이미 결제한 이용기간이 더 길면 그 마지막 날)까지 그대로 쓰며 자료를 내려받을 수 있고, 다음 날 사업체가 종료됩니다.
+              종료일 {v.purgeDays}일 뒤 사진·첨부 파일을 파기합니다.
+            </span>
+          </div>
+        </div>
+        {t && (
+          <dl className="facts">
+            <dt>계약 종료일</dt>
+            <dd>{t.endsOn} (이날까지 이용·자료 내려받기)</dd>
+            <dt>파일 파기 예정일</dt>
+            <dd>{t.purgeOn}</dd>
+            <dt>신청</dt>
+            <dd>
+              {t.requestedAt ? formatDate(t.requestedAt) : ''} {t.byOperator ? '· 운영자 지정' : ''} {t.reason ? `· ${t.reason}` : ''}
+            </dd>
+          </dl>
+        )}
+      </Section>
+      <Section title="자료 내려받기 (자료 반환)">
+        {v.exports.length ? (
+          <div className="actions-left">
+            {v.exports.map((e) => (
+              <button key={e.path} className="btn btn-sm" disabled={action.busy} onClick={() => void action.run(() => downloadFile(e.path, m.orgId, e.path.split('/').slice(-2, -1)[0] + '.csv'))}>
+                {e.label}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="muted">내려받을 자료 목록은 고객센터로 요청해 주세요. 계약 종료일 전까지 전달합니다.</p>
+        )}
+        <p className="small muted">사진·첨부 파일 원본이 필요하면 계약 종료일 전에 고객센터로 요청해 주세요.</p>
+      </Section>
+      <Section title="종료 뒤 보관·파기">
+        <p className="small">사진·첨부 파일은 파기 예정일에 지웁니다. 다음 기록은 법령에 따라 정해진 기간 보관한 뒤 파기합니다.</p>
+        <table className="table small">
+          <tbody>
+            {v.retention.map((r) => (
+              <tr key={r.item}>
+                <td>{r.item}</td>
+                <td>{r.period}</td>
+                <td className="muted">{r.basis}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+      {isOwner ? (
+        t ? (
+          !t.byOperator && (
+            <div className="actions-left">
+              <button className="btn" disabled={action.busy} onClick={() => void action.run(async () => (await api('/api/org/contract/termination/cancel', { method: 'POST', org: m.orgId }), await data.reload()))}>
+                해지 신청 철회
+              </button>
+              <span className="small muted">철회해도 멈춘 자동결제는 ‘구독·결제’에서 다시 켜야 합니다.</span>
+            </div>
+          )
+        ) : (
+          <Section title="이용계약 해지 신청">
+            <p className="small">
+              지금 신청하면 계약 종료일은 <strong>{v.earliestEndOn}</strong> 입니다. 매장은 자동결제도 함께 멈춥니다. 종료일 전까지 철회할 수 있습니다.
+            </p>
+            <label>
+              해지 사유(선택)
+              <input value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} />
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} /> 종료일까지 자료를 내려받아야 하고, 종료 뒤 파일이 파기된다는 안내를 확인했습니다.
+            </label>
+            <div className="actions-left">
+              <button
+                className="btn btn-danger"
+                disabled={action.busy || !ack}
+                onClick={() =>
+                  void action.run(async () => {
+                    if (!window.confirm(`${v.earliestEndOn}에 이용계약이 끝납니다. 해지를 신청할까요?`)) return;
+                    await api('/api/org/contract/termination', { method: 'POST', org: m.orgId, body: { reason, acknowledged: true } });
+                    await data.reload();
+                  })
+                }
+              >
+                해지 신청
+              </button>
+            </div>
+          </Section>
+        )
+      ) : (
+        <p className="muted">이용계약 해지는 경영자만 신청할 수 있습니다.</p>
+      )}
+    </div>
+  );
+}
