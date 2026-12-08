@@ -1,4 +1,8 @@
 import {
+  PUBLIC_INQUIRY_PRIVACY_NOTICE,
+  publicInquiryKindLabel,
+  publicInquiryKinds,
+  type PublicInquiryKind,
   policyAudienceLabel,
   policyAudiences,
   policyChangeTypeLabel,
@@ -473,6 +477,7 @@ export function SupportPage({ signedIn }: { signedIn: boolean }) {
           </div>
         </div>
       </section>
+      <PublicInquiryForm />
       <section className="pub-section">
         <h2>자주 묻는 결제 질문</h2>
         <ul className="pub-list">
@@ -633,5 +638,101 @@ export function PolicyPage({ kind, signedIn }: { kind: PolicyKind; signedIn: boo
         )}
       </article>
     </PublicLayout>
+  );
+}
+
+/** 로그인 전 도입·제휴 문의. 운영자가 메일·전화로 답한다(접수 1년 뒤 파기) */
+function PublicInquiryForm() {
+  const empty = { kind: 'store' as PublicInquiryKind, companyName: '', contactName: '', email: '', phone: '', message: '', website: '' };
+  const [f, setF] = useState(empty);
+  const [agree, setAgree] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (k: keyof typeof empty) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const submit = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api('/api/public/inquiries', { method: 'POST', body: { ...f, agreePrivacy: agree } });
+      setDone(true);
+      setF(empty);
+      setAgree(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '접수하지 못했습니다. 잠시 뒤 다시 시도하세요.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="pub-section" id="inquiry">
+      <h2>도입·제휴 문의</h2>
+      <p className="muted">가입 전이어도 문의할 수 있습니다. 적어 주신 연락처로 답을 드립니다.</p>
+      {done ? (
+        <div className="note note-info" role="status">
+          문의를 접수했습니다. 영업일 기준 1~2일 안에 연락드리겠습니다.{' '}
+          <button className="link" onClick={() => setDone(false)}>
+            다른 문의 쓰기
+          </button>
+        </div>
+      ) : (
+        <form
+          className="form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <label>
+            문의 종류
+            <select value={f.kind} onChange={set('kind')}>
+              {publicInquiryKinds.map((k) => (
+                <option key={k} value={k}>
+                  {publicInquiryKindLabel[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            회사·매장 이름
+            <input required maxLength={100} value={f.companyName} onChange={set('companyName')} />
+          </label>
+          <label>
+            담당자 이름
+            <input required maxLength={50} value={f.contactName} onChange={set('contactName')} autoComplete="name" />
+          </label>
+          <label>
+            이메일
+            <input required type="email" maxLength={200} value={f.email} onChange={set('email')} autoComplete="email" />
+          </label>
+          <label>
+            전화번호(선택)
+            <input type="tel" maxLength={20} value={f.phone} onChange={set('phone')} autoComplete="tel" />
+          </label>
+          <label>
+            문의 내용
+            <textarea required minLength={5} maxLength={3000} rows={5} value={f.message} onChange={set('message')} />
+          </label>
+          {/* 자동 등록 막기: 사람에게 보이지 않는 칸 */}
+          <input className="visually-hidden" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.website} onChange={set('website')} name="website" />
+          <p className="muted small" id="inquiry-privacy">
+            {PUBLIC_INQUIRY_PRIVACY_NOTICE}
+          </p>
+          <label className="check">
+            <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} required aria-describedby="inquiry-privacy" />
+            <span>개인정보 수집·이용에 동의합니다(필수)</span>
+          </label>
+          {error && (
+            <div className="note note-error" role="alert">
+              {error}
+            </div>
+          )}
+          <button className="btn btn-primary" disabled={busy || !agree}>
+            {busy ? '보내는 중…' : '문의 보내기'}
+          </button>
+        </form>
+      )}
+    </section>
   );
 }

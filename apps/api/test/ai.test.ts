@@ -208,3 +208,28 @@ describe('Google 호출 형식', () => {
     ]);
   });
 });
+
+describe('내장 업무 AI 사업체 격리', () => {
+  it('다른 사업체로는 대화·실행할 수 없고, 모델이 부른 조회도 지금 사업체 자료만 돌려준다', async () => {
+    const owner = await signUp(t, 'ai-iso');
+    const org = await activeOrg(admin, owner, 'store', 'AI 격리 매장');
+    const other = await signUp(t, 'ai-iso-other');
+    const otherOrg = await activeOrg(admin, other, 'store', 'AI 남의 매장');
+    const p = await other.request('POST', '/api/org/products', { org: otherOrg, body: { name: `남의 상품 ${randomUUID().slice(0, 4)}` } });
+    const add = await other.request('POST', '/api/org/ai/actions', { org: otherOrg, body: { requestId: randomUUID(), tool: 'add_listing', args: { productId: p.body.id, priceWon: 5000 }, confirmed: true } });
+    expect(add.status).toBe(200);
+
+    script = () => [{ text: '안녕하세요' }];
+    expect((await chat(owner, otherOrg, '남의 매장 보여 줘')).status).toBe(403);
+    const foreignRun = await owner.request('POST', '/api/org/ai/actions', { org: otherOrg, body: { requestId: randomUUID(), tool: 'add_listing', args: { productId: p.body.id, priceWon: 1 }, confirmed: true } });
+    expect(foreignRun.status).toBe(403);
+
+    let round = 0;
+    script = () => (++round === 1 ? [{ functionCall: { name: 'list_listings', args: {} } }] : [{ text: '취급상품이 없습니다.' }]);
+    seen.length = 0;
+    const r = await chat(owner, org, '취급상품 보여 줘');
+    expect(r.status).toBe(200);
+    expect(JSON.stringify(lastFnResponse())).not.toContain(p.body.id);
+    expect((await other.request('GET', '/api/org/listings', { org: otherOrg })).body).toHaveLength(1);
+  });
+});

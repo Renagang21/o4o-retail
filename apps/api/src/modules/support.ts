@@ -2,6 +2,8 @@ import {
   answerInquiryInput,
   createCoopNoticeInput,
   createInquiryInput,
+  createPublicInquiryInput,
+  handlePublicInquiryInput,
   inquiryStatuses,
   transferOwnerInput,
   type TradeDocument,
@@ -22,6 +24,7 @@ import {
   organizations,
   productInfoSubmissions,
   products,
+  publicInquiries,
   storeListings,
   tradeDocuments,
   user,
@@ -78,6 +81,50 @@ export function supportRoutes(app: FastifyInstance, ctx: RequestContext) {
     const actor = await requirePlatformAdmin(ctx, request);
     return answerInquiry(db, actor, idParam.parse(request.params).id, answerInquiryInput.parse(request.body));
   });
+  // ── 로그인 전 공개 문의 ──
+  app.post('/api/public/inquiries', async (request, reply) => {
+    const input = createPublicInquiryInput.parse(request.body);
+    // 숨은 칸에 값이 있으면 자동 등록으로 보고 저장하지 않는다(같은 응답)
+    if (input.website) return reply.status(201).send({ ok: true });
+    const [row] = await db
+      .insert(publicInquiries)
+      .values({
+        kind: input.kind,
+        companyName: input.companyName,
+        contactName: input.contactName,
+        email: input.email.toLowerCase(),
+        phone: input.phone ?? null,
+        message: input.message,
+        agreedAt: new Date(),
+      })
+      .returning({ id: publicInquiries.id });
+    await audit(db, { actorUserId: null, action: 'public_inquiry.create', targetType: 'public_inquiry', targetId: row!.id, detail: { kind: input.kind } });
+    return reply.status(201).send({ ok: true });
+  });
+  app.get('/api/admin/public-inquiries', async (request) => {
+    await requirePlatformAdmin(ctx, request);
+    const { status } = z.object({ status: z.enum(['open', 'answered', 'closed']).optional() }).parse(request.query);
+    return db
+      .select()
+      .from(publicInquiries)
+      .where(status ? eq(publicInquiries.status, status) : undefined)
+      .orderBy(desc(publicInquiries.createdAt))
+      .limit(200);
+  });
+  app.post('/api/admin/public-inquiries/:id', async (request) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    const { id } = idParam.parse(request.params);
+    const input = handlePublicInquiryInput.parse(request.body);
+    const [row] = await db
+      .update(publicInquiries)
+      .set({ status: input.status, note: input.note ?? null, handledBy: actor.userId, handledAt: new Date() })
+      .where(eq(publicInquiries.id, id))
+      .returning();
+    if (!row) throw notFound('문의');
+    await audit(db, { actorUserId: actor.userId, action: 'public_inquiry.handle', targetType: 'public_inquiry', targetId: id, detail: { status: input.status } });
+    return row;
+  });
+
   app.get('/api/admin/overview', async (request) => {
     await requirePlatformAdmin(ctx, request);
     return adminOverview(db);
@@ -323,7 +370,7 @@ export async function answerInquiry(db: Db, actor: Actor, id: string, input: z.i
 /** 운영자 할 일 요약 */
 export async function adminOverview(db: DbOrTx) {
   const n = async (q: Promise<{ n: number }[]>) => (await q)[0]?.n ?? 0;
-  const [orgsPending, productsUnverified, productInfoPending, fundingsSubmitted, fundingAccountsPending, inquiriesOpen, withdrawalsOpen] = await Promise.all([
+  const [orgsPending, productsUnverified, productInfoPending, fundingsSubmitted, fundingAccountsPending, inquiriesOpen, withdrawalsOpen, publicInquiriesOpen] = await Promise.all([
     n(db.select({ n: count() }).from(organizations).where(eq(organizations.status, 'pending'))),
     n(db.select({ n: count() }).from(products).where(eq(products.status, 'unverified'))),
     n(db.select({ n: count() }).from(productInfoSubmissions).where(eq(productInfoSubmissions.status, 'pending'))),
@@ -331,8 +378,9 @@ export async function adminOverview(db: DbOrTx) {
     n(db.select({ n: count() }).from(fundingAccounts).where(eq(fundingAccounts.status, 'pending'))),
     n(db.select({ n: count() }).from(inquiries).where(eq(inquiries.status, 'open'))),
     n(db.select({ n: count() }).from(inquiries).where(and(eq(inquiries.status, 'open'), eq(inquiries.category, 'withdrawal')))),
+    n(db.select({ n: count() }).from(publicInquiries).where(eq(publicInquiries.status, 'open'))),
   ]);
-  return { orgsPending, productsUnverified, productInfoPending, fundingsSubmitted, fundingAccountsPending, inquiriesOpen, withdrawalsOpen };
+  return { orgsPending, productsUnverified, productInfoPending, fundingsSubmitted, fundingAccountsPending, inquiriesOpen, withdrawalsOpen, publicInquiriesOpen };
 }
 
 // ── 경영자 넘기기 ──

@@ -25,7 +25,19 @@ interface Summary {
   inTransit: number;
   lowStock: number;
   outOfStock: number;
+  lowStockThreshold: number;
+  customThreshold: number | null;
 }
+interface BulkResult {
+  done: number;
+  failed: number;
+  results: { orderId: string; ok: boolean; error?: { message: string } }[];
+}
+const bulkAction: Partial<Record<OrderStatus, { action: 'accept' | 'ship' | 'deliver'; label: string }>> = {
+  submitted: { action: 'accept', label: '고른 발주 접수' },
+  accepted: { action: 'ship', label: '고른 발주 출고' },
+  shipped: { action: 'deliver', label: '고른 발주 배송 완료' },
+};
 
 const filters: { id: OrderStatus | ''; label: string }[] = [
   { id: 'submitted', label: '접수 대기' },
@@ -45,6 +57,39 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
   const [tracking, setTracking] = useState('');
   const [reason, setReason] = useState('');
   const action = useAction();
+  // 여러 건 처리: 고른 발주, 건별 송장 번호, 결과
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [bulkCarrier, setBulkCarrier] = useState('');
+  const [bulkTracking, setBulkTracking] = useState<Record<string, string>>({});
+  const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);
+  const bulk = status ? bulkAction[status] : undefined;
+  const togglePick = (id: string, on: boolean) => {
+    const next = new Set(picked);
+    if (on) next.add(id);
+    else next.delete(id);
+    setPicked(next);
+  };
+  const runBulk = () =>
+    action.run(async () => {
+      if (!bulk) return;
+      const items = [...picked].map((orderId) => ({ orderId, ...(bulk.action === 'ship' && bulkTracking[orderId]?.trim() ? { trackingNumber: bulkTracking[orderId]!.trim() } : {}) }));
+      const res = await api<BulkResult>('/api/org/supplier-orders/bulk', {
+        method: 'POST',
+        org: m.orgId,
+        body: { action: bulk.action, ...(bulk.action === 'ship' ? { carrier: bulkCarrier.trim() } : {}), items },
+      });
+      setBulkResult(res);
+      // 실패한 건만 고른 채로 남긴다
+      setPicked(new Set(res.results.filter((r) => !r.ok).map((r) => r.orderId)));
+      await Promise.all([list.reload(), summary.reload()]);
+    });
+  const [threshold, setThreshold] = useState('');
+  const saveThreshold = () =>
+    action.run(async () => {
+      await api('/api/org/supplier-settings', { method: 'POST', org: m.orgId, body: { lowStockThreshold: threshold.trim() ? Number(threshold) : null } });
+      setThreshold('');
+      await summary.reload();
+    });
 
   const open = (id: string) =>
     action.run(async () => {
@@ -76,6 +121,32 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
           </div>
           <div>
             <strong>{summary.data.lowStock}</strong> 재고 적음 · <strong>{summary.data.outOfStock}</strong> 품절
+            <div className="muted small">
+              재고 {summary.data.lowStockThreshold}개 이하를 ‘재고 적음’으로 매장에 보입니다{summary.data.customThreshold == null ? '(기본값)' : ''}.
+            </div>
+            {canManage && (
+              <form
+                className="form-inline"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  saveThreshold();
+                }}
+              >
+                <input
+                  className="input-sm num"
+                  type="number"
+                  min={1}
+                  max={100000}
+                  placeholder={String(summary.data.lowStockThreshold)}
+                  value={threshold}
+                  onChange={(e) => setThreshold(e.target.value)}
+                  aria-label="재고 적음 기준"
+                />
+                <button className="btn btn-sm" disabled={action.busy}>
+                  {threshold.trim() ? '기준 바꾸기' : '기본값(10)으로'}
+                </button>
+              </form>
+            )}
           </div>
         </div>
       )}
@@ -89,7 +160,17 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
       >
         <div className="tabs tabs-sm" role="tablist">
           {filters.map((f) => (
-            <button key={f.id || 'all'} role="tab" aria-selected={status === f.id} className={status === f.id ? 'is-active' : ''} onClick={() => setStatus(f.id)}>
+            <button
+              key={f.id || 'all'}
+              role="tab"
+              aria-selected={status === f.id}
+              className={status === f.id ? 'is-active' : ''}
+              onClick={() => {
+                setStatus(f.id);
+                setPicked(new Set());
+                setBulkResult(null);
+              }}
+            >
               {f.label}
             </button>
           ))}
@@ -97,7 +178,20 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
         {list.data?.length === 0 && <Empty>해당하는 발주가 없습니다.</Empty>}
         <ul className="plain list-click">
           {list.data?.map((o) => (
-            <li key={o.id}>
+            <li key={o.id} className={canManage && bulk ? 'row-pick' : undefined}>
+              {canManage && bulk && (
+                <input type="checkbox" checked={picked.has(o.id)} onChange={(e) => togglePick(o.id, e.target.checked)} aria-label={`${o.storeName} 발주 고르기`} />
+              )}
+              {canManage && bulk?.action === 'ship' && picked.has(o.id) && (
+                <input
+                  className="input-sm"
+                  placeholder="송장 번호"
+                  maxLength={60}
+                  value={bulkTracking[o.id] ?? ''}
+                  onChange={(e) => setBulkTracking({ ...bulkTracking, [o.id]: e.target.value })}
+                  aria-label={`${o.storeName} 송장 번호`}
+                />
+              )}
               <button className="row-btn" onClick={() => open(o.id)}>
                 <span>{formatDate(o.submittedAt)}</span>
                 <Badge tone={orderTone(o.status)}>{orderStatusLabel[o.status]}</Badge>
@@ -109,6 +203,37 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
             </li>
           ))}
         </ul>
+        {canManage && bulk && (list.data?.length ?? 0) > 0 && (
+          <div className="form-inline">
+            <button className="btn btn-sm" onClick={() => setPicked(picked.size === list.data!.length ? new Set() : new Set(list.data!.map((o) => o.id)))}>
+              {picked.size === list.data!.length ? '모두 풀기' : '모두 고르기'}
+            </button>
+            {bulk.action === 'ship' && <input className="input-sm" placeholder="택배사" maxLength={60} value={bulkCarrier} onChange={(e) => setBulkCarrier(e.target.value)} aria-label="택배사(공통)" />}
+            <button className="btn btn-primary btn-sm" disabled={action.busy || picked.size === 0 || (bulk.action === 'ship' && !bulkCarrier.trim())} onClick={runBulk}>
+              {bulk.label} ({picked.size})
+            </button>
+          </div>
+        )}
+        {bulkResult && (
+          <div className={`note ${bulkResult.failed ? 'note-error' : 'note-info'}`} role="status">
+            {bulkResult.done}건 처리했습니다.
+            {bulkResult.failed > 0 && (
+              <>
+                {' '}
+                {bulkResult.failed}건은 처리하지 못했습니다(고른 채로 남겨 두었습니다):
+                <ul>
+                  {bulkResult.results
+                    .filter((r) => !r.ok)
+                    .map((r) => (
+                      <li key={r.orderId}>
+                        {list.data?.find((o) => o.id === r.orderId)?.storeName ?? r.orderId.slice(0, 8)} — {r.error?.message}
+                      </li>
+                    ))}
+                </ul>
+              </>
+            )}
+          </div>
+        )}
         {detail && (
           <div className="detail">
             <h3>

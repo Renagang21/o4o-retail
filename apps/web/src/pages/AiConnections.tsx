@@ -1,5 +1,5 @@
-import { authClient } from '../api';
-import { Empty, ErrorNote, Section, useAction, useLoad } from '../ui';
+import { api, authClient } from '../api';
+import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 import { scopeLabel } from './Consent';
 
 interface Consent {
@@ -73,6 +73,7 @@ export function AiConnections({ mcpUrl }: { mcpUrl: string }) {
       <header className="page-head">
         <h1>AI 연결</h1>
       </header>
+      <PendingActions />
       <Section title="연결 방법">
         <p>
           Claude·ChatGPT 등 MCP를 지원하는 AI의 커넥터 추가 화면에 아래 주소를 넣으세요. 로그인과 동의를 거치면 AI가 내
@@ -133,5 +134,60 @@ export function AiConnections({ mcpUrl }: { mcpUrl: string }) {
         )}
       </Section>
     </div>
+  );
+}
+
+interface PendingAction {
+  id: string;
+  summary: string;
+  status: 'pending' | 'running' | 'done' | 'failed' | 'rejected' | 'expired';
+  createdAt: string;
+  expiresAt: string;
+}
+const pendingLabel: Record<PendingAction['status'], string> = {
+  pending: '확인 대기',
+  running: '실행 중',
+  done: '실행함',
+  failed: '실패',
+  rejected: '거절함',
+  expired: '만료',
+};
+
+/** 외부 AI 가 요청한 위험 업무(예: 판매 매장 거래 종료). 내용을 보고 실행해야 업무가 바뀐다 */
+function PendingActions() {
+  const list = useLoad(() => api<PendingAction[]>('/api/me/ai-pending'), []);
+  const action = useAction();
+  const decide = (id: string, decision: 'run' | 'reject') =>
+    action.run(async () => {
+      await api(`/api/me/ai-pending/${id}`, { method: 'POST', body: { decision } });
+      await list.reload();
+    });
+  const rows = list.data ?? [];
+  if (!rows.length && !list.error) return null;
+  return (
+    <Section title="확인 대기" aside={<span className="muted small">외부 AI 가 요청한 업무 · 24시간 안에 확인</span>}>
+      <ErrorNote error={list.error ?? action.error} />
+      <ul className="linked-accounts">
+        {rows.map((p) => (
+          <li key={p.id}>
+            <span>
+              {p.summary} <span className="muted small">· {formatDate(p.createdAt)}</span>
+            </span>
+            {p.status === 'pending' ? (
+              <span className="form-inline">
+                <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => void decide(p.id, 'run')}>
+                  실행
+                </button>
+                <button className="btn btn-sm" disabled={action.busy} onClick={() => void decide(p.id, 'reject')}>
+                  거절
+                </button>
+              </span>
+            ) : (
+              <Badge tone={p.status === 'done' ? 'ok' : p.status === 'failed' ? 'bad' : undefined}>{pendingLabel[p.status]}</Badge>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, type MembershipView } from '../api';
 import { Badge, formatDate, useLoad } from '../ui';
 
@@ -13,6 +13,7 @@ const tabFor = (kind: string, orgKind: MembershipView['kind']) => {
   if (kind.startsWith('recruitment.')) return orgKind === 'supplier' ? 'supplier-recruitments' : 'recruitments';
   if (kind === 'member.pending') return 'members';
   if (kind === 'cooperative.applied') return 'coop-members';
+  if (kind === 'deadline.soon') return orgKind === 'supplier' ? 'supplier-fundings' : 'fundings';
   if (kind.startsWith('cooperative.')) return 'coops';
   return null;
 };
@@ -21,6 +22,13 @@ const tabFor = (kind: string, orgKind: MembershipView['kind']) => {
 export function Notifications({ m }: { m: MembershipView }) {
   const list = useLoad(() => api<NotificationList>('/api/org/notifications', { org: m.orgId }), [m.orgId]);
   const [open, setOpen] = useState(false);
+  const { reload } = list;
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void reload();
+    }, 60_000);
+    return () => window.clearInterval(t);
+  }, [reload]);
   const toggle = async () => {
     const next = !open;
     setOpen(next);
@@ -37,6 +45,14 @@ export function Notifications({ m }: { m: MembershipView }) {
       </button>
       {open && (
         <div className="notif-panel" role="dialog" aria-label="알림">
+          {list.error != null && (
+            <p className="note note-error small" role="alert">
+              알림을 불러오지 못했습니다.{' '}
+              <button className="link" onClick={() => void list.reload()}>
+                다시 시도
+              </button>
+            </p>
+          )}
           {list.data?.items.length === 0 && <p className="muted small">알림이 없습니다.</p>}
           <ul className="plain">
             {list.data?.items.map((n) => (

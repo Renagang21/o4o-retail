@@ -67,3 +67,31 @@ export const inquiries = pgTable(
     check('inquiries_status_ck', sql`${t.status} in ('open', 'answered', 'closed')`),
   ],
 );
+
+/**
+ * 로그인 전 공개 문의(도입·제휴). 운영자가 메일·전화로 답하고 처리 상태만 기록한다.
+ * 개인정보(이름·연락처)가 있어 접수 1년 뒤 보존기간 정리에서 지운다.
+ */
+export const publicInquiries = pgTable(
+  'public_inquiries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: text('kind').notNull(),
+    companyName: text('company_name').notNull(),
+    contactName: text('contact_name').notNull(),
+    email: text('email').notNull(),
+    phone: text('phone'),
+    message: text('message').notNull(),
+    agreedAt: timestamp('agreed_at', { withTimezone: true }).notNull(),
+    status: text('status').notNull().default('open'),
+    note: text('note'),
+    handledBy: text('handled_by').references(() => user.id, { onDelete: 'set null' }),
+    handledAt: timestamp('handled_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('public_inquiries_status_created_idx').on(t.status, t.createdAt),
+    check('public_inquiries_kind_ck', sql`${t.kind} in ('store', 'supplier', 'cooperative', 'partnership', 'other')`),
+    check('public_inquiries_status_ck', sql`${t.status} in ('open', 'answered', 'closed')`),
+  ],
+);

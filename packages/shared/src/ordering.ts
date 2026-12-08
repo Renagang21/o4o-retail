@@ -20,8 +20,12 @@ export const orderStatusLabel: Record<OrderStatus, string> = {
 export const stockStates = ['in_stock', 'low', 'out', 'untracked'] as const;
 export type StockState = (typeof stockStates)[number];
 export const STOCK_LOW_THRESHOLD = 10;
-export const stockState = (stock: number | null | undefined): StockState =>
-  stock === null || stock === undefined ? 'untracked' : stock <= 0 ? 'out' : stock <= STOCK_LOW_THRESHOLD ? 'low' : 'in_stock';
+/** threshold: 공급자가 정한 ‘재고 적음’ 기준(없으면 10) */
+export const stockState = (stock: number | null | undefined, threshold?: number | null): StockState =>
+  stock === null || stock === undefined ? 'untracked' : stock <= 0 ? 'out' : stock <= (threshold ?? STOCK_LOW_THRESHOLD) ? 'low' : 'in_stock';
+export const supplierSettingsInput = z.object({
+  lowStockThreshold: z.number().int().min(1).max(100000).nullable(),
+});
 export const stockStateLabel: Record<StockState, string> = {
   in_stock: '재고 있음',
   low: '재고 적음',
@@ -50,19 +54,43 @@ export const updateOrderDraftInput = z.object({
 export type UpdateOrderDraftInput = z.infer<typeof updateOrderDraftInput>;
 
 /** 초안을 공급자에게 보낸다. 초안에 공급자가 없으면 여기서 정한다 */
+/**
+ * 보내기. expected 는 경영자가 화면에서 본 품목·수량이다.
+ * 그 사이 다른 사람이 초안을 고쳤으면 보내지 않는다(CART_CHANGED).
+ */
 export const submitOrderInput = z.object({
   supplierOrgId: z.uuid().optional(),
+  expected: z
+    .array(z.object({ productId: z.uuid(), quantity: z.number().int().min(1).max(100000) }))
+    .max(200)
+    .optional(),
 });
 export type SubmitOrderInput = z.infer<typeof submitOrderInput>;
 
 export const cancelOrderInput = z.object({ reason: reason.optional() });
 
+/** 목록 쪽 나눔: before(앞 쪽 마지막 행의 시각)보다 이전 것을 limit 개 */
+const pageQuery = {
+  before: z.iso.datetime({ offset: true }).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+};
+
 export const supplierOrderQuery = z.object({
   status: z.enum(['submitted', 'accepted', 'shipped', 'delivered', 'rejected', 'cancelled']).optional(),
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),
+  ...pageQuery,
 });
-export type SupplierOrderQuery = z.infer<typeof supplierOrderQuery>;
+
+/** 매장 발주 목록: 상태(초안 포함)·기간(만든 날 기준)·쪽 나눔 */
+export const storeOrderQuery = z.object({
+  status: z.enum(['draft', 'submitted', 'accepted', 'shipped', 'delivered', 'rejected', 'cancelled']).optional(),
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+  ...pageQuery,
+});
+export type StoreOrderQuery = z.input<typeof storeOrderQuery>;
+export type SupplierOrderQuery = z.input<typeof supplierOrderQuery>;
 
 export const supplierOrderActions = ['accept', 'reject', 'ship', 'deliver', 'cancel'] as const;
 export const supplierOrderActionInput = z.discriminatedUnion('action', [
@@ -77,6 +105,21 @@ export const supplierOrderActionInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('cancel'), reason }),
 ]);
 export type SupplierOrderActionInput = z.infer<typeof supplierOrderActionInput>;
+
+/**
+ * 받은 발주 여러 건을 한 번에 접수·출고·배송 완료. 출고는 택배사 공통, 송장 번호는 건마다.
+ * 건마다 따로 처리하고 결과를 돌려준다(한 건 실패가 나머지를 막지 않음).
+ */
+export const SUPPLIER_BULK_MAX = 50;
+export const supplierOrderBulkInput = z.object({
+  action: z.enum(['accept', 'ship', 'deliver']),
+  carrier: z.string().trim().min(1).max(60).optional(),
+  items: z
+    .array(z.object({ orderId: z.uuid(), trackingNumber: z.string().trim().max(60).optional() }))
+    .min(1)
+    .max(SUPPLIER_BULK_MAX),
+});
+export type SupplierOrderBulkInput = z.infer<typeof supplierOrderBulkInput>;
 
 /** 공급가·재고·판매 여부 여러 줄 수정(외부 AI 도구 포함). 공급자 코드나 상품 ID 로 찾는다 */
 export const OFFER_BULK_MAX = 50;
@@ -122,6 +165,7 @@ export const notificationKinds = [
   'billing.price_change',
   'billing.refund',
   'contract.termination',
+  'deadline.soon',
 ] as const;
 export type NotificationKind = (typeof notificationKinds)[number];
 
@@ -141,6 +185,7 @@ export const notificationKindLabel: Record<NotificationKind, string> = {
   'cooperative.notice': '협동조합 공지',
   'inquiry.answered': '문의 답변',
   'consult.requested': '매장 직원 호출',
+  'deadline.soon': '마감 하루 전',
   'billing.renewal': '자동결제 예정',
   'billing.price_change': '이용료 변경',
   'billing.refund': '이용료 환불',

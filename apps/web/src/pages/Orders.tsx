@@ -1,4 +1,4 @@
-import { orderStatusLabel, stockStateLabel, type OrderStatus, type StockState } from '@o4o-retail/shared';
+import { orderStatusLabel, orderStatuses, stockStateLabel, type OrderStatus, type StockState } from '@o4o-retail/shared';
 import { useRef, useState } from 'react';
 import { api, downloadFile, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, formatWon, useAction, useLoad } from '../ui';
@@ -49,7 +49,26 @@ export function Orders({ m }: { m: MembershipView }) {
     () => api<SupplyOffer[]>(`/api/org/supply-offers${query ? `?q=${encodeURIComponent(query)}` : ''}`, { org: m.orgId }),
     [m.orgId, query],
   );
-  const orders = useLoad(() => api<OrderSummary[]>('/api/org/orders', { org: m.orgId }), [m.orgId]);
+  // 발주 목록: 상태·기간으로 거르고 50건씩 더 본다
+  const PAGE = 50;
+  const [filter, setFilter] = useState<{ status: string; from: string; to: string }>({ status: '', from: '', to: '' });
+  const listQuery = (before?: string) => {
+    const p = new URLSearchParams({ limit: String(PAGE) });
+    if (filter.status) p.set('status', filter.status);
+    if (filter.from) p.set('from', filter.from);
+    if (filter.to) p.set('to', filter.to);
+    if (before) p.set('before', before);
+    return `/api/org/orders?${p}`;
+  };
+  const [more, setMore] = useState<OrderSummary[]>([]);
+  const [morePageFull, setMorePageFull] = useState(true);
+  const orders = useLoad(async () => {
+    setMore([]);
+    setMorePageFull(true);
+    return api<OrderSummary[]>(listQuery(), { org: m.orgId });
+  }, [m.orgId, filter.status, filter.from, filter.to]);
+  const orderList = [...(orders.data ?? []), ...more];
+  const hasMore = orders.data?.length === PAGE && morePageFull;
   const [qty, setQty] = useState<Record<string, string>>({});
   const [detail, setDetail] = useState<OrderDetail | null>(null);
   const action = useAction();
@@ -181,9 +200,30 @@ export function Orders({ m }: { m: MembershipView }) {
           </button>
         }
       >
-        {orders.data?.length === 0 && <Empty>발주가 없습니다.</Empty>}
+        <div className="form-inline" role="search" aria-label="발주 목록 거르기">
+          <select aria-label="상태" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
+            <option value="">모든 상태</option>
+            {orderStatuses.map((st) => (
+              <option key={st} value={st}>
+                {orderStatusLabel[st]}
+              </option>
+            ))}
+          </select>
+          <label>
+            시작일 <input type="date" value={filter.from} onChange={(e) => setFilter({ ...filter, from: e.target.value })} />
+          </label>
+          <label>
+            종료일 <input type="date" value={filter.to} onChange={(e) => setFilter({ ...filter, to: e.target.value })} />
+          </label>
+          {(filter.status || filter.from || filter.to) && (
+            <button className="btn btn-sm" onClick={() => setFilter({ status: '', from: '', to: '' })}>
+              전체 보기
+            </button>
+          )}
+        </div>
+        {orders.data?.length === 0 && <Empty>{filter.status || filter.from || filter.to ? '조건에 맞는 발주가 없습니다.' : '발주가 없습니다.'}</Empty>}
         <ul className="plain list-click">
-          {orders.data?.map((o) => (
+          {orderList.map((o) => (
             <li key={o.id}>
               <button className="row-btn" onClick={() => open(o.id)}>
                 <span>{formatDate(o.submittedAt ?? o.createdAt)}</span>
@@ -196,6 +236,22 @@ export function Orders({ m }: { m: MembershipView }) {
             </li>
           ))}
         </ul>
+        {hasMore && (
+          <button
+            className="btn btn-sm"
+            disabled={action.busy}
+            onClick={() =>
+              action.run(async () => {
+                const last = orderList[orderList.length - 1]!;
+                const page = await api<OrderSummary[]>(listQuery(last.createdAt), { org: m.orgId });
+                setMore([...more, ...page]);
+                setMorePageFull(page.length === PAGE);
+              })
+            }
+          >
+            더 보기
+          </button>
+        )}
         {detail && (
           <div className="detail">
             <h3>
@@ -255,7 +311,13 @@ export function Orders({ m }: { m: MembershipView }) {
             {canSubmit && (
               <div className="form-inline">
                 {detail.status === 'draft' && (
-                  <button className="btn btn-primary" disabled={action.busy || !detail.supplierOrgId} onClick={() => act('submit')}>
+                  <button
+                    className="btn btn-primary"
+                    disabled={action.busy || !detail.supplierOrgId || Object.keys(edit).length > 0}
+                    title={Object.keys(edit).length > 0 ? '바꾼 수량을 먼저 저장하세요' : undefined}
+                    // 지금 보고 있는 품목·수량을 함께 보낸다. 그 사이 바뀌었으면 서버가 거절한다(CART_CHANGED)
+                    onClick={() => act('submit', { expected: detail.items.map((i) => ({ productId: i.productId, quantity: i.quantity })) })}
+                  >
                     공급자에게 보내기
                   </button>
                 )}

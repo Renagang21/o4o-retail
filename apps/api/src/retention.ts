@@ -2,7 +2,7 @@ import { and, inArray, isNotNull, lt, sql, type SQL } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { audit } from './audit.js';
 import type { Db } from './db/client.js';
-import { aiUsageLogs, auditLogs, mailOutbox, session, verification, withdrawnAccounts } from './db/schema/index.js';
+import { aiUsageLogs, auditLogs, mailOutbox, publicInquiries, session, verification, withdrawnAccounts } from './db/schema/index.js';
 import { kstToday } from './policy.js';
 
 /*
@@ -21,6 +21,8 @@ export const RETENTION_DAYS = {
   aiUsage: 365,
   /** 업무 감사·보안 기록 */
   auditLogs: 730,
+  /** 로그인 전 공개 문의(이름·연락처): 접수 후 1년 */
+  publicInquiries: 365,
 } as const;
 
 const daysAgo = (now: Date, d: number) => new Date(now.getTime() - d * 86400_000);
@@ -34,6 +36,7 @@ export async function runRetention(db: Db, opts: { now?: Date; purge?: boolean }
     mailOutbox: { table: mailOutbox, where: and(inArray(mailOutbox.status, ['sent', 'failed', 'skipped']), lt(mailOutbox.createdAt, daysAgo(now, RETENTION_DAYS.mailOutbox))) },
     aiUsage: { table: aiUsageLogs, where: lt(aiUsageLogs.createdAt, daysAgo(now, RETENTION_DAYS.aiUsage)) },
     auditLogs: { table: auditLogs, where: lt(auditLogs.createdAt, daysAgo(now, RETENTION_DAYS.auditLogs)) },
+    publicInquiries: { table: publicInquiries, where: lt(publicInquiries.createdAt, daysAgo(now, RETENTION_DAYS.publicInquiries)) },
     withdrawnAccounts: { table: withdrawnAccounts, where: and(isNotNull(withdrawnAccounts.retainUntil), lt(withdrawnAccounts.retainUntil, today)) },
   };
   const counts: Record<string, number> = {};

@@ -11,6 +11,7 @@ export * from './ai.js';
 export * from './ordering.js';
 export * from './support.js';
 export * from './channels.js';
+export * from './activity.js';
 
 /**
  * API 계약: 서버(apps/api)와 화면(apps/web)이 함께 쓰는 입력 스키마와 상태 값.
@@ -34,7 +35,7 @@ export type MemberStatus = (typeof memberStatuses)[number];
 export const invitationStatuses = ['pending', 'accepted', 'revoked'] as const;
 export type InvitationStatus = (typeof invitationStatuses)[number];
 
-export const cooperativeMembershipStatuses = ['applied', 'approved', 'rejected', 'left'] as const;
+export const cooperativeMembershipStatuses = ['applied', 'approved', 'rejected', 'left', 'removed'] as const;
 export type CooperativeMembershipStatus = (typeof cooperativeMembershipStatuses)[number];
 
 /** 공통 상품 DB. 매장·공급자가 등록한 상품은 관리자 검수 전까지 unverified. */

@@ -26,12 +26,14 @@ import { aiRoutes } from './modules/ai.js';
 import { publicOrigin, type Env } from './env.js';
 import type { RequestContext } from './http/context.js';
 import { registerErrorHandler } from './http/errors.js';
+import { registerRateLimits } from './http/rate-limit.js';
 import { billingRoutes } from './modules/billing.js';
 import { orderingRoutes } from './modules/ordering.js';
 import { supportRoutes } from './modules/support.js';
 import { storeChannelRoutes } from './modules/store-channels.js';
 import { catalogRoutes } from './modules/catalog.js';
 import { cooperativeRoutes } from './modules/cooperatives.js';
+import { workspaceRoutes } from './modules/workspace.js';
 import { organizationRoutes } from './modules/organizations.js';
 import { mailRoutes } from './modules/mail.js';
 import { createSmtpMailer, type Mailer } from './mail/mailer.js';
@@ -72,6 +74,7 @@ export async function buildApp(
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
   });
   registerErrorHandler(app);
+  if ((env.RATE_LIMITS ?? (env.NODE_ENV === 'production' ? 'on' : 'off')) === 'on') registerRateLimits(app, db);
   // 요청 중 쌓인 알림 메일을 응답 뒤 한 번 보낸다(못 보낸 것은 정기 작업 o4o-retail-mail 이 보낸다)
   if (mailer) app.addHook('onResponse', async () => kickDispatch(db, mailer, (err) => app.log.error({ err }, 'mail dispatch failed')));
   hostRouting(app, { appOrigin: webOrigin(env), publicOrigin: publicOrigin(env) });
@@ -102,6 +105,7 @@ export async function buildApp(
 
   organizationRoutes(app, ctx, { mcpUrl: mcpResource(env) });
   cooperativeRoutes(app, ctx);
+  workspaceRoutes(app, ctx);
   catalogRoutes(app, ctx);
   orderingRoutes(app, ctx);
   supportRoutes(app, ctx);

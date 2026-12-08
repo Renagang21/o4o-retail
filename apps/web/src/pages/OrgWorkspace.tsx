@@ -15,6 +15,7 @@ import { Orders } from './Orders';
 import { Notifications } from './Notifications';
 import { SupplierOrders } from './SupplierOrders';
 import { Assistant } from './Assistant';
+import { Activity, HomeSignals } from './Activity';
 import { PcWork } from './Pc';
 import { Products } from './Products';
 import { SupplierImport } from './SupplierImport';
@@ -52,6 +53,7 @@ const tabs: Tab[] = [
   { id: 'pc', label: '매장 PC', kinds: ['store', 'supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <PcWork m={m} /> },
   { id: 'contract', label: '계약·해지', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'], render: (m) => <Contract m={m} /> },
   { id: 'members', label: '구성원', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'], render: (m) => <Members m={m} /> },
+  { id: 'activity', label: '활동 기록', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner'], render: (m) => <Activity m={m} /> },
 ];
 
 export function OrgWorkspace({ m }: { m: MembershipView }) {
@@ -77,6 +79,7 @@ export function OrgWorkspace({ m }: { m: MembershipView }) {
         <Badge tone="ok">{roleLabel[m.role]}</Badge>
         <Notifications m={m} />
       </header>
+      <HomeSignals key={current?.id} m={m} tabs={visible.map((t) => t.id)} onOpen={setTab} />
       {visible.length > 1 && (
         <div className="tabs" role="tablist">
           {visible.map((t) => (

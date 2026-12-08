@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { normalizeGtin } from '@o4o-retail/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auditLogs } from '../src/db/schema/index.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
@@ -190,7 +191,7 @@ describe('MCP 도구', () => {
     expect(init.body.result.instructions).toContain('workspace');
     const list = await rpc(rw, 'tools/list');
     expect(list.body.result.tools.map((x: { name: string }) => x.name).sort()).toEqual(
-      ['add_listing', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace', 'get_pc_connection', 'request_pc_task', 'get_pc_task', 'get_trade_stats', 'get_work_guide', 'get_work_summary', 'list_supplier_offers', 'get_pc_run', 'run_pc_procedure', 'search_supply_offers', 'list_supplier_orders', 'get_supplier_order', 'update_supplier_offers', 'list_cooperative_notices', 'submit_improvement_request', 'get_qr_stats', 'list_consult_requests', 'get_product_guide', 'save_product_guide'].sort(),
+      ['add_listing', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace', 'get_pc_connection', 'request_pc_task', 'get_pc_task', 'get_trade_stats', 'get_work_guide', 'get_work_summary', 'list_supplier_offers', 'get_pc_run', 'run_pc_procedure', 'search_supply_offers', 'list_supplier_orders', 'get_supplier_order', 'update_supplier_offers', 'list_cooperative_notices', 'submit_improvement_request', 'get_qr_stats', 'list_consult_requests', 'get_product_guide', 'save_product_guide', 'list_improvement_requests'].sort(),
     );
   });
 
@@ -495,5 +496,65 @@ describe('MCP 공용 업무 도구 (MCP SDK 클라이언트로 확인)', () => {
     await writer.close();
     const mine = await owner.request('GET', '/api/inquiries');
     expect(mine.body.some((x: { title: string }) => x.title === 'AI 개선 요청')).toBe(true);
+  });
+});
+
+describe('외부 AI 위험 업무는 화면 확인 후 실행', () => {
+  it('판매 매장 신청 결정은 확인 대기로만 만들고, 본인이 화면에서 실행·거절한다. 쓰기 도구 호출은 감사 기록에 남는다', async () => {
+    const supOwner = await signUp(t, 'mcp-sup');
+    const supId = await activeOrg(admin, supOwner, 'supplier', 'MCP 공급');
+    const base = `88${String(Math.floor(Math.random() * 1e10)).padStart(10, '0')}`;
+    const barcode = Array.from({ length: 10 }, (_, d) => base + d).find((b) => normalizeGtin(b))!;
+    const prod = await supOwner.request('POST', '/api/org/products', { org: supId, body: { name: 'MCP 모집 크림', barcode } });
+    expect((await admin.request('POST', `/api/admin/products/${prod.body.id}/review`, { body: { decision: 'verified' } })).status).toBe(200);
+    const sub = await supOwner.request('POST', '/api/org/supplier-import/submit', {
+      org: supId,
+      body: { requestId: randomUUID(), rows: [{ name: 'MCP 모집 크림', barcode, supplierCode: `M-${barcode.slice(-5)}`, supplyPriceWon: 5000 }] },
+    });
+    expect(sub.status).toBe(200);
+    const r = await supOwner.request('POST', '/api/org/recruitments', { org: supId, body: { productId: prod.body.id, title: 'MCP 크림 모집', supplyPriceWon: 4000 } });
+    expect(r.status).toBe(201);
+    const a1 = await owner.request('POST', `/api/org/recruitments/${r.body.id}/apply`, { org: storeId, body: {} });
+    expect(a1.status).toBe(201);
+
+    const { accessToken } = await connect(supOwner, 'retail:read retail:write');
+    const req = await tool(accessToken, 'decide_recruitment_application', { orgId: supId, applicationId: a1.body.id, decision: 'approve' });
+    expect(req.ok && req.data).toMatchObject({ status: 'pending_confirmation' });
+    const pendingId = req.ok ? (req.data.pendingId as string) : '';
+    expect(req.ok && req.data.summary).toContain('승인');
+    // 아직 실행되지 않았다
+    const apps = await supOwner.request('GET', '/api/org/recruitment-applications', { org: supId });
+    expect(apps.body.find((x: { id: string }) => x.id === a1.body.id).status).toBe('pending');
+    // 다른 사업체 신청 ID 는 요청도 만들 수 없다
+    expect((await tool(accessToken, 'decide_recruitment_application', { orgId: supId, applicationId: randomUUID(), decision: 'approve' })).ok).toBe(false);
+
+    // 회원 화면 목록: 본인 것만
+    const mine = await supOwner.request('GET', '/api/me/ai-pending');
+    expect(mine.body.map((x: { id: string }) => x.id)).toContain(pendingId);
+    expect((await other.request('GET', '/api/me/ai-pending')).body.map((x: { id: string }) => x.id)).not.toContain(pendingId);
+    // 다른 회원은 실행할 수 없다
+    const foreign = await other.request('POST', `/api/me/ai-pending/${pendingId}`, { body: { decision: 'run' } });
+    expect(foreign.status).toBe(409);
+    expect(foreign.body.error.code).toBe('PENDING_NOT_AVAILABLE');
+
+    const run = await supOwner.request('POST', `/api/me/ai-pending/${pendingId}`, { body: { decision: 'run' } });
+    expect(run.status).toBe(200);
+    expect(run.body).toMatchObject({ status: 'done', result: { status: 'approved' } });
+    expect((await supOwner.request('POST', `/api/me/ai-pending/${pendingId}`, { body: { decision: 'run' } })).status).toBe(409);
+
+    // 거래 종료 요청 → 거절하면 바뀌지 않는다
+    const req2 = await tool(accessToken, 'decide_recruitment_application', { orgId: supId, applicationId: a1.body.id, decision: 'terminate', reason: '공급 중단' });
+    const p2 = req2.ok ? (req2.data.pendingId as string) : '';
+    expect((await supOwner.request('POST', `/api/me/ai-pending/${p2}`, { body: { decision: 'reject' } })).body.status).toBe('rejected');
+    const after = await supOwner.request('GET', '/api/org/recruitment-applications', { org: supId });
+    expect(after.body.find((x: { id: string }) => x.id === a1.body.id).status).toBe('approved');
+
+    const logs = await t.db
+      .select()
+      .from(auditLogs)
+      .where(and(eq(auditLogs.actorUserId, supOwner.userId), eq(auditLogs.action, 'mcp.write')));
+    expect(logs.map((l) => l.targetId)).toContain('decide_recruitment_application');
+    const exec = await t.db.select().from(auditLogs).where(and(eq(auditLogs.targetId, pendingId), eq(auditLogs.action, 'ai_pending.execute')));
+    expect(exec).toHaveLength(1);
   });
 });

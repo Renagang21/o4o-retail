@@ -60,6 +60,9 @@ export function ExcelImport({ m }: { m: MembershipView }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [progress, setProgress] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // 통신 오류 등으로 처리하지 못한 줄·상품(다시 시도용)
+  const [failedRows, setFailedRows] = useState<number[]>([]);
+  const [failedListings, setFailedListings] = useState<string[]>([]);
   const action = useAction();
 
   const fileRows = useMemo(
@@ -105,23 +108,30 @@ export function ExcelImport({ m }: { m: MembershipView }) {
       const batches = chunk(rows, MATCH_BATCH);
       const next = new Map(results);
       const nextChoice = new Map(choice);
+      const failed: number[] = [];
       for (const [i, batch] of batches.entries()) {
         setProgress(
           `대조 중… ${i * MATCH_BATCH + batch.length} / ${rows.length}`,
         );
-        const res = await api<MatchResult[]>("/api/org/products/match", {
-          method: "POST",
-          org: m.orgId,
-          body: { rows: batch.map((row) => ({ row, ...valueOf(row) })) },
-        });
-        for (const r of res) {
-          next.set(r.row, r);
-          if (r.preselect) nextChoice.set(r.row, r.preselect);
-          else nextChoice.delete(r.row);
+        try {
+          const res = await api<MatchResult[]>("/api/org/products/match", {
+            method: "POST",
+            org: m.orgId,
+            body: { rows: batch.map((row) => ({ row, ...valueOf(row) })) },
+          });
+          for (const r of res) {
+            next.set(r.row, r);
+            if (r.preselect) nextChoice.set(r.row, r.preselect);
+            else nextChoice.delete(r.row);
+          }
+        } catch {
+          // 한 묶음이 실패해도 나머지는 계속 대조하고, 실패한 줄만 다시 시도할 수 있게 남긴다
+          failed.push(...batch);
         }
+        setResults(new Map(next));
+        setChoice(new Map(nextChoice));
       }
-      setResults(next);
-      setChoice(nextChoice);
+      setFailedRows(failed);
       setProgress(null);
     }
   };
@@ -142,15 +152,25 @@ export function ExcelImport({ m }: { m: MembershipView }) {
     action.run(async () => {
       const ids = [...new Set(chosen.map(([, id]) => id))];
       let created = 0;
+      const failed: string[] = [];
+      const touched = new Set<string>();
       for (const batch of chunk(ids, MATCH_BATCH)) {
-        const res = await api<{ outcome: string }[]>("/api/org/listings/bulk", {
-          method: "POST",
-          org: m.orgId,
-          body: { items: batch.map((productId) => ({ productId })) },
-        });
-        created += res.filter((r) => r.outcome === "created").length;
+        try {
+          const res = await api<{ productId: string; outcome: string }[]>("/api/org/listings/bulk", {
+            method: "POST",
+            org: m.orgId,
+            body: { items: batch.map((productId) => ({ productId })) },
+          });
+          for (const r of res) {
+            if (r.outcome === "failed") failed.push(r.productId);
+            else touched.add(r.productId);
+          }
+          created += res.filter((r) => r.outcome === "created").length;
+        } catch {
+          failed.push(...batch);
+        }
       }
-      const touched = new Set(ids);
+      setFailedListings(failed);
       setResults(
         new Map(
           all.map((r) => [
@@ -165,7 +185,7 @@ export function ExcelImport({ m }: { m: MembershipView }) {
         ),
       );
       setNotice(
-        `${created}개 상품을 취급상품에 추가했습니다. 판매가는 취급상품 화면에서 정할 수 있습니다.`,
+        `${created}개 상품을 취급상품에 추가했습니다.${failed.length ? ` ${failed.length}개는 추가하지 못했습니다(아래 ‘다시 시도’).` : ''} 판매가는 취급상품 화면에서 정할 수 있습니다.`,
       );
     });
 
@@ -280,6 +300,35 @@ export function ExcelImport({ m }: { m: MembershipView }) {
         {notice && (
           <div className="note note-info" role="status">
             {notice}
+          </div>
+        )}
+        {failedRows.length > 0 && (
+          <div className="note note-error" role="alert">
+            {failedRows.length.toLocaleString()}줄은 연결 문제로 대조하지 못했습니다.{" "}
+            <button className="btn btn-sm" disabled={action.busy} onClick={() => void match(failedRows)}>
+              실패한 줄만 다시 대조
+            </button>
+          </div>
+        )}
+        {failedListings.length > 0 && (
+          <div className="note note-error" role="alert">
+            {failedListings.length}개 상품을 취급상품에 넣지 못했습니다(삭제·반려된 상품이거나 연결 문제).{" "}
+            <button
+              className="btn btn-sm"
+              disabled={action.busy}
+              onClick={() =>
+                action.run(async () => {
+                  const res = await api<{ productId: string; outcome: string }[]>("/api/org/listings/bulk", {
+                    method: "POST",
+                    org: m.orgId,
+                    body: { items: failedListings.slice(0, MATCH_BATCH).map((productId) => ({ productId })) },
+                  });
+                  setFailedListings([...res.filter((r) => r.outcome === "failed").map((r) => r.productId), ...failedListings.slice(MATCH_BATCH)]);
+                })
+              }
+            >
+              다시 시도
+            </button>
           </div>
         )}
         <ErrorNote error={action.error} />

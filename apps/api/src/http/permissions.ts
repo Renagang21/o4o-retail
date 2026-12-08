@@ -63,6 +63,14 @@ export const permissions = {
   'coop_notices.ack': { kinds: ['store'], roles: ['owner', 'manager'] },
   /** 경영자 넘기기는 현재 경영자만 */
   'org.transfer': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner'] },
+  /** 사업체 활동 기록(누가 무엇을 했는지) — 경영자만 */
+  'activity.read': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner'] },
 } as const satisfies Record<string, { kinds: readonly OrgKind[]; roles: readonly MemberRole[] }>;
 
 export type Permission = keyof typeof permissions;
+
+/** 사업체 종류·역할로 권한이 있는지(화면 신호 계산용. 요청 검증은 requireOrg 가 한다) */
+export function hasPermission(kind: OrgKind, role: MemberRole, p: Permission): boolean {
+  const rule = permissions[p] as { kinds: readonly OrgKind[]; roles: readonly MemberRole[] };
+  return rule.kinds.includes(kind) && rule.roles.includes(role);
+}
