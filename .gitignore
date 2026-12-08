@@ -49,3 +49,7 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# 웹 화면 자동 시험 결과
+apps/web/test-results/
+apps/web/playwright-report/

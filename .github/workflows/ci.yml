@@ -19,7 +19,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16
@@ -67,3 +67,10 @@ jobs:
       - name: Integration tests (PostgreSQL)
         if: env.FULL == 'true'
         run: pnpm test
+
+      # 웹 핵심 화면(실제 API + 빌드한 웹, 브라우저). 통합 시험이 끝난 시험 DB 를 비우고 다시 쓴다
+      - name: Web e2e (browser)
+        if: env.FULL == 'true'
+        run: |
+          pnpm --filter @o4o-retail/web exec playwright install --with-deps chromium
+          pnpm --filter @o4o-retail/web e2e

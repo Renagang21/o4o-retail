@@ -1,0 +1,120 @@
+import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { ADMIN, BASE, PASSWORD, activeOrg, call, signIn, signUp, supplierWithOffers } from './helpers';
+
+/**
+ * 웹 핵심 화면 자동 시험(실제 API + 빌드한 웹).
+ * 준비 자료는 API 로 만들고, 사람이 쓰는 화면 흐름을 브라우저로 확인한다.
+ */
+
+let admin: APIRequestContext;
+
+test.beforeAll(async () => {
+  admin = await request.newContext({ baseURL: BASE });
+  await signIn(admin, ADMIN.email, ADMIN.password);
+});
+test.afterAll(async () => {
+  await admin.dispose();
+});
+
+test('공개 고객센터에서 로그인 없이 도입 문의를 남기고, 운영자 화면에서 본다', async ({ page }) => {
+  await page.goto('/support');
+  await expect(page.getByRole('heading', { name: '도입·제휴 문의' })).toBeVisible();
+  const form = page.locator('#inquiry');
+  await form.getByLabel('문의 종류').selectOption('supplier');
+  await form.getByLabel('회사·매장 이름').fill('시험 유통');
+  await form.getByLabel('담당자 이름').fill('시험 담당');
+  await form.getByRole('textbox', { name: '이메일' }).fill('lead-e2e@example.test');
+  await form.getByRole('textbox', { name: '문의 내용' }).fill('입점 절차가 궁금합니다.');
+  const send = form.getByRole('button', { name: '문의 보내기' });
+  await expect(send).toBeDisabled(); // 동의 전
+  await form.getByRole('checkbox').check();
+  await send.click();
+  await expect(page.getByRole('status')).toContainText('문의를 접수했습니다');
+
+  const list = await call<{ companyName: string }[]>(admin, 'GET', '/api/admin/public-inquiries?status=open');
+  expect(list.map((q) => q.companyName)).toContain('시험 유통');
+});
+
+test('가입 → 로그인 실패 안내 → 로그인', async ({ page }) => {
+  const email = `ui-${randomUUID().slice(0, 8)}@example.test`;
+  await page.goto('/signup');
+  await page.getByLabel('이름').fill('화면 가입');
+  await page.getByLabel('이메일').fill(email);
+  await page.getByLabel('비밀번호').fill(PASSWORD);
+  await page.getByRole('button', { name: '가입하기' }).click();
+  await expect(page.getByText('사업 참여').first()).toBeVisible();
+
+  await page.context().clearCookies();
+  await page.goto('/login');
+  await page.getByLabel('이메일').fill(email);
+  await page.getByLabel('비밀번호').fill('wrong-password-123');
+  await page.getByRole('button', { name: '로그인', exact: true }).last().click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByLabel('비밀번호').fill(PASSWORD);
+  await page.getByRole('button', { name: '로그인', exact: true }).last().click();
+  await expect(page.getByText('사업 참여').first()).toBeVisible();
+});
+
+test('매장: 처리할 일 → 발주 목록 거르기 → 보내기, 활동 기록에 남는다', async ({ page }) => {
+  const sup = await request.newContext({ baseURL: BASE });
+  await signUp(sup, 'e2esup');
+  const supOrg = await activeOrg(sup, admin, 'supplier', '화면시험 유통');
+  const [cream] = await supplierWithOffers(sup, admin, supOrg, 'ui');
+
+  await signUp(page.request, 'e2estore');
+  const store = await activeOrg(page.request, admin, 'store', '화면시험 매장');
+  await call(page.request, 'POST', '/api/org/orders', { org: store, body: { requestId: randomUUID(), supplierOrgId: supOrg, items: [{ productId: cream, quantity: 3 }] } });
+
+  await page.goto(`/?org=${store}`);
+  const signal = page.getByRole('button', { name: /보내지 않은 발주 초안/ });
+  await expect(signal).toContainText('1');
+  await signal.click();
+  await expect(page.getByRole('tab', { name: '발주', exact: true })).toHaveAttribute('aria-selected', 'true');
+
+  await page.getByLabel('상태').selectOption('submitted');
+  await expect(page.getByText('조건에 맞는 발주가 없습니다.')).toBeVisible();
+  await page.getByLabel('상태').selectOption('draft');
+  await page.getByRole('button', { name: /화면시험 유통/ }).click();
+  await page.getByRole('button', { name: '공급자에게 보내기' }).click();
+  await expect(page.locator('.detail').getByText('보냄(공급자 확인 전)')).toBeVisible();
+
+  await page.getByRole('tab', { name: '활동 기록' }).click();
+  await expect(page.getByRole('cell', { name: '발주 보냄' }).first()).toBeVisible();
+  await sup.dispose();
+});
+
+test('공급자: 받은 발주를 여러 건 골라 한 번에 접수하고 재고 기준을 바꾼다', async ({ page }) => {
+  await signUp(page.request, 'e2esup2');
+  const supOrg = await activeOrg(page.request, admin, 'supplier', '일괄시험 유통');
+  const [cream, hand] = await supplierWithOffers(page.request, admin, supOrg, 'bk');
+
+  const st = await request.newContext({ baseURL: BASE });
+  await signUp(st, 'e2estore2');
+  const store = await activeOrg(st, admin, 'store', '일괄시험 매장');
+  for (const productId of [cream, hand]) {
+    const d = await call<{ id: string }>(st, 'POST', '/api/org/orders', { org: store, body: { requestId: randomUUID(), supplierOrgId: supOrg, items: [{ productId, quantity: 2 }] } });
+    await call(st, 'POST', `/api/org/orders/${d.id}/submit`, { org: store, body: {} });
+  }
+
+  await page.goto(`/?org=${supOrg}`);
+  await page.getByRole('tab', { name: '받은 발주' }).click();
+  await page.getByRole('button', { name: '모두 고르기' }).click();
+  await page.getByRole('button', { name: '고른 발주 접수 (2)' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '2건 처리했습니다.' })).toBeVisible();
+
+  await page.getByLabel('재고 적음 기준').fill('30');
+  await page.getByRole('button', { name: '기준 바꾸기' }).click();
+  await expect(page.getByText('재고 30개 이하를')).toBeVisible();
+  await st.dispose();
+});
+
+test('운영자: 정기 작업 표와 도입 문의 목록이 보인다', async ({ browser }) => {
+  const ctx = await browser.newContext({ baseURL: BASE });
+  await signIn(ctx.request, ADMIN.email, ADMIN.password);
+  const page = await ctx.newPage();
+  await page.goto('/?org=admin');
+  await expect(page.getByRole('heading', { name: '도입·제휴 문의(로그인 전)' })).toBeVisible();
+  await expect(page.getByText('자동결제·계약 처리(하루 1번)')).toBeVisible();
+  await ctx.close();
+});

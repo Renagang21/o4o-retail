@@ -716,11 +716,12 @@ function PublicInquiryForm() {
           </label>
           {/* 자동 등록 막기: 사람에게 보이지 않는 칸 */}
           <input className="visually-hidden" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.website} onChange={set('website')} name="website" />
+          <p className="muted small" id="inquiry-privacy">
+            {PUBLIC_INQUIRY_PRIVACY_NOTICE}
+          </p>
           <label className="check">
-            <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} required />
-            <span>
-              개인정보 수집·이용에 동의합니다(필수). <small className="muted">{PUBLIC_INQUIRY_PRIVACY_NOTICE}</small>
-            </span>
+            <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} required aria-describedby="inquiry-privacy" />
+            <span>개인정보 수집·이용에 동의합니다(필수)</span>
           </label>
           {error && (
             <div className="note note-error" role="alert">
