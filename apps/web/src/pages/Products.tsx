@@ -128,7 +128,17 @@ export function Products({ m }: { m: MembershipView }) {
                           {productStatus[l.product.status][0]}
                         </Badge>
                       </td>
-                      <td className="num">{formatWon(l.priceWon)}</td>
+                      <td className="num">
+                        {canWrite ? (
+                          <PriceCell
+                            m={m}
+                            listing={l}
+                            onSaved={() => void listings.reload()}
+                          />
+                        ) : (
+                          formatWon(l.priceWon)
+                        )}
+                      </td>
                       <td className="actions">
                         <button
                           className="btn btn-sm"
@@ -162,6 +172,29 @@ export function Products({ m }: { m: MembershipView }) {
                         >
                           안내·영상
                         </button>
+                        {canWrite && (
+                          <button
+                            className="btn btn-sm btn-link"
+                            disabled={action.busy}
+                            onClick={() => {
+                              if (
+                                !window.confirm(
+                                  `「${l.product.name}」을 취급상품에서 뺄까요? 지난 발주·거래장·콘텐츠는 그대로 남고, 이 상품의 QR 안내는 더 열리지 않습니다.`,
+                                )
+                              )
+                                return;
+                              void action.run(async () => {
+                                await api(`/api/org/listings/${l.id}`, {
+                                  method: "DELETE",
+                                  org: m.orgId,
+                                });
+                                await listings.reload();
+                              });
+                            }}
+                          >
+                            취급 중지
+                          </button>
+                        )}
                       </td>
                     </tr>
                     {openGuide === l.product.id && (
@@ -350,5 +383,86 @@ function SubmitProduct({
         </div>
       </form>
     </Section>
+  );
+}
+
+/** 판매가 고치기·비우기(취급상품 표 안에서) */
+function PriceCell({
+  m,
+  listing,
+  onSaved,
+}: {
+  m: MembershipView;
+  listing: Listing;
+  onSaved: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
+  const save = useAction();
+  if (!editing)
+    return (
+      <span className="price-cell">
+        {formatWon(listing.priceWon)}{" "}
+        <button
+          className="btn btn-sm btn-link"
+          aria-label={`${listing.product.name} 판매가 고치기`}
+          onClick={() => {
+            setValue(listing.priceWon == null ? "" : String(listing.priceWon));
+            setEditing(true);
+          }}
+        >
+          고치기
+        </button>
+      </span>
+    );
+  return (
+    <form
+      className="form-inline price-edit"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const t = value.replace(/[,\s원]/g, "");
+        const priceWon = t === "" ? null : Number(t);
+        if (priceWon != null && (!Number.isInteger(priceWon) || priceWon < 0)) {
+          save.run(async () => {
+            throw new Error("판매가는 0 이상의 정수(원)로 적어 주세요.");
+          });
+          return;
+        }
+        void save
+          .run(() =>
+            api(`/api/org/listings/${listing.id}`, {
+              method: "POST",
+              body: { priceWon },
+              org: m.orgId,
+            }),
+          )
+          .then((ok) => {
+            if (ok) {
+              setEditing(false);
+              onSaved();
+            }
+          });
+      }}
+    >
+      <input
+        inputMode="numeric"
+        aria-label={`${listing.product.name} 판매가(원), 비우면 판매가 없음`}
+        placeholder="비우면 없음"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        autoFocus
+      />
+      <button className="btn btn-sm" disabled={save.busy}>
+        저장
+      </button>
+      <button
+        type="button"
+        className="btn btn-sm btn-link"
+        onClick={() => setEditing(false)}
+      >
+        취소
+      </button>
+      <ErrorNote error={save.error} />
+    </form>
   );
 }

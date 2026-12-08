@@ -221,6 +221,25 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
   });
 
   /** 초대 수락: 로그인한 계정의 이메일이 초대 이메일과 같아야 한다. 수락 후에도 경영자 승인 전에는 접근할 수 없다. */
+  /** 수락 전 초대 취소(잘못 보낸 링크를 바로 막는다). 관리자는 직원 초대만 */
+  app.post('/api/org/invitations/:id/revoke', async (request) => {
+    const scope = await requireOrg(ctx, request, 'members.invite');
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    return db.transaction(async (tx) => {
+      const [inv] = await tx
+        .select()
+        .from(invitations)
+        .where(and(eq(invitations.id, id), eq(invitations.orgId, scope.org.id)))
+        .for('update');
+      if (!inv) throw notFound('초대');
+      if (inv.status !== 'pending') throw conflict('INVITATION_CLOSED', '이미 수락했거나 취소한 초대입니다.');
+      if (scope.role === 'manager' && inv.role !== 'staff') throw forbidden('관리자는 직원 초대만 취소할 수 있습니다.');
+      await tx.update(invitations).set({ status: 'revoked' }).where(eq(invitations.id, id));
+      await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'invitation.revoke', targetType: 'invitation', targetId: id });
+      return { revoked: true };
+    });
+  });
+
   app.post('/api/invitations/accept', async (request) => {
     const actor = await requireActor(ctx, request);
     const { token } = acceptInvitationInput.parse(request.body);

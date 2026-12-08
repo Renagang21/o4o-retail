@@ -23,11 +23,21 @@ export function Members({ m }: { m: MembershipView }) {
   const [mailed, setMailed] = useState(false);
   const isOwner = m.role === 'owner';
 
-  const decide = (id: string, decision: 'approve' | 'revoke') =>
-    action.run(async () => {
+  const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
+  const decide = (id: string, decision: 'approve' | 'revoke', confirmText?: string) => {
+    if (confirmText && !window.confirm(confirmText)) return;
+    return action.run(async () => {
       await api(`/api/org/members/${id}/${decision}`, { method: 'POST', org: m.orgId });
       await list.reload();
     });
+  };
+  const revokeInvite = (id: string, email: string) => {
+    if (!window.confirm(`${email} 초대를 취소할까요? 보낸 링크는 바로 쓸 수 없게 됩니다.`)) return;
+    return action.run(async () => {
+      await api(`/api/org/invitations/${id}/revoke`, { method: 'POST', org: m.orgId });
+      await list.reload();
+    });
+  };
 
   return (
     <div className="stack">
@@ -49,8 +59,8 @@ export function Members({ m }: { m: MembershipView }) {
             });
           }}
         >
-          <input type="email" placeholder="초대할 이메일" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <select value={role} onChange={(e) => setRole(e.target.value as 'staff' | 'manager')}>
+          <input type="email" aria-label="초대할 이메일" placeholder="초대할 이메일" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <select aria-label="초대할 역할" value={role} onChange={(e) => setRole(e.target.value as 'staff' | 'manager')}>
             <option value="staff">직원</option>
             {isOwner && <option value="manager">관리자</option>}
           </select>
@@ -66,9 +76,22 @@ export function Members({ m }: { m: MembershipView }) {
                 : '초대 링크는 지금 한 번만 표시됩니다. 초대받는 분에게 직접 전달하세요.'}
             </strong>
             <code className="copy">{link}</code>
-            <button className="btn btn-sm" onClick={() => navigator.clipboard.writeText(link)}>
+            <button
+              className="btn btn-sm"
+              onClick={() =>
+                navigator.clipboard
+                  .writeText(link)
+                  .then(() => setCopied('ok'))
+                  .catch(() => setCopied('fail'))
+              }
+            >
               복사
             </button>
+            {copied && (
+              <span className="small" role="status">
+                {copied === 'ok' ? '복사했습니다.' : '복사하지 못했습니다. 링크를 길게 눌러 직접 복사하세요.'}
+              </span>
+            )}
           </div>
         )}
       </Section>
@@ -96,13 +119,32 @@ export function Members({ m }: { m: MembershipView }) {
                 </td>
                 <td className="actions">
                   {isOwner && x.role !== 'owner' && x.status === 'pending_approval' && (
-                    <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => decide(x.id, 'approve')}>
+                    <button
+                      className="btn btn-sm btn-primary"
+                      disabled={action.busy}
+                      onClick={() =>
+                        decide(
+                          x.id,
+                          'approve',
+                          `${x.name}(${x.email})님을 ${roleLabel[x.role]}(으)로 승인할까요? 승인하면 바로 이 사업체의 ${roleLabel[x.role]} 업무를 볼 수 있습니다.`,
+                        )
+                      }
+                    >
                       최종 승인
                     </button>
                   )}
-                  {isOwner && x.role !== 'owner' && x.status !== 'revoked' && (
-                    <button className="btn btn-sm" disabled={action.busy} onClick={() => decide(x.id, 'revoke')}>
-                      해제
+                  {isOwner && x.role !== 'owner' && x.status === 'pending_approval' && (
+                    <button className="btn btn-sm" disabled={action.busy} onClick={() => decide(x.id, 'revoke', `${x.name}님의 가입을 거절할까요?`)}>
+                      승인 거절
+                    </button>
+                  )}
+                  {isOwner && x.role !== 'owner' && x.status === 'active' && (
+                    <button
+                      className="btn btn-sm"
+                      disabled={action.busy}
+                      onClick={() => decide(x.id, 'revoke', `${x.name}님을 구성원에서 해제할까요? 연결한 PC 와 외부 AI 연결도 이 사업체에서는 쓸 수 없게 됩니다.`)}
+                    >
+                      구성원 해제
                     </button>
                   )}
                 </td>
@@ -117,7 +159,12 @@ export function Members({ m }: { m: MembershipView }) {
           <ul className="plain">
             {list.data.invitations.map((i) => (
               <li key={i.id}>
-                {i.email} · {roleLabel[i.role]} <span className="muted">· {formatDate(i.expiresAt)} 만료</span>
+                {i.email} · {roleLabel[i.role]} <span className="muted">· {formatDate(i.expiresAt)} 만료</span>{' '}
+                {(isOwner || i.role === 'staff') && (
+                  <button className="btn btn-sm btn-link" disabled={action.busy} onClick={() => revokeInvite(i.id, i.email)}>
+                    초대 취소
+                  </button>
+                )}
               </li>
             ))}
           </ul>

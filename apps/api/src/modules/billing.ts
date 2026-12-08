@@ -6,6 +6,7 @@ import { audit } from '../audit.js';
 import { MAX_FAILED_ATTEMPTS, type Billing } from '../billing/service.js';
 import { organizations, subscriptionPrices, subscriptions, subsidyRecords } from '../db/schema/index.js';
 import { requireOrg, requirePlatformAdmin, type RequestContext } from '../http/context.js';
+import { csvRows, kstText, sendCsv } from '../http/csv.js';
 import { badRequest, notFound } from '../http/errors.js';
 import { notify } from '../notify.js';
 import { kstToday, livePolicies, phaseOf } from '../policy.js';
@@ -185,29 +186,85 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
    * 이용실적: 감사로그 기준 사업체별 업무 기록 수·이용 일수·마지막 이용일, 내장 AI 요청 수, 완료한 PC 업무 수.
    * 지원사업 실사용 증빙의 기초 자료이며, 가공·추정 값은 넣지 않는다.
    */
-  app.get('/api/admin/usage', async (request) => {
+  /**
+   * 사업체별 이용 실적(스마트상점·지원사업 증빙). 기간: days(최근 N일) 또는 from~to(한국 날짜).
+   * 업무 기록(감사로그)을 기능별로 나눠 세고, 내장 AI 요청·PC 업무·QR 조회수를 더한다. 모두 실제 기록이다.
+   * 외부 AI 의 조회 호출은 기록하지 않아 세지 않는다(쓰기 호출은 mcpWrites).
+   */
+  app.get('/api/admin/usage', async (request, reply) => {
     await requirePlatformAdmin(ctx, request);
-    const { days } = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }).parse(request.query);
-    // 업무 기록(감사로그) + 내장 AI 요청 수(사용량 기록) + 완료한 PC 업무 수. 모두 실제 기록을 센다.
-    const res = await db.execute<{ org_id: string; name: string; kind: string; actions: number; active_days: number; last_at: string; ai_requests: number; pc_tasks: number }>(sql`
-      with since as (select now() - make_interval(days => ${days}) as t),
+    const q = z
+      .object({
+        days: z.coerce.number().int().min(1).max(365).default(30),
+        from: z.iso.date().optional(),
+        to: z.iso.date().optional(),
+        format: z.enum(['json', 'csv']).default('json'),
+      })
+      .refine((v) => !v.from || !v.to || v.from <= v.to, { message: '시작일이 종료일보다 늦습니다.' })
+      .parse(request.query);
+    const to = q.to ?? kstToday();
+    const from = q.from ?? kstToday(new Date(Date.now() - (q.days - 1) * 86_400_000));
+    const res = await db.execute<UsageRow>(sql`
+      with r as (select (${from}::date)::timestamp at time zone 'Asia/Seoul' as s, (${to}::date + 1)::timestamp at time zone 'Asia/Seoul' as e),
       a as (
         select org_id, count(*)::int as actions,
           count(distinct date_trunc('day', created_at at time zone 'Asia/Seoul'))::int as active_days,
-          max(created_at) as last_at
-        from audit_logs, since where org_id is not null and created_at >= since.t group by org_id),
-      ai as (select org_id, count(*)::int as n from ai_usage_logs, since where created_at >= since.t group by org_id),
-      pc as (select org_id, count(*)::int as n from pc_jobs, since where status = 'completed' and finished_at >= since.t group by org_id)
+          max(created_at) as last_at,
+          count(*) filter (where split_part(action, '.', 1) in ('order', 'supplier_order'))::int as orders,
+          count(*) filter (where split_part(action, '.', 1) in ('listing', 'offer', 'product', 'product_info', 'supplier'))::int as products,
+          count(*) filter (where split_part(action, '.', 1) = 'trade_document')::int as ledger,
+          count(*) filter (where split_part(action, '.', 1) in ('content', 'content_asset', 'qr', 'screen', 'site', 'product_guide'))::int as content,
+          count(*) filter (where split_part(action, '.', 1) in ('recruitment', 'funding', 'campaign', 'cooperative', 'coop_notice'))::int as cooperation,
+          count(*) filter (where action = 'mcp.write')::int as mcp_writes
+        from audit_logs, r where org_id is not null and created_at >= r.s and created_at < r.e group by org_id),
+      ai as (select org_id, count(*)::int as n from ai_usage_logs, r where created_at >= r.s and created_at < r.e group by org_id),
+      pc as (select org_id, count(*)::int as n from pc_jobs, r where status = 'completed' and finished_at >= r.s and finished_at < r.e group by org_id),
+      qr as (
+        select q.org_id, sum(d.count)::int as n from qr_scan_daily d join qr_codes q on q.id = d.qr_id
+        where d.day between ${from}::date and ${to}::date group by q.org_id)
       select o.id as org_id, o.name, o.kind,
         coalesce(a.actions, 0) as actions, coalesce(a.active_days, 0) as active_days, a.last_at,
-        coalesce(ai.n, 0) as ai_requests, coalesce(pc.n, 0) as pc_tasks
+        coalesce(a.orders, 0) as orders, coalesce(a.products, 0) as products, coalesce(a.ledger, 0) as ledger,
+        coalesce(a.content, 0) as content, coalesce(a.cooperation, 0) as cooperation, coalesce(a.mcp_writes, 0) as mcp_writes,
+        coalesce(ai.n, 0) as ai_requests, coalesce(pc.n, 0) as pc_tasks, coalesce(qr.n, 0) as qr_scans
       from organizations o
       left join a on a.org_id = o.id
       left join ai on ai.org_id = o.id
       left join pc on pc.org_id = o.id
-      where a.org_id is not null or ai.org_id is not null or pc.org_id is not null
+      left join qr on qr.org_id = o.id
+      where a.org_id is not null or ai.org_id is not null or pc.org_id is not null or qr.org_id is not null
       order by coalesce(a.actions, 0) desc
-      limit 500`);
-    return { days, rows: res.rows };
+      limit 2000`);
+    if (q.format === 'csv') {
+      const kindLabel: Record<string, string> = { store: '매장', supplier: '공급자', cooperative: '협동조합' };
+      return sendCsv(
+        reply,
+        `usage-${from}-${to}.csv`,
+        csvRows(
+          ['사업체', '종류', '업무 기록', '이용한 날', '마지막 이용', '발주', '상품', '거래장', '콘텐츠·QR', '협력', '외부 AI 쓰기', '업무 AI 요청', 'PC 업무', 'QR 조회'],
+          res.rows.map((r) => [r.name, kindLabel[r.kind] ?? r.kind, r.actions, r.active_days, r.last_at ? kstText(new Date(r.last_at)) : '', r.orders, r.products, r.ledger, r.content, r.cooperation, r.mcp_writes, r.ai_requests, r.pc_tasks, r.qr_scans]),
+        ),
+      );
+    }
+    return { days: q.days, from, to, rows: res.rows };
   });
+}
+
+interface UsageRow {
+  [k: string]: unknown;
+  org_id: string;
+  name: string;
+  kind: string;
+  actions: number;
+  active_days: number;
+  last_at: string | null;
+  orders: number;
+  products: number;
+  ledger: number;
+  content: number;
+  cooperation: number;
+  mcp_writes: number;
+  ai_requests: number;
+  pc_tasks: number;
+  qr_scans: number;
 }

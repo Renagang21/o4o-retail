@@ -38,7 +38,14 @@ interface StoreRecruitment {
 }
 
 export function StoreRecruitments({ m }: { m: MembershipView }) {
-  const list = useLoad(() => api<StoreRecruitment[]>('/api/org/recruitments', { org: m.orgId }), [m.orgId]);
+  const [filter, setFilter] = useState<{ q: string; only: '' | 'open' | 'applied' }>({ q: '', only: '' });
+  const [applied, setApplied] = useState(filter);
+  const list = useLoad(() => {
+    const qs = new URLSearchParams();
+    if (applied.q.trim()) qs.set('q', applied.q.trim());
+    if (applied.only) qs.set('only', applied.only);
+    return api<StoreRecruitment[]>(`/api/org/recruitments${qs.size ? `?${qs}` : ''}`, { org: m.orgId });
+  }, [m.orgId, applied]);
   const action = useAction();
   const [applying, setApplying] = useState<{ id: string; message: string } | null>(null);
   const isOwner = m.role === 'owner';
@@ -57,8 +64,23 @@ export function StoreRecruitments({ m }: { m: MembershipView }) {
   return (
     <Section title="판매 매장 모집">
       <p className="lead">공급자가 상품을 취급할 매장을 모집합니다. 승인되면 그 상품이 취급상품에 들어갑니다. 신청은 경영자만 할 수 있고, 주문·결제는 생기지 않습니다.</p>
+      <form
+        className="form-inline"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setApplied(filter);
+        }}
+      >
+        <input aria-label="모집 검색(제목·상품·공급자)" placeholder="제목·상품·공급자" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
+        <select aria-label="모집 거르기" value={filter.only} onChange={(e) => setFilter({ ...filter, only: e.target.value as typeof filter.only })}>
+          <option value="">모집 중 + 신청한 것</option>
+          <option value="open">모집 중만</option>
+          <option value="applied">신청한 것만</option>
+        </select>
+        <button className="btn btn-sm">찾기</button>
+      </form>
       <ErrorNote error={list.error ?? action.error} />
-      {list.data && !list.data.length && <Empty>지금 모집 중인 공급자가 없습니다.</Empty>}
+      {list.data && !list.data.length && <Empty>{applied.q || applied.only ? '조건에 맞는 모집이 없습니다.' : '지금 모집 중인 공급자가 없습니다.'}</Empty>}
       <div className="stack">
         {list.data?.map((r) => (
           <article key={r.id} className="review">

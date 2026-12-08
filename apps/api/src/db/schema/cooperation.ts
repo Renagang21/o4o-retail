@@ -336,3 +336,20 @@ export const fundingNoticeAcks = pgTable(
   },
   (t) => [uniqueIndex('funding_notice_acks_uq').on(t.noticeId, t.storeOrgId)],
 );
+
+/** 크리에이터 개인 소식(캠페인 선정·수정 요청·메시지·마감). 사업체 알림과 따로 둔다 */
+export const creatorNotices = pgTable(
+  'creator_notices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    message: text('message').notNull(),
+    participationId: uuid('participation_id').references(() => campaignParticipations.id, { onDelete: 'cascade' }),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('creator_notices_user_idx').on(t.userId, t.createdAt)],
+);

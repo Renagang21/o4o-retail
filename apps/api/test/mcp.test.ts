@@ -191,7 +191,7 @@ describe('MCP 도구', () => {
     expect(init.body.result.instructions).toContain('workspace');
     const list = await rpc(rw, 'tools/list');
     expect(list.body.result.tools.map((x: { name: string }) => x.name).sort()).toEqual(
-      ['add_listing', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace', 'get_pc_connection', 'request_pc_task', 'get_pc_task', 'get_trade_stats', 'get_work_guide', 'get_work_summary', 'list_supplier_offers', 'get_pc_run', 'run_pc_procedure', 'search_supply_offers', 'list_supplier_orders', 'get_supplier_order', 'update_supplier_offers', 'list_cooperative_notices', 'submit_improvement_request', 'get_qr_stats', 'list_consult_requests', 'get_product_guide', 'save_product_guide', 'list_improvement_requests'].sort(),
+      ['add_listing', 'update_listing_price', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace', 'get_pc_connection', 'request_pc_task', 'get_pc_task', 'get_trade_stats', 'get_work_guide', 'get_work_summary', 'list_supplier_offers', 'get_pc_run', 'run_pc_procedure', 'search_supply_offers', 'list_supplier_orders', 'get_supplier_order', 'update_supplier_offers', 'list_cooperative_notices', 'submit_improvement_request', 'get_qr_stats', 'list_consult_requests', 'get_product_guide', 'save_product_guide', 'list_improvement_requests'].sort(),
     );
   });
 
@@ -204,6 +204,8 @@ describe('MCP 도구', () => {
 
     const listed = await tool(rw, 'add_listing', { orgId: storeId, productId, priceWon: 12000 });
     expect(listed.ok).toBe(true);
+    const repriced = await tool(rw, 'update_listing_price', { orgId: storeId, listingId: listed.ok && listed.data.id, priceWon: 13500 });
+    expect(repriced.ok && repriced.data.priceWon).toBe(13500);
 
     const requestId = randomUUID();
     const draft = { orgId: storeId, requestId, items: [{ productId, quantity: 3 }] };

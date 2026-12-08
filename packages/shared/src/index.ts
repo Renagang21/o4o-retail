@@ -89,6 +89,15 @@ export const reviewProductInput = z.object({
   decision: z.enum(['verified', 'rejected']),
 });
 export type ReviewProductInput = z.infer<typeof reviewProductInput>;
+/** 운영자 공통 상품 고치기(보낸 칸만). 바코드는 체크숫자 검사 후 저장 */
+export const adminEditProductInput = z
+  .object({
+    name: z.string().trim().min(1).max(200).optional(),
+    brand: z.string().trim().max(100).nullable().optional(),
+    barcode: z.string().trim().max(14).nullable().optional(),
+    reason: z.string().trim().min(2).max(300),
+  })
+  .refine((v) => v.name !== undefined || v.brand !== undefined || v.barcode !== undefined, { message: '고칠 항목이 없습니다.' });
 
 export const createListingInput = z.object({
   productId: z.uuid(),
@@ -96,6 +105,11 @@ export const createListingInput = z.object({
   priceWon: z.number().int().min(0).max(100_000_000).optional(),
 });
 export type CreateListingInput = z.infer<typeof createListingInput>;
+/** 취급상품 판매가 고치기(null = 비우기) */
+export const updateListingInput = z.object({
+  priceWon: z.number().int().min(0).max(100_000_000).nullable(),
+});
+export type UpdateListingInput = z.infer<typeof updateListingInput>;
 
 export const createOrderDraftInput = z.object({
   /** 같은 요청의 재전송을 하나의 초안으로 처리하기 위한 멱등성 키 */

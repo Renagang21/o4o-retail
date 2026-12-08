@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api } from '../api';
+import { api, downloadFile } from '../api';
 import { Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 
 interface AdminBillingView {
@@ -32,7 +32,25 @@ interface Subsidy {
 }
 interface Usage {
   days: number;
-  rows: { org_id: string; name: string; kind: string; actions: number; active_days: number; last_at: string | null; ai_requests: number; pc_tasks: number }[];
+  from: string;
+  to: string;
+  rows: {
+    org_id: string;
+    name: string;
+    kind: string;
+    actions: number;
+    active_days: number;
+    last_at: string | null;
+    orders: number;
+    products: number;
+    ledger: number;
+    content: number;
+    cooperation: number;
+    mcp_writes: number;
+    ai_requests: number;
+    pc_tasks: number;
+    qr_scans: number;
+  }[];
 }
 
 /** 운영자: 구독 가격·매장 구독 현황·지원사업 기간·이용실적 */
@@ -46,8 +64,9 @@ export function AdminBilling() {
       ),
     [],
   );
-  const [days, setDays] = useState(30);
-  const usage = useLoad(() => api<Usage>(`/api/admin/usage?days=${days}`), [days]);
+  const [period, setPeriod] = useState<{ days: number; from: string; to: string }>({ days: 30, from: '', to: '' });
+  const usageQuery = period.from && period.to ? `from=${period.from}&to=${period.to}` : `days=${period.days}`;
+  const usage = useLoad(() => api<Usage>(`/api/admin/usage?${usageQuery}`), [usageQuery]);
   const action = useAction();
 
   const setPrice = (e: FormEvent<HTMLFormElement>) => {
@@ -180,15 +199,27 @@ export function AdminBilling() {
       <Section
         title="이용실적"
         aside={
-          <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="기간">
-            {[7, 30, 90].map((d) => (
-              <option key={d} value={d}>
-                최근 {d}일
-              </option>
-            ))}
-          </select>
+          <span className="form-inline">
+            <select value={period.days} onChange={(e) => setPeriod({ days: Number(e.target.value), from: '', to: '' })} aria-label="기간">
+              {[7, 30, 90, 365].map((d) => (
+                <option key={d} value={d}>
+                  최근 {d}일
+                </option>
+              ))}
+            </select>
+            <input type="date" aria-label="시작일" value={period.from} onChange={(e) => setPeriod({ ...period, from: e.target.value })} />
+            <input type="date" aria-label="종료일" value={period.to} onChange={(e) => setPeriod({ ...period, to: e.target.value })} />
+            <button className="btn btn-sm" disabled={action.busy} onClick={() => action.run(() => downloadFile(`/api/admin/usage?${usageQuery}&format=csv`, null, `이용실적-${usage.data?.from ?? ''}-${usage.data?.to ?? ''}.csv`))}>
+              내려받기(CSV)
+            </button>
+          </span>
         }
       >
+        {usage.data && (
+          <p className="muted small">
+            {usage.data.from} ~ {usage.data.to} (한국 날짜). 외부 AI 조회는 기록하지 않아 세지 않습니다.
+          </p>
+        )}
         {usage.data?.rows.length === 0 && <Empty>기간 내 이용 기록이 없습니다.</Empty>}
         <table className="table">
           <thead>
@@ -196,8 +227,15 @@ export function AdminBilling() {
               <th>사업체</th>
               <th>업무 기록</th>
               <th>이용일수</th>
+              <th>발주</th>
+              <th>상품</th>
+              <th>거래장</th>
+              <th>콘텐츠·QR</th>
+              <th>협력</th>
+              <th>외부 AI 쓰기</th>
               <th>업무 AI 요청</th>
               <th>PC 업무 완료</th>
+              <th>QR 조회</th>
               <th>마지막 이용</th>
             </tr>
           </thead>
@@ -207,8 +245,15 @@ export function AdminBilling() {
                 <td>{r.name}</td>
                 <td>{r.actions}</td>
                 <td>{r.active_days}</td>
+                <td>{r.orders}</td>
+                <td>{r.products}</td>
+                <td>{r.ledger}</td>
+                <td>{r.content}</td>
+                <td>{r.cooperation}</td>
+                <td>{r.mcp_writes}</td>
                 <td>{r.ai_requests}</td>
                 <td>{r.pc_tasks}</td>
+                <td>{r.qr_scans}</td>
                 <td className="muted">{r.last_at ? formatDate(r.last_at) : '-'}</td>
               </tr>
             ))}

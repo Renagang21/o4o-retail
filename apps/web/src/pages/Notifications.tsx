@@ -12,6 +12,7 @@ const tabFor = (kind: string, orgKind: MembershipView['kind']) => {
   if (kind.startsWith('order.')) return orgKind === 'supplier' ? 'supplier-orders' : 'orders';
   if (kind.startsWith('recruitment.')) return orgKind === 'supplier' ? 'supplier-recruitments' : 'recruitments';
   if (kind === 'member.pending') return 'members';
+  if (kind.startsWith('campaign.')) return 'campaigns';
   if (kind === 'cooperative.applied') return 'coop-members';
   if (kind === 'deadline.soon') return orgKind === 'supplier' ? 'supplier-fundings' : 'fundings';
   if (kind.startsWith('cooperative.')) return 'coops';

@@ -27,9 +27,17 @@ export const exportsByKind: Record<OrgKind, { label: string; path: string }[]> =
     { label: '매장 상품 목록 (CSV)', path: '/api/org/listings/export' },
     { label: '사진 거래장 (CSV)', path: '/api/org/trade-documents/export' },
     { label: '발주 내역 (CSV)', path: '/api/org/orders/export' },
+    { label: '콘텐츠 (CSV, 본문 포함)', path: '/api/org/contents/export' },
   ],
-  supplier: [{ label: '받은 발주 내역 (CSV)', path: '/api/org/supplier-orders/export' }],
-  cooperative: [],
+  supplier: [
+    { label: '받은 발주 내역 (CSV)', path: '/api/org/supplier-orders/export' },
+    { label: '공급 상품 (CSV)', path: '/api/org/offers/export' },
+    { label: '콘텐츠 (CSV, 본문 포함)', path: '/api/org/contents/export' },
+  ],
+  cooperative: [
+    { label: '참여 매장 (CSV)', path: '/api/org/cooperative-members/export' },
+    { label: '조합 공지 (CSV)', path: '/api/org/cooperative-notices/export' },
+  ],
 };
 
 /** 지금 신청하면 계약이 끝나는 날 */
