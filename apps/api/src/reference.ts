@@ -23,7 +23,7 @@ function walk(dir: string): string[] {
     });
 }
 
-const routeRe = /\b\w+\.(get|post|put|patch|delete)\(\s*(['`])(\/[^'`]*)\2/g;
+const routeRe = /\b\w+\.(get|post|put|patch|delete)\(\s*(['"`])(\/[^'"`]*)\2/g;
 
 /** 라우트 등록과 그 처리 코드 안의 권한 확인을 읽는다(다음 라우트 등록 전까지) */
 export function collectRoutes(srcDir: string): Route[] {
@@ -33,7 +33,7 @@ export function collectRoutes(srcDir: string): Route[] {
     const ms = [...s.matchAll(routeRe)];
     ms.forEach((m, i) => {
       const body = s.slice(m.index, ms[i + 1]?.index ?? s.length);
-      const perm = /(?:requireOrg|orgFromQuery)\(\s*\w+,\s*\w+,\s*'([\w.]+)'/.exec(body)?.[1];
+      const perm = /(?:requireOrg|orgFromQuery)\(\s*\w+,\s*\w+,\s*['"]([\w.]+)['"]/.exec(body)?.[1];
       const access = perm
         ? `사업체 권한 \`${perm}\``
         : /requirePlatformAdmin\(/.test(body)
