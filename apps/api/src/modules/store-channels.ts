@@ -105,10 +105,10 @@ export async function setListingVideo(db: Db, scope: OrgScope, productId: string
 
 /** 최근 N일 QR 스캔: 날짜별 합계(빈 날 0 포함)와 많이 찍힌 QR */
 export async function qrStats(db: DbOrTx, scope: OrgScope, q: { days: number }) {
-  const since = sql`(current_date - ${q.days - 1}::int)`;
+  const since = sql`((now() at time zone 'Asia/Seoul')::date - ${q.days - 1}::int)`;
   const daily = await db.execute<{ day: string; count: number }>(sql`
     select to_char(d::date, 'YYYY-MM-DD') as day, coalesce(sum(s.count), 0)::int as count
-    from generate_series(${since}, current_date, interval '1 day') d
+    from generate_series(${since}, (now() at time zone 'Asia/Seoul')::date, interval '1 day') d
     left join ${qrScanDaily} s on s.day = d::date
       and s.qr_id in (select id from ${qrCodes} where org_id = ${scope.org.id})
     group by d order by d`);

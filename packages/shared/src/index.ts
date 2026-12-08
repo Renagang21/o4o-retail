@@ -1,3 +1,4 @@
+import { productCategories, taxTypes } from './products.js';
 import { z } from 'zod';
 import { gtin } from './products.js';
 
@@ -54,9 +55,35 @@ const name = z.string().trim().min(1).max(120);
 /** 상품 등록 바코드는 표준 GTIN 으로 정규화해 저장한다 (엑셀 대조와 같은 기준). */
 const barcode = gtin;
 
+/** 사업체 정보. 비우면 null. 사업자등록번호는 숫자 10자리(하이픈 허용) */
+const optText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((v) => (v ? v : null));
+export const orgProfileInput = z.object({
+  bizNo: z
+    .string()
+    .trim()
+    .nullish()
+    .transform((v) => (v ? v.replace(/[-\s]/g, '') : null))
+    .refine((v) => v === null || /^\d{10}$/.test(v), '사업자등록번호는 숫자 10자리입니다.'),
+  ceoName: optText(50),
+  phone: optText(30),
+  address: optText(200),
+  businessHours: optText(200),
+});
+export type OrgProfileInput = z.infer<typeof orgProfileInput>;
+export const updateOrgProfileInput = orgProfileInput.partial().extend({ name: name.optional() });
+export type UpdateOrgProfileInput = z.infer<typeof updateOrgProfileInput>;
+export const changeMemberRoleInput = z.object({ role: z.enum(['manager', 'staff']) });
+
 export const createOrganizationInput = z.object({
   kind: z.enum(orgKinds),
   name,
+  profile: orgProfileInput.partial().optional(),
   /** 그 유형의 사업 참여 약관(시행 중·예정)에 동의한 판 ID. 약관이 게시돼 있으면 필수 */
   policyDocumentIds: z.array(z.uuid()).max(5).optional(),
 });
@@ -95,9 +122,12 @@ export const adminEditProductInput = z
     name: z.string().trim().min(1).max(200).optional(),
     brand: z.string().trim().max(100).nullable().optional(),
     barcode: z.string().trim().max(14).nullable().optional(),
+    category: z.enum(productCategories).nullable().optional(),
+    spec: z.string().trim().max(60).nullable().optional(),
+    taxType: z.enum(taxTypes).nullable().optional(),
     reason: z.string().trim().min(2).max(300),
   })
-  .refine((v) => v.name !== undefined || v.brand !== undefined || v.barcode !== undefined, { message: '고칠 항목이 없습니다.' });
+  .refine((v) => [v.name, v.brand, v.barcode, v.category, v.spec, v.taxType].some((x) => x !== undefined), { message: '고칠 항목이 없습니다.' });
 
 export const createListingInput = z.object({
   productId: z.uuid(),

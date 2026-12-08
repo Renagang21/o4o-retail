@@ -488,7 +488,7 @@ export async function transferOwner(db: Db, scope: OrgScope, input: z.infer<type
     await tx.update(memberships).set({ role: 'owner', updatedAt: now }).where(eq(memberships.id, target.id));
     await tx.update(memberships).set({ role: 'manager', updatedAt: now }).where(eq(memberships.id, me.id));
     await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'org.transfer_owner', targetType: 'membership', targetId: target.id, detail: { from: me.id } });
-    await notify(tx, { orgId: scope.org.id, kind: 'member.pending', audience: 'managers', message: `경영자가 ${targetUser.name}님으로 바뀌었습니다.`, targetType: 'membership', targetId: target.id });
+    await notify(tx, { orgId: scope.org.id, kind: 'org.owner_changed', audience: 'managers', message: `경영자가 ${targetUser.name}님으로 바뀌었습니다.`, targetType: 'membership', targetId: target.id });
     return { ownerMembershipId: target.id, previousOwnerRole: 'manager' as const };
   });
 }

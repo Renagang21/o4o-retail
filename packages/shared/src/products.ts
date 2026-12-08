@@ -6,6 +6,40 @@ import { z } from 'zod';
  * 원본 파일·매장 가격·POS 코드·재고는 공통 DB에 올리지 않음.
  */
 
+/** 공통 상품 분류(매장이 공급 상품을 거를 때 쓰는 큰 묶음) */
+export const productCategories = ['food', 'health', 'beauty', 'household', 'quasi_drug', 'pet', 'baby', 'electronics', 'stationery', 'etc'] as const;
+export type ProductCategory = (typeof productCategories)[number];
+export const productCategoryLabel: Record<ProductCategory, string> = {
+  food: '식품',
+  health: '건강기능식품',
+  beauty: '화장품·미용',
+  household: '생활용품',
+  quasi_drug: '의약외품',
+  pet: '반려동물',
+  baby: '유아동',
+  electronics: '전자·소형가전',
+  stationery: '문구·잡화',
+  etc: '기타',
+};
+/** 과세 구분(부가세). 거래명세서·발주 금액 확인용 */
+export const taxTypes = ['taxable', 'exempt'] as const;
+export type TaxType = (typeof taxTypes)[number];
+export const taxTypeLabel: Record<TaxType, string> = { taxable: '과세', exempt: '면세' };
+
+/** 엑셀 칸 값: 코드 또는 화면 이름(‘화장품·미용’, ‘면세’) 모두 받는다 */
+const codeOrLabel = <K extends string>(codes: readonly K[], labels: Record<K, string>, what: string) =>
+  z.preprocess(
+    (v) => {
+      if (v === null || v === undefined || String(v).trim() === '') return undefined;
+      const t = String(v).trim();
+      const hit = codes.find((c) => c === t || labels[c] === t || labels[c].replace(/·/g, '') === t.replace(/[·\s]/g, ''));
+      return hit ?? t;
+    },
+    z.enum(codes as unknown as [K, ...K[]], { error: `${what} 값이 아닙니다(${codes.map((c) => labels[c]).join(', ')})` }).optional(),
+  );
+export const productCategoryCell = codeOrLabel(productCategories, productCategoryLabel, '분류');
+export const taxTypeCell = codeOrLabel(taxTypes, taxTypeLabel, '과세 구분');
+
 /** GS1 체크숫자 검사 (GTIN-8/12/13/14) */
 function gs1CheckDigitOk(digits: string): boolean {
   let sum = 0;
@@ -184,6 +218,9 @@ export const supplierProductRow = z.object({
   supplierCode: textCell(100),
   supplyPriceWon: intCell(1, 1_000_000_000),
   stock: optionalIntCell(0, 100_000_000),
+  category: productCategoryCell,
+  spec: textCell(60),
+  taxType: taxTypeCell,
 });
 export type SupplierProductRow = z.infer<typeof supplierProductRow>;
 
@@ -195,6 +232,9 @@ export const supplierProductFields = [
   { key: 'brand', label: '브랜드', required: false, hint: '120자 이내' },
   { key: 'supplierCode', label: '공급자 상품코드', required: false, hint: '다시 올리면 같은 코드의 공급가·재고를 고친다' },
   { key: 'stock', label: '재고', required: false, hint: '0 이상 정수' },
+  { key: 'category', label: '분류', required: false, hint: '식품·건강기능식품·화장품·미용·생활용품·의약외품·반려동물·유아동·전자·소형가전·문구·잡화·기타' },
+  { key: 'spec', label: '규격', required: false, hint: '용량·중량·입수(예: 50ml, 30포) 60자 이내' },
+  { key: 'taxType', label: '과세 구분', required: false, hint: '과세 또는 면세' },
 ] as const;
 
 export const supplierImportCheckInput = z.object({

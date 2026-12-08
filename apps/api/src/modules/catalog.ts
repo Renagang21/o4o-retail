@@ -16,6 +16,7 @@ import { and, desc, eq, ilike, inArray, ne, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
+import { notify } from '../notify.js';
 import { orderItems, orders, organizations, products, storeListings } from '../db/schema/index.js';
 import type { Db } from '../db/client.js';
 import { requireOrg, requirePlatformAdmin, type OrgScope, type RequestContext } from '../http/context.js';
@@ -27,6 +28,9 @@ const productColumns = {
   name: products.name,
   barcode: products.barcode,
   brand: products.brand,
+  category: products.category,
+  spec: products.spec,
+  taxType: products.taxType,
   status: products.status,
 };
 
@@ -134,6 +138,9 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
       if (input.name !== undefined) set.name = input.name;
       if (input.brand !== undefined) set.brand = input.brand || null;
       if (barcode !== undefined) set.barcode = barcode;
+      if (input.category !== undefined) set.category = input.category;
+      if (input.spec !== undefined) set.spec = input.spec || null;
+      if (input.taxType !== undefined) set.taxType = input.taxType;
       const [updated] = await tx.update(products).set(set).where(eq(products.id, id)).returning(productColumns);
       await audit(tx, {
         actorUserId: actor.userId,
@@ -141,7 +148,7 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
         action: 'product.edit',
         targetType: 'product',
         targetId: id,
-        detail: { reason: input.reason, before: { name: before.name, brand: before.brand, barcode: before.barcode }, after: { name: updated!.name, brand: updated!.brand, barcode: updated!.barcode } },
+        detail: { reason: input.reason, before: { name: before.name, brand: before.brand, barcode: before.barcode, category: before.category, spec: before.spec, taxType: before.taxType }, after: { name: updated!.name, brand: updated!.brand, barcode: updated!.barcode, category: updated!.category, spec: updated!.spec, taxType: updated!.taxType } },
       });
       return updated;
     });
@@ -192,6 +199,16 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
         targetType: 'product',
         targetId: id,
       });
+      if (product.submittedByOrgId) {
+        await notify(tx, {
+          orgId: product.submittedByOrgId,
+          kind: 'product.reviewed',
+          audience: 'managers',
+          message: `등록 요청한 상품 「${product.name}」 검수가 끝났습니다: ${decision === 'verified' ? '검수 완료(이제 공통 상품으로 쓸 수 있습니다)' : '반려(같은 상품이 이미 있거나 정보가 부족합니다)'}.`,
+          targetType: 'product',
+          targetId: id,
+        });
+      }
       return updated;
     });
   });
@@ -273,7 +290,8 @@ export async function searchProducts(db: Db, scope: OrgScope, q: z.infer<typeof 
     .offset(q.offset ?? 0);
 }
 
-/** 매장 취급상품 */
+/** 매장 취급상품. 화면 한 번에 보일 수 있는 상한(넘으면 화면이 ‘일부만 표시’ 안내) */
+export const LISTING_LIMIT = 3000;
 export async function listListings(db: Db, scope: OrgScope) {
   return db
     .select({
@@ -284,7 +302,8 @@ export async function listListings(db: Db, scope: OrgScope) {
     .from(storeListings)
     .innerJoin(products, eq(products.id, storeListings.productId))
     .where(eq(storeListings.storeOrgId, scope.org.id))
-    .orderBy(products.name);
+    .orderBy(products.name, products.id)
+    .limit(LISTING_LIMIT);
 }
 
 export async function createListing(db: Db, scope: OrgScope, input: CreateListingInput, channel?: string) {

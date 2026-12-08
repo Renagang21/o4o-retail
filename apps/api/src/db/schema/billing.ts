@@ -97,6 +97,8 @@ export const payments = pgTable(
     periodEnd: timestamp('period_end', { withTimezone: true }).notNull(),
     status: paymentStatus('status').notNull().default('pending'),
     paymentKey: text('payment_key').unique(),
+    /** 토스 카드 영수증 주소(https://dashboard.tosspayments.com/... 만 보관) */
+    receiptUrl: text('receipt_url'),
     failureCode: text('failure_code'),
     failureMessage: text('failure_message'),
     subsidyRecordId: uuid('subsidy_record_id').references(() => subsidyRecords.id),

@@ -434,7 +434,7 @@ export async function importContent(db: Db, files: FileStore | null, scope: OrgS
 
 async function assertQuota(db: DbOrTx, orgId: string, adding: number) {
   const [used] = await db
-    .select({ bytes: sql<number>`coalesce(sum(${contentAssets.size}), 0)::int` })
+    .select({ bytes: sql<number>`coalesce(sum(${contentAssets.size}), 0)::float8` })
     .from(contentAssets)
     .where(eq(contentAssets.orgId, orgId));
   if ((used?.bytes ?? 0) + adding > CONTENT_ASSET_QUOTA_BYTES) {
@@ -464,7 +464,7 @@ async function assertQrTarget(db: DbOrTx, scope: OrgScope, v: SaveQrInput) {
 }
 
 async function listQr(db: Db, scope: OrgScope) {
-  const since = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
+  const since = new Date(Date.now() + 9 * 3600_000 - 30 * 86400_000).toISOString().slice(0, 10); // 한국 날짜 기준 30일
   const rows = await db
     .select({
       q: qrCodes,

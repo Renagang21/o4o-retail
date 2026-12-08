@@ -16,6 +16,9 @@ const tabFor = (kind: string, orgKind: MembershipView['kind']) => {
   if (kind === 'cooperative.applied') return 'coop-members';
   if (kind === 'deadline.soon') return orgKind === 'supplier' ? 'supplier-fundings' : 'fundings';
   if (kind.startsWith('cooperative.')) return 'coops';
+  if (kind === 'org.owner_changed') return 'members';
+  if (kind.startsWith('funding.')) return orgKind === 'supplier' ? 'supplier-fundings' : 'fundings';
+  if (kind === 'product.reviewed') return orgKind === 'supplier' ? 'supplier-products' : 'products';
   return null;
 };
 

@@ -43,6 +43,18 @@ export function orderIdFor(subscriptionId: string, periodStart: Date, attempt = 
   return `rt_${subscriptionId.replace(/-/g, '').slice(0, 24)}_${stamp}_${attempt}`;
 }
 
+/** 영수증 주소는 토스 https 주소만 받는다(응답이 바뀌어도 엉뚱한 링크를 보이지 않게) */
+export function safeReceipt(res: TossPayment): string | null {
+  const url = res.receipt?.url;
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && (u.hostname === 'tosspayments.com' || u.hostname.endsWith('.tosspayments.com')) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 const kstDate = (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
 
 export function createBilling(deps: BillingDeps) {
@@ -143,7 +155,7 @@ export function createBilling(deps: BillingDeps) {
       if (known?.status === 'DONE' && known.totalAmount === p.amountWon) {
         [p] = (await db
           .update(payments)
-          .set({ status: 'done', paymentKey: known.paymentKey, approvedAt: known.approvedAt ? new Date(known.approvedAt) : now(), updatedAt: now() })
+          .set({ status: 'done', paymentKey: known.paymentKey, receiptUrl: safeReceipt(known), approvedAt: known.approvedAt ? new Date(known.approvedAt) : now(), updatedAt: now() })
           .where(eq(payments.id, p.id))
           .returning()) as [Payment];
         await applyPaid(sub, p);
@@ -169,6 +181,7 @@ export function createBilling(deps: BillingDeps) {
         .set({
           status: 'done',
           paymentKey: res.paymentKey,
+          receiptUrl: safeReceipt(res),
           approvedAt: res.approvedAt ? new Date(res.approvedAt) : now(),
           failureCode: null,
           failureMessage: null,
@@ -414,6 +427,7 @@ export function createBilling(deps: BillingDeps) {
           periodEnd: p.periodEnd,
           approvedAt: p.approvedAt,
           failureMessage: p.failureMessage,
+          receiptUrl: p.receiptUrl,
         })),
         subsidies: subsidies.map((s) => ({ id: s.id, programName: s.programName, startsOn: s.startsOn, endsOn: s.endsOn })),
       };
