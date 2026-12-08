@@ -10,7 +10,7 @@ import {
 } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
 import { api, downloadFile, policyApi, policyHref, type Me, type MembershipView, type PolicyBrief } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
 
 /*
  * 회원 쪽 약관 화면: 개정 안내 띠(막지 않음), 내 약관 동의 내역, 사업 참여 약관 동의, 이용계약 해지.
@@ -53,7 +53,7 @@ export function PolicyChangeBanner({ changes, onDone }: { changes: Me['policyCha
               disabled={action.busy}
               onClick={() =>
                 void action.run(async () => {
-                  if (!window.confirm('개정 약관에 동의하지 않습니까? 거절해도 지금 바로 이용이 막히지는 않으며, 이용계약 해지를 신청할 수 있습니다.')) return;
+                  if (!(await confirmDialog('개정 약관에 동의하지 않습니까? 거절해도 지금 바로 이용이 막히지는 않으며, 이용계약 해지를 신청할 수 있습니다.'))) return;
                   const r = await respond(c.id, 'rejected');
                   setNote(r.nextAction ?? null);
                   await onDone();
@@ -288,7 +288,7 @@ export function Contract({ m }: { m: MembershipView }) {
                 disabled={action.busy || !ack}
                 onClick={() =>
                   void action.run(async () => {
-                    if (!window.confirm(`${v.earliestEndOn}에 이용계약이 끝납니다. 해지를 신청할까요?`)) return;
+                    if (!(await confirmDialog(`${v.earliestEndOn}에 이용계약이 끝납니다. 해지를 신청할까요?`))) return;
                     await api('/api/org/contract/termination', { method: 'POST', org: m.orgId, body: { reason, acknowledged: true } });
                     await data.reload();
                   })

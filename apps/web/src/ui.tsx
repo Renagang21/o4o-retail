@@ -105,3 +105,52 @@ export function Badge({ tone = 'neutral', children }: { tone?: 'neutral' | 'ok' 
 
 export const formatWon = (n: number | null | undefined) => (n == null ? '—' : `${n.toLocaleString('ko-KR')}원`);
 export const formatDate = (s: string) => new Date(s).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' });
+
+/* ── 확인 대화상자(브라우저 기본 confirm 대신). 화면 글꼴·버튼 크기·키보드(Esc 취소)를 맞춘다 ── */
+interface ConfirmRequest {
+  message: string;
+  confirmLabel: string;
+  danger: boolean;
+  resolve: (ok: boolean) => void;
+}
+let openConfirm: ((r: ConfirmRequest) => void) | null = null;
+
+/** 확인을 받으면 true. 대화상자 자리(ConfirmHost)가 없으면 브라우저 기본 창으로 묻는다 */
+export function confirmDialog(message: string, opts: { confirmLabel?: string; danger?: boolean } = {}): Promise<boolean> {
+  if (!openConfirm) return Promise.resolve(window.confirm(message));
+  return new Promise((resolve) => openConfirm!({ message, confirmLabel: opts.confirmLabel ?? '확인', danger: opts.danger ?? false, resolve }));
+}
+
+export function ConfirmHost() {
+  const [req, setReq] = useState<ConfirmRequest | null>(null);
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    openConfirm = (r) => setReq((cur) => (cur ? (r.resolve(false), cur) : r));
+    return () => {
+      openConfirm = null;
+    };
+  }, []);
+  useEffect(() => {
+    const d = ref.current;
+    if (req && d && !d.open) d.showModal?.();
+  }, [req]);
+  const close = (ok: boolean) => {
+    req?.resolve(ok);
+    ref.current?.close?.();
+    setReq(null);
+  };
+  if (!req) return null;
+  return (
+    <dialog ref={ref} className="confirm-dialog" aria-labelledby="confirm-dialog-text" onCancel={(e) => (e.preventDefault(), close(false))}>
+      <p id="confirm-dialog-text">{req.message}</p>
+      <div className="row-actions">
+        <button className="btn" onClick={() => close(false)}>
+          취소
+        </button>
+        <button className={`btn ${req.danger ? 'btn-danger' : 'btn-primary'}`} autoFocus onClick={() => close(true)}>
+          {req.confirmLabel}
+        </button>
+      </div>
+    </dialog>
+  );
+}

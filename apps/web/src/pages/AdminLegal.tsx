@@ -18,7 +18,7 @@ import {
 } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
 import { api, type PolicyBrief } from '../api';
-import { Badge, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { Badge, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
 
 interface PolicyRow extends PolicyBrief {
   status: 'draft' | 'published' | 'archived' | 'withdrawn';
@@ -113,19 +113,19 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
   const publish = (r: PolicyRow) =>
     run(async () => {
       const notice = r.changeType === 'initial' ? '' : ' 적용 대상 회원 모두에게 개정 안내(알림·메일)를 보냅니다.';
-      if (!window.confirm(`${policyKindLabel[r.kind]}(${policyAudienceLabel[r.audience]}) 제${r.version}판을 게시할까요? 게시한 원문은 고칠 수 없습니다.${notice}`)) return '';
+      if (!(await confirmDialog(`${policyKindLabel[r.kind]}(${policyAudienceLabel[r.audience]}) 제${r.version}판을 게시할까요? 게시한 원문은 고칠 수 없습니다.${notice}`))) return '';
       const res = await api<{ noticed: number; mailed: number }>(`/api/admin/policies/${r.id}/publish`, { method: 'POST' });
       return r.changeType === 'initial' ? '게시했습니다.' : `게시했습니다. 회원 ${res.noticed}명에게 통지했습니다(메일 ${res.mailed}통).`;
     });
   const withdraw = (r: PolicyRow) =>
     run(async () => {
-      if (!window.confirm(`시행 전인 제${r.version}판의 게시를 취소할까요? 앞 판이 계속 적용됩니다. 이미 보낸 안내는 되돌릴 수 없으니 회원에게 따로 알려 주세요.`)) return '';
+      if (!(await confirmDialog(`시행 전인 제${r.version}판의 게시를 취소할까요? 앞 판이 계속 적용됩니다. 이미 보낸 안내는 되돌릴 수 없으니 회원에게 따로 알려 주세요.`))) return '';
       await api(`/api/admin/policies/${r.id}/withdraw`, { method: 'POST' });
       return '게시를 취소했습니다.';
     });
   const remove = (r: PolicyRow) =>
     run(async () => {
-      if (!window.confirm('이 초안을 지울까요?')) return '';
+      if (!(await confirmDialog('이 초안을 지울까요?'))) return '';
       await api(`/api/admin/policies/${r.id}`, { method: 'DELETE' });
       return '초안을 지웠습니다.';
     });

@@ -143,6 +143,9 @@ export const LABELS = {
   supplierCode: /공급.*코드|자사.*코드|품번|sku|item\s*code/i,
   supplyPriceWon: /공급\s*가|단가|납품\s*가|원가|price/i,
   stock: /재고|수량|stock|qty/i,
+  category: /분류|카테고리|category/i,
+  spec: /규격|용량|중량|입수|spec/i,
+  taxType: /과세|면세|세금|tax/i,
 };
 
 const PC_SHEET_KEY = "o4o:pc-sheet";

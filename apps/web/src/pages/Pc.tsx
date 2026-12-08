@@ -2,7 +2,7 @@ import { pcJobStatusLabel, pcRunStatusLabel, type PcJobStatus, type PcRunStatus,
 import { useEffect, useState } from 'react';
 import { api, type MembershipView } from '../api';
 import { download, handOffPcSheet, type Cell } from '../sheet';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
 
 interface Device {
   id: string;
@@ -352,8 +352,8 @@ function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null 
                     <button
                       className="btn btn-sm"
                       disabled={action.busy}
-                      onClick={() => {
-                        if (!window.confirm(`${d.name} 연결을 해제합니다. 대기 중인 업무는 취소되고 PC 는 즉시 접속할 수 없습니다.`)) return;
+                      onClick={async () => {
+                        if (!(await confirmDialog(`${d.name} 연결을 해제합니다. 대기 중인 업무는 취소되고 PC 는 즉시 접속할 수 없습니다.`))) return;
                         void action.run(async () => {
                           await api(`/api/org/pc/devices/${d.id}/revoke`, { method: 'POST', org: m.orgId });
                           await reload();

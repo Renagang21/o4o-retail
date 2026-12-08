@@ -1,7 +1,7 @@
 import { consultTopicLabel, type ConsultStatus, type ConsultTopic, type QrTargetType } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, type MembershipView, type Product } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
 import { statusLabel, type ContentSummary } from './Content';
 
 interface Qr {
@@ -286,7 +286,7 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
     });
   const remove = (s: Screen) =>
     action.run(async () => {
-      if (!window.confirm(`'${s.name}' 화면을 지울까요? 이 화면 주소는 더 이상 열리지 않습니다.`)) return;
+      if (!(await confirmDialog(`'${s.name}' 화면을 지울까요? 이 화면 주소는 더 이상 열리지 않습니다.`))) return;
       await api(`/api/org/screens/${s.id}/delete`, { method: 'POST', org: m.orgId });
       await list.reload();
     });

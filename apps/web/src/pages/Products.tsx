@@ -7,10 +7,12 @@ import {
   Section,
   formatWon,
   useAction,
-  useLoad,
-} from "../ui";
+  useLoad, confirmDialog } from '../ui';
 import { ProductInfoView, type ProductInfoData } from "./ProductInfo";
 import { ProductGuideEditor } from "./ProductGuide";
+
+/** 서버가 한 번에 돌려주는 취급상품 최대 개수(catalog.ts LISTING_LIMIT) */
+const LISTING_LIMIT = 3000;
 
 interface Listing {
   id: string;
@@ -96,6 +98,11 @@ export function Products({ m }: { m: MembershipView }) {
             </span>
           }
         >
+          {(listings.data?.length ?? 0) >= LISTING_LIMIT && (
+            <p className="note note-warn small" role="status">
+              취급상품이 많아 이름순 앞 {LISTING_LIMIT.toLocaleString("ko-KR")}개만 보입니다. 나머지는 아래 상품 찾기로 확인하세요.
+            </p>
+          )}
           {listings.data?.length === 0 && (
             <Empty>
               아직 취급상품이 없습니다. 아래에서 상품을 찾아 추가하세요.
@@ -118,6 +125,9 @@ export function Products({ m }: { m: MembershipView }) {
                     <tr>
                       <td>
                         {l.product.name}
+                        {l.product.spec && (
+                          <span className="muted"> · {l.product.spec}</span>
+                        )}
                         {l.product.brand && (
                           <span className="muted"> · {l.product.brand}</span>
                         )}
@@ -176,11 +186,11 @@ export function Products({ m }: { m: MembershipView }) {
                           <button
                             className="btn btn-sm btn-link"
                             disabled={action.busy}
-                            onClick={() => {
+                            onClick={async () => {
                               if (
-                                !window.confirm(
+                                !(await confirmDialog(
                                   `「${l.product.name}」을 취급상품에서 뺄까요? 지난 발주·거래장·콘텐츠는 그대로 남고, 이 상품의 QR 안내는 더 열리지 않습니다.`,
-                                )
+                                ))
                               )
                                 return;
                               void action.run(async () => {

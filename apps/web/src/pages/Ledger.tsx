@@ -18,8 +18,7 @@ import {
   Section,
   formatDate,
   useAction,
-  useLoad,
-} from "../ui";
+  useLoad, confirmDialog } from '../ui';
 
 type State = "draft" | "confirmed" | "duplicate";
 interface ListItem {
@@ -477,9 +476,9 @@ function LedgerDetail({
   const remove = () =>
     action.run(async () => {
       if (
-        !window.confirm(
+        !(await confirmDialog(
           "이 초안을 지울까요? 사진과 고친 기록도 함께 지워집니다.",
-        )
+        ))
       )
         return;
       await api(`/api/org/trade-documents/${doc.id}/delete`, {

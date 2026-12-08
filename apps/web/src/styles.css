@@ -403,3 +403,9 @@ a.btn { display: inline-block; text-decoration: none; color: inherit; }
   input[type='checkbox'], input[type='radio'] { width: 22px; height: 22px; }
   select, input:not([type='checkbox']):not([type='radio']), textarea { min-height: 44px; font-size: 16px; }
 }
+
+/* 확인 대화상자 */
+.confirm-dialog { border: 0; border-radius: 12px; padding: 20px 22px; max-width: min(440px, calc(100vw - 32px)); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25); }
+.confirm-dialog::backdrop { background: rgba(15, 23, 42, 0.45); }
+.confirm-dialog p { white-space: pre-line; margin: 0 0 18px; line-height: 1.55; }
+.confirm-dialog .row-actions { justify-content: flex-end; }

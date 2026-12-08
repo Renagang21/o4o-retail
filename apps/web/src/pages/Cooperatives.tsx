@@ -1,7 +1,7 @@
 import type { CooperativeMembershipStatus } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, type MembershipView } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
 
 const statusView: Record<CooperativeMembershipStatus, [string, 'ok' | 'warn' | 'bad' | 'neutral']> = {
   applied: ['결정 대기', 'warn'],
@@ -41,7 +41,7 @@ export function StoreCooperatives({ m }: { m: MembershipView }) {
                   onClick={() =>
                     action.run(async () => {
                       const word = c.status === 'approved' ? '탈퇴' : '신청 철회';
-                      if (!window.confirm(`${c.name} 협동조합 ${word}할까요? 매장 자료와 Retail 이용은 그대로입니다. 다시 참여하려면 새로 신청합니다.`)) return;
+                      if (!(await confirmDialog(`${c.name} 협동조합 ${word}할까요? 매장 자료와 Retail 이용은 그대로입니다. 다시 참여하려면 새로 신청합니다.`))) return;
                       await api(`/api/org/cooperatives/${c.cooperativeOrgId}/leave`, { method: 'POST', org: m.orgId });
                       await mine.reload();
                     })

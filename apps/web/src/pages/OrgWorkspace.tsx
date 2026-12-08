@@ -10,6 +10,7 @@ import { ExcelImport } from './ExcelImport';
 import { Ledger } from './Ledger';
 import { CoopApplications, CoopNotices, StoreCooperatives } from './Cooperatives';
 import { Members } from './Members';
+import { OrgProfile } from './OrgProfile';
 import { Contract } from './Policies';
 import { Orders } from './Orders';
 import { Notifications } from './Notifications';
@@ -52,6 +53,7 @@ const tabs: Tab[] = [
   { id: 'assistant', label: '업무 AI', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager', 'staff'], render: (m) => <Assistant m={m} /> },
   { id: 'pc', label: '매장 PC', kinds: ['store', 'supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <PcWork m={m} /> },
   { id: 'contract', label: '계약·해지', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'], render: (m) => <Contract m={m} /> },
+  { id: 'profile', label: '사업체 정보', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'], render: (m) => <OrgProfile m={m} /> },
   { id: 'members', label: '구성원', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'], render: (m) => <Members m={m} /> },
   { id: 'activity', label: '활동 기록', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner'], render: (m) => <Activity m={m} /> },
 ];

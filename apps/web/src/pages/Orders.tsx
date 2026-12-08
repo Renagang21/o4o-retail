@@ -1,4 +1,15 @@
-import { orderStatusLabel, orderStatuses, stockStateLabel, type OrderStatus, type StockState } from '@o4o-retail/shared';
+import {
+  orderStatusLabel,
+  orderStatuses,
+  productCategories,
+  productCategoryLabel,
+  stockStateLabel,
+  taxTypeLabel,
+  type OrderStatus,
+  type ProductCategory,
+  type StockState,
+  type TaxType,
+} from '@o4o-retail/shared';
 import { useRef, useState } from 'react';
 import { api, downloadFile, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, formatWon, useAction, useLoad } from '../ui';
@@ -9,7 +20,15 @@ interface SupplyOffer {
   stockState: StockState;
   listed: boolean;
   supplier: { id: string; name: string; minOrderWon: number | null; orderNote: string | null };
-  product: { id: string; name: string; barcode: string | null; brand: string | null };
+  product: {
+    id: string;
+    name: string;
+    barcode: string | null;
+    brand: string | null;
+    category: ProductCategory | null;
+    spec: string | null;
+    taxType: TaxType | null;
+  };
 }
 interface OrderSummary {
   id: string;
@@ -30,6 +49,8 @@ export interface OrderDetail extends OrderSummary {
   deliveredAt: string | null;
   closedAt: string | null;
   closeReason: string | null;
+  /** 보낼 때 남긴 매장 배송지 */
+  shipTo: { name: string; address: string | null; phone: string | null } | null;
   items: { productId: string; name: string; barcode: string | null; quantity: number; unitPriceWon: number | null }[];
   /** 공급자 발주 조건(안내용) */
   supplierTerms: { minOrderWon: number | null; orderNote: string | null; supplyTotalWon: number | null; shortWon: number | null } | null;
@@ -47,10 +68,19 @@ export function Orders({ m }: { m: MembershipView }) {
   const canSubmit = m.role !== 'staff';
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
-  const offers = useLoad(
-    () => api<SupplyOffer[]>(`/api/org/supply-offers${query ? `?q=${encodeURIComponent(query)}` : ''}`, { org: m.orgId }),
-    [m.orgId, query],
+  const [category, setCategory] = useState<ProductCategory | ''>('');
+  const offers = useLoad(() => {
+    const p = new URLSearchParams();
+    if (query) p.set('q', query);
+    if (category) p.set('category', category);
+    return api<SupplyOffer[]>(`/api/org/supply-offers${p.size ? `?${p}` : ''}`, { org: m.orgId });
+  }, [m.orgId, query, category]);
+  // 배송지(매장 주소)가 비어 있으면 보내기 전에 알린다
+  const profile = useLoad(
+    () => (canSubmit ? api<{ address: string | null }>('/api/org/profile', { org: m.orgId }) : Promise.resolve(null)),
+    [m.orgId],
   );
+  const noAddress = canSubmit && profile.data != null && !profile.data.address;
   // 발주 목록: 상태·기간으로 거르고 50건씩 더 본다
   const PAGE = 50;
   const [filter, setFilter] = useState<{ status: string; from: string; to: string }>({ status: '', from: '', to: '' });
@@ -137,6 +167,14 @@ export function Orders({ m }: { m: MembershipView }) {
           }}
         >
           <input placeholder="상품명·브랜드·바코드" value={q} onChange={(e) => setQ(e.target.value)} maxLength={100} aria-label="공급 상품 검색" />
+          <select value={category} onChange={(e) => setCategory(e.target.value as ProductCategory | '')} aria-label="상품 분류">
+            <option value="">전체 분류</option>
+            {productCategories.map((c) => (
+              <option key={c} value={c}>
+                {productCategoryLabel[c]}
+              </option>
+            ))}
+          </select>
           <button className="btn">찾기</button>
         </form>
         {offers.data?.length === 0 && <Empty>찾는 공급 상품이 없습니다. 승인된 공급자가 검수된 상품을 판매 중일 때 보입니다.</Empty>}
@@ -155,7 +193,18 @@ export function Orders({ m }: { m: MembershipView }) {
                   <tr key={o.offerId}>
                     <td>
                       {o.product.name} {o.listed && <Badge tone="ok">취급 중</Badge>}
-                      <div className="muted small">{[o.supplier.name, o.product.brand, o.product.barcode].filter(Boolean).join(' · ')}</div>
+                      <div className="muted small">
+                        {[
+                          o.supplier.name,
+                          o.product.brand,
+                          o.product.spec,
+                          o.product.category && productCategoryLabel[o.product.category],
+                          o.product.taxType === 'exempt' && taxTypeLabel.exempt,
+                          o.product.barcode,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
                     </td>
                     <td className="num">
                       {formatWon(o.supplyPriceWon)}
@@ -286,6 +335,16 @@ export function Orders({ m }: { m: MembershipView }) {
                   </>
                 )}
                 {detail.supplierTerms.orderNote && <> · {detail.supplierTerms.orderNote}</>}
+              </p>
+            )}
+            {detail.status === 'draft' && noAddress && (
+              <p className="note note-warn small" role="status">
+                매장 주소가 비어 있어 공급자가 배송지를 알 수 없습니다. ‘사업체 정보’에서 주소와 전화를 먼저 적어 주세요.
+              </p>
+            )}
+            {detail.shipTo && (
+              <p className="small muted">
+                배송지: {[detail.shipTo.name, detail.shipTo.address ?? '주소 없음', detail.shipTo.phone].filter(Boolean).join(' · ')}
               </p>
             )}
             <table className="table">
