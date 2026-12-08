@@ -81,6 +81,7 @@ const profileLabels: [string, string][] = [
   ['mailOrderNo', '통신판매업 신고번호'],
   ['address', '주소'],
   ['phone', '고객센터'],
+  ['fax', '팩스'],
   ['email', '이메일'],
   ['privacyOfficer', '개인정보 보호책임자'],
   ['hosting', '호스팅'],
@@ -128,6 +129,7 @@ export function PublicFooter() {
       <p className="pub-foot-info">
         O4O Retail 이 받는 결제는 매장 이용료(월 구독)뿐입니다. B2B 발주 대금·펀딩 입금·캠페인 보상은 매장·공급자 등 당사자 사이에서 직접 주고받으며, O4O Retail 은 이를 받거나 정산하지 않습니다.
       </p>
+      {profile.data?.companyName && <p className="pub-foot-info">COPYRIGHT (c) {profile.data.companyName} ALL RIGHTS RESERVED.</p>}
     </footer>
   );
 }

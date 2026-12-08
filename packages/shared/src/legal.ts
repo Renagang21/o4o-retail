@@ -36,6 +36,7 @@ export const legalProfileInput = z.object({
   mailOrderNo: opt(60),
   address: opt(200),
   phone: opt(40),
+  fax: opt(40),
   email: opt(120),
   privacyOfficer: opt(60),
   hosting: opt(80),
