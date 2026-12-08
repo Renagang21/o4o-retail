@@ -91,7 +91,7 @@ describe('구독 조회와 권한', () => {
     expect(asManager.body.subscription.customerKey).toBeNull();
     const card = await manager.request('POST', '/api/org/billing/card', {
       org,
-      body: { authKey: 'ok', customerKey: asOwner.body.subscription.customerKey },
+      body: { authKey: 'ok', customerKey: asOwner.body.subscription.customerKey, agreeRecurring: true },
     });
     expect(card.status).toBe(403);
   });
@@ -100,7 +100,7 @@ describe('구독 조회와 권한', () => {
     const a = await storeWithOwner('ckA');
     const b = await storeWithOwner('ckB');
     const keyA = (await a.owner.request('GET', '/api/org/billing', { org: a.org })).body.subscription.customerKey;
-    const res = await b.owner.request('POST', '/api/org/billing/card', { org: b.org, body: { authKey: 'ok', customerKey: keyA } });
+    const res = await b.owner.request('POST', '/api/org/billing/card', { org: b.org, body: { authKey: 'ok', customerKey: keyA, agreeRecurring: true } });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('CUSTOMER_KEY_MISMATCH');
   });
@@ -108,7 +108,7 @@ describe('구독 조회와 권한', () => {
   it('카드 발급 오류는 결제 없이 안내한다', async () => {
     const { owner, org } = await storeWithOwner('badcard');
     const key = (await owner.request('GET', '/api/org/billing', { org })).body.subscription.customerKey;
-    const res = await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'bad', customerKey: key } });
+    const res = await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'bad', customerKey: key, agreeRecurring: true } });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('TOSS_INVALID_CARD');
   });
@@ -119,7 +119,7 @@ describe('결제·갱신·멱등성', () => {
     advance('2027-01-31T01:00:00Z');
     const { owner, org } = await storeWithOwner('renew');
     const key = (await owner.request('GET', '/api/org/billing', { org })).body.subscription.customerKey;
-    const reg = await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'renew', customerKey: key } });
+    const reg = await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'renew', customerKey: key, agreeRecurring: true } });
     expect(reg.status).toBe(200);
     expect(reg.body.payment).toMatchObject({ status: 'done', amountWon: 30000 });
     expect(toss.chargesFor('renew')).toBe(1);
@@ -148,7 +148,7 @@ describe('결제·갱신·멱등성', () => {
     advance('2027-03-01T00:00:00Z');
     const { owner, org } = await storeWithOwner('fail');
     const key = (await owner.request('GET', '/api/org/billing', { org })).body.subscription.customerKey;
-    await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'fail', customerKey: key } });
+    await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'fail', customerKey: key, agreeRecurring: true } });
 
     advance('2027-04-01T01:00:00Z');
     toss.failNext.set('bk_fail', new TossError(400, 'REJECT_CARD_PAYMENT', '한도초과 혹은 잔액부족'));
@@ -173,7 +173,7 @@ describe('결제·갱신·멱등성', () => {
     advance('2027-05-01T00:00:00Z');
     const { owner, org } = await storeWithOwner('network');
     const key = (await owner.request('GET', '/api/org/billing', { org })).body.subscription.customerKey;
-    await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'net', customerKey: key } });
+    await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'net', customerKey: key, agreeRecurring: true } });
 
     advance('2027-06-01T01:00:00Z');
     toss.failNext.set('bk_net', new Error('socket hang up'));
@@ -194,7 +194,7 @@ describe('결제·갱신·멱등성', () => {
     advance('2027-07-01T00:00:00Z');
     const { owner, org } = await storeWithOwner('expire');
     const key = (await owner.request('GET', '/api/org/billing', { org })).body.subscription.customerKey;
-    await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'exp', customerKey: key } });
+    await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'exp', customerKey: key, agreeRecurring: true } });
     advance('2027-08-01T01:00:00Z');
     for (let i = 0; i < 3; i++) {
       toss.failNext.set('bk_exp', new TossError(400, 'REJECT_CARD_PAYMENT', '잔액부족'));
@@ -210,7 +210,7 @@ describe('결제·갱신·멱등성', () => {
     advance('2027-09-01T00:00:00Z');
     const { owner, org } = await storeWithOwner('cancel');
     const key = (await owner.request('GET', '/api/org/billing', { org })).body.subscription.customerKey;
-    await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'cancel', customerKey: key } });
+    await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'cancel', customerKey: key, agreeRecurring: true } });
 
     expect((await owner.request('POST', '/api/org/billing/cancel', { org })).status).toBe(200);
     expect((await owner.request('POST', '/api/org/billing/resume', { org })).status).toBe(200);
@@ -270,7 +270,7 @@ describe('웹훅', () => {
     advance('2028-01-01T00:00:00Z');
     const { owner, org } = await storeWithOwner('hook');
     const key = (await owner.request('GET', '/api/org/billing', { org })).body.subscription.customerKey;
-    await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'hook', customerKey: key } });
+    await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'hook', customerKey: key, agreeRecurring: true } });
     const p = (await t.db.query.payments.findFirst({ where: eq(payments.orgId, org) }))!;
 
     const hook = (status: string) =>
@@ -318,7 +318,7 @@ describe('결제 미설정', () => {
       expect(view.body.configured).toBe(false);
       const res = await o.request('POST', '/api/org/billing/card', {
         org,
-        body: { authKey: 'x', customerKey: view.body.subscription.customerKey },
+        body: { authKey: 'x', customerKey: view.body.subscription.customerKey, agreeRecurring: true },
       });
       expect(res.status).toBe(503);
       expect(res.body.error.code).toBe('BILLING_NOT_CONFIGURED');

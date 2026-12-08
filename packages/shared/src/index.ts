@@ -121,6 +121,8 @@ export type PaymentStatus = (typeof paymentStatuses)[number];
 export const registerCardInput = z.object({
   authKey: z.string().min(1).max(300),
   customerKey: z.string().min(2).max(300),
+  /** 정기결제(매월 자동 청구) 안내를 보고 동의했는지. 카드 등록창을 열기 전에 받는다 */
+  agreeRecurring: z.literal(true, { error: '정기결제 안내에 동의해야 카드를 등록할 수 있습니다.' }),
 });
 export type RegisterCardInput = z.infer<typeof registerCardInput>;
 

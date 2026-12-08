@@ -6,9 +6,13 @@ import { z } from 'zod';
  * 다시 동의가 필요한 판이 게시되면 작업공간에 들어가기 전에 동의를 받는다.
  */
 
-export const policyKinds = ['terms', 'privacy'] as const;
+export const policyKinds = ['terms', 'privacy', 'refund'] as const;
 export type PolicyKind = (typeof policyKinds)[number];
-export const policyKindLabel: Record<PolicyKind, string> = { terms: '이용약관', privacy: '개인정보처리방침' };
+export const policyKindLabel: Record<PolicyKind, string> = { terms: '이용약관', privacy: '개인정보처리방침', refund: '해지·환불 정책' };
+/** 가입·변경 때 따로 동의를 받는 문서. 해지·환불 정책은 공개 안내 문서(이용약관에서 인용)로 동의 대상이 아니다. */
+export const consentPolicyKinds: readonly PolicyKind[] = ['terms', 'privacy'];
+/** 공개 주소 */
+export const policyPath: Record<PolicyKind, string> = { terms: '/terms', privacy: '/privacy', refund: '/refund' };
 
 export const savePolicyInput = z.object({
   kind: z.enum(policyKinds),
@@ -35,5 +39,26 @@ export const legalProfileInput = z.object({
   email: opt(120),
   privacyOfficer: opt(60),
   hosting: opt(80),
+  /** 고객센터 운영시간, 예: 평일 10:00~17:00 (점심 12:00~13:00, 주말·공휴일 휴무) */
+  supportHours: opt(80),
 });
 export type LegalProfileInput = z.infer<typeof legalProfileInput>;
+
+/** PG(결제대행) 신청 전 공개 화면 점검 항목 */
+export const pgReadinessKeys = [
+  'profile.companyName',
+  'profile.representative',
+  'profile.bizNo',
+  'profile.mailOrderNo',
+  'profile.address',
+  'profile.phone',
+  'profile.email',
+  'profile.privacyOfficer',
+  'profile.supportHours',
+  'policy.terms',
+  'policy.privacy',
+  'policy.refund',
+  'price',
+  'toss',
+] as const;
+export type PgReadinessKey = (typeof pgReadinessKeys)[number];

@@ -1,10 +1,10 @@
-import { createSubsidyInput, registerCardInput, setPriceInput } from '@o4o-retail/shared';
+import { createSubsidyInput, pgReadinessKeys, registerCardInput, setPriceInput, type PgReadinessKey, type PolicyKind } from '@o4o-retail/shared';
 import { desc, eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
-import type { Billing } from '../billing/service.js';
-import { organizations, subscriptionPrices, subsidyRecords } from '../db/schema/index.js';
+import { MAX_FAILED_ATTEMPTS, type Billing } from '../billing/service.js';
+import { organizations, policyDocuments, subscriptionPrices, subsidyRecords } from '../db/schema/index.js';
 import { requireOrg, requirePlatformAdmin, type RequestContext } from '../http/context.js';
 import { notFound } from '../http/errors.js';
 
@@ -43,7 +43,46 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
   /** 토스 웹훅: 인증 없이 들어오므로 본문을 믿지 않고 결제 조회로 다시 확인한다. */
   app.post('/api/billing/toss/webhook', async (request) => billing.handleWebhook(request.body));
 
+  /**
+   * 공개 이용요금 (로그인 없이). PG 심사·가입 전 안내용.
+   * 가격은 운영자가 정한 값만 보이고, 정하지 않았으면 null 이다(코드에 금액을 두지 않음).
+   */
+  app.get('/api/public/pricing', async () => {
+    const [price, next] = await Promise.all([billing.currentPrice(), billing.nextPrice()]);
+    return {
+      planName: '기본 이용료',
+      unit: 'store',
+      period: 'month',
+      priceWon: price?.amountWon ?? null,
+      nextPrice: next ? { amountWon: next.amountWon, effectiveFrom: next.effectiveFrom } : null,
+      vatIncluded: true,
+      maxFailedAttempts: MAX_FAILED_ATTEMPTS,
+    };
+  });
+
   // ── 운영자 ─────────────────────────────────────────
+  /** PG(토스페이먼츠) 신청 전 점검: 공개 화면에 있어야 할 정보가 채워졌는지 */
+  app.get('/api/admin/pg-readiness', async (request) => {
+    await requirePlatformAdmin(ctx, request);
+    const [profileRow, published, price] = await Promise.all([
+      db.query.legalProfile.findFirst(),
+      db.select({ kind: policyDocuments.kind }).from(policyDocuments).where(eq(policyDocuments.status, 'published')),
+      billing.currentPrice(),
+    ]);
+    const profile = profileRow?.data ?? {};
+    const kinds = new Set(published.map((p) => p.kind));
+    const ok: Record<PgReadinessKey, boolean> = Object.fromEntries(
+      pgReadinessKeys.map((k) => {
+        if (k.startsWith('profile.')) return [k, Boolean(profile[k.slice('profile.'.length)]?.trim())];
+        if (k.startsWith('policy.')) return [k, kinds.has(k.slice('policy.'.length) as PolicyKind)];
+        if (k === 'price') return [k, price !== null];
+        return [k, billing.configured && Boolean(tossClientKey)];
+      }),
+    ) as Record<PgReadinessKey, boolean>;
+    return { items: pgReadinessKeys.map((key) => ({ key, ok: ok[key] })), ready: Object.values(ok).every(Boolean) };
+  });
+
+
   app.get('/api/admin/billing', async (request) => {
     await requirePlatformAdmin(ctx, request);
     const [price, history, subs] = await Promise.all([

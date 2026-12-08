@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, lte, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit.js';
 import type { Db } from '../db/client.js';
@@ -217,8 +217,20 @@ export function createBilling(deps: BillingDeps) {
     return now();
   }
 
+  /** 지금 가격 다음에 적용될 예정 가격(있으면) */
+  async function nextPrice(at = now()) {
+    const row = await db.query.subscriptionPrices.findFirst({
+      where: gt(subscriptionPrices.effectiveFrom, at),
+      orderBy: subscriptionPrices.effectiveFrom,
+    });
+    return row ?? null;
+  }
+
   return {
+    /** 토스 시크릿 키·빌링키 암호화 키가 설정됐는지 */
+    configured: Boolean(deps.toss && deps.box),
     currentPrice,
+    nextPrice,
     ensureSubscription,
 
     async overview(orgId: string) {
@@ -254,7 +266,7 @@ export function createBilling(deps: BillingDeps) {
     },
 
     /** 카드 등록(빌링키 발급). 이용 중이 아니면 바로 첫 기간을 청구한다. 결제 실패 상태면 밀린 기간을 다시 청구한다. */
-    async registerCard(orgId: string, actorUserId: string, input: { authKey: string; customerKey: string }) {
+    async registerCard(orgId: string, actorUserId: string, input: { authKey: string; customerKey: string; agreeRecurring?: true }) {
       if (!deps.toss || !deps.box) throw notConfigured();
       let sub = await ensureSubscription(orgId);
       if (input.customerKey !== sub.customerKey) {
@@ -262,7 +274,7 @@ export function createBilling(deps: BillingDeps) {
       }
       let issued;
       try {
-        issued = await deps.toss.issueBillingKey(input);
+        issued = await deps.toss.issueBillingKey({ authKey: input.authKey, customerKey: input.customerKey });
       } catch (err) {
         if (err instanceof TossError) throw badRequest(`TOSS_${err.code}`, err.message, '카드 정보를 확인한 뒤 다시 등록하세요.');
         throw err;
@@ -275,7 +287,16 @@ export function createBilling(deps: BillingDeps) {
         .set({ billingKeyEnc: deps.box.seal(issued.billingKey), cardSummary: cardSummary || null, updatedAt: now() })
         .where(eq(subscriptions.id, sub.id))
         .returning()) as [Subscription];
-      await audit(db, { actorUserId, orgId, action: 'billing.card_register', targetType: 'subscription', targetId: sub.id });
+      // 정기결제 동의 기록: 동의 시점에 안내된 월 이용료를 함께 남긴다.
+      const price = await currentPrice();
+      await audit(db, {
+        actorUserId,
+        orgId,
+        action: 'billing.card_register',
+        targetType: 'subscription',
+        targetId: sub.id,
+        detail: { agreeRecurring: input.agreeRecurring === true, priceWon: price?.amountWon ?? null },
+      });
 
       if (sub.status === 'active' || sub.status === 'canceled') return { subscription: sub, payment: null };
       const start = nextPeriodStart(sub);

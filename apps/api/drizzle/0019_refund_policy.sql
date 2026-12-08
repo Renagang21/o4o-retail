@@ -1,0 +1,1 @@
+ALTER TYPE "public"."policy_kind" ADD VALUE 'refund';
