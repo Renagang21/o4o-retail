@@ -474,12 +474,16 @@ export async function loadStoreOrder(db: DbOrTx, storeOrgId: string, id: string)
       supplierName: supplierOrg.name,
       supplierMinOrderWon: supplierOrg.minOrderWon,
       supplierOrderNote: supplierOrg.orderNote,
+      supplierPhone: supplierOrg.phone,
+      supplierAddress: supplierOrg.address,
     })
     .from(orders)
     .leftJoin(supplierOrg, eq(supplierOrg.id, orders.supplierOrgId))
     .where(and(eq(orders.id, id), eq(orders.storeOrgId, storeOrgId)));
   if (!row) throw notFound('발주');
-  const { supplierMinOrderWon, supplierOrderNote, ...rest } = row;
+  const { supplierMinOrderWon, supplierOrderNote, supplierPhone, supplierAddress, ...base } = row;
+  // 연락처는 실제로 보낸 발주에서만(거래 상대에게만) 보인다
+  const rest = { ...base, supplierContact: base.status === 'draft' ? null : { phone: supplierPhone, address: supplierAddress } };
   const items = await orderItemsView(db, id);
   let supplierTerms = null;
   if (rest.supplierOrgId && (supplierMinOrderWon != null || supplierOrderNote)) {

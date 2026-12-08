@@ -13,6 +13,7 @@ import {
 import { useRef, useState } from 'react';
 import { api, downloadFile, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, formatWon, useAction, useLoad } from '../ui';
+import { printOrderSheet } from '../print';
 
 interface SupplyOffer {
   offerId: string;
@@ -56,6 +57,8 @@ export interface OrderDetail extends OrderSummary {
   adjustNote: string | null;
   /** 공급자 발주 조건(안내용) */
   supplierTerms: { minOrderWon: number | null; orderNote: string | null; supplyTotalWon: number | null; shortWon: number | null } | null;
+  /** 보낸 발주에서만: 공급자 연락처 */
+  supplierContact?: { phone: string | null; address: string | null } | null;
 }
 
 export const orderTone = (s: OrderStatus) =>
@@ -387,6 +390,31 @@ export function Orders({ m }: { m: MembershipView }) {
               <p className="small muted">
                 배송지: {[detail.shipTo.name, detail.shipTo.address ?? '주소 없음', detail.shipTo.phone].filter(Boolean).join(' · ')}
               </p>
+            )}
+            {detail.supplierContact && (
+              <p className="small muted">
+                공급자 연락처: {[detail.supplierContact.phone ?? '전화 없음', detail.supplierContact.address].filter(Boolean).join(' · ')}
+              </p>
+            )}
+            {detail.status !== 'draft' && (
+              <button
+                className="btn btn-sm"
+                onClick={() =>
+                  printOrderSheet({
+                    id: detail.id,
+                    statusLabel: orderStatusLabel[detail.status],
+                    submittedAt: detail.submittedAt,
+                    from: detail.shipTo ?? { name: m.name },
+                    to: { name: detail.supplierName ?? '공급자', ...detail.supplierContact },
+                    items: detail.items,
+                    totalWon: detail.totalWon,
+                    memo: detail.memo,
+                    adjustNote: detail.adjustNote,
+                  })
+                }
+              >
+                발주서 인쇄
+              </button>
             )}
             <table className="table">
               <thead>

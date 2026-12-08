@@ -3,6 +3,40 @@ import { useState } from 'react';
 import { api, downloadFile, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, formatWon, useAction, useLoad } from '../ui';
 import { orderTone } from './Orders';
+import { printOrderSheet } from '../print';
+import { guessColumn, readSpreadsheet, textOf, type SheetFile } from '../sheet';
+
+/**
+ * 송장 파일(발주 CSV 에 송장번호를 채운 것 등)의 줄을 화면의 발주와 맞춘다.
+ * 발주번호는 CSV 처럼 앞 8자리여도 되고 전체 번호여도 된다. 두 건 이상에 맞는 번호는 쓰지 않는다.
+ */
+export function matchTrackingRows(orderIds: string[], sheet: Pick<SheetFile, 'header' | 'rows'>) {
+  const idCol = guessColumn(sheet.header, /발주\s*번호|주문\s*번호/);
+  const trCol = guessColumn(sheet.header, /송장/);
+  const carCol = guessColumn(sheet.header, /택배/);
+  if (idCol < 0 || trCol < 0) return { error: '‘발주번호’와 ‘송장번호’ 열이 있어야 합니다.' as const };
+  const tracking: Record<string, string> = {};
+  const missed: { row: number; value: string; why: string }[] = [];
+  let carrier: string | undefined;
+  for (const r of sheet.rows) {
+    const key = textOf(r.cells[idCol] ?? null)?.toLowerCase();
+    const no = textOf(r.cells[trCol] ?? null);
+    if (!key || !no) continue; // 송장 없는 줄(상품 여러 줄 중 나머지 등)은 건너뛴다
+    const hits = orderIds.filter((id) => id.toLowerCase().startsWith(key));
+    if (hits.length !== 1) {
+      missed.push({ row: r.row, value: key, why: hits.length ? '여러 발주와 겹침' : '화면에 없는 발주(출고 대기 목록에서 찾지 못함)' });
+      continue;
+    }
+    const prev = tracking[hits[0]!];
+    if (prev && prev !== no.slice(0, 60)) {
+      missed.push({ row: r.row, value: key, why: '같은 발주에 다른 송장번호' });
+      continue;
+    }
+    tracking[hits[0]!] = no.slice(0, 60);
+    carrier ??= carCol >= 0 ? textOf(r.cells[carCol] ?? null) : undefined;
+  }
+  return { tracking, missed, carrier };
+}
 
 interface SupplierOrder {
   id: string;
@@ -94,6 +128,17 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
   const [bulkCarrier, setBulkCarrier] = useState('');
   const [bulkTracking, setBulkTracking] = useState<Record<string, string>>({});
   const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);
+  const [fileNote, setFileNote] = useState<{ ok: number; missed: { row: number; value: string; why: string }[]; error?: string } | null>(null);
+  const loadTrackingFile = (file: File) =>
+    action.run(async () => {
+      const sheet = await readSpreadsheet(file, [/발주\s*번호/, /송장/]);
+      const r = matchTrackingRows((list.data ?? []).map((o) => o.id), sheet);
+      if ('error' in r) return setFileNote({ ok: 0, missed: [], error: r.error });
+      setBulkTracking({ ...bulkTracking, ...r.tracking });
+      setPicked(new Set([...picked, ...Object.keys(r.tracking)]));
+      if (r.carrier && !bulkCarrier.trim()) setBulkCarrier(r.carrier.slice(0, 60));
+      setFileNote({ ok: Object.keys(r.tracking).length, missed: r.missed });
+    });
   const bulk = status ? bulkAction[status] : undefined;
   const togglePick = (id: string, on: boolean) => {
     const next = new Set(picked);
@@ -277,9 +322,40 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
               {picked.size === list.data!.length ? '모두 풀기' : '모두 고르기'}
             </button>
             {bulk.action === 'ship' && <input className="input-sm" placeholder="택배사" maxLength={60} value={bulkCarrier} onChange={(e) => setBulkCarrier(e.target.value)} aria-label="택배사(공통)" />}
+            {bulk.action === 'ship' && (
+              <label className="btn btn-sm" title="발주 CSV 에 송장번호를 채운 파일(엑셀·CSV). 파일은 이 브라우저 안에서만 읽습니다.">
+                송장 파일로 채우기
+                <input
+                  type="file"
+                  accept=".csv,.txt,.xlsx,.xls"
+                  hidden
+                  aria-label="송장 파일"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) void loadTrackingFile(f);
+                  }}
+                />
+              </label>
+            )}
             <button className="btn btn-primary btn-sm" disabled={action.busy || picked.size === 0 || (bulk.action === 'ship' && !bulkCarrier.trim())} onClick={runBulk}>
               {bulk.label} ({picked.size})
             </button>
+          </div>
+        )}
+        {fileNote && bulk?.action === 'ship' && (
+          <div className={`note ${fileNote.error || fileNote.missed.length ? 'note-warn' : 'note-info'}`} role="status">
+            {fileNote.error ?? `${fileNote.ok}건에 송장번호를 채우고 골랐습니다. 확인한 뒤 ‘${bulk.label}’을 누르세요.`}
+            {fileNote.missed.length > 0 && (
+              <ul>
+                {fileNote.missed.slice(0, 20).map((x) => (
+                  <li key={x.row}>
+                    {x.row}줄 {x.value} — {x.why}
+                  </li>
+                ))}
+                {fileNote.missed.length > 20 && <li>외 {fileNote.missed.length - 20}줄</li>}
+              </ul>
+            )}
           </div>
         )}
         {bulkResult && (
@@ -360,6 +436,24 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
                 : '—'}
             </p>
             {detail.adjustNote && <p className="muted">수량 바꾼 사유: {detail.adjustNote}</p>}
+            <button
+              className="btn btn-sm"
+              onClick={() =>
+                printOrderSheet({
+                  id: detail.id,
+                  statusLabel: orderStatusLabel[detail.status],
+                  submittedAt: detail.submittedAt,
+                  from: detail.shipTo ?? { name: detail.storeName },
+                  to: { name: m.name },
+                  items: detail.items.map((i) => ({ ...i, code: i.supplierCode })),
+                  totalWon: detail.totalWon,
+                  memo: detail.memo,
+                  adjustNote: detail.adjustNote,
+                })
+              }
+            >
+              발주서 인쇄
+            </button>
             {detail.memo && <p className="muted">매장 메모: {detail.memo}</p>}
             {detail.carrier && (
               <p>
