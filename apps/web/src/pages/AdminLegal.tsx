@@ -1,4 +1,4 @@
-import { policyKindLabel, policyKinds, type PolicyKind } from '@o4o-retail/shared';
+import { policyKindLabel, policyKinds, type PgReadinessKey, type PolicyKind } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { Badge, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
@@ -21,6 +21,7 @@ const today = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 1
 export function AdminLegal() {
   const list = useLoad(() => api<PolicyRow[]>('/api/admin/policies'), []);
   const action = useAction();
+  const [ver, setVer] = useState(0);
   const [form, setForm] = useState<{ kind: PolicyKind; title: string; content: string; effectiveDate: string; changeReason: string; requiresReacceptance: boolean } | null>(null);
   const save = () =>
     action.run(async () => {
@@ -32,11 +33,13 @@ export function AdminLegal() {
     action.run(async () => {
       await api(`/api/admin/policies/${id}/publish`, { method: 'POST' });
       await list.reload();
+      setVer((n) => n + 1);
     });
   return (
     <>
+      <PgReadiness version={ver} />
       <Section
-        title="이용약관 · 개인정보처리방침"
+        title="이용약관 · 개인정보처리방침 · 해지·환불 정책"
         aside={
           <button className="btn btn-sm" onClick={() => setForm({ kind: 'terms', title: '이용약관', content: '', effectiveDate: today(), changeReason: '', requiresReacceptance: false })}>
             새 판 작성
@@ -114,7 +117,7 @@ export function AdminLegal() {
           </tbody>
         </table>
       </Section>
-      <LegalProfileForm />
+      <LegalProfileForm onSaved={() => setVer((n) => n + 1)} />
     </>
   );
 }
@@ -129,9 +132,53 @@ const fields: [string, string][] = [
   ['email', '고객센터 이메일'],
   ['privacyOfficer', '개인정보 보호책임자'],
   ['hosting', '호스팅 제공자'],
+  ['supportHours', '고객센터 운영시간'],
 ];
 
-function LegalProfileForm() {
+const readinessLabel: Record<PgReadinessKey, string> = {
+  'profile.companyName': '상호',
+  'profile.representative': '대표자',
+  'profile.bizNo': '사업자등록번호',
+  'profile.mailOrderNo': '통신판매업 신고번호',
+  'profile.address': '사업장 주소',
+  'profile.phone': '고객센터 전화',
+  'profile.email': '고객센터 이메일',
+  'profile.privacyOfficer': '개인정보 보호책임자',
+  'profile.supportHours': '고객센터 운영시간',
+  'policy.terms': '이용약관 게시',
+  'policy.privacy': '개인정보처리방침 게시',
+  'policy.refund': '해지·환불 정책 게시',
+  price: '월 이용료 설정(구독 관리)',
+  toss: '토스 결제 키 설정(배포 환경)',
+};
+
+/** PG(토스페이먼츠) 가맹 심사 전에 공개 화면에 있어야 할 것 */
+function PgReadiness({ version }: { version: number }) {
+  const data = useLoad(() => api<{ items: { key: PgReadinessKey; ok: boolean }[]; ready: boolean }>('/api/admin/pg-readiness'), [version]);
+  const v = data.data;
+  return (
+    <Section title="PG 신청 전 점검" aside={v && <Badge tone={v.ready ? 'ok' : 'warn'}>{v.ready ? '준비됨' : '빠진 항목 있음'}</Badge>}>
+      <p className="lead">
+        결제대행사 심사는 공개 화면(하단 사업자 정보·이용요금·해지·환불 정책·고객센터)을 봅니다. 빠진 항목을 채운 뒤 신청하세요.{' '}
+        <a href="/pricing" target="_blank" rel="noopener">
+          이용요금 화면
+        </a>
+      </p>
+      <ErrorNote error={data.error} />
+      {v && (
+        <ul className="readiness">
+          {v.items.map((i) => (
+            <li key={i.key}>
+              <Badge tone={i.ok ? 'ok' : 'bad'}>{i.ok ? '됨' : '없음'}</Badge> {readinessLabel[i.key]}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function LegalProfileForm({ onSaved }: { onSaved: () => void }) {
   const data = useLoad(() => api<Record<string, string>>('/api/admin/legal-profile'), []);
   const [form, setForm] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
@@ -159,6 +206,7 @@ function LegalProfileForm() {
             void action.run(async () => {
               await api('/api/admin/legal-profile', { method: 'POST', body: form });
               setSaved(true);
+              onSaved();
             })
           }
         >

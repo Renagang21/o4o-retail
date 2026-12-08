@@ -1,5 +1,5 @@
 import type { PaymentStatus, SubscriptionStatus } from '@o4o-retail/shared';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, useAction, useLoad } from '../ui';
 
@@ -66,6 +66,7 @@ export function Billing({ m }: { m: MembershipView }) {
   const action = useAction();
   const isOwner = m.role === 'owner';
   const handled = useRef(false);
+  const [agree, setAgree] = useState(false);
 
   // 카드 등록창에서 돌아온 경우
   useEffect(() => {
@@ -85,7 +86,8 @@ export function Billing({ m }: { m: MembershipView }) {
     clean();
     if (!authKey || !customerKey) return;
     void action.run(async () => {
-      await api('/api/org/billing/card', { method: 'POST', org: m.orgId, body: { authKey, customerKey } });
+      // 카드 등록창은 정기결제 안내 동의를 받은 뒤에만 열린다.
+      await api('/api/org/billing/card', { method: 'POST', org: m.orgId, body: { authKey, customerKey, agreeRecurring: true } });
       await data.reload();
     });
   }, []);
@@ -94,6 +96,7 @@ export function Billing({ m }: { m: MembershipView }) {
     action.run(async () => {
       const v = data.data;
       if (!v?.clientKey || !v.subscription.customerKey) throw new Error('결제 설정이 준비되지 않았습니다.');
+      if (!agree) throw new Error('정기결제 안내를 확인하고 동의해 주세요.');
       const TossPayments = await loadToss();
       const back = (r: string) => `${window.location.origin}/?billing=${r}&org=${m.orgId}`;
       await TossPayments(v.clientKey)
@@ -128,9 +131,31 @@ export function Billing({ m }: { m: MembershipView }) {
           <dd>{sub.cardSummary ?? (sub.hasPaymentMethod ? '등록됨' : '없음')}</dd>
         </dl>
         {!v.configured && <p className="muted">결제 연동 설정 전입니다. 운영자에게 문의하세요.</p>}
+        {isOwner && v.configured && (
+          <div className="notice">
+            <strong>정기결제 안내</strong>
+            <ul className="small">
+              <li>
+                월 이용료 {v.priceWon === null ? '(가격 미정)' : `${won(v.priceWon)}(부가세 포함)`}이 등록한 카드로 매월 자동결제됩니다.
+              </li>
+              {sub.status !== 'active' && sub.status !== 'canceled' && <li>카드를 등록하면 바로 첫 1개월 이용료가 결제됩니다.</li>}
+              <li>다음 결제는 이용기간이 끝나는 날 이뤄집니다. ‘기간 종료 후 해지’를 누르면 다음 결제가 일어나지 않습니다.</li>
+              <li>
+                환불 기준은{' '}
+                <a href="/refund" target="_blank" rel="noopener">
+                  해지·환불 정책
+                </a>
+                을 따릅니다.
+              </li>
+            </ul>
+            <label className="check">
+              <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} /> 위 정기결제 내용을 확인했고 자동결제에 동의합니다.
+            </label>
+          </div>
+        )}
         {isOwner ? (
           <div className="actions-left">
-            <button className="btn btn-primary" disabled={action.busy || !v.configured} onClick={registerCard}>
+            <button className="btn btn-primary" disabled={action.busy || !v.configured || !agree} onClick={registerCard}>
               {sub.hasPaymentMethod ? '카드 변경' : '카드 등록'}
             </button>
             {sub.hasPaymentMethod &&

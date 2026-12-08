@@ -252,6 +252,8 @@ a.btn { display: inline-block; text-decoration: none; color: inherit; }
 .pub-card strong { font-size: 1.02rem; }
 .pub-card-link { text-decoration: none; transition: border-color 0.15s, box-shadow 0.15s; }
 .pub-card-link:hover { border-color: var(--accent); box-shadow: var(--shadow); }
+.pub-price-amount { font-size: 26px; font-weight: 700; color: var(--text); }
+.pub-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.6; }
 .pub-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
 .pub-steps strong { margin-right: 6px; }
 .pub-doc { background: #fff; border-radius: 14px; padding: 28px; margin-top: 32px; }
@@ -305,3 +307,7 @@ a.btn { display: inline-block; text-decoration: none; color: inherit; }
 .overview-grid > div { border: 1px solid var(--line, #e5e7eb); border-radius: 8px; padding: 10px 12px; }
 .overview-grid strong { display: block; font-size: 1.4rem; }
 .overview-grid .is-hot strong { color: var(--warn); }
+.notice { border: 1px solid var(--line); background: #f8fafc; border-radius: 10px; padding: 12px 14px; margin: 10px 0; display: flex; flex-direction: column; gap: 6px; }
+.notice ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.readiness { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 16px; }
+.readiness li { display: flex; gap: 8px; align-items: center; }

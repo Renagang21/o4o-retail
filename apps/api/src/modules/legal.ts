@@ -1,4 +1,4 @@
-import { acceptPoliciesInput, legalProfileInput, policyKinds, savePolicyInput } from '@o4o-retail/shared';
+import { acceptPoliciesInput, consentPolicyKinds, legalProfileInput, policyKinds, savePolicyInput } from '@o4o-retail/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { createHash } from 'node:crypto';
@@ -24,9 +24,14 @@ export async function publishedPolicies(db: Db) {
   return db.select().from(policyDocuments).where(eq(policyDocuments.status, 'published'));
 }
 
+/** 동의를 받는 게시 판(이용약관·개인정보처리방침). 해지·환불 정책은 안내 문서라 빠진다. */
+async function consentPolicies(db: Db) {
+  return (await publishedPolicies(db)).filter((d) => consentPolicyKinds.includes(d.kind));
+}
+
 /** 이 사용자가 동의해야 할 게시 판 */
 export async function pendingPolicies(db: Db, userId: string) {
-  const docs = await publishedPolicies(db);
+  const docs = await consentPolicies(db);
   if (!docs.length) return [];
   const accepted = await db
     .select({ documentId: policyAcceptances.documentId, kind: policyAcceptances.kind })
@@ -59,7 +64,7 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   /** 가입 화면용: 지금 게시된 판 목록 (동의 체크에 쓴다) */
   app.get('/api/public/policies', async () =>
-    (await publishedPolicies(db)).map((d) => ({ id: d.id, kind: d.kind, version: d.version, title: d.title, effectiveDate: d.effectiveDate })),
+    (await consentPolicies(db)).map((d) => ({ id: d.id, kind: d.kind, version: d.version, title: d.title, effectiveDate: d.effectiveDate })),
   );
 
   app.get('/api/public/legal-profile', async () => {
@@ -76,7 +81,7 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
     const docs = await db
       .select()
       .from(policyDocuments)
-      .where(and(inArray(policyDocuments.id, documentIds), eq(policyDocuments.status, 'published')));
+      .where(and(inArray(policyDocuments.id, documentIds), eq(policyDocuments.status, 'published'), inArray(policyDocuments.kind, [...consentPolicyKinds])));
     if (docs.length !== new Set(documentIds).size) {
       throw new AppError(409, 'POLICY_CHANGED', '그 사이에 약관이 바뀌었습니다.', '화면을 새로 불러와 바뀐 내용을 확인하세요.');
     }

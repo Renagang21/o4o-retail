@@ -1,4 +1,4 @@
-import { policyKindLabel, type PolicyKind } from '@o4o-retail/shared';
+import { policyKindLabel, policyPath, type PolicyKind } from '@o4o-retail/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { useLoad } from '../ui';
@@ -34,6 +34,7 @@ export function PublicLayout({ signedIn, children }: { signedIn: boolean; childr
     ['/start/cooperative', '협동조합·협력'],
     ['/start/creator', '크리에이터'],
     ['/ai', 'AI 활용'],
+    ['/pricing', '이용요금'],
   ];
   return (
     <div className="pub">
@@ -83,18 +84,30 @@ const profileLabels: [string, string][] = [
   ['email', '이메일'],
   ['privacyOfficer', '개인정보 보호책임자'],
   ['hosting', '호스팅'],
+  ['supportHours', '운영시간'],
 ];
 
+/** 공정거래위원회 사업자정보 확인 주소 (통신판매업 신고 조회) */
+const bizInfoUrl = (bizNo: string) => `https://www.ftc.go.kr/bizCommPop.do?wrkr_no=${bizNo.replace(/\D/g, '')}`;
+
+export function useLegalProfile() {
+  return useLoad(() => api<Record<string, string>>('/api/public/legal-profile'), []);
+}
+
 export function PublicFooter() {
-  const profile = useLoad(() => api<Record<string, string>>('/api/public/legal-profile'), []);
+  const profile = useLegalProfile();
   const items = profileLabels.filter(([k]) => profile.data?.[k]);
+  const bizNo = profile.data?.bizNo;
   return (
     <footer className="pub-foot">
       <nav className="pub-foot-links">
-        <Link href="/terms">이용약관</Link>
-        <Link href="/privacy">
+        <Link href={policyPath.terms}>이용약관</Link>
+        <Link href={policyPath.privacy}>
           <strong>개인정보처리방침</strong>
         </Link>
+        <Link href={policyPath.refund}>해지·환불 정책</Link>
+        <Link href="/pricing">이용요금</Link>
+        <Link href="/support">고객센터</Link>
         <Link href="/about">서비스 소개</Link>
       </nav>
       {/* 사업자 정보는 운영자가 입력한 값만 보인다 */}
@@ -105,9 +118,16 @@ export function PublicFooter() {
               {label} {profile.data![k]}
             </span>
           ))}
+          {bizNo && (
+            <a href={bizInfoUrl(bizNo)} target="_blank" rel="noopener noreferrer">
+              사업자정보확인
+            </a>
+          )}
         </p>
       )}
-      <p className="pub-foot-info">O4O Retail 은 대금을 받거나 정산하지 않습니다. 펀딩 입금·캠페인 보상은 당사자 사이에서 이뤄집니다.</p>
+      <p className="pub-foot-info">
+        O4O Retail 이 받는 결제는 매장 이용료(월 구독)뿐입니다. B2B 발주 대금·펀딩 입금·캠페인 보상은 매장·공급자 등 당사자 사이에서 직접 주고받으며, O4O Retail 은 이를 받거나 정산하지 않습니다.
+      </p>
     </footer>
   );
 }
@@ -305,6 +325,125 @@ interface PolicyDoc {
   content: string;
   effectiveDate: string;
   history: { version: number; effectiveDate: string; changeReason: string }[];
+}
+
+interface PricingView {
+  planName: string;
+  priceWon: number | null;
+  nextPrice: { amountWon: number; effectiveFrom: string } | null;
+  vatIncluded: boolean;
+  maxFailedAttempts: number;
+}
+
+const won = (n: number) => `${n.toLocaleString('ko-KR')}원`;
+
+/** 이용요금·결제 방식·해지 안내 (로그인 없이). 금액은 운영자가 정한 값만 보인다. */
+export function PricingPage({ signedIn }: { signedIn: boolean }) {
+  const pricing = useLoad(() => api<PricingView>('/api/public/pricing'), []);
+  const p = pricing.data;
+  return (
+    <PublicLayout signedIn={signedIn}>
+      <section className="pub-hero pub-hero-sm">
+        <p className="pub-eyebrow">이용요금</p>
+        <h1>매장 하나에 월 이용료 하나</h1>
+        <p className="pub-lead">기능별 추가 요금 없이 한 가지 상품만 있습니다. 매장(사업체) 단위로 매월 자동결제됩니다.</p>
+      </section>
+      <section className="pub-section">
+        <div className="pub-cards">
+          <div className="pub-card pub-price">
+            <strong>{p?.planName ?? '기본 이용료'}</strong>
+            <span className="pub-price-amount">
+              {!p ? '불러오는 중…' : p.priceWon === null ? '가격 안내 준비 중' : `${won(p.priceWon)} / 월`}
+            </span>
+            {p?.priceWon !== null && p?.vatIncluded && <small className="muted">부가가치세 포함 · 매장(사업체) 1곳 기준</small>}
+            {p?.nextPrice && (
+              <small className="muted">
+                {new Date(p.nextPrice.effectiveFrom).toLocaleDateString('ko-KR')}부터 {won(p.nextPrice.amountWon)} / 월 (변경 예정, 시행 전 미리 알립니다)
+              </small>
+            )}
+          </div>
+          <div className="pub-card">
+            <strong>포함된 기능</strong>
+            <span>상품 대조·취급상품, 사진 거래장, 콘텐츠·QR·매장 화면, B2B 발주·알림, 공급자 협력, 매장 PC 연결, 업무 AI·외부 AI 연결, 직원 계정</span>
+          </div>
+          <div className="pub-card">
+            <strong>이용료가 없는 경우</strong>
+            <span>공급자·협동조합·크리에이터 참여는 현재 이용료를 받지 않습니다. 지원사업 대상 매장은 지원 기간 동안 이용료가 청구되지 않습니다.</span>
+          </div>
+        </div>
+      </section>
+      <section className="pub-section">
+        <h2>결제 방식</h2>
+        <ul className="pub-list">
+          <li>결제수단: 신용·체크카드 자동결제(토스페이먼츠). 매장 경영자가 작업공간의 ‘구독·결제’ 메뉴에서 카드를 등록합니다.</li>
+          <li>첫 결제: 카드를 등록하면 그날부터 1개월 이용료가 바로 결제됩니다.</li>
+          <li>다음 결제: 이용기간이 끝나는 날 다음 1개월 이용료가 같은 카드로 자동결제됩니다. 결제 내역은 ‘구독·결제’ 메뉴에서 봅니다.</li>
+          <li>
+            결제 실패: 다음 날부터 다시 시도하고, {p?.maxFailedAttempts ?? 3}번 실패하면 이용기간이 끝나 업무 화면 이용이 멈춥니다. 카드를 바꾸면 바로 다시 결제됩니다.
+          </li>
+          <li>O4O Retail 은 매장 이용료 외의 대금(B2B 발주 대금·펀딩 입금·캠페인 보상)을 받거나 정산하지 않습니다.</li>
+        </ul>
+      </section>
+      <section className="pub-section pub-band">
+        <h2>해지와 환불</h2>
+        <ul className="pub-list">
+          <li>해지: 경영자가 ‘구독·결제’ 메뉴에서 언제든 ‘기간 종료 후 해지’를 누르면 다음 결제가 일어나지 않습니다. 남은 기간까지는 그대로 씁니다. 기간이 끝나기 전에는 해지 예약을 취소할 수 있습니다.</li>
+          <li>
+            환불: 결제 취소·환불 기준과 절차는 <Link href={policyPath.refund}>해지·환불 정책</Link>을 따릅니다. 문의는 <Link href="/support">고객센터</Link>로 해 주세요.
+          </li>
+        </ul>
+        <a className="btn btn-primary" href={signedIn ? '/' : '/signup'}>
+          {signedIn ? '내 작업공간으로' : '회원가입하고 시작하기'}
+        </a>
+      </section>
+    </PublicLayout>
+  );
+}
+
+/** 고객센터: 연락처·운영시간 (운영자가 입력한 값) */
+export function SupportPage({ signedIn }: { signedIn: boolean }) {
+  const profile = useLegalProfile();
+  const d = profile.data;
+  return (
+    <PublicLayout signedIn={signedIn}>
+      <section className="pub-hero pub-hero-sm">
+        <p className="pub-eyebrow">고객센터</p>
+        <h1>무엇을 도와드릴까요?</h1>
+        <p className="pub-lead">이용·결제·해지·환불 문의를 받습니다.</p>
+      </section>
+      <section className="pub-section">
+        <div className="pub-cards">
+          <div className="pub-card">
+            <strong>전화</strong>
+            <span>{d?.phone ? <a href={`tel:${d.phone.replace(/[^\d+]/g, '')}`}>{d.phone}</a> : '준비 중'}</span>
+            {d?.supportHours && <small className="muted">{d.supportHours}</small>}
+          </div>
+          <div className="pub-card">
+            <strong>이메일</strong>
+            <span>{d?.email ? <a href={`mailto:${d.email}`}>{d.email}</a> : '준비 중'}</span>
+            <small className="muted">영업일 기준 1~2일 안에 답합니다.</small>
+          </div>
+          <div className="pub-card">
+            <strong>작업공간 문의함</strong>
+            <span>로그인한 뒤 ‘내 계정 · 문의’ 메뉴로 문의하면 처리 상황을 화면에서 볼 수 있습니다.</span>
+            <a className="btn btn-sm" href={signedIn ? '/' : '/login'}>
+              {signedIn ? '작업공간으로' : '로그인'}
+            </a>
+          </div>
+        </div>
+      </section>
+      <section className="pub-section">
+        <h2>자주 묻는 결제 질문</h2>
+        <ul className="pub-list">
+          <li>
+            이용료와 결제일은 <Link href="/pricing">이용요금</Link>에서, 해지·환불 기준은 <Link href={policyPath.refund}>해지·환불 정책</Link>에서 볼 수 있습니다.
+          </li>
+          <li>카드 변경·해지 예약은 매장 경영자가 작업공간 ‘구독·결제’ 메뉴에서 직접 합니다.</li>
+          <li>B2B 발주 대금은 O4O Retail 이 받지 않으므로 해당 공급자에게 문의해 주세요.</li>
+        </ul>
+      </section>
+    </PublicLayout>
+  );
 }
 
 export function PolicyPage({ kind, signedIn }: { kind: PolicyKind; signedIn: boolean }) {

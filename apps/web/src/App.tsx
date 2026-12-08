@@ -1,6 +1,6 @@
-import { policyKindLabel } from '@o4o-retail/shared';
+import { policyKindLabel, policyPath, type PolicyKind } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
-import { AiGuidePage, HomePage, PolicyPage, RoleStartPage } from './public/PublicSite';
+import { AiGuidePage, HomePage, PolicyPage, PricingPage, RoleStartPage, SupportPage } from './public/PublicSite';
 import type { RoleKey } from './public/content';
 import { api, authClient, kindLabel, orgStatusLabel, roleLabel, type Me, type MembershipView } from './api';
 import { AccountPage } from './pages/Account';
@@ -43,7 +43,10 @@ export function App() {
   // 대표 서비스 공개 화면: 로그인 여부와 관계없이 볼 수 있다
   if (path === '/about') return <HomePage signedIn={signedIn} />;
   if (path === '/ai') return <AiGuidePage signedIn={signedIn} />;
-  if (path === '/terms' || path === '/privacy') return <PolicyPage kind={path === '/terms' ? 'terms' : 'privacy'} signedIn={signedIn} />;
+  const policy = (Object.keys(policyPath) as PolicyKind[]).find((k) => policyPath[k] === path);
+  if (policy) return <PolicyPage kind={policy} signedIn={signedIn} />;
+  if (path === '/pricing') return <PricingPage signedIn={signedIn} />;
+  if (path === '/support') return <SupportPage signedIn={signedIn} />;
   const start = path.match(/^\/start\/([a-z]+)$/)?.[1] as RoleKey | undefined;
   if (start && roleKeys.includes(start)) return <RoleStartPage role={start} signedIn={signedIn} />;
 
@@ -68,7 +71,7 @@ function PolicyGate({ pending, onDone }: { pending: Me['pendingPolicies']; onDon
         <ul>
           {pending.map((p) => (
             <li key={p.id}>
-              <a href={p.kind === 'terms' ? '/terms' : '/privacy'} target="_blank" rel="noopener">
+              <a href={policyPath[p.kind]} target="_blank" rel="noopener">
                 {policyKindLabel[p.kind]} 제{p.version}판
               </a>{' '}
               <small className="muted">시행 {p.effectiveDate}</small>
@@ -182,8 +185,11 @@ function Signed() {
         </nav>
         <nav className="side-links">
           <a href="/about">서비스 안내</a>
+          <a href="/pricing">이용요금</a>
           <a href="/terms">이용약관</a>
           <a href="/privacy">개인정보처리방침</a>
+          <a href="/refund">해지·환불 정책</a>
+          <a href="/support">고객센터</a>
         </nav>
         <div className="side-foot">
           <span title={me.data?.user.email}>{me.data?.user.name}</span>

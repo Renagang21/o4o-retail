@@ -134,6 +134,13 @@
       "when": 1796689606543,
       "tag": "0018_mail",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796691827436,
+      "tag": "0019_refund_policy",
+      "breakpoints": true
     }
   ]
 }
