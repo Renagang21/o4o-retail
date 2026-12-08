@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TossClient } from '../src/billing/toss.js';
+import { kstToday } from '../src/policy.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
@@ -26,13 +27,14 @@ let admin: Client;
 
 beforeAll(async () => {
   t = await createTestApp({ toss });
+  // 다른 시험 파일이 남긴 이용 중 구독이 있으면 즉시 가격 인상이 막히므로(30일 공지) 끝낸다
+  await t.db.execute(sql`update subscriptions set status = 'expired' where status in ('active', 'past_due')`);
   admin = await signUp(t, 'pgadmin');
   await makeAdmin(t, admin);
 });
 afterAll(async () => {
   // 다른 시험 파일이 빈 상태를 가정하므로 이 파일이 만든 공개 문서·사업자 정보·가격을 지운다.
-  await t.db.execute(sql`delete from policy_acceptances`);
-  await t.db.execute(sql`delete from policy_documents`);
+  await t.db.execute(sql`truncate policy_notices, policy_acceptances, policy_documents`);
   await t.db.execute(sql`delete from legal_profile`);
   await t.db.execute(sql`delete from subscription_prices where amount_won in (33000, 44000)`);
   await t.app.close();
@@ -47,7 +49,7 @@ const doc = (kind: 'terms' | 'privacy' | 'refund') => ({
   kind,
   title: `${kind} 시험 문서`,
   content: `${kind} 시험용 가상 본문입니다.`,
-  effectiveDate: '2026-12-08',
+  effectiveDate: kstToday(),
 });
 
 async function publish(kind: 'terms' | 'privacy' | 'refund') {
@@ -83,7 +85,7 @@ describe('해지·환불 정책 문서', () => {
 
     const u = await signUp(t, 'pgmember');
     const pending = await u.request('GET', '/api/me/policies');
-    expect(pending.body.pending.map((d: { kind: string }) => d.kind)).not.toContain('refund');
+    expect(pending.body.required.map((d: { kind: string }) => d.kind)).not.toContain('refund');
     // 동의 대상이 아닌 문서로 동의 기록을 만들 수 없다
     expect((await u.request('POST', '/api/me/policy-acceptances', { body: { documentIds: [refundId] } })).status).toBe(409);
   });

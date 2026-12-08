@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { audit } from './audit.js';
 import type { Db } from './db/client.js';
@@ -12,7 +12,7 @@ import { contentAssetKey, orgPrefix, tradePhotoKey, type BucketKind, type FileSt
  *   --purge-db-bytes 를 줄 때만 DB 쪽 바이트를 비운다 (대조가 끝난 행만).
  * - verify: storage_key 가 있는 행을 내려받아 해시를 대조한다.
  * - orphans: 저장소에는 있는데 DB 가 가리키지 않는 파일을 찾는다 (--delete 로 지운다).
- * - purge-closed: 해지한 지 7일 지난 사업체의 저장 파일을 지운다 (약국 O4O 계약 종료 정책 계승).
+ * - purge-closed: 파기 예정일(계약 종료일 + 7일, 없으면 종료 후 7일)이 된 종료 사업체의 저장 파일을 지운다 (약국 O4O 계약 종료 정책 계승).
  *   같은 명령에서 바뀐(교체·삭제된) 거래장 사진 중 30일 지난 것도 지운다(DB 바이트·저장소 파일 모두).
  *   확정된 거래장의 현재 사진은 증빙이므로 자동으로 지우지 않는다.
  */
@@ -181,7 +181,17 @@ export async function purgeClosed(db: Db, files: FileStore, opts: { now?: Date; 
   const due = await db
     .select({ id: organizations.id, name: organizations.name, closedAt: organizations.closedAt })
     .from(organizations)
-    .where(and(eq(organizations.status, 'closed'), lte(organizations.closedAt, cutoff), isNull(organizations.filesPurgedAt)));
+    .where(
+      and(
+        eq(organizations.status, 'closed'),
+        isNull(organizations.filesPurgedAt),
+        // 계약 해지로 정한 파기 예정일이 있으면 그날, 없으면(이전 방식) 종료 후 7일
+        or(
+          lte(organizations.dataPurgeOn, new Date(now.getTime() + 9 * 3600_000).toISOString().slice(0, 10)),
+          and(isNull(organizations.dataPurgeOn), lte(organizations.closedAt, cutoff)),
+        ),
+      ),
+    );
   const result: { orgId: string; objects: number }[] = [];
   for (const org of due) {
     let objects = 0;

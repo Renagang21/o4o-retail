@@ -62,6 +62,8 @@ export const subscriptions = pgTable('subscriptions', {
   currentPeriodStart: timestamp('current_period_start', { withTimezone: true }),
   currentPeriodEnd: timestamp('current_period_end', { withTimezone: true }),
   cancelAtPeriodEnd: boolean('cancel_at_period_end').notNull().default(false),
+  /** 자동결제 사전 안내를 보낸 이용기간 종료 시각(같은 결제에 두 번 보내지 않음) */
+  renewalNoticeFor: timestamp('renewal_notice_for', { withTimezone: true }),
   /** 토스 customerKey. 추측하기 어려운 무작위 값 */
   customerKey: text('customer_key').notNull().unique(),
   /** 빌링키는 암호화해서 저장한다 (BILLING_ENCRYPTION_KEY). */

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 import { Messages, PartBadge, fulfillmentLabel, typeLabel } from './Cooperation';
+import { ParticipationConsent } from './Policies';
 
 interface Profile {
   displayName: string;
@@ -44,6 +45,7 @@ export function CreatorPage() {
   const [applyMsg, setApplyMsg] = useState<Record<string, string>>({});
   const [deliver, setDeliver] = useState<Record<string, { links: string; note: string }>>({});
   const [talk, setTalk] = useState<string | null>(null);
+  const [consent, setConsent] = useState<{ ids: string[]; ok: boolean }>({ ids: [], ok: false });
   const p = profile.data?.profile;
 
   useEffect(() => {
@@ -64,7 +66,7 @@ export function CreatorPage() {
         const [kind, url] = l.includes(' ') ? [l.slice(0, l.indexOf(' ')), l.slice(l.indexOf(' ') + 1).trim()] : ['other', l];
         return { kind: (creatorChannelKinds as readonly string[]).includes(kind) ? kind : 'other', url: url || kind };
       });
-      await api('/api/creator/profile', { method: 'POST', body: { ...form, channels, workLinks: lines(form.workLinks) } });
+      await api('/api/creator/profile', { method: 'POST', body: { ...form, channels, workLinks: lines(form.workLinks), ...(p ? {} : { policyDocumentIds: consent.ids }) } });
       setEditing(false);
       await profile.reload();
     });
@@ -119,8 +121,10 @@ export function CreatorPage() {
                   <input maxLength={300} placeholder="팔로워 약 1만" value={form.selfMetrics} onChange={(e) => setForm({ ...form, selfMetrics: e.target.value })} />
                 </label>
               </div>
+              {/* 처음 등록할 때 크리에이터 사업 참여 약관 동의 */}
+              {!p && <ParticipationConsent audience="creator" onChange={setConsent} />}
               <div className="row-actions">
-                <button className="btn btn-primary" disabled={action.busy || !form.displayName.trim()} onClick={() => void saveProfile()}>
+                <button className="btn btn-primary" disabled={action.busy || !form.displayName.trim() || (!p && !consent.ok)} onClick={() => void saveProfile()}>
                   저장
                 </button>
                 {p && (

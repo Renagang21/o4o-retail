@@ -7,6 +7,7 @@ interface BillingView {
   configured: boolean;
   clientKey: string | null;
   priceWon: number | null;
+  nextCharge: { at: string; amountWon: number | null; noticeDays: number } | null;
   subscription: {
     status: SubscriptionStatus;
     currentPeriodStart: string | null;
@@ -129,6 +130,15 @@ export function Billing({ m }: { m: MembershipView }) {
           </dd>
           <dt>결제수단</dt>
           <dd>{sub.cardSummary ?? (sub.hasPaymentMethod ? '등록됨' : '없음')}</dd>
+          {v.nextCharge && (
+            <>
+              <dt>다음 자동결제</dt>
+              <dd>
+                {day(v.nextCharge.at)} · {v.nextCharge.amountWon === null ? '가격 미정' : won(v.nextCharge.amountWon)}
+                <span className="small muted"> · 결제 {v.nextCharge.noticeDays}일 전에 알림·메일로 다시 안내합니다</span>
+              </dd>
+            </>
+          )}
         </dl>
         {!v.configured && <p className="muted">결제 연동 설정 전입니다. 운영자에게 문의하세요.</p>}
         {isOwner && v.configured && (
@@ -139,7 +149,9 @@ export function Billing({ m }: { m: MembershipView }) {
                 월 이용료 {v.priceWon === null ? '(가격 미정)' : `${won(v.priceWon)}(부가세 포함)`}이 등록한 카드로 매월 자동결제됩니다.
               </li>
               {sub.status !== 'active' && sub.status !== 'canceled' && <li>카드를 등록하면 바로 첫 1개월 이용료가 결제됩니다.</li>}
-              <li>다음 결제는 이용기간이 끝나는 날 이뤄집니다. ‘기간 종료 후 해지’를 누르면 다음 결제가 일어나지 않습니다.</li>
+              <li>다음 결제는 이용기간이 끝나는 날 이뤄지며, 결제 7일 전에 결제일·금액을 알림과 메일로 미리 알려 드립니다. ‘기간 종료 후 해지’를 누르면 다음 결제가 일어나지 않습니다.</li>
+              <li>이용료를 올릴 때는 적용 30일 전에 알려 드립니다.</li>
+              <li>‘기간 종료 후 해지’는 자동결제만 멈춥니다. O4O Retail 이용을 끝내려면 ‘계약·해지’에서 이용계약 해지를 신청하세요.</li>
               <li>
                 환불 기준은{' '}
                 <a href="/refund" target="_blank" rel="noopener">

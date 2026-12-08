@@ -55,7 +55,7 @@ GitHub Actions(수동 실행·승인) ─WIF▶ Artifact Registry 이미지 → 
 | Artifact Registry | 저장소 `o4o-retail` (Docker) | 최근 이미지 10개만 남기는 정리 정책 |
 | Cloud Run 서비스 | `o4o-retail` | 아래 2-2 |
 | Cloud Run Jobs | `o4o-retail-migrate`, `o4o-retail-billing-renew`, `o4o-retail-storage-purge` | 같은 이미지·다른 명령 |
-| Cloud Scheduler | 매일 04:10 KST 구독 갱신, 매일 04:40 KST 파일 정리 | 작업 3개까지 무료 |
+| Cloud Scheduler | 매일 04:10 KST 구독 갱신(+ 자동결제 7일 전 안내·계약 해지 알림·종료, 2026-12-08), 매일 04:40 KST 파일 정리(파기 예정일 기준) | 작업 3개까지 무료 |
 | Cloud SQL | 인스턴스 `o4o-retail-db`, PostgreSQL 16, Enterprise, `db-f1-micro`, SSD 10GB(자동 증가), 단일 영역 | DB `retail`, 사용자 `retail` |
 | GCS | `<프로젝트>-private`(비공개 거래 자료), `<프로젝트>-public`(공개 콘텐츠 이미지) | 둘 다 공개 접근 차단·균일 권한. 앱이 `/pub/m/*` 로 대신 내므로 공개 버킷도 인터넷에 직접 열지 않는다 |
 | Secret Manager | `retail-database-url`, `retail-auth-secret`, (선택) `retail-toss-secret-key`, `retail-billing-encryption-key`, `retail-gemini-api-key` | 값은 대표자·병합 세션만 입력 |
@@ -245,7 +245,9 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 
 ### 6-1. 메일 (Gmail SMTP)
 
-- **방식**: **Retail 전용** Gmail(또는 Google Workspace) 발신 계정으로 `smtp.gmail.com:587`(STARTTLS) 발송. 발송 업체·비용 없음. 약국 계정·앱 비밀번호는 재사용하지 않는다(대표자 결정 2026-12-08).
+- **방식**: Gmail 발신 계정으로 `smtp.gmail.com:587`(STARTTLS) 발송. 발송 업체·비용 없음.
+  - **운영 상태(2026-12-08)**: 켜짐. 발신 계정은 대표자 결정으로 기존 관리자 Gmail 계정을 쓰고, **Retail 전용 앱 비밀번호**를 새로 발급했다. 약국 앱 비밀번호는 재사용하지 않는다. 계정 주소는 저장소 변수 `SMTP_USER` 에만 있다.
+  - 앱 비밀번호 발급 화면이 안 열리면: 2단계 인증 수단만 등록되고 2단계 인증 자체가 꺼져 있는 경우다. 2단계 인증을 켜야 한다.
   - 한도: Gmail 하루 약 500통(일반 계정, Workspace 는 더 많음). 넘으면 다음 날까지 실패 → 대기열이 재시도. 사용량이 늘면 발송 업체로 교체(코드는 `Mailer` 하나만 바꿈).
 - **보내는 메일**
   - 바로 보냄(본문 저장 안 함, 결과만 `mail_outbox` 기록): 가입 이메일 인증, 비밀번호 재설정(1시간, 바꾸면 다른 세션 모두 로그아웃), 구성원 초대.
@@ -256,6 +258,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
      - 순서 주의: 비밀이 있어야 2번을 할 수 있다(변수가 있으면 배포가 이 비밀을 붙이므로, 없으면 배포 실패).
   2. 저장소 변수 `SMTP_USER` = Retail 전용 발신 주소. 있으면 `deploy.yml` 이 `SMTP_HOST=smtp.gmail.com`·`SMTP_PORT=587`·`SMTP_SECURE=false`·`SMTP_USER` 와 비밀 `SMTP_PASS` 를 서비스·작업에 붙인다. 없으면 메일 기능이 꺼진 채로 배포된다.
   3. 배포 후 정기 작업 `o4o-retail-mail`(`dist/scripts/mail-dispatch.js`, 배포 때 정의 갱신)을 Cloud Scheduler 로 **10분마다** 실행(기존 정기 작업과 같은 방식). 비용 월 약 $0.5 이하.
+     - 등록됨: 스케줄러 `o4o-retail-mail-10min`, `*/10 * * * *`, Asia/Seoul. 스케줄러 서비스 계정에 run.invoker.
   4. 실제 도착 확인(가입 인증·비밀번호 재설정·초대). 운영자 화면 '메일 발송 기록'에서 실패 확인.
   5. 확인 뒤 필요하면 `REQUIRE_EMAIL_VERIFICATION=true`(이메일 인증 전 로그인 차단)를 켠다. 켜기 전 가입한 계정은 인증이 안 된 상태이므로 공지 후 켠다.
 - 발신 표시 이름은 `EMAIL_FROM_NAME`(기본 `O4O Retail`). 보내는 주소는 Gmail 계정 주소로 표시된다.

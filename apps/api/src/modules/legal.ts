@@ -1,71 +1,146 @@
-import { acceptPoliciesInput, consentPolicyKinds, legalProfileInput, policyKinds, savePolicyInput } from '@o4o-retail/shared';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import type { FastifyInstance } from 'fastify';
-import { createHash } from 'node:crypto';
+import {
+  acceptPoliciesInput,
+  consentPolicyKinds,
+  legalProfileInput,
+  policyAudienceLabel,
+  policyAudiences,
+  policyChangeTypeLabel,
+  policyKindLabel,
+  policyKinds,
+  policyResponseInput,
+  savePolicyInput,
+  updatePolicyInput,
+} from '@o4o-retail/shared';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
-import type { Db } from '../db/client.js';
-import { legalProfile, policyAcceptances, policyDocuments } from '../db/schema/index.js';
+import { legalProfile, policyDocuments, user } from '../db/schema/index.js';
 import { requireActor, requirePlatformAdmin, type RequestContext } from '../http/context.js';
-import { AppError, notFound } from '../http/errors.js';
+import { AppError, conflict, notFound } from '../http/errors.js';
+import {
+  contentHash,
+  currentAndScheduled,
+  kstToday,
+  lineDiff,
+  livePolicies,
+  memberPolicyState,
+  phaseOf,
+  policyBrief,
+  predecessorOf,
+  publishPolicy,
+  recordResponses,
+  responseCounts,
+  userAudiences,
+  withdrawPolicy,
+  type PolicyDoc,
+} from '../policy.js';
 
 /*
- * 이용약관·개인정보처리방침과 하단 사업자 정보 (약국 O4O service_policy_documents · user_policy_acceptances 계승).
- * - 운영자가 판을 만들고 게시한다. 게시한 판은 고치지 않는다.
- * - 동의는 판 ID·판 번호·내용 해시와 함께 남긴다.
- * - 처음 가입한 사용자이거나 "다시 동의" 판이 게시되면 작업공간 전에 동의를 받는다.
- * - 사업자 정보는 코드에 두지 않고 운영자가 입력한 값만 보인다.
+ * 약관 관리 (판 수명주기는 ../policy.ts).
+ * - 공개: 지금 판·시행 예정 판·이전 판 원문, 내려받기, 신구 비교. 로그인 없이 볼 수 있다.
+ * - 회원: 처음 가입 동의, 개정 안내 동의·거절, 적용 약관과 응답 이력.
+ * - 운영자: 초안 등록·수정·삭제, 게시(공지 기간 검사·개별 통지), 시행 전 게시 취소, 응답 집계, 회원별 조회.
+ * - 하단 사업자 정보는 코드에 두지 않고 운영자가 입력한 값만 보인다.
  */
 
-const hash = (s: string) => createHash('sha256').update(s).digest('hex');
+const scopeQuery = z.object({ audience: z.enum(policyAudiences).default('all') });
 const kindParam = z.object({ kind: z.enum(policyKinds) });
+const versionParam = z.object({ kind: z.enum(policyKinds), version: z.coerce.number().int().positive() });
+const idParam = z.object({ id: z.uuid() });
 
-export async function publishedPolicies(db: Db) {
-  return db.select().from(policyDocuments).where(eq(policyDocuments.status, 'published'));
+const clientMeta = (request: FastifyRequest) => ({ ip: request.ip ?? null, userAgent: String(request.headers['user-agent'] ?? '') || null });
+
+/** 공개 화면용 판(원문 포함) */
+const fullDoc = (d: PolicyDoc, today: string) => ({ ...policyBrief(d, today), content: d.content, comparison: d.comparison, contentHash: d.contentHash });
+
+async function findVersion(ctx: RequestContext, kind: (typeof policyKinds)[number], audience: (typeof policyAudiences)[number], version: number) {
+  const [doc] = await livePolicies(ctx.db, { kind, audience }).then((rows) => rows.filter((r) => r.version === version));
+  if (!doc) throw notFound('게시된 판');
+  return doc;
 }
 
-/** 동의를 받는 게시 판(이용약관·개인정보처리방침). 해지·환불 정책은 안내 문서라 빠진다. */
-async function consentPolicies(db: Db) {
-  return (await publishedPolicies(db)).filter((d) => consentPolicyKinds.includes(d.kind));
-}
-
-/** 이 사용자가 동의해야 할 게시 판 */
-export async function pendingPolicies(db: Db, userId: string) {
-  const docs = await consentPolicies(db);
-  if (!docs.length) return [];
-  const accepted = await db
-    .select({ documentId: policyAcceptances.documentId, kind: policyAcceptances.kind })
-    .from(policyAcceptances)
-    .where(eq(policyAcceptances.userId, userId));
-  return docs
-    .filter((d) => {
-      if (accepted.some((a) => a.documentId === d.id)) return false;
-      // 같은 종류에 동의한 적이 있으면, 다시 동의가 필요한 판일 때만
-      const everAccepted = accepted.some((a) => a.kind === d.kind);
-      return !everAccepted || d.requiresReacceptance;
-    })
-    .map((d) => ({ id: d.id, kind: d.kind, version: d.version, title: d.title, effectiveDate: d.effectiveDate, changeReason: d.changeReason }));
+async function diffOf(ctx: RequestContext, doc: PolicyDoc, today: string) {
+  const prev = await predecessorOf(ctx.db, doc);
+  return {
+    from: prev ? policyBrief(prev, today) : null,
+    to: policyBrief(doc, today),
+    comparison: doc.comparison,
+    lines: lineDiff(prev?.content ?? '', doc.content),
+  };
 }
 
 export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
   const { db } = ctx;
+  const todayKst = () => kstToday(ctx.now?.());
 
-  app.get('/api/public/policies/:kind', async (request) => {
-    const { kind } = kindParam.parse(request.params);
-    const doc = await db.query.policyDocuments.findFirst({ where: and(eq(policyDocuments.kind, kind), eq(policyDocuments.status, 'published')) });
-    if (!doc) throw notFound('게시된 문서');
-    const history = await db
-      .select({ version: policyDocuments.version, effectiveDate: policyDocuments.effectiveDate, changeReason: policyDocuments.changeReason })
-      .from(policyDocuments)
-      .where(and(eq(policyDocuments.kind, kind), inArray(policyDocuments.status, ['published', 'archived'])))
-      .orderBy(desc(policyDocuments.version));
-    return { id: doc.id, kind: doc.kind, version: doc.version, title: doc.title, content: doc.content, effectiveDate: doc.effectiveDate, history };
+  // ── 공개 ─────────────────────────────────────────
+  /** 가입 화면용: 전체 회원 대상 이용약관·개인정보처리방침의 시행 중·시행 예정 판 (모두 동의받는다) */
+  app.get('/api/public/policies', async () => {
+    const today = todayKst();
+    const docs = await livePolicies(db, { audience: 'all', kinds: ['terms', 'privacy'] });
+    return currentAndScheduled(docs, today).map((d) => policyBrief(d, today));
   });
 
-  /** 가입 화면용: 지금 게시된 판 목록 (동의 체크에 쓴다) */
-  app.get('/api/public/policies', async () =>
-    (await consentPolicies(db)).map((d) => ({ id: d.id, kind: d.kind, version: d.version, title: d.title, effectiveDate: d.effectiveDate })),
-  );
+  /** 사업 참여 신청·크리에이터 등록 화면용: 그 대상의 사업 참여 약관 */
+  app.get('/api/public/participation-policies/:audience', async (request) => {
+    const { audience } = z.object({ audience: z.enum(policyAudiences) }).parse(request.params);
+    const today = todayKst();
+    return currentAndScheduled(await livePolicies(db, { kind: 'participation', audience }), today).map((d) => fullDoc(d, today));
+  });
+
+  /** 문서 화면: 지금 판(없으면 시행 예정 판)과 시행 예정 판, 모든 이전 판 목록 */
+  app.get('/api/public/policies/:kind', async (request) => {
+    const { kind } = kindParam.parse(request.params);
+    const { audience } = scopeQuery.parse(request.query);
+    const today = todayKst();
+    const docs = await livePolicies(db, { kind, audience });
+    const current = docs.find((d) => phaseOf(d, today) === 'current');
+    const upcoming = docs.find((d) => phaseOf(d, today) === 'scheduled');
+    const shown = current ?? upcoming;
+    if (!shown) throw notFound('게시된 문서');
+    return {
+      ...fullDoc(shown, today),
+      upcoming: upcoming && upcoming !== shown ? policyBrief(upcoming, today) : null,
+      history: docs.map((d) => policyBrief(d, today)),
+    };
+  });
+
+  app.get('/api/public/policies/:kind/versions/:version', async (request) => {
+    const { kind, version } = versionParam.parse(request.params);
+    const { audience } = scopeQuery.parse(request.query);
+    return fullDoc(await findVersion(ctx, kind, audience, version), todayKst());
+  });
+
+  /** 원문 내려받기(텍스트) */
+  app.get('/api/public/policies/:kind/versions/:version/download', async (request, reply) => {
+    const { kind, version } = versionParam.parse(request.params);
+    const { audience } = scopeQuery.parse(request.query);
+    const doc = await findVersion(ctx, kind, audience, version);
+    const period = `${doc.effectiveDate} ~ ${doc.effectiveTo ?? ''}`;
+    const header = [
+      doc.title,
+      `${policyKindLabel[doc.kind]} · ${policyAudienceLabel[doc.audience]} · 제${doc.version}판 (${policyChangeTypeLabel[doc.changeType]})`,
+      `적용 기간: ${period}`,
+      ...(doc.changeReason ? [`개정 사유: ${doc.changeReason}`] : []),
+      `원문 해시(SHA-256): ${doc.contentHash}`,
+      '',
+      '----------------------------------------',
+      '',
+    ].join('\r\n');
+    const name = `o4o-retail-${doc.kind}-${doc.audience}-v${doc.version}-${doc.effectiveDate}.txt`;
+    return reply
+      .header('content-type', 'text/plain; charset=utf-8')
+      .header('content-disposition', `attachment; filename="${name}"`)
+      .send(`﻿${header}${doc.content.replace(/\r?\n/g, '\r\n')}\r\n`);
+  });
+
+  /** 신구 비교: 바로 앞 판과 줄 단위 비교 + 운영자가 쓴 대조 설명 */
+  app.get('/api/public/policies/:kind/versions/:version/diff', async (request) => {
+    const { kind, version } = versionParam.parse(request.params);
+    const { audience } = scopeQuery.parse(request.query);
+    return diffOf(ctx, await findVersion(ctx, kind, audience, version), todayKst());
+  });
 
   app.get('/api/public/legal-profile', async () => {
     const row = await db.query.legalProfile.findFirst();
@@ -73,80 +148,164 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
     return Object.fromEntries(Object.entries(data).filter(([, v]) => v));
   });
 
-  app.get('/api/me/policies', async (request) => ({ pending: await pendingPolicies(db, (await requireActor(ctx, request)).userId) }));
+  // ── 회원 ─────────────────────────────────────────
+  app.get('/api/me/policies', async (request) => memberPolicyState(db, (await requireActor(ctx, request)).userId, todayKst()));
 
+  /** 처음 동의(가입 화면·첫 동의 화면) */
   app.post('/api/me/policy-acceptances', async (request) => {
     const actor = await requireActor(ctx, request);
     const { documentIds } = acceptPoliciesInput.parse(request.body);
-    const docs = await db
-      .select()
-      .from(policyDocuments)
-      .where(and(inArray(policyDocuments.id, documentIds), eq(policyDocuments.status, 'published'), inArray(policyDocuments.kind, [...consentPolicyKinds])));
+    const today = todayKst();
+    const { audiences } = await userAudiences(db, actor.userId);
+    const live = currentAndScheduled(await livePolicies(db, { kinds: consentPolicyKinds, audiences }), today);
+    const docs = live.filter((d) => documentIds.includes(d.id));
     if (docs.length !== new Set(documentIds).size) {
       throw new AppError(409, 'POLICY_CHANGED', '그 사이에 약관이 바뀌었습니다.', '화면을 새로 불러와 바뀐 내용을 확인하세요.');
     }
-    await db
-      .insert(policyAcceptances)
-      .values(docs.map((d) => ({ userId: actor.userId, documentId: d.id, kind: d.kind, version: d.version, contentHash: d.contentHash })))
-      .onConflictDoNothing();
-    return { accepted: docs.map((d) => ({ kind: d.kind, version: d.version })), pending: await pendingPolicies(db, actor.userId) };
+    await recordResponses(db, { userId: actor.userId, docs, decision: 'accepted', method: 'signup', ...clientMeta(request) });
+    return { accepted: docs.map((d) => ({ kind: d.kind, version: d.version })), ...(await memberPolicyState(db, actor.userId, today)) };
   });
 
-  // 운영자
+  /** 개정 안내에 동의·거절. 거절해도 이용은 막지 않으며 계약 해지를 안내한다 */
+  app.post('/api/me/policy-responses', async (request) => {
+    const actor = await requireActor(ctx, request);
+    const input = policyResponseInput.parse(request.body);
+    const today = todayKst();
+    const { audiences, owned } = await userAudiences(db, actor.userId);
+    const doc = currentAndScheduled(await livePolicies(db, { kinds: consentPolicyKinds, audiences }), today).find((d) => d.id === input.documentId);
+    if (!doc) throw conflict('POLICY_NOT_APPLICABLE', '응답할 수 있는 약관이 아닙니다.', '화면을 새로 불러오세요.');
+    const orgId = doc.audience === 'all' || doc.audience === 'creator' ? null : (owned.find((o) => o.kind === doc.audience)?.orgId ?? null);
+    await recordResponses(db, { userId: actor.userId, docs: [doc], decision: input.decision, method: 'notice', orgId, ...clientMeta(request) });
+    await audit(db, {
+      actorUserId: actor.userId,
+      orgId,
+      action: `policy.${input.decision === 'accepted' ? 'accept' : 'reject'}`,
+      targetType: 'policy_document',
+      targetId: doc.id,
+      detail: { kind: doc.kind, audience: doc.audience, version: doc.version },
+    });
+    return {
+      decision: input.decision,
+      ...(input.decision === 'rejected'
+        ? {
+            nextAction:
+              '개정 약관에 동의하지 않으면 시행일 전후로 이용계약을 해지할 수 있습니다. 작업공간 ‘계약·해지’에서 자료를 내려받고 해지를 신청하세요. 해지하지 않고 계속 이용하면 시행일부터 개정 약관이 적용됩니다.',
+          }
+        : {}),
+      ...(await memberPolicyState(db, actor.userId, today)),
+    };
+  });
+
+  // ── 운영자 ───────────────────────────────────────
   app.get('/api/admin/policies', async (request) => {
     await requirePlatformAdmin(ctx, request);
-    return db
-      .select({
-        id: policyDocuments.id,
-        kind: policyDocuments.kind,
-        version: policyDocuments.version,
-        title: policyDocuments.title,
-        status: policyDocuments.status,
-        effectiveDate: policyDocuments.effectiveDate,
-        requiresReacceptance: policyDocuments.requiresReacceptance,
-        publishedAt: policyDocuments.publishedAt,
-        accepted: sql<number>`(select count(*)::int from policy_acceptances pa where pa.document_id = "policy_documents"."id")`,
-      })
-      .from(policyDocuments)
-      .orderBy(policyDocuments.kind, desc(policyDocuments.version));
+    const today = todayKst();
+    const rows = await db.select().from(policyDocuments).orderBy(policyDocuments.kind, policyDocuments.audience, desc(policyDocuments.version));
+    const counts = await responseCounts(db, rows.filter((r) => r.status !== 'draft').map((r) => r.id));
+    return rows.map((d) => ({
+      ...policyBrief(d, today),
+      status: d.status,
+      updatedAt: d.updatedAt,
+      withdrawnAt: d.withdrawnAt,
+      responses: counts.get(d.id) ?? { accepted: 0, rejected: 0, noticed: 0 },
+    }));
   });
 
+  app.get('/api/admin/policies/:id', async (request) => {
+    await requirePlatformAdmin(ctx, request);
+    const { id } = idParam.parse(request.params);
+    const doc = await db.query.policyDocuments.findFirst({ where: eq(policyDocuments.id, id) });
+    if (!doc) throw notFound('문서');
+    const today = todayKst();
+    const counts = (await responseCounts(db, [id])).get(id) ?? { accepted: 0, rejected: 0, noticed: 0 };
+    return { ...fullDoc(doc, today), status: doc.status, responses: counts, diff: await diffOf(ctx, doc, today) };
+  });
+
+  /** 초안 등록. 판 번호는 범위(종류·대상)마다 하나씩 늘어난다 */
   app.post('/api/admin/policies', async (request, reply) => {
     const actor = await requirePlatformAdmin(ctx, request);
     const input = savePolicyInput.parse(request.body);
     const doc = await db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`policy:${input.kind}`}))`);
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`policy:${input.kind}:${input.audience}`}))`);
       const [{ v }] = (await tx
         .select({ v: sql<number>`coalesce(max(${policyDocuments.version}), 0)::int` })
         .from(policyDocuments)
-        .where(eq(policyDocuments.kind, input.kind))) as [{ v: number }];
+        .where(and(eq(policyDocuments.kind, input.kind), eq(policyDocuments.audience, input.audience)))) as [{ v: number }];
       const [row] = await tx
         .insert(policyDocuments)
-        .values({ ...input, version: v + 1, contentHash: hash(input.content), createdBy: actor.userId })
+        .values({ ...input, version: v + 1, contentHash: contentHash(input.content), createdBy: actor.userId })
         .returning();
-      await audit(tx, { actorUserId: actor.userId, action: 'policy.create', targetType: 'policy_document', targetId: row!.id, detail: { kind: input.kind, version: v + 1 } });
+      await audit(tx, { actorUserId: actor.userId, action: 'policy.create', targetType: 'policy_document', targetId: row!.id, detail: { kind: input.kind, audience: input.audience, version: v + 1 } });
       return row!;
     });
-    return reply.status(201).send({ id: doc.id, kind: doc.kind, version: doc.version, status: doc.status });
+    return reply.status(201).send({ id: doc.id, kind: doc.kind, audience: doc.audience, version: doc.version, status: doc.status });
   });
 
-  /** 게시: 같은 종류의 이전 게시 판은 보관으로 바뀐다 */
+  app.patch('/api/admin/policies/:id', async (request) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    const { id } = idParam.parse(request.params);
+    const input = updatePolicyInput.parse(request.body);
+    const doc = await db.query.policyDocuments.findFirst({ where: eq(policyDocuments.id, id) });
+    if (!doc) throw notFound('문서');
+    if (doc.status !== 'draft') throw conflict('POLICY_NOT_DRAFT', '게시한 판은 고칠 수 없습니다.', '바꿀 내용이 있으면 새 개정 초안을 만드세요.');
+    const [row] = await db
+      .update(policyDocuments)
+      .set({ ...input, ...(input.content ? { contentHash: contentHash(input.content) } : {}), updatedAt: new Date() })
+      .where(and(eq(policyDocuments.id, id), eq(policyDocuments.status, 'draft')))
+      .returning();
+    if (!row) throw conflict('POLICY_NOT_DRAFT', '게시한 판은 고칠 수 없습니다.');
+    await audit(db, { actorUserId: actor.userId, action: 'policy.update', targetType: 'policy_document', targetId: id, detail: { fields: Object.keys(input) } });
+    return { ...fullDoc(row, todayKst()), status: row.status };
+  });
+
+  app.delete('/api/admin/policies/:id', async (request) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    const { id } = idParam.parse(request.params);
+    const [row] = await db.delete(policyDocuments).where(and(eq(policyDocuments.id, id), eq(policyDocuments.status, 'draft'))).returning({ id: policyDocuments.id, kind: policyDocuments.kind, version: policyDocuments.version });
+    if (!row) throw conflict('POLICY_NOT_DRAFT', '초안만 지울 수 있습니다. 게시한 판은 원문을 보존합니다.');
+    await audit(db, { actorUserId: actor.userId, action: 'policy.delete', targetType: 'policy_document', targetId: id, detail: { kind: row.kind, version: row.version } });
+    return { id, deleted: true };
+  });
+
+  /** 게시(공지 시작). 개정이면 적용 대상 회원에게 개별 통지한다 */
   app.post('/api/admin/policies/:id/publish', async (request) => {
     const actor = await requirePlatformAdmin(ctx, request);
-    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    const { id } = idParam.parse(request.params);
     return db.transaction(async (tx) => {
-      const doc = await tx.query.policyDocuments.findFirst({ where: eq(policyDocuments.id, id) });
-      if (!doc) throw notFound('문서');
-      if (doc.status !== 'draft') throw new AppError(409, 'POLICY_NOT_DRAFT', '작성 중인 판만 게시할 수 있습니다.');
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`policy:${doc.kind}`}))`);
-      await tx
-        .update(policyDocuments)
-        .set({ status: 'archived' })
-        .where(and(eq(policyDocuments.kind, doc.kind), eq(policyDocuments.status, 'published')));
-      await tx.update(policyDocuments).set({ status: 'published', publishedAt: new Date() }).where(eq(policyDocuments.id, id));
-      await audit(tx, { actorUserId: actor.userId, action: 'policy.publish', targetType: 'policy_document', targetId: id, detail: { kind: doc.kind, version: doc.version, requiresReacceptance: doc.requiresReacceptance } });
-      return { id, status: 'published' as const };
+      const today = todayKst();
+      const r = await publishPolicy(tx, id, actor.userId, today);
+      await audit(tx, {
+        actorUserId: actor.userId,
+        action: 'policy.publish',
+        targetType: 'policy_document',
+        targetId: id,
+        detail: { kind: r.doc.kind, audience: r.doc.audience, version: r.doc.version, changeType: r.doc.changeType, effectiveDate: r.doc.effectiveDate, previousVersion: r.previous?.version ?? null, noticed: r.noticed },
+      });
+      return { id, status: 'published' as const, phase: phaseOf(r.doc, today), noticed: r.noticed, mailed: r.mailed, previous: r.previous ? { id: r.previous.id, version: r.previous.version } : null };
     });
+  });
+
+  /** 시행 전 게시 취소 */
+  app.post('/api/admin/policies/:id/withdraw', async (request) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    const { id } = idParam.parse(request.params);
+    return db.transaction(async (tx) => {
+      const r = await withdrawPolicy(tx, id, todayKst());
+      await audit(tx, { actorUserId: actor.userId, action: 'policy.withdraw', targetType: 'policy_document', targetId: id, detail: { kind: r.doc.kind, audience: r.doc.audience, version: r.doc.version } });
+      return { id, status: 'withdrawn' as const, reopened: r.previous };
+    });
+  });
+
+  /** 회원별 적용 약관·응답 조회 (이메일로 찾는다) */
+  app.get('/api/admin/policy-members', async (request) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    const { email } = z.object({ email: z.email() }).parse(request.query);
+    const found = await db.query.user.findFirst({ where: eq(user.email, email.toLowerCase()), columns: { id: true, name: true, email: true, createdAt: true } });
+    if (!found) throw notFound('회원');
+    await audit(db, { actorUserId: actor.userId, action: 'policy.member_lookup', targetType: 'user', targetId: found.id });
+    const { audiences } = await userAudiences(db, found.id);
+    const state = await memberPolicyState(db, found.id, todayKst());
+    return { user: found, audiences, applied: state.applied, required: state.required };
   });
 
   app.get('/api/admin/legal-profile', async (request) => {

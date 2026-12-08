@@ -56,6 +56,8 @@ const barcode = gtin;
 export const createOrganizationInput = z.object({
   kind: z.enum(orgKinds),
   name,
+  /** 그 유형의 사업 참여 약관(시행 중·예정)에 동의한 판 ID. 약관이 게시돼 있으면 필수 */
+  policyDocumentIds: z.array(z.uuid()).max(5).optional(),
 });
 export type CreateOrganizationInput = z.infer<typeof createOrganizationInput>;
 

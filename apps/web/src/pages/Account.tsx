@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { api, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 import { MailSettingsSection } from './MailPages';
+import { MyPolicies } from './Policies';
 
 export interface Inquiry {
   id: string;
@@ -47,6 +48,7 @@ export function AccountPage({ memberships, user }: { memberships: MembershipView
           </p>
         </Section>
         <MailSettingsSection email={user.email} />
+        <MyPolicies />
         <Section title="운영자에게 문의하기">
           <form
             className="stack-sm"

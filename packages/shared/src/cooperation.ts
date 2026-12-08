@@ -120,6 +120,8 @@ export const creatorProfileInput = z.object({
   workLinks: z.array(httpsUrl).min(1).max(10),
   /** 스스로 적은 활동 지표(확인되지 않은 값) */
   selfMetrics: text(300).default(''),
+  /** 처음 등록할 때 크리에이터 사업 참여 약관에 동의한 판 ID. 약관이 게시돼 있으면 필수 */
+  policyDocumentIds: z.array(z.uuid()).max(5).optional(),
 });
 export type CreatorProfileInput = z.infer<typeof creatorProfileInput>;
 

@@ -2,7 +2,8 @@ import { policyKindLabel, policyPath, type PolicyKind } from '@o4o-retail/shared
 import { useEffect, useState } from 'react';
 import { AiGuidePage, HomePage, PolicyPage, PricingPage, RoleStartPage, SupportPage } from './public/PublicSite';
 import type { RoleKey } from './public/content';
-import { api, authClient, kindLabel, orgStatusLabel, roleLabel, type Me, type MembershipView } from './api';
+import { api, authClient, kindLabel, orgStatusLabel, policyHref, roleLabel, type Me, type MembershipView } from './api';
+import { PolicyChangeBanner } from './pages/Policies';
 import { AccountPage } from './pages/Account';
 import { AdminPage } from './pages/AdminPage';
 import { AiConnections } from './pages/AiConnections';
@@ -44,7 +45,7 @@ export function App() {
   if (path === '/about') return <HomePage signedIn={signedIn} />;
   if (path === '/ai') return <AiGuidePage signedIn={signedIn} />;
   const policy = (Object.keys(policyPath) as PolicyKind[]).find((k) => policyPath[k] === path);
-  if (policy) return <PolicyPage kind={policy} signedIn={signedIn} />;
+  if (policy) return <PolicyPage key={policy} kind={policy} signedIn={signedIn} />;
   if (path === '/pricing') return <PricingPage signedIn={signedIn} />;
   if (path === '/support') return <SupportPage signedIn={signedIn} />;
   const start = path.match(/^\/start\/([a-z]+)$/)?.[1] as RoleKey | undefined;
@@ -59,7 +60,7 @@ export function App() {
   return <Signed />;
 }
 
-/** 새로 게시된 약관 판에 동의해야 작업공간을 쓸 수 있다 */
+/** 처음 이용하는 회원(동의 기록이 없는 회원)만 작업공간 전에 동의를 받는다. 약관 개정은 막지 않고 안내 띠로 알린다 */
 function PolicyGate({ pending, onDone }: { pending: Me['pendingPolicies']; onDone: () => Promise<void> }) {
   const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -67,15 +68,14 @@ function PolicyGate({ pending, onDone }: { pending: Me['pendingPolicies']; onDon
     <div className="auth">
       <div className="auth-panel">
         <h1>약관 동의</h1>
-        <p className="auth-sub">계속 이용하려면 아래 문서를 확인하고 동의해 주세요.</p>
+        <p className="auth-sub">O4O Retail 을 이용하려면 아래 문서를 확인하고 동의해 주세요.</p>
         <ul>
           {pending.map((p) => (
             <li key={p.id}>
-              <a href={policyPath[p.kind]} target="_blank" rel="noopener">
+              <a href={policyHref(p)} target="_blank" rel="noopener">
                 {policyKindLabel[p.kind]} 제{p.version}판
               </a>{' '}
-              <small className="muted">시행 {p.effectiveDate}</small>
-              {p.changeReason && <div className="small">변경: {p.changeReason}</div>}
+              <small className="muted">{p.phase === 'scheduled' ? `${p.effectiveDate} 시행 예정` : `시행 ${p.effectiveDate}`}</small>
             </li>
           ))}
         </ul>
@@ -189,6 +189,7 @@ function Signed() {
           <a href="/terms">이용약관</a>
           <a href="/privacy">개인정보처리방침</a>
           <a href="/refund">해지·환불 정책</a>
+          <a href="/participation">사업 참여 약관</a>
           <a href="/support">고객센터</a>
         </nav>
         <div className="side-foot">
@@ -200,6 +201,7 @@ function Signed() {
       </aside>
       <main className="main">
         <ErrorNote error={me.error} />
+        {me.data && <PolicyChangeBanner changes={me.data.policyChanges ?? []} onDone={me.reload} />}
         {inviteToken && <InviteAccept token={inviteToken} onDone={(orgId) => choose(orgId)} />}
         {active === CREATOR ? (
           <CreatorPage />

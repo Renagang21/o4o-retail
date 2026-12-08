@@ -1,9 +1,11 @@
+import { RENEWAL_NOTICE_DAYS } from '@o4o-retail/shared';
 import { and, desc, eq, gt, gte, inArray, lte, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit.js';
 import type { Db } from '../db/client.js';
 import { payments, subscriptionPrices, subscriptions, subsidyRecords } from '../db/schema/index.js';
 import { AppError, badRequest } from '../http/errors.js';
+import { notify } from '../notify.js';
 import type { SecretBox } from './crypto.js';
 import { TossError, type TossClient } from './toss.js';
 
@@ -252,6 +254,15 @@ export function createBilling(deps: BillingDeps) {
           customerKey: sub.customerKey,
         },
         priceWon: price?.amountWon ?? null,
+        // 다음 자동결제 예정(해지 예약이면 없음). 결제일 기준 가격을 보여 준다(예정된 가격 변경 반영)
+        nextCharge:
+          sub.status === 'active' && !sub.cancelAtPeriodEnd && sub.currentPeriodEnd
+            ? {
+                at: sub.currentPeriodEnd,
+                amountWon: (await subsidyCovering(orgId, sub.currentPeriodEnd)) ? 0 : ((await currentPrice(sub.currentPeriodEnd))?.amountWon ?? null),
+                noticeDays: RENEWAL_NOTICE_DAYS,
+              }
+            : null,
         payments: recent.map((p) => ({
           id: p.id,
           status: p.status,
@@ -337,6 +348,44 @@ export function createBilling(deps: BillingDeps) {
         await chargePeriod(sub, now(), actorUserId);
       }
       return row!;
+    },
+
+    /**
+     * 자동결제 사전 안내 (하루 한 번, 갱신 작업 전에 실행). 다음 결제일 7일 전부터 한 번 알린다.
+     * 결제 예정일·금액·카드·해지 방법을 경영자·관리자에게 알리고, 메일은 수신 설정과 관계없이 보낸다.
+     */
+    async runRenewalNotices() {
+      const at = now();
+      const until = new Date(at.getTime() + RENEWAL_NOTICE_DAYS * 86_400_000);
+      const due = await db.query.subscriptions.findMany({
+        where: and(
+          eq(subscriptions.status, 'active'),
+          eq(subscriptions.cancelAtPeriodEnd, false),
+          gt(subscriptions.currentPeriodEnd, at),
+          lte(subscriptions.currentPeriodEnd, until),
+          sql`${subscriptions.renewalNoticeFor} is distinct from ${subscriptions.currentPeriodEnd}`,
+        ),
+      });
+      let noticed = 0;
+      for (const sub of due) {
+        const chargeAt = sub.currentPeriodEnd!;
+        const [price, subsidy] = await Promise.all([currentPrice(chargeAt), subsidyCovering(sub.orgId, chargeAt)]);
+        const amount = subsidy ? '지원사업 기간으로 0원' : price ? `${price.amountWon.toLocaleString('ko-KR')}원(부가세 포함)` : '운영자가 정한 이용료';
+        const card = sub.cardSummary ? `등록 카드(${sub.cardSummary})` : '등록 카드';
+        await db.transaction(async (tx) => {
+          await notify(tx, {
+            orgId: sub.orgId,
+            kind: 'billing.renewal',
+            audience: 'managers',
+            message: `${kstDate(chargeAt)}에 다음 1개월 이용료 ${amount}이 ${card}로 자동결제됩니다. 원하지 않으면 그 전에 ‘구독·결제’에서 해지를 예약하세요.`,
+            targetType: 'subscription',
+            targetId: sub.id,
+          });
+          await tx.update(subscriptions).set({ renewalNoticeFor: chargeAt }).where(eq(subscriptions.id, sub.id));
+        });
+        noticed++;
+      }
+      return { noticed };
     },
 
     /**

@@ -30,6 +30,8 @@ export interface RequestContext {
   files: FileStore | null;
   /** 메일 발송. 없으면 메일 기능이 꺼진다 */
   mailer: Mailer | null;
+  /** 시험용 시계(없으면 실제 시각). 날짜 계산(약관 시행일·계약 종료일)에 쓴다 */
+  now?: () => Date;
 }
 
 const actorCache = new WeakMap<FastifyRequest, Actor | null>();
