@@ -36,6 +36,12 @@ jobs:
       TOSS_CLIENT_KEY: ${{ vars.TOSS_CLIENT_KEY }}
       # 메일(Gmail SMTP) 계정 주소. 있으면 메일을 켜고 앱 비밀번호는 Secret Manager 의 retail-smtp-pass 를 붙인다.
       SMTP_USER: ${{ vars.SMTP_USER }}
+      # 보존기간 정리 실제 삭제(대표자가 보존기간을 확정한 뒤 'true'). 없으면 건수만 보고
+      RETENTION_PURGE_ENABLED: ${{ vars.RETENTION_PURGE_ENABLED }}
+      # 매장 PC 연결 프로그램 최신 배포판(버전·https 주소·sha256). 셋 다 있을 때만 붙인다
+      PC_AGENT_LATEST_VERSION: ${{ vars.PC_AGENT_LATEST_VERSION }}
+      PC_AGENT_DOWNLOAD_URL: ${{ vars.PC_AGENT_DOWNLOAD_URL }}
+      PC_AGENT_DOWNLOAD_SHA256: ${{ vars.PC_AGENT_DOWNLOAD_SHA256 }}
       APP_ORIGIN: https://o4o-retail.co.kr
       PUBLIC_ORIGIN: https://pub.o4o-retail.co.kr
       SERVICE: o4o-retail
@@ -71,6 +77,10 @@ jobs:
           ENV_VARS="${ENV_VARS},TRUST_PROXY_HOPS=2,DB_POOL_MAX=5,GOOGLE_CLOUD_PROJECT=${PROJECT}"
           ENV_VARS="${ENV_VARS},GCS_PRIVATE_BUCKET=${GCS_PRIVATE_BUCKET},GCS_PUBLIC_BUCKET=${GCS_PUBLIC_BUCKET}"
           if [ -n "$TOSS_CLIENT_KEY" ]; then ENV_VARS="${ENV_VARS},TOSS_CLIENT_KEY=${TOSS_CLIENT_KEY}"; fi
+          if [ "$RETENTION_PURGE_ENABLED" = "true" ]; then ENV_VARS="${ENV_VARS},RETENTION_PURGE_ENABLED=true"; fi
+          if [ -n "$PC_AGENT_LATEST_VERSION" ] && [ -n "$PC_AGENT_DOWNLOAD_URL" ] && [ -n "$PC_AGENT_DOWNLOAD_SHA256" ]; then
+            ENV_VARS="${ENV_VARS},PC_AGENT_LATEST_VERSION=${PC_AGENT_LATEST_VERSION},PC_AGENT_DOWNLOAD_URL=${PC_AGENT_DOWNLOAD_URL},PC_AGENT_DOWNLOAD_SHA256=${PC_AGENT_DOWNLOAD_SHA256}"
+          fi
           SECRETS="DATABASE_URL=retail-database-url:latest,BETTER_AUTH_SECRET=retail-auth-secret:latest"
           if [ -n "$OPTIONAL_SECRETS" ]; then SECRETS="${SECRETS},${OPTIONAL_SECRETS}"; fi
           if [ -n "$SMTP_USER" ]; then

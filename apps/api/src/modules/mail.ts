@@ -3,10 +3,11 @@ import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { user, userMailPrefs } from '../db/schema/index.js';
 import { requireActor, requirePlatformAdmin, type RequestContext } from '../http/context.js';
+import { alimtalkStatus, disabledAlimtalk, type AlimtalkProvider } from '../alimtalk.js';
 import { recentMail } from '../mail/outbox.js';
 
 /** 메일 관련 화면 API: 메일 사용 여부(로그인 전 화면), 내 메일 설정, 운영자 발송 기록 */
-export function mailRoutes(app: FastifyInstance, ctx: RequestContext) {
+export function mailRoutes(app: FastifyInstance, ctx: RequestContext, alimtalk: AlimtalkProvider = disabledAlimtalk) {
   const { db } = ctx;
 
   // 로그인 전 화면이 '비밀번호 찾기'를 보일지 정한다
@@ -34,6 +35,6 @@ export function mailRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   app.get('/api/admin/mail', async (request) => {
     await requirePlatformAdmin(ctx, request);
-    return { mailEnabled: !!ctx.mailer, ...(await recentMail(db)) };
+    return { mailEnabled: !!ctx.mailer, alimtalk: alimtalkStatus(alimtalk), ...(await recentMail(db)) };
   });
 }

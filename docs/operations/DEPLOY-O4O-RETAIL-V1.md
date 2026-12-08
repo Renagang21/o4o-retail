@@ -263,6 +263,18 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
   5. 확인 뒤 필요하면 `REQUIRE_EMAIL_VERIFICATION=true`(이메일 인증 전 로그인 차단)를 켠다. 켜기 전 가입한 계정은 인증이 안 된 상태이므로 공지 후 켠다.
 - 발신 표시 이름은 `EMAIL_FROM_NAME`(기본 `O4O Retail`). 보내는 주소는 Gmail 계정 주소로 표시된다.
 
+### 6-2. 상용화 준비 설정 (2026-12-08, 마이그레이션 0021)
+
+- **마이그레이션 0021** `0021_commercial_readiness`: 회원 탈퇴(`auth_user.withdrawn_at`, `withdrawn_accounts`), 환불(`payments.refunded_won`, 결제 상태 `partial_canceled`, `payment_refunds`), 약관 동의·공지 기록의 회원 FK 를 cascade → no action(회원 행을 지워도 동의 증빙이 같이 사라지지 않게). 기존 자료 변경 없음.
+- **보존기간 정리**: 기존 정기 작업 `o4o-retail-storage-purge`(`storage purge-closed`, 04:40) 출력에 `retention`(기간 지난 건수)이 함께 나온다. 기본은 **건수만 보고**. 대표자가 보존기간을 확정하면 저장소 변수 `RETENTION_PURGE_ENABLED=true` 를 두고 배포하면 실제로 지운다([PRIVACY-FACTS-V1](PRIVACY-FACTS-V1.md) 3·4장). 새 작업·스케줄러는 필요 없다.
+- **PC 연결 프로그램 배포판**
+  1. `pnpm --filter @o4o-retail/pc-agent package` → `apps/pc-agent/dist/o4o-pc-agent-<버전>.zip` 과 sha256 (dist 는 커밋하지 않음).
+  2. 파일을 https 로 내려받을 수 있는 곳에 올린다(예: 공개 버킷 `GCS_PUBLIC_BUCKET` 의 `agent/` 경로, 또는 저장소 Release). 위치는 병합·배포 세션이 정한다.
+  3. 저장소 변수 `PC_AGENT_LATEST_VERSION`·`PC_AGENT_DOWNLOAD_URL`(https)·`PC_AGENT_DOWNLOAD_SHA256` 세 개를 두고 배포. 셋 중 하나라도 없으면 안내·자동 업데이트를 하지 않는다.
+  4. 이후 매장 PC 화면에 설치 파일 링크와 ‘새 버전’ 표시가 나오고, 연결 프로그램은 heartbeat 응답으로 새 버전을 알게 된다. 자동 업데이트는 PC 에서 `node agent.mjs auto-update on` 을 켠 경우에만, sha256 이 맞을 때만 한다.
+- **카카오 알림톡**: `ALIMTALK_PROVIDER=none`(기본) 고정. 대행사·템플릿 승인·휴대전화 수집 동의 전에는 바꾸지 않는다(코드에도 `none` 만 있음).
+- **환불**: 운영자 화면 ‘결제 내역 · 환불’에서 실행(토스 결제 취소 API). 토스 운영 키가 있어야 동작하고, 키가 없으면 ‘설정되지 않음’ 오류.
+
 ## 7. 예상 비용 (서울, A안, 2026-12 공개 가격 기준 추정)
 
 생성 직전에 공식 가격표로 다시 확인한다. 환율은 $1 = ₩1,400 으로 계산했다.

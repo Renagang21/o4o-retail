@@ -83,18 +83,37 @@ export function PublicLayout({ signedIn, children }: { signedIn: boolean; childr
   );
 }
 
-const profileLabels: [string, string][] = [
-  ['companyName', '상호'],
-  ['representative', '대표자'],
-  ['bizNo', '사업자등록번호'],
-  ['mailOrderNo', '통신판매업 신고번호'],
-  ['address', '주소'],
-  ['phone', '고객센터'],
-  ['fax', '팩스'],
-  ['email', '이메일'],
-  ['privacyOfficer', '개인정보 보호책임자'],
-  ['hosting', '호스팅'],
-  ['supportHours', '운영시간'],
+/** 하단 사업자 정보 3열: 좌측 사업자 · 중앙 사업장·책임자 · 우측 고객센터. 값은 운영자가 ‘운영 관리 → 사업자 정보’에 입력한 것만 보인다 */
+const footColumns: { key: string; title: string; rows: [string, string][] }[] = [
+  {
+    key: 'biz',
+    title: '사업자 정보',
+    rows: [
+      ['companyName', '회사명'],
+      ['representative', '대표자'],
+      ['bizNo', '사업자등록번호'],
+      ['mailOrderNo', '통신판매업 신고번호'],
+    ],
+  },
+  {
+    key: 'place',
+    title: '사업장',
+    rows: [
+      ['address', '사업장 주소'],
+      ['privacyOfficer', '개인정보 보호책임자'],
+      ['hosting', '호스팅 제공자'],
+    ],
+  },
+  {
+    key: 'support',
+    title: '고객센터',
+    rows: [
+      ['phone', '전화'],
+      ['fax', '팩스'],
+      ['email', '이메일'],
+      ['supportHours', '운영시간'],
+    ],
+  },
 ];
 
 /** 공정거래위원회 사업자정보 확인 주소 (통신판매업 신고 조회) */
@@ -106,11 +125,17 @@ export function useLegalProfile() {
 
 export function PublicFooter() {
   const profile = useLegalProfile();
-  const items = profileLabels.filter(([k]) => profile.data?.[k]);
-  const bizNo = profile.data?.bizNo;
+  const data = profile.data ?? {};
+  const bizNo = data.bizNo;
+  const value = (k: string) => {
+    const v = data[k]!;
+    if (k === 'phone') return <a href={`tel:${v.replace(/[^\d+]/g, '')}`}>{v}</a>;
+    if (k === 'email') return <a href={`mailto:${v}`}>{v}</a>;
+    return v;
+  };
   return (
     <footer className="pub-foot">
-      <nav className="pub-foot-links">
+      <nav className="pub-foot-links" aria-label="약관 및 서비스 안내">
         <Link href={policyPath.terms}>이용약관</Link>
         <Link href={policyPath.privacy}>
           <strong>개인정보처리방침</strong>
@@ -121,25 +146,37 @@ export function PublicFooter() {
         <Link href="/support">고객센터</Link>
         <Link href="/about">서비스 소개</Link>
       </nav>
-      {/* 사업자 정보는 운영자가 입력한 값만 보인다 */}
-      {!!items.length && (
-        <p className="pub-foot-info">
-          {items.map(([k, label]) => (
-            <span key={k}>
-              {label} {profile.data![k]}
-            </span>
-          ))}
-          {bizNo && (
-            <a href={bizInfoUrl(bizNo)} target="_blank" rel="noopener noreferrer">
-              사업자정보확인
-            </a>
-          )}
-        </p>
-      )}
-      <p className="pub-foot-info">
+      <div className="pub-foot-cols">
+        {footColumns.map((col) => {
+          const rows = col.rows.filter(([k]) => data[k]);
+          const showBizLink = col.key === 'biz' && !!bizNo;
+          if (!rows.length && !showBizLink) return <div key={col.key} className="pub-foot-col" aria-hidden="true" />;
+          return (
+            <dl key={col.key} className="pub-foot-col" aria-label={col.title}>
+              {rows.map(([k, label]) => (
+                <div key={k}>
+                  <dt>{label}</dt>
+                  <dd>{value(k)}</dd>
+                </div>
+              ))}
+              {showBizLink && (
+                <div>
+                  <dt className="sr-only">사업자정보확인</dt>
+                  <dd>
+                    <a href={bizInfoUrl(bizNo)} target="_blank" rel="noopener noreferrer">
+                      사업자정보확인 ↗
+                    </a>
+                  </dd>
+                </div>
+              )}
+            </dl>
+          );
+        })}
+      </div>
+      <p className="pub-foot-note">
         O4O Retail 이 받는 결제는 매장 이용료(월 구독)뿐입니다. B2B 발주 대금·펀딩 입금·캠페인 보상은 매장·공급자 등 당사자 사이에서 직접 주고받으며, O4O Retail 은 이를 받거나 정산하지 않습니다.
       </p>
-      {profile.data?.companyName && <p className="pub-foot-info">COPYRIGHT (c) {profile.data.companyName} ALL RIGHTS RESERVED.</p>}
+      <p className="pub-foot-copy">COPYRIGHT © {data.companyName ?? 'O4O Retail'} ALL RIGHTS RESERVED.</p>
     </footer>
   );
 }

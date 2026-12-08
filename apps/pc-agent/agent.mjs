@@ -9,6 +9,8 @@
  * - 웹 열기·프로그램 실행은 서버에서 사람이 확인한 업무만 내려온다.
  * - 창 조작(Windows): 등록한 프로그램의 창 하나 안에서만, 요청 1건 = 왼쪽 클릭 1회 · 한 줄 입력 · ENTER/TAB/ESC 1회.
  *   창은 등록한 실행 파일 이름으로 찾고(제목·화면 내용은 서버로 보내지 않는다), 정확히 하나일 때만 다룬다.
+ * - 화면 요소 인식(Windows UI Automation): 창 안의 버튼·메뉴·탭·입력칸 같은 조작 요소의 종류·이름·자동화 ID 만 읽고,
+ *   이름/ID 로 하나를 골라 누르거나 입력칸에 한 줄을 넣는다. 표·목록 내용, 입력칸의 값, 비밀번호 칸은 읽지 않는다.
  *   대화상자·로그인/비밀번호 창이 있으면 멈추고 사람에게 넘긴다. PowerShell 은 저장소에 있는 스크립트(windows/*.ps1)만
  *   -File 로 실행하고, 값은 환경변수로만 넘긴다(명령줄 조립·셸 없음).
  *
@@ -18,15 +20,20 @@
  *   node agent.mjs program add 포스 "C:\\POS\\pos.exe"
  *   node agent.mjs status
  *   node agent.mjs run
+ *   node agent.mjs update            서버가 알려 준 새 버전을 내려받아(sha256 확인) 설치 폴더에 풀기(Windows)
+ *   node agent.mjs auto-update on|off  새 버전이 있으면 스스로 업데이트하고 다시 시작(예약 작업이 다시 띄움)
+ *
+ * 설치·자동 시작(Windows): windows/install.ps1 — 사용자 폴더에 복사하고, 로그인할 때 시작하는 예약 작업을 등록한다.
  */
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, stat, writeFile, chmod } from 'node:fs/promises';
 import { homedir, platform as osPlatform, release, arch } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const AGENT_VERSION = '0.2.0';
-const WINDOW_TASKS = ['window.check', 'window.focus', 'window.input'];
+export const AGENT_VERSION = '0.3.0';
+const WINDOW_TASKS = ['window.check', 'window.focus', 'window.input', 'window.elements', 'window.invoke'];
 export const TASKS = ['system.info', 'files.list', 'excel.read', 'web.open', 'program.run', ...(process.platform === 'win32' ? WINDOW_TASKS : [])];
 const ALIAS = /^[\p{L}\p{N}_-]{1,40}$/u;
 
@@ -99,6 +106,16 @@ async function readCsv(full) {
 
 // ── 창 조작 (Windows) ─────────────────────────────
 
+const ELEMENT_ERRORS = {
+  PC_ELEMENT_NOT_FOUND: '그 이름(또는 자동화 ID)의 요소를 창에서 찾지 못했습니다. ‘창 요소 보기’로 이름을 확인하세요.',
+  PC_ELEMENT_AMBIGUOUS: '같은 이름의 요소가 여러 개라 어느 것인지 정할 수 없습니다. 종류(type)나 자동화 ID 로 좁혀 주세요.',
+  PC_ELEMENT_SENSITIVE: '비밀번호 칸은 다루지 않습니다. 사람이 직접 입력하세요.',
+  PC_ELEMENT_DISABLED: '그 요소가 지금 눌리지 않는 상태입니다.',
+  PC_ELEMENT_NOT_EDITABLE: '그 요소에는 글자를 넣을 수 없습니다.',
+  PC_ELEMENT_NOT_INVOKABLE: '그 요소는 누를 수 있는 종류가 아닙니다.',
+  PC_WINDOW_NOT_FOREGROUND: '실행 직전에 다른 창이 앞으로 와서 멈췄습니다.',
+};
+
 const SENSITIVE_TITLE = /로그인|비밀번호|암호|인증|password|passcode|log ?in|sign ?in|otp|verification/i;
 
 function powershell(script, env = {}) {
@@ -129,6 +146,16 @@ export const windowsBridge = {
   activate: (hwnd) => powershell('activate.ps1', { O4O_HWND: String(hwnd) }),
   input: (hwnd, a) =>
     powershell('input.ps1', { O4O_HWND: String(hwnd), O4O_ACTION: a.action, O4O_X: String(a.x ?? ''), O4O_Y: String(a.y ?? ''), O4O_TEXT: a.text ?? '', O4O_KEY: a.key ?? '' }),
+  elements: (hwnd) => powershell('elements.ps1', { O4O_HWND: String(hwnd) }),
+  invoke: (hwnd, e) =>
+    powershell('invoke.ps1', {
+      O4O_HWND: String(hwnd),
+      O4O_ELEMENT_NAME: e.name ?? '',
+      O4O_AUTOMATION_ID: e.automationId ?? '',
+      O4O_ELEMENT_TYPE: e.type ?? '',
+      O4O_ELEMENT_ACTION: e.action,
+      O4O_TEXT: e.text ?? '',
+    }),
 };
 
 /** 등록한 프로그램(실행 파일 이름)의 창들. 대화상자(소유 창)는 따로 */
@@ -172,6 +199,24 @@ async function windowTask(config, kind, input, win) {
     };
   }
   const target = onlyWindow(input.program, found);
+  if (kind === 'window.elements') {
+    const r = await win.elements(target.hwnd);
+    if (r?.error) throw new TaskError(r.error, '창 안의 요소를 읽지 못했습니다.');
+    const list = (r?.elements ?? []).filter((e) => !input.type || e.type === input.type);
+    // 비밀번호 칸은 이름을 비우고, 이름이 민감해 보이는 요소도 이름을 보내지 않는다
+    const elements = list.map((e) => ({ type: e.type, name: e.password || SENSITIVE_TITLE.test(e.name ?? '') ? '' : String(e.name ?? '').slice(0, 60), automationId: String(e.automationId ?? '').slice(0, 80), enabled: !!e.enabled, ...(e.password ? { password: true } : {}) }));
+    return { program: input.program, elements, total: elements.length };
+  }
+  if (kind === 'window.invoke') {
+    const stop = needsPerson(input.program, found, target);
+    if (stop) throw new TaskError('PC_USER_ACTION_REQUIRED', stop);
+    if (!target.foreground) throw new TaskError('PC_WINDOW_NOT_FOREGROUND', `'${input.program}' 창이 앞에 있지 않습니다. '창 앞으로' 단계를 먼저 실행하세요.`);
+    if (!input.name && !input.automationId) throw new TaskError('PC_ELEMENT_TARGET', '요소 이름(name) 또는 자동화 ID(automationId) 가 필요합니다.');
+    if (input.action === 'set' && (!input.text || String(input.text).length > 500 || /[\u0000-\u001f\u007f]/.test(input.text))) throw new TaskError('PC_INPUT_TEXT', '한 줄 글자(500자 이내)만 입력합니다.');
+    const r = await win.invoke(target.hwnd, { name: input.name, automationId: input.automationId, type: input.type, action: input.action === 'set' ? 'set' : 'invoke', text: input.text });
+    if (r?.error) throw new TaskError(r.error, ELEMENT_ERRORS[r.error] ?? '요소를 조작하지 못했습니다.');
+    return { program: input.program, done: r?.done ?? input.action, type: r?.type ?? null, ...(input.action === 'set' ? { typedLength: String(input.text).length } : {}) };
+  }
   if (kind === 'window.focus') {
     const r = await win.activate(target.hwnd);
     if (r?.error) throw new TaskError(r.error, '창을 앞으로 가져오지 못했습니다.');
@@ -267,6 +312,41 @@ export async function runTask(config, kind, input, deps = {}) {
   }
 }
 
+// ── 업데이트 ─────────────────────────────
+
+/** a < b (x.y.z) */
+export function isOlder(a, b) {
+  const x = String(a).split('.').map(Number);
+  const y = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
+  return false;
+}
+
+/** 내려받은 배포판의 sha256 이 서버가 알려 준 값과 같을 때만 쓴다 */
+export async function downloadVerified(update, fetchImpl = fetch) {
+  if (!update?.downloadUrl || !update?.sha256) throw new Error('서버에 업데이트 내려받기 정보(주소·sha256)가 없습니다. 설치 파일을 새로 받아 설치하세요.');
+  const url = new URL(update.downloadUrl);
+  if (url.protocol !== 'https:') throw new Error('https 주소에서만 내려받습니다.');
+  const res = await fetchImpl(url, { signal: AbortSignal.timeout(120_000) });
+  if (!res.ok) throw new Error(`내려받지 못했습니다 (HTTP ${res.status}).`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  const digest = createHash('sha256').update(buf).digest('hex');
+  if (digest !== update.sha256) throw new Error('내려받은 파일의 sha256 이 맞지 않아 업데이트를 멈췄습니다.');
+  return buf;
+}
+
+async function applyUpdate(update, log = console.log) {
+  if (process.platform !== 'win32') throw new Error('자동 업데이트는 Windows 설치본에서만 됩니다. 새 파일로 바꿔 설치하세요.');
+  const buf = await downloadVerified(update);
+  const zip = join(configDir(), `update-${update.latestVersion}.zip`);
+  await mkdir(configDir(), { recursive: true });
+  await writeFile(zip, buf);
+  const installDir = dirname(fileURLToPath(import.meta.url));
+  const r = await powershell('update.ps1', { O4O_ZIP: zip, O4O_INSTALL_DIR: installDir });
+  if (r?.error) throw new Error(`업데이트를 풀지 못했습니다: ${r.error}`);
+  log(`새 버전 ${update.latestVersion} 을 설치했습니다. 다시 시작합니다.`);
+}
+
 async function call(server, credential, path, body) {
   const res = await fetch(new URL(path, server), {
     method: 'POST',
@@ -304,6 +384,13 @@ export async function pollOnce(config, credential, log = () => {}) {
     programs: Object.keys(config.programs ?? {}),
     tasks: TASKS,
   });
+  if (beat.update && isOlder(AGENT_VERSION, beat.update.latestVersion)) {
+    if (config.autoUpdate && process.platform === 'win32' && !beat.job) return { pollAfterMs: 0, job: null, update: beat.update };
+    if (!pollOnce.noted) {
+      pollOnce.noted = true;
+      log(`새 버전 ${beat.update.latestVersion} 이 있습니다. 'node agent.mjs update' 로 업데이트하세요.`);
+    }
+  }
   if (!beat.job) return { pollAfterMs: beat.pollAfterMs ?? 5000, job: null };
   const { id, kind, input } = beat.job;
   log(`업무 ${kind} (${id}) 실행`);
@@ -329,6 +416,16 @@ async function runLoop() {
   for (;;) {
     try {
       const r = await pollOnce(await loadConfig(), credential, log);
+      if (r.update) {
+        // 자동 업데이트: 업무가 없을 때만, 성공하면 종료(예약 작업이 새 버전으로 다시 띄운다)
+        try {
+          await applyUpdate(r.update, log);
+          process.exit(0);
+        } catch (e) {
+          log(`자동 업데이트 실패: ${e.message}`);
+          r.pollAfterMs = 60_000;
+        }
+      }
       wait = r.pollAfterMs;
     } catch (e) {
       if (e.status === 401 || e.status === 403) {
@@ -370,11 +467,23 @@ async function main(argv) {
     console.log(`${cmd === 'folder' ? '폴더' : '프로그램'} 목록: ${Object.keys(config[key]).join(', ') || '없음'}`);
   } else if (cmd === 'status') {
     const config = await loadConfig();
-    console.log(JSON.stringify({ server: config.server, deviceId: config.deviceId, paired: !!(await loadCredential()), folders: config.folders, programs: config.programs, configDir: configDir() }, null, 2));
+    console.log(JSON.stringify({ version: AGENT_VERSION, autoUpdate: !!config.autoUpdate, server: config.server, deviceId: config.deviceId, paired: !!(await loadCredential()), folders: config.folders, programs: config.programs, configDir: configDir() }, null, 2));
   } else if (cmd === 'run') {
     await runLoop();
+  } else if (cmd === 'auto-update') {
+    const config = await loadConfig();
+    config.autoUpdate = sub === 'on';
+    await saveConfig(config);
+    console.log(`자동 업데이트: ${config.autoUpdate ? '켬' : '끔'}`);
+  } else if (cmd === 'update') {
+    const config = await loadConfig();
+    const credential = await loadCredential();
+    if (!config.server || !credential) throw new Error('아직 연결되지 않았습니다. 먼저 pair 를 실행하세요.');
+    const beat = await call(config.server, credential, '/api/pc-agent/heartbeat', { agentVersion: AGENT_VERSION, folders: Object.keys(config.folders ?? {}), programs: Object.keys(config.programs ?? {}), tasks: TASKS });
+    if (!beat.update || !isOlder(AGENT_VERSION, beat.update.latestVersion)) console.log(`최신 버전(${AGENT_VERSION})입니다.`);
+    else await applyUpdate(beat.update);
   } else {
-    console.log('사용법: pair | folder add/remove | program add/remove | status | run  (agent.mjs 맨 위 설명 참고)');
+    console.log('사용법: pair | folder add/remove | program add/remove | status | run | update | auto-update on/off  (agent.mjs 맨 위 설명 참고)');
   }
 }
 

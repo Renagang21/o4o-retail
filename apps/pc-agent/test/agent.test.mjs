@@ -3,7 +3,8 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { runTask } from '../agent.mjs';
+import { createHash } from 'node:crypto';
+import { downloadVerified, isOlder, runTask } from '../agent.mjs';
 import { makeXlsx } from './xlsx.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'agent-'));
@@ -48,6 +49,18 @@ function fakeWindows(windows) {
     input: async (hwnd, a) => {
       calls.push(['input', hwnd, a]);
       return { done: a.action };
+    },
+    elements: async () => ({
+      elements: [
+        { type: 'Button', name: '판매 등록', automationId: 'btnSale', enabled: true },
+        { type: 'Edit', name: '비밀번호', automationId: 'txtPw', enabled: true, password: true },
+        { type: 'Edit', name: '바코드', automationId: 'txtCode', enabled: true },
+      ],
+    }),
+    invoke: async (hwnd, a) => {
+      calls.push(['invoke', hwnd, a]);
+      if (a.name === '없는 단추') return { error: 'PC_ELEMENT_NOT_FOUND' };
+      return { done: a.action, type: a.type ?? 'Button' };
     },
   };
 }
@@ -97,4 +110,42 @@ test('대화상자·로그인 창·창 여러 개·없는 창은 사람에게 �
 
 test('Windows 가 아니면 실제 창 도구를 쓰지 않는다', { skip: process.platform === 'win32' }, async () => {
   await assert.rejects(runTask(posConfig, 'window.check', { program: '포스' }), { code: 'PC_PLATFORM_UNSUPPORTED' });
+});
+
+test('창 요소 보기: 비밀번호 칸 이름은 비우고, 종류로 거른다', async () => {
+  const win = fakeWindows([{ hwnd: '11', process: 'PosMain', title: '포스', owned: false, foreground: false }]);
+  const all = await runTask(posConfig, 'window.elements', { program: '포스' }, { windows: win });
+  assert.equal(all.total, 3);
+  assert.deepEqual(all.elements[1], { type: 'Edit', name: '', automationId: 'txtPw', enabled: true, password: true });
+  const buttons = await runTask(posConfig, 'window.elements', { program: '포스', type: 'Button' }, { windows: win });
+  assert.deepEqual(buttons.elements.map((e) => e.name), ['판매 등록']);
+});
+
+test('창 요소 누르기·입력: 앞에 있을 때만, 대상이 있어야 하고, 입력 글자는 결과에 싣지 않는다', async () => {
+  const win = fakeWindows([{ hwnd: '11', process: 'PosMain', title: '포스', owned: false, foreground: false }]);
+  await assert.rejects(runTask(posConfig, 'window.invoke', { program: '포스', name: '판매 등록', action: 'invoke' }, { windows: win }), { code: 'PC_WINDOW_NOT_FOREGROUND' });
+  await runTask(posConfig, 'window.focus', { program: '포스' }, { windows: win });
+  await assert.rejects(runTask(posConfig, 'window.invoke', { program: '포스', action: 'invoke' }, { windows: win }), { code: 'PC_ELEMENT_TARGET' });
+  await assert.rejects(runTask(posConfig, 'window.invoke', { program: '포스', automationId: 'txtCode', action: 'set' }, { windows: win }), { code: 'PC_INPUT_TEXT' });
+  const set = await runTask(posConfig, 'window.invoke', { program: '포스', automationId: 'txtCode', type: 'Edit', action: 'set', text: '8801234567893' }, { windows: win });
+  assert.deepEqual(set, { program: '포스', done: 'set', type: 'Edit', typedLength: 13 });
+  assert.ok(!JSON.stringify(set).includes('8801234567893'));
+  assert.equal((await runTask(posConfig, 'window.invoke', { program: '포스', name: '판매 등록', action: 'invoke' }, { windows: win })).done, 'invoke');
+  await assert.rejects(runTask(posConfig, 'window.invoke', { program: '포스', name: '없는 단추', action: 'invoke' }, { windows: win }), { code: 'PC_ELEMENT_NOT_FOUND' });
+  const login = fakeWindows([{ hwnd: '11', process: 'PosMain', title: '포스 로그인', owned: false, foreground: true }]);
+  await assert.rejects(runTask(posConfig, 'window.invoke', { program: '포스', name: '확인', action: 'invoke' }, { windows: login }), { code: 'PC_USER_ACTION_REQUIRED' });
+  assert.equal(login.calls.length, 0);
+});
+
+test('업데이트: 버전 비교와 sha256 확인', async () => {
+  assert.equal(isOlder('0.2.9', '0.3.0'), true);
+  assert.equal(isOlder('0.3.0', '0.3.0'), false);
+  assert.equal(isOlder('1.0.0', '0.9.9'), false);
+  const body = Buffer.from('배포판');
+  const sha256 = createHash('sha256').update(body).digest('hex');
+  const fake = async () => ({ ok: true, status: 200, arrayBuffer: async () => body });
+  assert.deepEqual(await downloadVerified({ downloadUrl: 'https://example.com/a.zip', sha256 }, fake), body);
+  await assert.rejects(downloadVerified({ downloadUrl: 'https://example.com/a.zip', sha256: '0'.repeat(64) }, fake), /sha256/);
+  await assert.rejects(downloadVerified({ downloadUrl: 'http://example.com/a.zip', sha256 }, fake), /https/);
+  await assert.rejects(downloadVerified({ downloadUrl: 'https://example.com/a.zip' }, fake), /sha256/);
 });

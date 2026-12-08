@@ -1,6 +1,7 @@
 import { contentRoutes } from './modules/content.js';
 import { cooperationRoutes } from './modules/cooperation.js';
 import { contractRoutes } from './modules/contract.js';
+import { accountRoutes } from './modules/account.js';
 import { legalRoutes } from './modules/legal.js';
 import { pcRoutes } from './modules/pc.js';
 import { ledgerRoutes } from './modules/ledger.js';
@@ -34,6 +35,7 @@ import { cooperativeRoutes } from './modules/cooperatives.js';
 import { organizationRoutes } from './modules/organizations.js';
 import { mailRoutes } from './modules/mail.js';
 import { createSmtpMailer, type Mailer } from './mail/mailer.js';
+import { createAlimtalk } from './alimtalk.js';
 import { configureMail, kickDispatch, mailIdle } from './mail/outbox.js';
 
 export async function buildApp(
@@ -103,7 +105,7 @@ export async function buildApp(
   catalogRoutes(app, ctx);
   orderingRoutes(app, ctx);
   supportRoutes(app, ctx);
-  mailRoutes(app, ctx);
+  mailRoutes(app, ctx, createAlimtalk(env));
   storeChannelRoutes(app, ctx);
   billingRoutes(app, ctx, billing, env.TOSS_CLIENT_KEY ?? null);
   productDataRoutes(app, ctx);
@@ -113,7 +115,12 @@ export async function buildApp(
   cooperationRoutes(app, ctx);
   legalRoutes(app, ctx);
   contractRoutes(app, ctx);
-  pcRoutes(app, ctx);
+  accountRoutes(app, ctx);
+  pcRoutes(app, ctx, {
+    latestVersion: env.PC_AGENT_LATEST_VERSION ?? null,
+    downloadUrl: env.PC_AGENT_DOWNLOAD_URL ?? null,
+    sha256: env.PC_AGENT_DOWNLOAD_SHA256 ?? null,
+  });
   aiRoutes(app, ctx, {
     gemini: opts.gemini !== undefined ? opts.gemini : env.GEMINI_API_KEY ? createGeminiClient(env.GEMINI_API_KEY) : null,
     voice: opts.voice !== undefined ? opts.voice : env.GOOGLE_CLOUD_PROJECT ? createGoogleVoice(env.GOOGLE_CLOUD_PROJECT) : null,

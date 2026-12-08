@@ -39,7 +39,8 @@ const paymentLabel: Record<PaymentStatus, string> = {
   pending: '처리 중',
   done: '결제 완료',
   failed: '실패',
-  canceled: '취소',
+  canceled: '취소(환불)',
+  partial_canceled: '부분 환불',
   subsidized: '지원사업 부담',
 };
 const won = (n: number) => `${n.toLocaleString('ko-KR')}원`;

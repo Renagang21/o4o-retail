@@ -54,6 +54,17 @@ const schema = z.object({
   EMAIL_FROM_NAME: z.string().min(1).max(60).default('O4O Retail'),
   /** true 면 이메일 인증 전에는 로그인할 수 없다. 메일 발송이 확인된 뒤 켠다 */
   REQUIRE_EMAIL_VERIFICATION: z.enum(['true', 'false']).default('false'),
+  /** 매장 PC 연결 프로그램 최신 배포판(없으면 업데이트 안내를 하지 않는다). 내려받기 주소는 https, sha256 은 64자 16진수 */
+  PC_AGENT_LATEST_VERSION: z.string().regex(/^\d+\.\d+\.\d+$/).optional(),
+  PC_AGENT_DOWNLOAD_URL: z.url({ protocol: /^https$/ }).optional(),
+  PC_AGENT_DOWNLOAD_SHA256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  /** 보존기간이 지난 기록을 실제로 지운다. 끄면(기본) 지울 건수만 보고한다(개인정보처리방침 제3조 기준) */
+  RETENTION_PURGE_ENABLED: z.enum(['true', 'false']).default('false'),
+  /**
+   * 카카오 알림톡(준비만, 기본 꺼짐). 발송 대행사 계약·발신 프로필·템플릿 승인·휴대전화 수집 동의가 모두 끝난 뒤 켠다.
+   * 지금은 'none' 만 받는다. 대행사 키는 Secret Manager 에만 둔다.
+   */
+  ALIMTALK_PROVIDER: z.enum(['none']).default('none'),
 });
 
 export type Env = z.infer<typeof schema>;

@@ -545,12 +545,35 @@ const capabilitiesInput = z
   })
   .default({ folders: [], programs: [], tasks: [] });
 
-export function pcRoutes(app: FastifyInstance, ctx: RequestContext) {
+export interface PcAgentRelease {
+  latestVersion: string | null;
+  downloadUrl: string | null;
+  sha256: string | null;
+}
+
+/** a < b (x.y.z) */
+export const olderVersion = (a: string | null | undefined, b: string) => {
+  if (!a || !/^\d+\.\d+\.\d+$/.test(a)) return true;
+  const [x, y] = [a.split('.').map(Number), b.split('.').map(Number)];
+  for (let i = 0; i < 3; i++) if (x[i]! !== y[i]!) return x[i]! < y[i]!;
+  return false;
+};
+
+export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcAgentRelease = { latestVersion: null, downloadUrl: null, sha256: null }) {
+  /** 새 버전이 있으면 연결 프로그램에 알린다(내려받기 주소·sha256 이 함께 있을 때만 자동 업데이트 가능) */
+  const updateFor = (agentVersion: string | null | undefined) =>
+    release.latestVersion && olderVersion(agentVersion, release.latestVersion)
+      ? { latestVersion: release.latestVersion, downloadUrl: release.downloadUrl, sha256: release.sha256 }
+      : null;
   const { db } = ctx;
   const idParam = z.object({ id: z.uuid() });
 
   // 화면
-  app.get('/api/org/pc', async (request) => pcOverview(db, await requireOrg(ctx, request, 'pc.use')));
+  app.get('/api/org/pc', async (request) => ({
+    ...(await pcOverview(db, await requireOrg(ctx, request, 'pc.use'))),
+    latestAgentVersion: release.latestVersion,
+    agentDownloadUrl: release.downloadUrl,
+  }));
   app.post('/api/org/pc/pairing-codes', async (request) => createPairingCode(db, await requireOrg(ctx, request, 'pc.use')));
   app.post('/api/org/pc/devices/:id/designate', async (request) => {
     const scope = await requireOrg(ctx, request, 'pc.use');
@@ -672,14 +695,15 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext) {
         .orderBy(pcJobs.createdAt)
         .limit(1)
         .for('update', { skipLocked: true });
-      if (!next) return { job: null, pollAfterMs: 5000 };
+      const update = updateFor(caps.agentVersion);
+      if (!next) return { job: null, pollAfterMs: 5000, update };
       const now = new Date();
       const [job] = await tx
         .update(pcJobs)
         .set({ status: 'running', attempts: sql`${pcJobs.attempts} + 1`, leaseUntil: new Date(now.getTime() + PC_LEASE_MS), startedAt: now })
         .where(and(eq(pcJobs.id, next.id), eq(pcJobs.status, 'queued')))
         .returning();
-      return { job: job ? { id: job.id, kind: job.kind, input: job.input, leaseMs: PC_LEASE_MS } : null, pollAfterMs: 1000 };
+      return { job: job ? { id: job.id, kind: job.kind, input: job.input, leaseMs: PC_LEASE_MS } : null, pollAfterMs: 1000, update };
     });
   });
 

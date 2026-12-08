@@ -116,7 +116,7 @@ export type CreateOrderDraftInput = z.infer<typeof createOrderDraftInput>;
 export const subscriptionStatuses = ['pending', 'active', 'past_due', 'canceled', 'expired'] as const;
 export type SubscriptionStatus = (typeof subscriptionStatuses)[number];
 
-export const paymentStatuses = ['pending', 'done', 'failed', 'canceled', 'subsidized'] as const;
+export const paymentStatuses = ['pending', 'done', 'failed', 'canceled', 'partial_canceled', 'subsidized'] as const;
 export type PaymentStatus = (typeof paymentStatuses)[number];
 
 /** 토스 카드 등록창 successUrl 로 돌아온 값 */

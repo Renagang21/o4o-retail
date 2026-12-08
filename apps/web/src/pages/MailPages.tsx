@@ -186,6 +186,7 @@ export function MailSettingsSection({ email }: { email: string }) {
 interface MailLog {
   mailEnabled: boolean;
   counts: { pending: number; failed: number; sent24h: number };
+  alimtalk?: { provider: string; enabled: boolean; templates: { kind: string; code: string }[] };
   items: { id: string; kind: string; toEmail: string; subject: string; status: string; attempts: number; lastError: string | null; createdAt: string }[];
 }
 
@@ -206,6 +207,12 @@ export function AdminMail() {
       aside={d && <span className="muted">{d.mailEnabled ? `24시간 ${d.counts.sent24h}통 · 대기 ${d.counts.pending} · 실패 ${d.counts.failed}` : '꺼짐'}</span>}
     >
       <ErrorNote error={log.error} />
+      {d?.alimtalk && (
+        <p className="muted small">
+          카카오 알림톡: {d.alimtalk.enabled ? `켜짐(${d.alimtalk.provider})` : '준비만 됨(꺼짐)'} · 검수용 템플릿 초안 {d.alimtalk.templates.length}개. 발송 대행사 계약·템플릿 승인·휴대전화
+          수집 동의가 끝나면 켭니다.
+        </p>
+      )}
       {d && !d.items.length && <Empty>발송 기록이 없습니다.</Empty>}
       {d && !!d.items.length && (
         <table className="table">
