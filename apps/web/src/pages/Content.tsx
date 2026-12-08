@@ -1,7 +1,7 @@
 import { CONTENT_HTML_RULES, type ContentOrigin, type ContentStatus } from '@o4o-retail/shared';
 import { useRef, useState } from 'react';
 import { api, type MembershipView, type Product } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
 import { toUploadBase64 } from './Ledger';
 
 export interface ContentSummary {
@@ -304,7 +304,7 @@ function ContentEditor({
     });
   const remove = () =>
     action.run(async () => {
-      if (!window.confirm('이 콘텐츠를 지울까요?')) return;
+      if (!(await confirmDialog('이 콘텐츠를 지울까요?'))) return;
       await api(`/api/org/contents/${d!.id}/delete`, { method: 'POST', org: m.orgId, body: { expectedVersion: d!.version } });
       onClose();
     });

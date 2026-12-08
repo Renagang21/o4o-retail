@@ -146,8 +146,8 @@ describe('메일', () => {
   it('알림 메일을 끄면 쌓이지 않는다', async () => {
     const owner = await signUp(t, 'mail-off');
     await verify(owner);
-    const org = await activeOrg(admin, owner, 'store', '메일 끈 매장');
     expect((await owner.request('POST', '/api/me/mail-settings', { body: { notifyEmail: false } })).body).toEqual({ notifyEmail: false });
+    const org = await activeOrg(admin, owner, 'store', '메일 끈 매장');
     expect((await owner.request('GET', '/api/me/mail-settings')).body.notifyEmail).toBe(false);
     await inviteAndAccept(owner, org);
     const rows = await t.db.select().from(mailOutbox).where(eq(mailOutbox.toEmail, owner.email));

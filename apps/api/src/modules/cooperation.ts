@@ -98,7 +98,8 @@ export async function listRecruitments(db: Db, scope: OrgScope, query: z.infer<t
       .from(recruitments)
       .innerJoin(products, eq(products.id, recruitments.productId))
       .where(eq(recruitments.supplierOrgId, scope.org.id))
-      .orderBy(desc(recruitments.updatedAt));
+      .orderBy(desc(recruitments.updatedAt))
+      .limit(500);
     const counts = rows.length
       ? await db
           .select({ id: recruitmentApplications.recruitmentId, status: recruitmentApplications.status, n: sql<number>`count(*)::int` })
@@ -330,12 +331,12 @@ type FundingRow = typeof fundings.$inferSelect;
 async function fundingTotals(db: DbOrTx, fundingIds: string[]) {
   if (!fundingIds.length) return new Map<string, { participants: number; pledgedWon: number; depositedWon: number; refundedWon: number }>();
   const p = await db
-    .select({ id: fundingParticipants.fundingId, n: sql<number>`count(*)::int`, pledged: sql<number>`coalesce(sum(${fundingParticipants.pledgeWon}),0)::int` })
+    .select({ id: fundingParticipants.fundingId, n: sql<number>`count(*)::int`, pledged: sql<number>`coalesce(sum(${fundingParticipants.pledgeWon}),0)::float8` })
     .from(fundingParticipants)
     .where(and(inArray(fundingParticipants.fundingId, fundingIds), isNull(fundingParticipants.withdrawnAt)))
     .groupBy(fundingParticipants.fundingId);
   const e = await db
-    .select({ id: fundingParticipants.fundingId, kind: fundingEntries.kind, sum: sql<number>`coalesce(sum(${fundingEntries.amountWon}),0)::int` })
+    .select({ id: fundingParticipants.fundingId, kind: fundingEntries.kind, sum: sql<number>`coalesce(sum(${fundingEntries.amountWon}),0)::float8` })
     .from(fundingEntries)
     .innerJoin(fundingParticipants, eq(fundingParticipants.id, fundingEntries.participantId))
     .where(inArray(fundingParticipants.fundingId, fundingIds))
@@ -476,6 +477,16 @@ export async function reviewFundingAccount(db: Db, actor: Actor, accountId: stri
       }
     }
     await audit(tx, { actorUserId: actor.userId, orgId: f?.supplierOrgId ?? null, action: `funding.account_${input.decision}`, targetType: 'funding_account', targetId: accountId, detail: { fundingId: row.fundingId, noticed } });
+    if (f) {
+      await notify(tx, {
+        orgId: f.supplierOrgId,
+        kind: 'funding.reviewed',
+        audience: 'managers',
+        message: `펀딩 「${f.title}」 입금 계좌를 ${input.decision === 'approve' ? '승인했습니다' : `반려했습니다${input.note ? `: ${input.note}` : ''}`}.`,
+        targetType: 'funding',
+        targetId: f.id,
+      });
+    }
     return { id: row.id, status: row.status, noticedStores: noticed };
   });
 }
@@ -494,7 +505,7 @@ export async function ackFundingNotice(db: Db, scope: OrgScope, noticeId: string
 
 export async function listFundings(db: Db, scope: OrgScope) {
   if (scope.org.kind === 'supplier') {
-    const rows = await db.select().from(fundings).where(eq(fundings.supplierOrgId, scope.org.id)).orderBy(desc(fundings.updatedAt));
+    const rows = await db.select().from(fundings).where(eq(fundings.supplierOrgId, scope.org.id)).orderBy(desc(fundings.updatedAt)).limit(500);
     const totals = await fundingTotals(db, rows.map((r) => r.id));
     const accounts = await currentAccounts(db, rows.map((r) => r.id));
     const pending = rows.length
@@ -639,9 +650,11 @@ export async function reviewFunding(db: Db, actor: Actor, id: string, input: z.i
       updatedAt: new Date(),
     })
     .where(and(eq(fundings.id, id), inArray(fundings.status, [...from])))
-    .returning({ id: fundings.id, status: fundings.status, supplierOrgId: fundings.supplierOrgId });
+    .returning({ id: fundings.id, status: fundings.status, supplierOrgId: fundings.supplierOrgId, title: fundings.title });
   if (!row) throw stateError('펀딩');
   await audit(db, { actorUserId: actor.userId, orgId: row.supplierOrgId, action: `funding.${input.decision}`, targetType: 'funding', targetId: id });
+  const text = { open: '검토를 마쳐 모집을 시작했습니다', return: '운영자가 돌려보냈습니다. 메모를 확인해 고쳐 다시 내 주세요', met: '목표를 달성했습니다', not_met: '목표에 미달해 종료했습니다', stop: '운영자가 중단했습니다' }[input.decision];
+  await notify(db, { orgId: row.supplierOrgId, kind: 'funding.reviewed', audience: 'managers', message: `펀딩 「${row.title}」: ${text}.`, targetType: 'funding', targetId: id });
   return { id: row.id, status: row.status };
 }
 
@@ -650,6 +663,8 @@ export async function joinFunding(db: Db, scope: OrgScope, id: string, input: z.
     // 정원 확인과 등록이 겹치지 않게 펀딩 행을 잠근다
     const [f] = await tx.select().from(fundings).where(eq(fundings.id, id)).for('update');
     if (!f || f.status === 'draft' || f.status === 'submitted') throw notFound('펀딩');
+    const supplier = await tx.query.organizations.findFirst({ where: eq(organizations.id, f.supplierOrgId), columns: { status: true } });
+    if (supplier?.status !== 'active') throw notFound('펀딩');
     const today = todayKst();
     if (f.status !== 'recruiting' || today < f.startsOn || today > f.endsOn) {
       throw conflict('FUNDING_NOT_OPEN', '지금은 참여할 수 있는 기간이 아닙니다.');
@@ -667,6 +682,7 @@ export async function joinFunding(db: Db, scope: OrgScope, id: string, input: z.
       .values({ fundingId: id, storeOrgId: scope.org.id, pledgeWon: input.pledgeWon, joinedBy: scope.actor.userId, agreedAt: new Date() })
       .returning({ id: fundingParticipants.id });
     await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'funding.join', targetType: 'funding_participant', targetId: row!.id, detail: { fundingId: id, pledgeWon: input.pledgeWon } });
+    await notify(tx, { orgId: f.supplierOrgId, kind: 'funding.joined', audience: 'managers', message: `${scope.org.name} 매장이 펀딩 「${f.title}」에 ${input.pledgeWon.toLocaleString('ko-KR')}원 참여 의사를 등록했습니다.`, targetType: 'funding', targetId: id });
     return { id: row!.id, pledgeWon: input.pledgeWon };
   });
 }
@@ -820,7 +836,7 @@ async function selectedCounts(db: DbOrTx, ids: string[]) {
 }
 
 export async function listSupplierCampaigns(db: Db, scope: OrgScope) {
-  const rows = await db.select().from(campaigns).where(eq(campaigns.supplierOrgId, scope.org.id)).orderBy(desc(campaigns.updatedAt));
+  const rows = await db.select().from(campaigns).where(eq(campaigns.supplierOrgId, scope.org.id)).orderBy(desc(campaigns.updatedAt)).limit(500);
   const counts = await selectedCounts(db, rows.map((r) => r.id));
   return rows.map((c) => ({ ...c, counts: counts.get(c.id) ?? {} }));
 }
@@ -1102,17 +1118,19 @@ export async function applyCampaign(db: Db, actor: Actor, campaignId: string, me
     where: and(eq(memberships.orgId, row.c.supplierOrgId), eq(memberships.userId, actor.userId)),
   });
   if (member) throw new AppError(403, 'OWN_CAMPAIGN', '자기 사업체의 캠페인에는 지원할 수 없습니다.');
-  const [p] = await db
-    .insert(campaignParticipations)
-    .values({ campaignId, userId: actor.userId, message })
-    .returning({ id: campaignParticipations.id, status: campaignParticipations.status });
-  await audit(db, { actorUserId: actor.userId, orgId: row.c.supplierOrgId, action: 'campaign.apply', targetType: 'campaign_participation', targetId: p!.id });
-  await notify(db, { orgId: row.c.supplierOrgId, kind: 'campaign.applied', audience: 'managers', message: `크리에이터 ${profile.displayName} 님이 캠페인 「${row.c.title}」에 참여 신청했습니다.`, targetType: 'campaign_participation', targetId: p!.id });
-  return p!;
+  return db.transaction(async (tx) => {
+    const [p] = await tx
+      .insert(campaignParticipations)
+      .values({ campaignId, userId: actor.userId, message })
+      .returning({ id: campaignParticipations.id, status: campaignParticipations.status });
+    await audit(tx, { actorUserId: actor.userId, orgId: row.c.supplierOrgId, action: 'campaign.apply', targetType: 'campaign_participation', targetId: p!.id });
+    await notify(tx, { orgId: row.c.supplierOrgId, kind: 'campaign.applied', audience: 'managers', message: `크리에이터 ${profile.displayName} 님이 캠페인 「${row.c.title}」에 참여 신청했습니다.`, targetType: 'campaign_participation', targetId: p!.id });
+    return p!;
+  });
 }
 
 async function updateMine(
-  db: Db,
+  db: DbOrTx,
   actor: Actor,
   id: string,
   from: (typeof campaignParticipations.status.enumValues)[number][],
@@ -1140,17 +1158,19 @@ export async function deliverCampaign(db: Db, actor: Actor, id: string, input: z
     .where(and(eq(campaignParticipations.id, id), eq(campaignParticipations.userId, actor.userId)));
   if (!p) throw notFound('참여');
   if (p.hidden) throw conflict('CAMPAIGN_HIDDEN', '운영자가 숨긴 캠페인입니다.');
-  const row = await updateMine(
-    db,
-    actor,
-    id,
-    ['selected', 'revision_requested'],
-    { status: 'delivered', deliveryLinks: input.links, deliveryNote: input.note },
-    'campaign.deliver',
-  );
   const profile = await getCreatorProfile(db, actor.userId);
-  await notify(db, { orgId: p.supplierOrgId, kind: 'campaign.delivered', audience: 'managers', message: `크리에이터 ${profile?.displayName ?? ''} 님이 캠페인 「${p.title}」 결과물을 제출했습니다. 확인해 주세요.`, targetType: 'campaign_participation', targetId: id });
-  return row;
+  return db.transaction(async (tx) => {
+    const row = await updateMine(
+      tx,
+      actor,
+      id,
+      ['selected', 'revision_requested'],
+      { status: 'delivered', deliveryLinks: input.links, deliveryNote: input.note },
+      'campaign.deliver',
+    );
+    await notify(tx, { orgId: p.supplierOrgId, kind: 'campaign.delivered', audience: 'managers', message: `크리에이터 ${profile?.displayName ?? ''} 님이 캠페인 「${p.title}」 결과물을 제출했습니다. 확인해 주세요.`, targetType: 'campaign_participation', targetId: id });
+    return row;
+  });
 }
 
 /** 대화: 선정된 뒤부터 주고받는다 */
@@ -1165,7 +1185,7 @@ async function listMessages(db: DbOrTx, participationId: string) {
     .limit(500);
 }
 
-async function postMessage(db: Db, participationId: string, status: string, role: 'supplier' | 'creator', userId: string, body: string) {
+async function postMessage(db: DbOrTx, participationId: string, status: string, role: 'supplier' | 'creator', userId: string, body: string) {
   if (!(talkable as readonly string[]).includes(status)) {
     throw conflict('MESSAGE_NOT_ALLOWED', '선정된 뒤부터 대화할 수 있습니다.');
   }
@@ -1318,8 +1338,11 @@ export function cooperationRoutes(app: FastifyInstance, ctx: RequestContext) {
     const scope = await requireOrg(ctx, request, 'campaigns.manage');
     const { p, c } = await loadParticipationForSupplier(db, scope, idParam.parse(request.params).id);
     const { body } = campaignMessageInput.parse(request.body);
-    const msg = await postMessage(db, p.id, p.status, 'supplier', scope.actor.userId, body);
-    await noticeCreator(db, { userId: p.userId, participationId: p.id, kind: 'campaign.message', message: `캠페인 「${c.title}」 공급자(${scope.org.name}) 메시지가 왔습니다.` });
+    const msg = await db.transaction(async (tx) => {
+      const m = await postMessage(tx, p.id, p.status, 'supplier', scope.actor.userId, body);
+      await noticeCreator(tx, { userId: p.userId, participationId: p.id, kind: 'campaign.message', message: `캠페인 「${c.title}」 공급자(${scope.org.name}) 메시지가 왔습니다.` });
+      return m;
+    });
     return reply.status(201).send(msg);
   });
 
@@ -1348,10 +1371,13 @@ export function cooperationRoutes(app: FastifyInstance, ctx: RequestContext) {
     const actor = await requireActor(ctx, request);
     const p = await loadMine(db, actor, idParam.parse(request.params).id);
     const { body } = campaignMessageInput.parse(request.body);
-    const msg = await postMessage(db, p.id, p.status, 'creator', actor.userId, body);
     const [c] = await db.select({ title: campaigns.title, supplierOrgId: campaigns.supplierOrgId }).from(campaigns).where(eq(campaigns.id, p.campaignId));
     const profile = await getCreatorProfile(db, actor.userId);
-    if (c) await notify(db, { orgId: c.supplierOrgId, kind: 'campaign.message', audience: 'managers', message: `캠페인 「${c.title}」 크리에이터 ${profile?.displayName ?? ''} 님 메시지가 왔습니다.`, targetType: 'campaign_participation', targetId: p.id });
+    const msg = await db.transaction(async (tx) => {
+      const m = await postMessage(tx, p.id, p.status, 'creator', actor.userId, body);
+      if (c) await notify(tx, { orgId: c.supplierOrgId, kind: 'campaign.message', audience: 'managers', message: `캠페인 「${c.title}」 크리에이터 ${profile?.displayName ?? ''} 님 메시지가 왔습니다.`, targetType: 'campaign_participation', targetId: p.id });
+      return m;
+    });
     return reply.status(201).send(msg);
   });
   app.get('/api/creator/notices', async (request) => listCreatorNotices(db, await requireActor(ctx, request)));

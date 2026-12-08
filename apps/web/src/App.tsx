@@ -14,7 +14,7 @@ import { CreatorPage } from './pages/Creator';
 import { InviteAccept } from './pages/InviteAccept';
 import { NewOrgForm } from './pages/NewOrgForm';
 import { OrgWorkspace } from './pages/OrgWorkspace';
-import { Badge, ErrorNote, useLoad } from './ui';
+import { Badge, ErrorNote, useLoad, ConfirmHost } from './ui';
 
 const ORG_KEY = 'o4o-retail.activeOrg';
 const ADMIN = 'admin';
@@ -208,6 +208,7 @@ function Signed() {
         </div>
       </aside>
       <main className="main">
+        <ConfirmHost />
         <ErrorNote error={me.error} loads={[me]} />
         {me.data && <PolicyChangeBanner changes={me.data.policyChanges ?? []} onDone={me.reload} />}
         {inviteToken && <InviteAccept token={inviteToken} onDone={(orgId) => choose(orgId)} />}

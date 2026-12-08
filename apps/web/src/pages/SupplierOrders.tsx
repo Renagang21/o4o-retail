@@ -17,6 +17,7 @@ interface SupplierOrderDetail extends SupplierOrder {
   carrier: string | null;
   trackingNumber: string | null;
   closeReason: string | null;
+  shipTo: { name: string; address: string | null; phone: string | null } | null;
   items: { productId: string; name: string; barcode: string | null; supplierCode: string | null; stock: number | null; quantity: number; unitPriceWon: number | null }[];
 }
 interface Summary {
@@ -270,6 +271,12 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
               </table>
             </div>
             <p>합계 {formatWon(detail.totalWon)} · 대금은 매장과 직접 주고받습니다.</p>
+            <p>
+              배송지:{' '}
+              {detail.shipTo
+                ? [detail.shipTo.address ?? '매장 주소 없음 — 매장에 확인하세요', detail.shipTo.phone && `전화 ${detail.shipTo.phone}`].filter(Boolean).join(' · ')
+                : '—'}
+            </p>
             {detail.memo && <p className="muted">매장 메모: {detail.memo}</p>}
             {detail.carrier && (
               <p>

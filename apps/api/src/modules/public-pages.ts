@@ -51,6 +51,7 @@ main{max-width:720px;margin:0 auto;padding:20px 16px 48px}h1{font-size:1.5rem;li
 .body td,.body th{border:1px solid #d9e2ec;padding:4px 8px}a{color:#0b69a3}.store{font-size:.9rem;color:#52606d}
 .card{display:block;border:1px solid #d9e2ec;border-radius:10px;padding:14px 16px;margin:10px 0;text-decoration:none;color:inherit}
 .card b{display:block}.price{font-size:1.3rem;font-weight:700;margin:.4em 0}.notice{color:#52606d;padding:40px 0;text-align:center}
+.visit{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:24px 0;padding:14px;border:1px solid #e4e7eb;border-radius:10px}.visit dt{color:#52606d}.visit dd{margin:0}
 hr.sep{border:0;border-top:1px solid #e4e7eb;margin:28px 0}footer{margin-top:40px;font-size:.8rem;color:#9aa5b1}
 .screen main{max-width:none;padding:4vh 5vw}.screen h1{font-size:5vh}.screen .summary{font-size:3vh}.screen .body{font-size:3vh}
 .screen .dots{position:fixed;bottom:2vh;right:3vw;color:#9aa5b1;font-size:2vh}
@@ -205,7 +206,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext) {
     try {
       await db
         .insert(qrScanDaily)
-        .values({ qrId: q.id, day: sql`current_date`, count: 1 })
+        .values({ qrId: q.id, day: sql`(now() at time zone 'Asia/Seoul')::date`, count: 1 })
         .onConflictDoUpdate({ target: [qrScanDaily.qrId, qrScanDaily.day], set: { count: sql`${qrScanDaily.count} + 1` } });
     } catch (err) {
       request.log.warn({ err }, 'qr scan count failed');
@@ -353,7 +354,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext) {
     const parsed = z.object({ slug: z.string().regex(/^[a-z0-9-]{3,40}$/) }).safeParse(request.params);
     if (!parsed.success) return missing(reply);
     const [row] = await db
-      .select({ site: storeSites, orgStatus: organizations.status, storeName: organizations.name })
+      .select({ site: storeSites, orgStatus: organizations.status, storeName: organizations.name, address: organizations.address, phone: organizations.phone, hours: organizations.businessHours })
       .from(storeSites)
       .innerJoin(organizations, eq(organizations.id, storeSites.orgId))
       .where(eq(storeSites.slug, parsed.data.slug));
@@ -371,10 +372,17 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext) {
           .map((c) => `<a class="card" href="/pub/c/${esc(c.publicKey)}"><b>${esc(c.title)}</b>${c.summary ? `<span>${esc(c.summary)}</span>` : ''}</a>`)
           .join('')
       : '<p class="notice">아직 올린 소식이 없습니다.</p>';
+    // 매장 찾아오는 길: 사업체 정보에 적은 주소·전화·영업시간(적은 것만)
+    const visit = [
+      row.address ? `<dt>주소</dt><dd>${esc(row.address)}</dd>` : '',
+      row.phone ? `<dt>전화</dt><dd><a href="tel:${esc(row.phone.replace(/[^\d+]/g, ''))}">${esc(row.phone)}</a></dd>` : '',
+      row.hours ? `<dt>영업시간</dt><dd>${esc(row.hours)}</dd>` : '',
+    ].join('');
+    const visitBlock = visit ? `<dl class="visit">${visit}</dl>` : '';
     return page(reply, 'public', {
       title: row.site.title,
       index: true,
-      html: `<p class="store">${esc(row.storeName)}</p><h1>${esc(row.site.title)}</h1>${row.site.intro ? `<p class="summary">${esc(row.site.intro)}</p>` : ''}${list}<footer>O4O Retail</footer>`,
+      html: `<p class="store">${esc(row.storeName)}</p><h1>${esc(row.site.title)}</h1>${row.site.intro ? `<p class="summary">${esc(row.site.intro)}</p>` : ''}${list}${visitBlock}<footer>O4O Retail</footer>`,
     });
   });
 }

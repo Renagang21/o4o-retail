@@ -2,8 +2,10 @@ import { appLink, sendDirect } from '../mail/outbox.js';
 import { inviteMail } from '../mail/templates.js';
 import {
   acceptInvitationInput,
+  changeMemberRoleInput,
   createOrganizationInput,
   inviteMemberInput,
+  updateOrgProfileInput,
 } from '@o4o-retail/shared';
 import { and, desc, eq, ne } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
@@ -49,7 +51,7 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
       const docs = await requireParticipationConsent(tx, input.kind, input.policyDocumentIds, kstToday(ctx.now?.()));
       const [created] = await tx
         .insert(organizations)
-        .values({ kind: input.kind, name: input.name, createdBy: actor.userId })
+        .values({ kind: input.kind, name: input.name, createdBy: actor.userId, ...(input.profile ?? {}) })
         .returning();
       if (!created) throw new Error('organization insert failed');
       await tx.insert(memberships).values({
@@ -123,6 +125,13 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
         targetType: 'organization',
         targetId: id,
       });
+      const statusText = {
+        approve: '사업 참여가 승인되었습니다. 이제 작업공간을 쓸 수 있습니다.',
+        suspend: '운영자가 이용을 정지했습니다. 문의함으로 사유를 확인해 주세요.',
+        reactivate: '이용 정지가 풀렸습니다.',
+        close: '이용계약이 해지되었습니다. 7일 안에 ‘계약·해지’ 메뉴에서 자료를 내려받으세요.',
+      }[decision];
+      await notify(tx, { orgId: id, kind: 'org.status', audience: 'managers', message: `${org.name}: ${statusText}`, targetType: 'organization', targetId: id });
       return updated;
     });
   });
@@ -244,7 +253,8 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
     const actor = await requireActor(ctx, request);
     const { token } = acceptInvitationInput.parse(request.body);
     return db.transaction(async (tx) => {
-      const inv = await tx.query.invitations.findFirst({ where: eq(invitations.tokenHash, hashToken(token)) });
+      // 같은 초대를 두 번 눌러도 한 번만 처리되게 행을 잠근다
+      const [inv] = await tx.select().from(invitations).where(eq(invitations.tokenHash, hashToken(token))).for('update');
       if (!inv || inv.status !== 'pending') throw notFound('유효한 초대');
       if (inv.expiresAt.getTime() < Date.now()) {
         throw badRequest('INVITATION_EXPIRED', '초대가 만료되었습니다.', '경영자에게 다시 초대를 요청하세요.');
@@ -290,6 +300,48 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
   });
 
   /** 경영자 최종 승인·해제. 해제는 다음 요청부터 즉시 반영된다(매 요청 DB 확인). */
+  /** 사업체 정보: 이름·사업자등록번호·대표자·전화·주소·영업시간 */
+  app.get('/api/org/profile', async (request) => {
+    const scope = await requireOrg(ctx, request, 'org.read');
+    const o = await db.query.organizations.findFirst({ where: eq(organizations.id, scope.org.id) });
+    return profileView(o!);
+  });
+  app.post('/api/org/profile', async (request) => {
+    const scope = await requireOrg(ctx, request, 'org.profile');
+    const input = updateOrgProfileInput.parse(request.body);
+    return db.transaction(async (tx) => {
+      const [o] = await tx
+        .update(organizations)
+        .set({ ...input, updatedAt: new Date() })
+        .where(eq(organizations.id, scope.org.id))
+        .returning();
+      // 값은 감사 기록에 넣지 않는다(개인사업자 정보일 수 있음). 바뀐 항목 이름만 남긴다
+      await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'organization.profile', targetType: 'organization', targetId: scope.org.id, detail: { fields: Object.keys(input) } });
+      return profileView(o!);
+    });
+  });
+
+  /** 구성원 역할 바꾸기(관리자↔직원). 경영자만, 경영자 자신은 경영자 넘기기로 */
+  app.post('/api/org/members/:id/role', async (request) => {
+    const scope = await requireOrg(ctx, request, 'members.approve');
+    const { id } = idParam.parse(request.params);
+    const { role } = changeMemberRoleInput.parse(request.body);
+    return db.transaction(async (tx) => {
+      const [m] = await tx
+        .select()
+        .from(memberships)
+        .where(and(eq(memberships.id, id), eq(memberships.orgId, scope.org.id)))
+        .for('update');
+      if (!m) throw notFound('구성원');
+      if (m.role === 'owner') throw forbidden('경영자 역할은 ‘경영자 넘기기’로 바꿉니다.');
+      if (m.status !== 'active') throw conflict('INVALID_STATE', '이용 중인 구성원만 역할을 바꿀 수 있습니다.');
+      if (m.role === role) return m;
+      const [updated] = await tx.update(memberships).set({ role, updatedAt: new Date() }).where(eq(memberships.id, id)).returning();
+      await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'member.role', targetType: 'membership', targetId: id, detail: { from: m.role, to: role } });
+      return updated;
+    });
+  });
+
   app.post('/api/org/members/:id/:decision', async (request) => {
     const scope = await requireOrg(ctx, request, 'members.approve');
     const { id, decision } = idParam
@@ -360,4 +412,8 @@ export async function listMemberships(db: Db, userId: string) {
     .innerJoin(organizations, eq(organizations.id, memberships.orgId))
     .where(and(eq(memberships.userId, userId), ne(memberships.status, 'revoked')))
     .orderBy(organizations.name);
+}
+
+function profileView(o: typeof organizations.$inferSelect) {
+  return { name: o.name, kind: o.kind, bizNo: o.bizNo, ceoName: o.ceoName, phone: o.phone, address: o.address, businessHours: o.businessHours };
 }

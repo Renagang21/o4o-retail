@@ -81,6 +81,7 @@ export const recruitmentApplications = pgTable(
       .on(t.recruitmentId, t.storeOrgId)
       .where(sql`${t.status} in ('pending', 'approved')`),
     index('recruitment_applications_store_idx').on(t.storeOrgId),
+    index('recruitment_applications_recruitment_idx').on(t.recruitmentId, t.status),
   ],
 );
 
@@ -118,7 +119,7 @@ export const fundings = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index('fundings_status_idx').on(t.status, t.endsOn), check('fundings_dates_ck', sql`${t.endsOn} >= ${t.startsOn}`)],
+  (t) => [index('fundings_status_idx').on(t.status, t.endsOn), index('fundings_supplier_idx').on(t.supplierOrgId, t.createdAt), check('fundings_dates_ck', sql`${t.endsOn} >= ${t.startsOn}`)],
 );
 
 export const fundingParticipants = pgTable(

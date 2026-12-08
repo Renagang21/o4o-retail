@@ -83,6 +83,12 @@ export const organizations = pgTable(
     /** 공급자 발주 조건(안내용): 최소 주문 금액·안내 문구 */
     minOrderWon: integer('min_order_won'),
     orderNote: text('order_note'),
+    /** 사업체 정보(운영자 승인 검토·발주 배송지·매장 홈페이지). 개인사업자는 개인정보일 수 있다 */
+    bizNo: text('biz_no'),
+    ceoName: text('ceo_name'),
+    phone: text('phone'),
+    address: text('address'),
+    businessHours: text('business_hours'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -172,6 +178,10 @@ export const products = pgTable(
     name: text('name').notNull(),
     barcode: text('barcode'),
     brand: text('brand'),
+    /** 분류·규격·과세 구분(shared productCategories·taxTypes). 공급자 엑셀이 빈 값만 채우고, 운영자가 고친다 */
+    category: text('category'),
+    spec: text('spec'),
+    taxType: text('tax_type'),
     status: productStatus('status').notNull().default('unverified'),
     submittedByOrgId: uuid('submitted_by_org_id')
       .notNull()
@@ -217,7 +227,7 @@ export const storeListings = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex('store_listings_store_product_uq').on(t.storeOrgId, t.productId)],
+  (t) => [uniqueIndex('store_listings_store_product_uq').on(t.storeOrgId, t.productId), index('store_listings_product_idx').on(t.productId)],
 );
 
 /**
@@ -246,6 +256,8 @@ export const orders = pgTable(
     shippedAt: timestamp('shipped_at', { withTimezone: true }),
     carrier: text('carrier'),
     trackingNumber: text('tracking_number'),
+    /** 보낼 때 매장 정보에서 고정한 배송지(상호·주소·전화). 공급자 출고용 */
+    shipTo: jsonb('ship_to').$type<{ name: string; address: string | null; phone: string | null }>(),
     deliveredAt: timestamp('delivered_at', { withTimezone: true }),
     /** 거절·취소 */
     closedAt: timestamp('closed_at', { withTimezone: true }),
@@ -257,6 +269,7 @@ export const orders = pgTable(
   (t) => [
     uniqueIndex('orders_store_request_uq').on(t.storeOrgId, t.requestId),
     index('orders_supplier_status_idx').on(t.supplierOrgId, t.status, t.submittedAt),
+    index('orders_store_created_idx').on(t.storeOrgId, t.createdAt),
   ],
 );
 
@@ -276,6 +289,7 @@ export const orderItems = pgTable(
   (t) => [
     primaryKey({ columns: [t.orderId, t.productId] }),
     check('order_items_quantity_positive', sql`${t.quantity} > 0`),
+    index('order_items_product_idx').on(t.productId),
   ],
 );
 

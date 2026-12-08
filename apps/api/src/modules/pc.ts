@@ -18,8 +18,8 @@ import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import { memberships, organizations, pcDesignations, pcDevices, pcJobs, pcPairingCodes, pcProcedureRuns, pcProcedures } from '../db/schema/index.js';
 import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
-import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
-import { permissions } from '../http/permissions.js';
+import { AppError, badRequest, conflict, forbidden, notFound } from '../http/errors.js';
+import { hasPermission, permissions } from '../http/permissions.js';
 
 /*
  * 매장 PC 연결·업무자동화 (약국 O4O local-agent 계승).
@@ -643,13 +643,21 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
   app.post('/api/org/pc/procedures/:id/archive', async (request) => {
     const scope = await requireOrg(ctx, request, 'pc.use');
     const { id } = idParam.parse(request.params);
-    const res = await db
-      .update(pcProcedures)
-      .set({ archivedAt: new Date() })
-      .where(and(eq(pcProcedures.id, id), eq(pcProcedures.orgId, scope.org.id), isNull(pcProcedures.archivedAt)))
-      .returning({ id: pcProcedures.id });
-    if (!res.length) throw notFound('절차');
-    return { id, archived: true };
+    return db.transaction(async (tx) => {
+      const [proc] = await tx
+        .select({ createdBy: pcProcedures.createdBy })
+        .from(pcProcedures)
+        .where(and(eq(pcProcedures.id, id), eq(pcProcedures.orgId, scope.org.id), isNull(pcProcedures.archivedAt)))
+        .for('update');
+      if (!proc) throw notFound('절차');
+      // 직원은 자기가 만든 절차만 보관한다. 다른 사람 절차는 경영자·관리자가 정리한다
+      if (proc.createdBy !== scope.actor.userId && !hasPermission(scope.org.kind, scope.role, 'pc.manage')) {
+        throw forbidden('다른 사람이 만든 절차는 경영자·관리자만 보관할 수 있습니다.');
+      }
+      await tx.update(pcProcedures).set({ archivedAt: new Date() }).where(eq(pcProcedures.id, id));
+      await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'pc_procedure.archive', targetType: 'pc_procedure', targetId: id });
+      return { id, archived: true };
+    });
   });
 
   // PC 연결 프로그램 (사람 세션 없음)

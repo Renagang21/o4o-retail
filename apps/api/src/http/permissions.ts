@@ -6,6 +6,8 @@ import type { MemberRole, OrgKind } from '@o4o-retail/shared';
  */
 export const permissions = {
   'org.read': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager', 'staff'] },
+  /** 사업체 이름·주소·연락처 고치기 */
+  'org.profile': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'] },
   'members.read': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'] },
   'members.invite': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'] },
   'members.approve': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner'] },

@@ -24,6 +24,7 @@ interface BillingView {
     periodStart: string;
     periodEnd: string;
     failureMessage: string | null;
+    receiptUrl: string | null;
   }[];
   subsidies: { id: string; programName: string; startsOn: string; endsOn: string }[];
 }
@@ -218,10 +219,18 @@ export function Billing({ m }: { m: MembershipView }) {
                   </Badge>
                   {p.failureMessage && <span className="muted"> {p.failureMessage}</span>}
                 </td>
+                <td>
+                  {p.receiptUrl && (
+                    <a href={p.receiptUrl} target="_blank" rel="noopener noreferrer">
+                      카드 영수증 ↗
+                    </a>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
+        <p className="small muted">세금계산서 발행은 준비 중입니다. 필요하면 고객센터 문의함으로 요청해 주세요.</p>
       </Section>
     </div>
   );

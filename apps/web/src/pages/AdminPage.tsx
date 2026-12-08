@@ -8,7 +8,7 @@ import { AdminCampaigns, AdminFundings } from './AdminCooperation';
 import { AdminLegal } from './AdminLegal';
 import { AdminProductEdit } from './AdminProductEdit';
 import { AdminProductInfo } from './AdminProductInfo';
-import { Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
 import { AdminInquiries, AdminOverview, AdminPublicInquiries } from './AdminSupport';
 import { AdminMail } from './MailPages';
 import { AdminJobs } from './AdminJobs';
@@ -41,7 +41,9 @@ function Anchor({ id, children }: { id: string; children?: ReactNode }) {
 
 /** 플랫폼 운영자: 사업 참여 승인·상품 검수·구독과 지원사업 */
 export function AdminPage() {
-  const orgs = useLoad(() => api<{ id: string; kind: OrgKind; name: string; createdAt: string }[]>('/api/admin/organizations?status=pending'), []);
+  const orgs = useLoad(() => api<
+      { id: string; kind: OrgKind; name: string; createdAt: string; bizNo: string | null; ceoName: string | null; phone: string | null; address: string | null }[]
+    >('/api/admin/organizations?status=pending'), []);
   const products = useLoad(() => api<(Product & { createdAt: string })[]>('/api/admin/products?status=unverified'), []);
   const action = useAction();
 
@@ -80,7 +82,14 @@ export function AdminPage() {
             <tbody>
               {orgs.data?.map((o) => (
                 <tr key={o.id}>
-                  <td>{o.name}</td>
+                  <td>
+                    {o.name}
+                    <div className="muted small">
+                      {[o.bizNo && `사업자 ${o.bizNo.replace(/^(\d{3})(\d{2})(\d{5})$/, '$1-$2-$3')}`, o.ceoName && `대표 ${o.ceoName}`, o.phone, o.address]
+                        .filter(Boolean)
+                        .join(' · ') || '사업체 정보 미입력'}
+                    </div>
+                  </td>
                   <td>{kindLabel[o.kind]}</td>
                   <td className="muted">{formatDate(o.createdAt)}</td>
                   <td className="actions">
@@ -219,8 +228,8 @@ function OrgStatusAdmin() {
   const [status, setStatus] = useState<OrgStatus>('active');
   const list = useLoad(() => api<AdminOrg[]>(`/api/admin/organizations?status=${status}`), [status]);
   const action = useAction();
-  const decide = (o: AdminOrg, decision: 'suspend' | 'reactivate' | 'close') => {
-    if (decision === 'close' && !window.confirm(`${o.name} 을(를) 해지합니다. 되돌릴 수 없고, 7일 뒤 거래명세서 사진·콘텐츠 이미지 파일이 지워집니다. 계속할까요?`)) return;
+  const decide = async (o: AdminOrg, decision: 'suspend' | 'reactivate' | 'close') => {
+    if (decision === 'close' && !(await confirmDialog(`${o.name} 을(를) 해지합니다. 되돌릴 수 없고, 7일 뒤 거래명세서 사진·콘텐츠 이미지 파일이 지워집니다. 계속할까요?`))) return;
     void action.run(async () => {
       await api(`/api/admin/organizations/${o.id}/${decision}`, { method: 'POST' });
       await list.reload();

@@ -561,7 +561,7 @@ export async function tradeStats(
     bySeller.set(seller, s);
     if (!r.issuedOn) undated++;
     const month = (
-      r.issuedOn ?? r.confirmedAt!.toISOString().slice(0, 10)
+      r.issuedOn ?? new Date(r.confirmedAt!.getTime() + 9 * 3600_000).toISOString().slice(0, 10)
     ).slice(0, 7);
     const m = byMonth.get(month) ?? { month, count: 0, net: 0n };
     m.count++;

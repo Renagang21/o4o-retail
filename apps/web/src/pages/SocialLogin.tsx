@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, authClient } from '../api';
-import { Badge, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { Badge, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
 
 export type SocialProvider = 'kakao' | 'google';
 export const socialLabel: Record<SocialProvider, string> = { kakao: '카카오', google: 'Google' };
@@ -173,7 +173,7 @@ export function LinkedAccounts() {
     });
   const unlink = (a: LinkedAccount) =>
     action.run(async () => {
-      if (!window.confirm(`${accountLabel(a.providerId)} 로그인 연결을 해제할까요? 해제하면 그 계정으로는 로그인할 수 없습니다.`)) return;
+      if (!(await confirmDialog(`${accountLabel(a.providerId)} 로그인 연결을 해제할까요? 해제하면 그 계정으로는 로그인할 수 없습니다.`))) return;
       setReauth(false);
       await guard(await authClient.unlinkAccount({ accountId: a.id } as never));
       await list.reload();

@@ -23,6 +23,8 @@ export interface TossPayment {
   /** 취소하고 남은 금액(부분 취소 뒤) */
   balanceAmount?: number;
   approvedAt: string | null;
+  /** 카드 매출전표(영수증) 주소 */
+  receipt?: { url?: string | null } | null;
 }
 
 export class TossError extends Error {

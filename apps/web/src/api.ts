@@ -1,4 +1,4 @@
-import { ORG_HEADER, policyPath, type ApiError, type MemberRole, type MemberStatus, type OrgKind, type OrgStatus, type PolicyAudience, type PolicyChangeType, type PolicyKind, type PolicyPhase, type PolicyResponseState } from '@o4o-retail/shared';
+import { ORG_HEADER, policyPath, type ApiError, type ProductCategory, type TaxType, type MemberRole, type MemberStatus, type OrgKind, type OrgStatus, type PolicyAudience, type PolicyChangeType, type PolicyKind, type PolicyPhase, type PolicyResponseState } from '@o4o-retail/shared';
 import { oauthProviderClient } from '@better-auth/oauth-provider/client';
 import { createAuthClient } from 'better-auth/react';
 
@@ -93,6 +93,9 @@ export interface Product {
   name: string;
   barcode: string | null;
   brand: string | null;
+  category?: ProductCategory | null;
+  spec?: string | null;
+  taxType?: TaxType | null;
   status: 'unverified' | 'verified' | 'rejected';
 }
 

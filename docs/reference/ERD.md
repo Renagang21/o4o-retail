@@ -633,7 +633,7 @@ erDiagram
 | created_at | timestamp with time zone |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
 
-색인: `fundings_status_idx`
+색인: `fundings_status_idx`, `fundings_supplier_idx`
 
 ## import_requests
 
@@ -922,6 +922,8 @@ erDiagram
 | quantity | integer |  |  |  |
 | unit_price_won | integer | 예 |  |  |
 
+색인: `order_items_product_idx`
+
 ## orders
 
 | 열 | 형식 | 비움 | 기본값 | 참조 |
@@ -940,6 +942,7 @@ erDiagram
 | shipped_at | timestamp with time zone | 예 |  |  |
 | carrier | text | 예 |  |  |
 | tracking_number | text | 예 |  |  |
+| ship_to | jsonb | 예 |  |  |
 | delivered_at | timestamp with time zone | 예 |  |  |
 | closed_at | timestamp with time zone | 예 |  |  |
 | closed_by | text | 예 |  | auth_user.id (삭제 시 no action) |
@@ -947,7 +950,7 @@ erDiagram
 | created_at | timestamp with time zone |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
 
-색인: 고유 `orders_store_request_uq`, `orders_supplier_status_idx`
+색인: 고유 `orders_store_request_uq`, `orders_supplier_status_idx`, `orders_store_created_idx`
 
 ## organizations
 
@@ -971,6 +974,11 @@ erDiagram
 | low_stock_threshold | integer | 예 |  |  |
 | min_order_won | integer | 예 |  |  |
 | order_note | text | 예 |  |  |
+| biz_no | text | 예 |  |  |
+| ceo_name | text | 예 |  |  |
+| phone | text | 예 |  |  |
+| address | text | 예 |  |  |
+| business_hours | text | 예 |  |  |
 | created_at | timestamp with time zone |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
 
@@ -1012,6 +1020,7 @@ erDiagram
 | period_end | timestamp with time zone |  |  |  |
 | status | payment_status |  | `pending` |  |
 | payment_key | text | 예 |  |  |
+| receipt_url | text | 예 |  |  |
 | failure_code | text | 예 |  |  |
 | failure_message | text | 예 |  |  |
 | subsidy_record_id | uuid | 예 |  | subsidy_records.id (삭제 시 no action) |
@@ -1249,6 +1258,9 @@ erDiagram
 | name | text |  |  |  |
 | barcode | text | 예 |  |  |
 | brand | text | 예 |  |  |
+| category | text | 예 |  |  |
+| spec | text | 예 |  |  |
+| tax_type | text | 예 |  |  |
 | status | product_status |  | `unverified` |  |
 | submitted_by_org_id | uuid |  |  | organizations.id (삭제 시 no action) |
 | submitted_by | text |  |  | auth_user.id (삭제 시 no action) |
@@ -1326,7 +1338,7 @@ erDiagram
 | created_at | timestamp with time zone |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
 
-색인: 고유 `recruitment_applications_active_uq`, `recruitment_applications_store_idx`
+색인: 고유 `recruitment_applications_active_uq`, `recruitment_applications_store_idx`, `recruitment_applications_recruitment_idx`
 
 ## recruitments
 
@@ -1395,7 +1407,7 @@ erDiagram
 | created_at | timestamp with time zone |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
 
-색인: 고유 `store_listings_store_product_uq`
+색인: 고유 `store_listings_store_product_uq`, `store_listings_product_idx`
 
 ## store_sites
 

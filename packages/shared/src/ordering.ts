@@ -1,3 +1,4 @@
+import { productCategories } from './products.js';
 import { z } from 'zod';
 import type { OrderStatus } from './index.js';
 
@@ -41,6 +42,7 @@ export const stockStateLabel: Record<StockState, string> = {
 export const supplyOfferQuery = z.object({
   q: z.string().trim().max(100).optional(),
   supplierOrgId: z.uuid().optional(),
+  category: z.enum(productCategories).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 export type SupplyOfferQuery = z.infer<typeof supplyOfferQuery>;
@@ -174,6 +176,11 @@ export const notificationKinds = [
   'campaign.applied',
   'campaign.delivered',
   'campaign.message',
+  'org.status',
+  'org.owner_changed',
+  'funding.reviewed',
+  'funding.joined',
+  'product.reviewed',
 ] as const;
 export type NotificationKind = (typeof notificationKinds)[number];
 
@@ -197,6 +204,11 @@ export const notificationKindLabel: Record<NotificationKind, string> = {
   'campaign.applied': '캠페인 참여 신청',
   'campaign.delivered': '캠페인 결과물 제출',
   'campaign.message': '캠페인 메시지',
+  'org.status': '사업 참여 상태',
+  'org.owner_changed': '경영자 변경',
+  'funding.reviewed': '펀딩 검토 결과',
+  'funding.joined': '펀딩 참여',
+  'product.reviewed': '상품 검수 결과',
   'billing.renewal': '자동결제 예정',
   'billing.price_change': '이용료 변경',
   'billing.refund': '이용료 환불',

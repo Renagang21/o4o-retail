@@ -22,6 +22,7 @@ import type { FastifyInstance } from 'fastify';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { audit } from '../audit.js';
+import { notify } from '../notify.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import {
   importRequests,
@@ -418,11 +419,24 @@ export async function submitSupplierRows(
             name: d.name,
             barcode: d.barcode ?? null,
             brand: d.brand ?? null,
+            category: d.category ?? null,
+            spec: d.spec ?? null,
+            taxType: d.taxType ?? null,
             submittedByOrgId: scope.org.id,
             submittedBy: scope.actor.userId,
           })
           .returning({ id: products.id });
         productId = created!.id;
+      } else if (d.category || d.spec || d.taxType) {
+        // 이미 있는 공통 상품: 비어 있는 분류·규격·과세 구분만 채운다(운영자가 고친 값은 덮지 않음)
+        await tx
+          .update(products)
+          .set({
+            category: sql`coalesce(${products.category}, ${d.category ?? null})`,
+            spec: sql`coalesce(${products.spec}, ${d.spec ?? null})`,
+            taxType: sql`coalesce(${products.taxType}, ${d.taxType ?? null})`,
+          })
+          .where(eq(products.id, productId!));
       }
       if (p.action === 'update') {
         await tx
@@ -610,6 +624,14 @@ export function productDataRoutes(app: FastifyInstance, ctx: RequestContext) {
         targetType: 'product_info_submission',
         targetId: id,
         detail: input.decision === 'approve' ? { productId: input.productId } : undefined,
+      });
+      await notify(tx, {
+        orgId: sub.orgId,
+        kind: 'product.reviewed',
+        audience: 'managers',
+        message: `제출한 상품 AI 자료 「${sub.name}」 검토 결과: ${input.decision === 'approve' ? '반영했습니다' : `반려했습니다${'reason' in input && input.reason ? ` — ${input.reason}` : ''}`}.`,
+        targetType: 'product_info_submission',
+        targetId: id,
       });
       return { id, status: input.decision === 'approve' ? 'approved' : 'rejected' };
     });

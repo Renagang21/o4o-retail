@@ -149,6 +149,7 @@ export async function searchSupplyOffers(db: DbOrTx, scope: OrgScope, q: SupplyO
     eq(organizations.kind, 'supplier'),
   ];
   if (q.supplierOrgId) filters.push(eq(supplierOffers.supplierOrgId, q.supplierOrgId));
+  if (q.category) filters.push(eq(products.category, q.category));
   if (q.q) {
     const like = `%${escapeLike(q.q)}%`;
     filters.push(or(ilike(products.name, like), ilike(products.brand, like), eq(products.barcode, q.q))!);
@@ -160,7 +161,7 @@ export async function searchSupplyOffers(db: DbOrTx, scope: OrgScope, q: SupplyO
       stock: supplierOffers.stock,
       threshold: organizations.lowStockThreshold,
       supplier: { id: organizations.id, name: organizations.name, minOrderWon: organizations.minOrderWon, orderNote: organizations.orderNote },
-      product: { id: products.id, name: products.name, barcode: products.barcode, brand: products.brand },
+      product: { id: products.id, name: products.name, barcode: products.barcode, brand: products.brand, category: products.category, spec: products.spec, taxType: products.taxType },
       listed: sql<boolean>`exists (select 1 from ${storeListings} where ${storeListings.storeOrgId} = ${scope.org.id} and ${storeListings.productId} = ${products.id})`,
     })
     .from(supplierOffers)
@@ -312,19 +313,17 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
         '수량을 줄이거나 공급자에게 재고를 문의하세요.',
       );
     }
-    let total = 0;
-    for (const i of items) {
-      total += i.offerPrice! * i.quantity;
-      await tx
-        .update(orderItems)
-        .set({ unitPriceWon: i.offerPrice })
-        .where(and(eq(orderItems.orderId, id), eq(orderItems.productId, i.productId)));
-    }
+    const total = items.reduce((sum, i) => sum + i.offerPrice! * i.quantity, 0);
+    // 보낼 때 공급가를 품목에 고정한다(품목 수만큼 따로 쓰지 않고 한 번에)
+    await tx.execute(sql`
+      update ${orderItems} set unit_price_won = o.supply_price_won
+      from ${supplierOffers} o
+      where ${orderItems.orderId} = ${id} and o.supplier_org_id = ${supplierOrgId} and o.product_id = ${orderItems.productId}`);
     if (total > 2_000_000_000) throw badRequest('ORDER_TOO_LARGE', '발주 금액이 너무 큽니다.', '여러 발주로 나누세요.');
     const now = new Date();
     await tx
       .update(orders)
-      .set({ status: 'submitted', supplierOrgId, totalWon: total, submittedBy: scope.actor.userId, submittedAt: now, updatedAt: now })
+      .set({ status: 'submitted', supplierOrgId, totalWon: total, shipTo: await shipToOf(tx, scope.org.id), submittedBy: scope.actor.userId, submittedAt: now, updatedAt: now })
       .where(and(eq(orders.id, id), eq(orders.status, 'draft')));
     await notify(tx, {
       orgId: supplierOrgId,
@@ -407,6 +406,7 @@ const orderView = {
   shippedAt: orders.shippedAt,
   carrier: orders.carrier,
   trackingNumber: orders.trackingNumber,
+  shipTo: orders.shipTo,
   deliveredAt: orders.deliveredAt,
   closedAt: orders.closedAt,
   closeReason: orders.closeReason,
@@ -584,21 +584,28 @@ export async function supplierOrderAction(db: Db, scope: OrgScope, id: string, i
     // 접수하면 재고를 표시한 상품의 재고를 줄이고, 접수 후 취소하면 되돌린다.
     if (input.action === 'accept') {
       const short: string[] = [];
+      // 품목의 공급 상품을 한 번에 같은 순서로 잠근다(여러 발주를 동시에 접수해도 교착 없이)
+      const offers = items.length
+        ? await tx
+            .select({ id: supplierOffers.id, productId: supplierOffers.productId, stock: supplierOffers.stock })
+            .from(supplierOffers)
+            .where(and(eq(supplierOffers.supplierOrgId, scope.org.id), inArray(supplierOffers.productId, items.map((i) => i.productId))))
+            .orderBy(supplierOffers.id)
+            .for('update')
+        : [];
+      const byProduct = new Map(offers.map((o) => [o.productId, o]));
+      const take: { id: string; quantity: number }[] = [];
       for (const i of items) {
-        const [offer] = await tx
-          .select({ id: supplierOffers.id, stock: supplierOffers.stock })
-          .from(supplierOffers)
-          .where(and(eq(supplierOffers.supplierOrgId, scope.org.id), eq(supplierOffers.productId, i.productId)))
-          .for('update');
+        const offer = byProduct.get(i.productId);
         if (!offer || offer.stock === null) continue;
-        if (offer.stock < i.quantity) {
-          short.push(i.name);
-          continue;
-        }
-        await tx
-          .update(supplierOffers)
-          .set({ stock: offer.stock - i.quantity, updatedAt: new Date() })
-          .where(eq(supplierOffers.id, offer.id));
+        if (offer.stock < i.quantity) short.push(i.name);
+        else take.push({ id: offer.id, quantity: i.quantity });
+      }
+      if (!short.length && take.length) {
+        await tx.execute(sql`
+          update ${supplierOffers} set stock = stock - v.q, updated_at = now()
+          from (values ${sql.join(take.map((t) => sql`(${t.id}::uuid, ${t.quantity}::int)`), sql`, `)}) as v(id, q)
+          where ${supplierOffers.id} = v.id`);
       }
       if (short.length) {
         throw conflict(
@@ -749,6 +756,7 @@ export async function orderLines(db: DbOrTx, by: { storeOrgId?: string; supplier
       unitPriceWon: orderItems.unitPriceWon,
       carrier: orders.carrier,
       trackingNumber: orders.trackingNumber,
+      shipTo: orders.shipTo,
     })
     .from(orders)
     .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
@@ -767,7 +775,7 @@ export async function orderLines(db: DbOrTx, by: { storeOrgId?: string; supplier
     )
     .orderBy(desc(orders.submittedAt), products.name)
     .limit(20_000);
-  const head = ['발주번호', '상태', '보낸 시각', '매장', '공급자', '상품', '바코드', '수량', '공급가', '금액', '택배사', '송장번호'];
+  const head = ['발주번호', '상태', '보낸 시각', '매장', '공급자', '상품', '바코드', '수량', '공급가', '금액', '택배사', '송장번호', '배송지', '매장 전화'];
   return csvRows(
     head,
     rows.map((r) => [
@@ -783,6 +791,17 @@ export async function orderLines(db: DbOrTx, by: { storeOrgId?: string; supplier
       r.unitPriceWon === null ? '' : r.unitPriceWon * r.quantity,
       r.carrier,
       r.trackingNumber,
+      r.shipTo?.address ?? '',
+      r.shipTo?.phone ?? '',
     ]),
   );
+}
+
+/** 보낼 때의 매장 배송지. 나중에 매장 정보를 고쳐도 보낸 발주의 배송지는 바뀌지 않는다 */
+async function shipToOf(db: DbOrTx, storeOrgId: string) {
+  const [o] = await db
+    .select({ name: organizations.name, address: organizations.address, phone: organizations.phone })
+    .from(organizations)
+    .where(eq(organizations.id, storeOrgId));
+  return { name: o!.name, address: o!.address, phone: o!.phone };
 }

@@ -1,7 +1,7 @@
 import type { MemberRole, MemberStatus } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, roleLabel, type MembershipView } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
 
 interface MembersResponse {
   members: { id: string; name: string; email: string; role: MemberRole; status: MemberStatus; approvedAt: string | null }[];
@@ -24,15 +24,15 @@ export function Members({ m }: { m: MembershipView }) {
   const isOwner = m.role === 'owner';
 
   const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
-  const decide = (id: string, decision: 'approve' | 'revoke', confirmText?: string) => {
-    if (confirmText && !window.confirm(confirmText)) return;
+  const decide = async (id: string, decision: 'approve' | 'revoke', confirmText?: string) => {
+    if (confirmText && !(await confirmDialog(confirmText))) return;
     return action.run(async () => {
       await api(`/api/org/members/${id}/${decision}`, { method: 'POST', org: m.orgId });
       await list.reload();
     });
   };
-  const revokeInvite = (id: string, email: string) => {
-    if (!window.confirm(`${email} 초대를 취소할까요? 보낸 링크는 바로 쓸 수 없게 됩니다.`)) return;
+  const revokeInvite = async (id: string, email: string) => {
+    if (!(await confirmDialog(`${email} 초대를 취소할까요? 보낸 링크는 바로 쓸 수 없게 됩니다.`))) return;
     return action.run(async () => {
       await api(`/api/org/invitations/${id}/revoke`, { method: 'POST', org: m.orgId });
       await list.reload();
@@ -113,7 +113,28 @@ export function Members({ m }: { m: MembershipView }) {
               <tr key={x.id}>
                 <td>{x.name}</td>
                 <td className="muted">{x.email}</td>
-                <td>{roleLabel[x.role]}</td>
+                <td>
+                  {isOwner && x.role !== 'owner' && x.status === 'active' ? (
+                    <select
+                      aria-label={`${x.name} 역할`}
+                      value={x.role}
+                      disabled={action.busy}
+                      onChange={async (e) => {
+                        const role = e.target.value as 'manager' | 'staff';
+                        if (!(await confirmDialog(`${x.name}님의 역할을 ${roleLabel[role]}(으)로 바꿀까요? ${role === 'manager' ? '관리자는 발주 보내기·구성원 초대·콘텐츠 관리 등을 할 수 있습니다.' : '직원은 발주 초안·조회 등 일부 업무만 할 수 있습니다.'}`))) return;
+                        await action.run(async () => {
+                          await api(`/api/org/members/${x.id}/role`, { method: 'POST', org: m.orgId, body: { role } });
+                          await list.reload();
+                        });
+                      }}
+                    >
+                      <option value="manager">{roleLabel.manager}</option>
+                      <option value="staff">{roleLabel.staff}</option>
+                    </select>
+                  ) : (
+                    roleLabel[x.role]
+                  )}
+                </td>
                 <td>
                   <Badge tone={statusBadge[x.status][1]}>{statusBadge[x.status][0]}</Badge>
                 </td>
@@ -193,7 +214,7 @@ function TransferOwner({ m, members }: { m: MembershipView; members: MembersResp
           className="form-inline"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (!target || !window.confirm(`${target.name}님에게 경영자를 넘길까요? 나는 관리자가 됩니다.`)) return;
+            if (!target || !(await confirmDialog(`${target.name}님에게 경영자를 넘길까요? 나는 관리자가 됩니다.`))) return;
             if (await action.run(() => api('/api/org/transfer-owner', { method: 'POST', org: m.orgId, body: { membershipId: to, confirmEmail: email.trim() } }))) {
               window.location.reload();
             }

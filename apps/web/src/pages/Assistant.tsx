@@ -1,7 +1,7 @@
 import type { AiProposal } from '@o4o-retail/shared';
 import { useRef, useState } from 'react';
 import { api, ApiFailure, type MembershipView } from '../api';
-import { Badge, ErrorNote, Section, useAction, useLoad } from '../ui';
+import { Badge, ErrorNote, Section, useAction, useLoad, confirmDialog } from '../ui';
 
 interface Status {
   available: boolean;
@@ -93,7 +93,7 @@ export function Assistant({ m }: { m: MembershipView }) {
       const p = turns[ti]!.proposals![pi]!;
       let result = '';
       if (run) {
-        if (!window.confirm(`다음 업무를 실행합니다.\n\n${p.summary}\n\n계속할까요?`)) return;
+        if (!(await confirmDialog(`다음 업무를 실행합니다.\n\n${p.summary}\n\n계속할까요?`))) return;
         const r = await api<{ result: { id?: string; status?: string } }>('/api/org/ai/actions', { method: 'POST', org: m.orgId, body: { requestId: p.requestId, tool: p.tool, args: p.args, confirmed: true } });
         result = r.result?.status ? `상태: ${r.result.status}` : '완료';
       }
