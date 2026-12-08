@@ -409,3 +409,12 @@ a.btn { display: inline-block; text-decoration: none; color: inherit; }
 .confirm-dialog::backdrop { background: rgba(15, 23, 42, 0.45); }
 .confirm-dialog p { white-space: pre-line; margin: 0 0 18px; line-height: 1.55; }
 .confirm-dialog .row-actions { justify-content: flex-end; }
+
+/* 묶음 잠금용 fieldset: 모양은 바꾸지 않는다 */
+fieldset.plain {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: contents;
+}

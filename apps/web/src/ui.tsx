@@ -7,15 +7,20 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const run = useCallback(load, deps);
+  // 거르기 조건을 빨리 바꾸면 늦게 온 이전 응답이 새 결과를 덮지 않도록 마지막 요청 결과만 쓴다
+  const seq = useRef(0);
   const reload = useCallback(async () => {
+    const mine = ++seq.current;
     setLoading(true);
     try {
-      setData(await run());
+      const v = await run();
+      if (mine !== seq.current) return;
+      setData(v);
       setError(null);
     } catch (e) {
-      setError(e);
+      if (mine === seq.current) setError(e);
     } finally {
-      setLoading(false);
+      if (mine === seq.current) setLoading(false);
     }
   }, [run]);
   useEffect(() => {
