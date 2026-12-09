@@ -1,3 +1,21 @@
+CREATE TABLE "operator_kakao_connections" (
+	"user_id" text PRIMARY KEY NOT NULL,
+	"credential_cipher" text,
+	"problem" text,
+	"sent_day" text,
+	"sent_count" integer DEFAULT 0 NOT NULL,
+	"last_sent_at" timestamp with time zone,
+	"last_error" text,
+	"connected_at" timestamp with time zone,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "ops_alert_state" (
+	"key" text PRIMARY KEY NOT NULL,
+	"signature" text NOT NULL,
+	"sent_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 ALTER TABLE "qr_scan_daily" DISABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "cooperative_notice_acks" DISABLE ROW LEVEL SECURITY;--> statement-breakpoint
 DROP TABLE "qr_scan_daily" CASCADE;--> statement-breakpoint
@@ -12,6 +30,7 @@ ALTER TABLE "coop_supply_proposals" ADD COLUMN "kind" text DEFAULT 'regular' NOT
 ALTER TABLE "coop_supply_proposals" ADD COLUMN "event_starts_on" date;--> statement-breakpoint
 ALTER TABLE "coop_supply_proposals" ADD COLUMN "event_ends_on" date;--> statement-breakpoint
 ALTER TABLE "cooperative_profiles" ADD COLUMN "collab_type" text DEFAULT 'cooperative' NOT NULL;--> statement-breakpoint
+ALTER TABLE "operator_kakao_connections" ADD CONSTRAINT "operator_kakao_connections_user_id_auth_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."auth_user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "coop_supply_proposals_pending_uq" ON "coop_supply_proposals" USING btree ("supplier_org_id","cooperative_org_id") WHERE "coop_supply_proposals"."status" = 'pending' and "coop_supply_proposals"."kind" = 'regular';--> statement-breakpoint
 CREATE UNIQUE INDEX "coop_supply_proposals_approved_uq" ON "coop_supply_proposals" USING btree ("supplier_org_id","cooperative_org_id") WHERE "coop_supply_proposals"."status" = 'approved' and "coop_supply_proposals"."kind" = 'regular';--> statement-breakpoint
 ALTER TABLE "order_items" DROP COLUMN "requested_quantity";--> statement-breakpoint

@@ -109,3 +109,12 @@ export function policyNoticeMail(
 
 /** 필수 고지(자동결제·이용료 변경·계약 해지) 메일 바닥글 */
 export const REQUIRED_NOTICE_FOOTER = '이 메일은 결제·계약에 관한 필수 고지로, 알림 메일 수신 설정과 관계없이 발송됩니다.';
+
+/** 운영자 알림(작업 지연·실패, 하루 처리 대기 요약). 개인정보 없이 건수·작업 이름만 담는다 */
+export function opsAlertMail(to: string, title: string, lines: string[], url: string): MailMessage {
+  return {
+    to,
+    subject: `[O4O Retail 운영] ${oneLine(title)}`,
+    ...layout(title, lines, { label: '관리자 화면 열기', url }, '운영자에게만 보내는 알림입니다. 관리자 화면 · 운영 알림에서 카카오톡 알림을 연결·해제할 수 있습니다.'),
+  };
+}
