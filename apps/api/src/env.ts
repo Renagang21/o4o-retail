@@ -81,6 +81,8 @@ const schema = z.object({
    * 셋 다(+ BILLING_ENCRYPTION_KEY) 있을 때만 켜진다. 없으면 관리자 화면·이메일 알림만 동작한다.
    */
   PLAYMCP_KAKAO_CLIENT_ID: z.string().min(4).optional(),
+  /** OpenAI 플러그인 제출의 도메인 확인 토큰(제출 화면에서 받음). /.well-known/openai-apps-challenge 로 그대로 돌려준다 */
+  OPENAI_APPS_CHALLENGE: z.string().regex(/^[A-Za-z0-9._~+\/=-]{8,512}$/).optional(),
   PLAYMCP_KAKAO_MEMO_TOOL: z.string().min(1).optional(),
   /** 운영자 한 사람당 하루 카카오톡 알림 최대 건수(기본 20) */
   OPS_KAKAO_DAILY_LIMIT: z.coerce.number().int().min(1).max(200).default(20),

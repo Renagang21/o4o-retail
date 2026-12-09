@@ -30,7 +30,6 @@ import type { Db } from './db/client.js';
 import { oauthClient, oauthConsent, user } from './db/schema/index.js';
 import type { Env } from './env.js';
 import { resolveOrgScope, type Actor } from './http/context.js';
-import { subscriptionRequired } from './http/service-gate.js';
 import { AppError, fromDbError } from './http/errors.js';
 import { sendLimited, type Limiter } from './http/rate-limit.js';
 import { permissions, type Permission } from './http/permissions.js';
@@ -63,6 +62,14 @@ import { updateOffers } from './modules/ordering.js';
 import { matchProducts, planSupplierRows, submitProductInfo, submitSupplierRows } from './modules/product-data.js';
 
 type McpScope = (typeof MCP_SCOPES)[number];
+
+/*
+ * 이용 상태 때문에 쓸 수 없을 때의 안내. ChatGPT 등 외부 AI 안에서는 구독·결제를 권하거나 결제 화면으로 이끌지 않는다
+ * (OpenAI 플러그인 지침 5.1: 이용할 수 없는 이유 설명만 허용). 웹 화면 안내는 그대로 둔다.
+ */
+const MCP_SERVICE_LIMITED_NEXT = '이 매장은 지금 이용 기간이 아니어서 외부 AI 도구를 쓸 수 없습니다. 이용 상태는 O4O Retail 웹 화면의 계정 메뉴에서 확인할 수 있습니다.';
+const mcpServiceLimited = () =>
+  new AppError(403, 'SUBSCRIPTION_REQUIRED', '이 매장은 지금 이용 기간이 아니어서 이 업무를 쓸 수 없습니다.', MCP_SERVICE_LIMITED_NEXT);
 
 const INSTRUCTIONS = `O4O Retail 업무 도구입니다. 연결한 사용자 본인의 권한으로만 동작합니다.
 1. 먼저 workspace 로 소속 사업체와 역할을 확인하고, 다른 도구에는 그 orgId 를 넘기세요. 한 사용자가 여러 사업체(매장·공급자·협업체)에 속하면 업무마다 해당 orgId 를 고르세요. 권한·소속·회원 자격은 호출 때마다 서버가 다시 확인합니다.
@@ -157,6 +164,10 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
       }),
     );
   }
+  // OpenAI 플러그인 제출의 도메인 확인: 제출 화면이 준 토큰을 그대로 글로 돌려준다(OPENAI_APPS_CHALLENGE, 비밀값 아님)
+  app.get('/.well-known/openai-apps-challenge', (_request, reply) =>
+    env.OPENAI_APPS_CHALLENGE ? reply.type('text/plain; charset=utf-8').send(env.OPENAI_APPS_CHALLENGE) : reply.status(404).send(),
+  );
 
   /**
    * 토큰이 없거나 틀린 요청만 센다: IP 전체(넉넉히)와, 같은 틀린 토큰의 반복(빨리 막음).
@@ -260,6 +271,20 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
   });
 }
 
+/** 문서·시험용: 실제 서버와 같은 정의로 도구 목록(이름·설명·표시)을 만든다. 도구를 실행하지 않는다 */
+export function mcpToolCatalog() {
+  const server = buildServer(null as unknown as Db, { userId: '', email: '', name: '' }, new Set(), 'catalog', '');
+  const tools = (server as unknown as { _registeredTools: Record<string, { description?: string; annotations?: Record<string, boolean | undefined> }> })._registeredTools;
+  const bizScope = new Map(bizTools.filter((x) => x.mcp && !x.write).map((x) => [x.name, x.mcpScope]));
+  return Object.entries(tools).map(([name, t]) => ({
+    name,
+    description: t.description ?? '',
+    annotations: t.annotations ?? {},
+    permission: mcpToolPermissions[name] ?? null,
+    bizScope: bizScope.get(name) ?? null,
+  }));
+}
+
 function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string, publicOrigin: string) {
   const server = new McpServer({ name: 'o4o-retail', version: '1.0.0' }, { instructions: INSTRUCTIONS });
   // 읽기 전용이 아닌 도구가 성공하면 외부 AI 경로(mcp:클라이언트)로 감사 기록을 남긴다
@@ -303,11 +328,11 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
   // (자료 확인·내보내기·계약 절차는 웹 화면에서. 구독 정책 2026-12-09)
   const scope = async (orgId: string, permission: Permission) => {
     const s = await resolveOrgScope(db, actor, orgId, permission);
-    if (s.serviceLimited) throw subscriptionRequired();
+    if (s.serviceLimited) throw mcpServiceLimited();
     return s;
   };
   const orgId = z.uuid().describe('workspace 에서 확인한 사업체 ID');
-  const readOnly = { readOnlyHint: true, openWorldHint: false };
+  const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 
   server.registerTool(
     'workspace',
@@ -325,7 +350,7 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
             const sc = await resolveOrgScope(db, actor, m.orgId, 'org.read').catch(() => null);
             if (!sc) return { ...m, tools: [], nextAction: '이 사업체에 접근할 수 없습니다.' };
             if (sc.serviceLimited) {
-              return { ...m, serviceLimited: true, tools: [], nextAction: '매장 구독이 없거나 끝나 외부 AI 도구를 쓸 수 없습니다. 웹 화면에서 구독하면 다시 쓸 수 있습니다.' };
+              return { ...m, serviceLimited: true, tools: [], nextAction: MCP_SERVICE_LIMITED_NEXT };
             }
             return { ...m, serviceLimited: false, tools: allowedTools(m.kind, m.role) };
           }),
@@ -387,7 +412,7 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
     {
       description: '매장 취급상품의 판매가를 고치거나 비웁니다(priceWon: null). listingId 는 list_listings 로 확인하세요.',
       inputSchema: { orgId, listingId: z.uuid(), ...updateListingInput.shape },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     ({ orgId, listingId, ...input }) =>
       run('retail:write', async () => updateListing(db, await scope(orgId, 'listings.write'), listingId, input, channel)),
@@ -456,7 +481,7 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
       description:
         '공급자 상품을 일괄 등록합니다. 오류 줄은 건너뜁니다. 새 상품은 운영자 검수 전까지 매장에 보이지 않습니다. 같은 requestId 재전송은 같은 결과를 돌려줍니다.',
       inputSchema: { orgId, requestId: z.uuid(), rows: supplierRows },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     ({ orgId, requestId, rows }) =>
       run('retail:write', async () =>
@@ -482,7 +507,7 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
         expectedVersion: z.number().int().min(1).optional(),
         document: tradeDocument,
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     ({ orgId, ...input }) =>
       run('ledger:write', async () => {
@@ -580,7 +605,7 @@ ${CONTENT_HTML_RULES}
         body: z.string().describe('본문 HTML 조각'),
         productIds: z.array(z.uuid()).max(20).optional().describe('연결할 공통 상품 ID (search_products 로 찾기)'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     ({ orgId, ...input }) =>
       run('content:write', async () => {
@@ -615,7 +640,7 @@ ${SITE_HTML_RULES}
         pages: z.array(sitePageInput).min(1).max(SITE_PAGES_MAX).describe('페이지 목록: path(첫 페이지는 ""), title, description, inNav, html'),
         expectedVersion: z.number().int().min(0).optional(),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     ({ orgId, ...input }) =>
       run('content:write', async () => {
@@ -711,7 +736,7 @@ ${SITE_HTML_RULES}
         note: z.string().max(200).optional().describe('사용자가 알아보도록 남기는 한 줄'),
         procedureId: z.uuid().optional().describe('저장된 절차로 실행할 때'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     },
     ({ orgId, ...input }) =>
       run('pc:use', async () => createPcJob(db, await scope(orgId, 'pc.use'), { ...input, input: input.input ?? {}, note: input.note ?? '' } as never, channel)),
@@ -731,7 +756,7 @@ ${SITE_HTML_RULES}
       description:
         '공급자: 공급가·재고·판매 여부를 최대 50줄 한 번에 고칩니다. 줄마다 offerId(list_supplier_offers) 또는 supplierCode 중 하나와 바꿀 값만 넣으세요. 사용자가 바꿀 내용을 확인한 뒤 새 requestId 로 호출하세요. 같은 requestId 재전송은 같은 결과를 돌려줍니다.',
       inputSchema: { orgId, ...updateOffersInput.shape },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     ({ orgId, ...input }) => run('retail:write', async () => updateOffers(db, await scope(orgId, 'offers.write'), input, channel)),
   );
@@ -765,7 +790,7 @@ ${SITE_HTML_RULES}
       description:
         '매장 취급상품의 한 언어 안내(ko·en·zh·ja·vi, 3000자까지 일반 글)를 저장합니다. QR 상품 페이지에서 손님이 언어를 골라 봅니다. 번역은 get_product_guide 의 한국어 안내를 바탕으로 하고, 사용자가 확인한 뒤 저장하세요. 빈 body 는 그 언어 안내를 지웁니다. 효능·효과를 지어내지 마세요.',
       inputSchema: { orgId, productId: z.uuid(), ...productGuideInput.shape },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     ({ orgId, ...input }) => run('retail:write', async () => saveProductGuide(db, await scope(orgId, 'channels.manage'), input, channel)),
   );
@@ -775,7 +800,7 @@ ${SITE_HTML_RULES}
       description:
         '저장된 PC 작업 절차(여러 단계)를 지정 PC 에서 실행합니다. procedureId 는 get_pc_connection 의 procedures 에서 고릅니다. 위험 단계가 있으면 waiting_for_user 로 남고 사용자가 화면에서 단계 목록을 확인해야 시작됩니다. 결과는 get_pc_run 으로 봅니다.',
       inputSchema: { orgId, requestId: z.uuid().describe('요청마다 새 UUID. 재전송은 같은 실행을 돌려줍니다'), procedureId: z.uuid() },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     },
     ({ orgId, ...input }) => run('pc:use', async () => runPcProcedure(db, await scope(orgId, 'pc.use'), input, channel)),
   );
