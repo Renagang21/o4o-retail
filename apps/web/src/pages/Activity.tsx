@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { storePurposeLabel, storePurposes, type StorePurpose } from '@o4o-retail/shared';
 import { api, type MembershipView } from '../api';
 import { Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
@@ -70,10 +70,10 @@ export function Activity({ m }: { m: MembershipView }) {
 }
 
 /** 사업체 화면 위: 지금 처리할 일(누르면 그 화면으로) */
-export function HomeSignals({ m, onOpen, tabs }: { m: MembershipView; onOpen: (tab: string) => void; tabs: string[] }) {
+export function HomeSignals({ m, onOpen, tabs, empty = null }: { m: MembershipView; onOpen: (tab: string) => void; tabs: string[]; empty?: ReactNode }) {
   const signals = useLoad(() => api<{ signals: HomeSignal[] }>('/api/org/home', { org: m.orgId }), [m.orgId]);
   const shown = (signals.data?.signals ?? []).filter((s) => tabs.includes(s.tab));
-  if (!shown.length) return null;
+  if (!shown.length) return signals.data ? <>{empty}</> : null;
   return (
     <div className="signals" aria-label="처리할 일">
       {shown.map((s) => (

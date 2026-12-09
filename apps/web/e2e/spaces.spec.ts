@@ -42,7 +42,7 @@ test('대표 주소 로그인 → 내 홈 → 매장 공간, 안내 화면은 �
   await link.click();
   await expect(page).toHaveURL(new RegExp(`^${at('store')}/`));
   await expect(page.getByRole('heading', { name: '공간 시험 매장' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: '발주' })).toBeVisible();
+  await expect(page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab', { name: '상품·거래' })).toBeVisible();
   await expect(page.locator('.topbar').getByRole('link', { name: 'My Home' })).toHaveAttribute('href', `${at()}/my`);
   await expect(page.locator('.topbar').getByRole('link', { name: 'O4O Retail 대표 홈' })).toHaveAttribute('href', `${at()}/`);
   await expect(page.locator('.work-foot').getByRole('link', { name: '이용약관' })).toHaveAttribute('href', `${at()}/terms`);
@@ -164,7 +164,8 @@ test('My Home: 8개 메뉴, 복수 사업체 진입, 즐겨찾기는 서버에 �
   await space.getByRole('link', { name: /홈 시험 공급/ }).click();
   await expect(page).toHaveURL(new RegExp(`^${at('supplier')}/`));
   await expect(page.locator('.topbar')).toBeVisible();
-  await expect(page.locator('.side').getByRole('link', { name: /AI 연결|내 계정/ })).toHaveCount(0);
+  await expect(page.locator('.side')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /AI 연결|내 계정/ })).toHaveCount(0);
   await page.goto(`${at()}/my`);
   await expect(page.getByRole('heading', { name: '최근 이동' })).toBeVisible();
   await expect(page.locator('.chips').getByRole('link', { name: '홈 시험 공급' })).toBeVisible();
@@ -208,7 +209,7 @@ test('서비스 전환 후 상태 안내: 운영 승인 대기·구성원 최종
   await page.getByRole('menu', { name: '서비스 전환' }).getByRole('menuitem', { name: /상태 정지 공급/ }).click();
   await expect(page).toHaveURL(new RegExp(`^${at('supplier')}/`));
   await expect(page.getByText('최종 승인 대기').first()).toBeVisible();
-  await expect(page.locator('.tabs-grouped')).toHaveCount(0);
+  await expect(page.locator('.area-bar')).toHaveCount(0);
   const denied = await page.evaluate(async (org) => (await fetch('/api/org/members', { headers: { 'x-org-id': org } })).status, liveOrg);
   expect(denied).toBe(403);
 
@@ -219,18 +220,18 @@ test('서비스 전환 후 상태 안내: 운영 승인 대기·구성원 최종
   expect((await post(ownerPage, '/api/auth/sign-in/email', { email: ownerMail, password: PASSWORD })).status).toBe(200);
   await ownerPage.goto(`${at('store')}/?org=${pendingOrg}`);
   await expect(ownerPage.getByText('운영자 승인 후 업무를 시작할 수 있습니다', { exact: false })).toBeVisible();
-  await expect(ownerPage.locator('.tabs-grouped')).toHaveCount(0);
+  await expect(ownerPage.locator('.area-bar')).toHaveCount(0);
 
   // 3) 이용 정지: 경영자가 승인한 뒤 운영자가 정지하면 업무 대신 안내
   const members = await call<{ id: string; status: string }[]>(owner, 'GET', '/api/org/members', { org: liveOrg });
   const pendingMember = (Array.isArray(members) ? members : (members as any).members).find((m: { status: string }) => m.status === 'pending_approval');
   await call(owner, 'POST', `/api/org/members/${pendingMember.id}/approve`, { org: liveOrg });
   await page.reload();
-  await expect(page.locator('.tabs-grouped')).toBeVisible();
+  await expect(page.locator('.area-bar')).toBeVisible();
   await call(admin, 'POST', `/api/admin/organizations/${liveOrg}/suspend`);
   await page.reload();
   await expect(page.getByText('현재 이 사업체의 업무를 이용할 수 없습니다', { exact: false })).toBeVisible();
-  await expect(page.locator('.tabs-grouped')).toHaveCount(0);
+  await expect(page.locator('.area-bar')).toHaveCount(0);
   // My Home 에도 같은 상태가 보인다
   await page.goto(`${at()}/my/services`);
   await expect(page.getByText('이용 정지').first()).toBeVisible();
@@ -269,5 +270,59 @@ test('휴대폰: My Home 의 모든 메뉴와 대표 홈이 가로로 넘치지 
     await page.getByRole('button', { name: /서비스/ }).click();
     await expect(page.getByRole('menu', { name: '서비스 전환' })).toBeVisible();
   }
+  await phone.close();
+});
+
+test('매장이 하나면 다른 매장 선택이 없고, 둘이면 이름 옆에서 바꾼다. 펀딩은 펀딩 공간으로 이동한다', async ({ page }) => {
+  await signUpAt(page, 'pick');
+  await page.goto(`${at('store')}/`);
+  const a = JSON.parse((await post(page, '/api/organizations', { kind: 'store', name: '선택시험 1호점' })).body).id as string;
+  await approve(a);
+  await page.goto(`${at('store')}/?org=${a}`);
+  await expect(page.getByRole('heading', { name: '선택시험 1호점' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '다른 매장 ▾' })).toHaveCount(0);
+  await expect(page.locator('.side')).toHaveCount(0);
+  // 펀딩: 매장 업무 화면에 따로 두지 않고 펀딩 공간으로
+  await page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab', { name: '사업 협력' }).click();
+  await expect(page.getByRole('link', { name: '펀딩 →' })).toHaveAttribute('href', `${at('funding')}/?org=${a}`);
+
+  const b = JSON.parse((await post(page, '/api/organizations', { kind: 'store', name: '선택시험 2호점' })).body).id as string;
+  await approve(b);
+  await page.reload();
+  await page.getByRole('button', { name: '다른 매장 ▾' }).click();
+  await page.getByRole('menu', { name: '사업체 선택' }).getByRole('menuitem', { name: /선택시험 2호점/ }).click();
+  await expect(page.getByRole('heading', { name: '선택시험 2호점' })).toBeVisible();
+  await expect(page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab', { name: '매장 홈' })).toHaveAttribute('aria-selected', 'true');
+  expect(new URL(page.url()).searchParams.get('org')).toBe(b);
+  // 펀딩 공간에서는 그 사업체의 펀딩 업무만
+  await page.goto(`${at('funding')}/?org=${b}`);
+  await expect(page.getByRole('heading', { name: '선택시험 2호점' })).toBeVisible();
+  await expect(page.getByRole('tablist', { name: '업무 영역' })).toHaveCount(0);
+  // My Home 으로 갔다가 다시 업무 공간으로
+  await page.locator('.topbar').getByRole('link', { name: 'My Home' }).click();
+  await expect(page).toHaveURL(`${at()}/my`);
+  await page.getByRole('region', { name: '내 업무 공간' }).getByRole('link', { name: /선택시험 1호점/ }).click();
+  await expect(page.getByRole('heading', { name: '선택시험 1호점' })).toBeVisible();
+});
+
+test('휴대폰: 매장 업무 화면의 영역·항목 줄과 매장 관리 메뉴가 넘치지 않는다', async ({ browser }) => {
+  const phone = await browser.newContext({ ...devices['Pixel 7'] });
+  const page = await phone.newPage();
+  await signUpAt(page, 'mob-ws');
+  await page.goto(`${at('store')}/`);
+  const a = JSON.parse((await post(page, '/api/organizations', { kind: 'store', name: '휴대폰 영역 매장' })).body).id as string;
+  await approve(a);
+  await page.goto(`${at('store')}/?org=${a}`);
+  const areas = page.getByRole('tablist', { name: '업무 영역' });
+  for (const name of ['매장 홈', '상품·거래', '매장 콘텐츠', '매장 운영·활용', '사업 협력', 'AI·업무 자동화']) {
+    await areas.getByRole('tab', { name }).click();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, name).toBeLessThanOrEqual(1);
+  }
+  await page.getByRole('button', { name: '⚙ 관리 ▾' }).click();
+  await page.getByRole('menuitem', { name: '사업체 정보' }).click();
+  await expect(page.getByRole('tablist', { name: '매장 관리' }).getByRole('tab', { name: '사업체 정보' })).toHaveAttribute('aria-selected', 'true');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
   await phone.close();
 });

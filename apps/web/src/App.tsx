@@ -13,7 +13,7 @@ import { PolicyChangeBanner, PolicyGate } from './pages/Policies';
 import type { RoleKey } from './public/content';
 import { AiGuidePage, HomePage, PartnersPage, PolicyPage, PricingPage, RoleStartPage, SupportPage, WorkFooter } from './public/PublicSite';
 import { recordVisit } from './shell/places';
-import { TopBar } from './shell/TopBar';
+import { Dropdown, TopBar } from './shell/TopBar';
 import { apexHref, currentSpace, loginHref, orgHref, spaceHref } from './site';
 import { Badge, ConfirmHost, ErrorNote, useLoad } from './ui';
 
@@ -160,16 +160,9 @@ const spaceKinds: Record<string, OrgKind[]> = {
   funding: ['store', 'supplier'],
   campaign: ['supplier'],
 };
-/** 공간별로 보이는 업무 탭(없으면 전체). 펀딩·캠페인은 자기 공간에서 다룬다 */
-const spaceTabs: Record<string, { only?: string[]; exclude?: string[] }> = {
-  store: { exclude: ['fundings'] },
-  supplier: { exclude: ['supplier-fundings', 'campaigns'] },
-  funding: { only: ['fundings', 'supplier-fundings'] },
-  campaign: { only: ['campaigns'] },
-};
-
 /**
- * 업무 공간 화면(store.·supplier.·coop.·community.·funding.·campaign.): 상단 공통 바 + 이 공간의 사업체 목록 + 업무.
+ * 업무 공간 화면(store.·supplier.·coop.·community.·funding.·campaign.): 상단 공통 바 + 사업체 업무(왼쪽 메뉴 없음).
+ * 같은 공간에 사업체가 여럿이면 사업체 이름 옆 ‘다른 사업체’ 선택으로 바꾼다(하나면 보이지 않는다).
  * 개인 기능(내 정보·알림·AI 연결·문의·사업 참여 신청)은 My Home 에서 한다. 다른 공간으로는 상단 ‘서비스’에서 간다.
  */
 function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
@@ -200,62 +193,79 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
     if (active && !personal(active)) localStorage.setItem(ORG_KEY, active);
   }, [active]);
 
-  // 승인·정지 같은 상태 변화가 바로 보이도록 사업체를 고를 때마다 소속 정보를 다시 읽는다.
-  const choose = (id: string | null) => {
+  // 사업체를 바꾸면 그 사업체의 홈부터 연다. 승인·정지 같은 상태 변화가 바로 보이도록 소속 정보를 다시 읽는다.
+  const choose = (id: string) => {
+    if (id === active) return;
+    const q = new URLSearchParams();
+    if (!personal(id)) q.set('org', id);
+    window.history.replaceState(null, '', `${window.location.pathname}${q.size ? `?${q.toString()}` : ''}`);
     setActive(id);
-    if (id && !personal(id)) recordVisit(`org:${id}`);
+    if (!personal(id)) recordVisit(`org:${id}`);
     void me.reload();
   };
 
   if (me.data?.pendingPolicies?.length) return <PolicyGate pending={me.data.pendingPolicies} onDone={me.reload} />;
-  const tabsFor = spaceTabs[space] ?? {};
   const spaceName = single ? '업무(개발용 한 주소)' : spaceLabel[space as SpaceKey];
+  // 이 공간에서 고를 수 있는 곳: 사업체 + (캠페인 공간·개발용) 크리에이터 + (커뮤니티·개발용) 커뮤니티
+  const choices = [
+    ...memberships.map((m) => ({ id: m.orgId, label: m.name, meta: orgMeta(m) })),
+    ...(space === 'campaign' || single ? [{ id: CREATOR, label: '크리에이터', meta: '캠페인 지원·납품' }] : []),
+    ...(single ? [{ id: COMMUNITY, label: '커뮤니티', meta: '포럼·공지·자료' }] : []),
+  ];
+  // 이름: 같은 종류만 있으면 ‘다른 매장’처럼, 섞여 있으면 ‘다른 사업체’
+  const sameKind = new Set(memberships.map((m) => m.kind));
+  const pickLabel = choices.length === memberships.length && sameKind.size === 1 ? `다른 ${pickerNoun[[...sameKind][0]!]}` : '다른 사업체';
+  const picker = choices.length > 1 ? <OrgPicker label={pickLabel} choices={choices} active={active} onChoose={choose} canApply={kinds.length > 0} /> : null;
 
   return (
     <div className="work">
       <TopBar me={me.data} spaceName={spaceName} />
-      <div className="shell">
-        <aside className="side">
-          <nav className="org-list" aria-label="사업체">
-            {memberships.map((m) => (
-              <OrgButton key={m.orgId} m={m} active={m.orgId === active} onClick={() => choose(m.orgId)} />
-            ))}
-            {(space === 'campaign' || single) && (
-              <button className={`org-btn ${active === CREATOR ? 'is-active' : ''}`} onClick={() => choose(CREATOR)}>
-                <span className="org-name">크리에이터</span>
-                <span className="org-meta">캠페인 지원·납품</span>
-              </button>
-            )}
-            {(single || space === 'community') && (
-              <button className={`org-btn ${active === COMMUNITY ? 'is-active' : ''}`} onClick={() => choose(COMMUNITY)}>
-                <span className="org-name">커뮤니티</span>
-                <span className="org-meta">포럼·공지·자료</span>
-              </button>
-            )}
-            {kinds.length > 0 && (
-              <a className="org-btn org-new" href={apexHref('/my/services#apply')}>
-                + 사업 참여 신청
-              </a>
-            )}
-          </nav>
-        </aside>
-        <main className="main">
-          <ConfirmHost />
-          <ErrorNote error={me.error} loads={[me]} />
-          {me.data && <PolicyChangeBanner changes={me.data.policyChanges ?? []} onDone={me.reload} />}
-          {active === COMMUNITY ? (
-            <CommunityPage />
-          ) : active === CREATOR ? (
+      <main className="main work-main">
+        <ConfirmHost />
+        <ErrorNote error={me.error} loads={[me]} />
+        {me.data && <PolicyChangeBanner changes={me.data.policyChanges ?? []} onDone={me.reload} />}
+        {active === COMMUNITY ? (
+          <CommunityPage />
+        ) : active === CREATOR ? (
+          <>
+            {picker && <div className="org-head-solo">{picker}</div>}
             <CreatorPage />
-          ) : current ? (
-            <OrgView m={current} tabs={tabsFor} />
-          ) : me.data ? (
-            <EmptySpace name={spaceName} />
-          ) : null}
-          <WorkFooter />
-        </main>
-      </div>
+          </>
+        ) : current ? (
+          <OrgView key={current.orgId} m={current} space={space} picker={picker} />
+        ) : me.data ? (
+          <EmptySpace name={spaceName} />
+        ) : null}
+        <WorkFooter />
+      </main>
     </div>
+  );
+}
+
+const orgMeta = (m: MembershipView) =>
+  `${kindLabel[m.kind]} · ${roleLabel[m.role]}${m.orgStatus !== 'active' ? ` · ${orgStatusLabel[m.orgStatus]}` : ''}${m.memberStatus === 'pending_approval' ? ' · 승인 대기' : ''}`;
+
+/** 같은 공간의 다른 사업체로 바꾼다(사업체 이름 옆). 사업체가 하나뿐이면 내지 않는다 */
+const pickerNoun: Record<OrgKind, string> = { store: '매장', supplier: '공급자', cooperative: '협업체' };
+
+function OrgPicker({ label, choices, active, onChoose, canApply }: { label: string; choices: { id: string; label: string; meta: string }[]; active: string | null; onChoose: (id: string) => void; canApply: boolean }) {
+  return (
+    <Dropdown label={<>{label} ▾</>} title="사업체 선택" className="dd-org">
+      {choices.map((c) => (
+        <button key={c.id} type="button" role="menuitem" className="dd-item" aria-current={c.id === active ? 'true' : undefined} onClick={() => onChoose(c.id)}>
+          <span className="dd-item-label">
+            {c.id === active ? '✓ ' : ''}
+            {c.label}
+          </span>
+          <span className="dd-item-meta">{c.meta}</span>
+        </button>
+      ))}
+      {canApply && (
+        <a role="menuitem" className="dd-item dd-foot" href={apexHref('/my/services#apply')}>
+          + 사업 참여 신청
+        </a>
+      )}
+    </Dropdown>
   );
 }
 
@@ -275,55 +285,45 @@ function EmptySpace({ name }: { name: string }) {
   );
 }
 
-function OrgButton({ m, active, onClick }: { m: MembershipView; active: boolean; onClick: () => void }) {
-  return (
-    <button className={`org-btn ${active ? 'is-active' : ''}`} onClick={onClick}>
-      <span className="org-name">{m.name}</span>
-      <span className="org-meta">
-        {kindLabel[m.kind]} · {roleLabel[m.role]}
-        {m.orgStatus !== 'active' && ` · ${orgStatusLabel[m.orgStatus]}`}
-        {m.memberStatus === 'pending_approval' && ' · 승인 대기'}
-      </span>
-    </button>
-  );
-}
-
-function OrgView({ m, tabs }: { m: MembershipView; tabs: { only?: string[]; exclude?: string[] } }) {
+function OrgView({ m, space, picker }: { m: MembershipView; space: ReturnType<typeof currentSpace>; picker: React.ReactNode }) {
   if (m.memberStatus !== 'active') {
     return (
-      <Blocked title={m.name} tone="warn" label="최종 승인 대기">
+      <Blocked title={m.name} tone="warn" label="최종 승인 대기" picker={picker}>
         초대를 수락했습니다. 사업체 경영자가 최종 승인하면 업무를 시작할 수 있습니다.
       </Blocked>
     );
   }
   if (m.orgStatus !== 'active') {
     return (
-      <Blocked title={m.name} tone={m.orgStatus === 'pending' ? 'warn' : 'bad'} label={orgStatusLabel[m.orgStatus]}>
+      <Blocked title={m.name} tone={m.orgStatus === 'pending' ? 'warn' : 'bad'} label={orgStatusLabel[m.orgStatus]} picker={picker}>
         {m.orgStatus === 'pending'
           ? '사업 참여 신청이 접수되었습니다. 운영자 승인 후 업무를 시작할 수 있습니다.'
           : '현재 이 사업체의 업무를 이용할 수 없습니다. 운영자에게 문의하세요.'}
       </Blocked>
     );
   }
-  return <OrgWorkspace key={m.orgId} m={m} only={tabs.only} exclude={tabs.exclude} />;
+  return <OrgWorkspace m={m} space={space} picker={picker} />;
 }
 
 function Blocked({
   title,
   label,
   tone,
+  picker,
   children,
 }: {
   title: string;
   label: string;
   tone: 'warn' | 'bad';
+  picker?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <div className="page">
-      <header className="page-head">
+      <header className="page-head org-head">
         <h1>{title}</h1>
         <Badge tone={tone}>{label}</Badge>
+        {picker}
       </header>
       <p className="lead">{children}</p>
     </div>

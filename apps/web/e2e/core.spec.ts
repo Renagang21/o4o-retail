@@ -1,6 +1,6 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { ADMIN, BASE, PASSWORD, activeOrg, call, signIn, signUp, supplierWithOffers } from './helpers';
+import { ADMIN, BASE, PASSWORD, activeOrg, call, signIn, signUp, supplierWithOffers, openWork } from './helpers';
 
 /**
  * 웹 핵심 화면 자동 시험(실제 API + 빌드한 웹).
@@ -79,7 +79,7 @@ test('매장: 처리할 일 → 발주 목록 거르기 → 보내기, 활동 �
   await page.getByRole('button', { name: '공급자에게 보내기' }).click();
   await expect(page.locator('.detail').getByText('보냄(공급자 확인 전)')).toBeVisible();
 
-  await page.getByRole('tab', { name: '활동 기록' }).click();
+  await openWork(page, '활동 기록');
   await expect(page.getByRole('cell', { name: '발주 보냄' }).first()).toBeVisible();
   await sup.dispose();
 });
@@ -98,7 +98,7 @@ test('공급자: 받은 발주를 여러 건 골라 한 번에 접수하고 재�
   }
 
   await page.goto(`/?org=${supOrg}`);
-  await page.getByRole('tab', { name: '받은 발주' }).click();
+  await openWork(page, '받은 발주');
   await page.getByRole('button', { name: '모두 고르기' }).click();
   await page.getByRole('button', { name: '고른 발주 접수 (2)' }).click();
   await expect(page.getByRole('status').filter({ hasText: '2건 처리했습니다.' })).toBeVisible();
@@ -133,7 +133,7 @@ test('매장: 취급상품 판매가를 고치고 취급을 멈추며, 공급자
   await call(page.request, 'POST', '/api/org/orders', { org: store, body: { requestId: randomUUID(), supplierOrgId: supOrg, items: [{ productId: cream, quantity: 2 }] } });
 
   await page.goto(`/?org=${store}`);
-  await page.getByRole('tab', { name: '취급상품' }).click();
+  await openWork(page, '취급상품');
   await page.getByRole('button', { name: /판매가 고치기/ }).click();
   await page.getByRole('textbox', { name: /판매가\(원\)/ }).fill('4,500');
   await page.getByRole('button', { name: '저장' }).click();
@@ -146,7 +146,7 @@ test('매장: 취급상품 판매가를 고치고 취급을 멈추며, 공급자
   await dialog.getByRole('button', { name: '확인' }).click();
   await expect(page.getByRole('button', { name: '취급 중지' })).toHaveCount(0);
 
-  await page.getByRole('tab', { name: '발주', exact: true }).click();
+  await openWork(page, '발주');
   await page.getByRole('button', { name: /조건시험 유통/ }).click();
   await expect(page.locator('.detail')).toContainText('최소 주문 10,000원');
   await expect(page.locator('.detail')).toContainText('오후 2시 마감');
@@ -164,11 +164,11 @@ test('매장: 사업체 정보에 주소를 적기 전에는 발주 초안에 �
   const d = await call<{ id: string }>(page.request, 'POST', '/api/org/orders', { org: store, body: { requestId: randomUUID(), supplierOrgId: supOrg, items: [{ productId: cream, quantity: 2 }] } });
 
   await page.goto(`/?org=${store}`);
-  await page.getByRole('tab', { name: '발주', exact: true }).click();
+  await openWork(page, '발주');
   await page.getByRole('button', { name: /배송지시험 유통/ }).click();
   await expect(page.locator('.detail')).toContainText('매장 주소가 비어 있어');
 
-  await page.getByRole('tab', { name: '사업체 정보' }).click();
+  await openWork(page, '사업체 정보');
   await page.getByLabel('주소').fill('가상시 가상로 7');
   await page.getByLabel('전화').fill('02-000-7777');
   await page.getByRole('button', { name: '저장' }).click();
@@ -179,7 +179,7 @@ test('매장: 사업체 정보에 주소를 적기 전에는 발주 초안에 �
   await signIn(supPage.request, supUser.email, PASSWORD);
   const p2 = await supPage.newPage();
   await p2.goto(`/?org=${supOrg}`);
-  await p2.getByRole('tab', { name: '받은 발주' }).click();
+  await openWork(p2, '받은 발주');
   await p2.getByText('배송지시험 매장').first().click();
   await expect(p2.locator('.detail')).toContainText('가상시 가상로 7');
   await expect(p2.locator('.detail')).toContainText('02-000-7777');
@@ -201,7 +201,7 @@ test('불러오기에 실패하면 안내와 ‘다시 시도’가 보이고, �
   let failList = true;
   await page.route('**/api/org/listings', (r) => (failList && r.request().method() === 'GET' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"code":"INTERNAL","message":"서버 오류입니다."}}' }) : r.continue()));
   await page.goto(`/?org=${store}`);
-  await page.getByRole('tab', { name: '취급상품' }).click();
+  await openWork(page, '취급상품');
   const retry = page.getByRole('alert').getByRole('button', { name: '다시 시도' });
   await expect(retry).toBeVisible();
   failList = false;
@@ -227,7 +227,7 @@ test('공급자: 발주를 그대로 접수하고, 송장 파일로 출고를 �
 
   // 첫 발주: 화면에서 그대로 접수. 줄마다 수량을 바꾸는 칸은 없다
   await page.goto(`/?org=${supOrg}`);
-  await page.getByRole('tab', { name: '받은 발주' }).click();
+  await openWork(page, '받은 발주');
   await page.locator('.row-btn').filter({ hasText: '4차 매장' }).last().click();
   await expect(page.getByLabel('r4 수분크림 접수 수량')).toHaveCount(0);
   await page.getByRole('button', { name: '접수(재고 차감)' }).click();
@@ -251,7 +251,7 @@ test('공급자: 발주를 그대로 접수하고, 송장 파일로 출고를 �
   const ctx = await page.context().browser()!.newContext({ baseURL: BASE, storageState: sp });
   const p2 = await ctx.newPage();
   await p2.goto(`/?org=${store}`);
-  await p2.getByRole('tab', { name: '발주', exact: true }).click();
+  await openWork(p2, '발주');
   await p2.locator('.row-btn').filter({ hasText: '4차 유통' }).last().click();
   await expect(p2.getByText('공급자가 일부 수량을 바꿔 접수했습니다')).toHaveCount(0);
   await expect(p2.getByText('공급자 연락처: 02-000-4444')).toBeVisible();
@@ -285,7 +285,7 @@ test('매장: 판매·재고 수집을 켜고 POS 판매·재고 CSV 를 가져�
   const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
   const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
   await page.goto(`/?org=${store}`);
-  await page.getByRole('tab', { name: '판매·재고' }).click();
+  await openWork(page, '판매·재고');
   await page.getByLabel('수집 사용').check();
   await expect(page.getByText('수집 중')).toBeVisible();
   await page.getByLabel('판매 금액(매출액)도 받기').check();
