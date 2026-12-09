@@ -34,8 +34,9 @@ async function org(kind: 'store' | 'supplier', label: string) {
   const id = await activeOrg(admin, owner, kind, `${label} ${kind === 'store' ? '매장' : '공급'}`);
   return { owner, id };
 }
-const pub = async (url: string) => {
-  const r = await t.app.inject({ method: 'GET', url });
+/** 공개되지 않은 이미지는 그 사업체 구성원만 받으므로, 필요하면 구성원 쿠키로 요청한다 */
+const pub = async (url: string, cookie?: string) => {
+  const r = await t.app.inject({ method: 'GET', url, headers: cookie ? { cookie } : {} });
   return { status: r.statusCode, headers: r.headers, body: r.rawPayload };
 };
 const doc = {
@@ -100,7 +101,8 @@ describe('콘텐츠 이미지: 공개 콘텐츠 버킷', () => {
     expect(a!.bytes).toBeNull();
     expect(a!.storageKey).toBe(`orgs/${sup.id}/content-assets/${img.body.id}`);
     expect(files.objects.has(`public/${a!.storageKey}`)).toBe(true);
-    const served = await pub(img.body.path);
+    expect((await pub(img.body.path)).status).toBe(404); // 아직 공개된 곳에서 쓰지 않음
+    const served = await pub(img.body.path, sup.owner.cookies);
     expect(served.status).toBe(200);
     expect(served.body.equals(PNG)).toBe(true);
 
@@ -118,10 +120,10 @@ describe('콘텐츠 이미지: 공개 콘텐츠 버킷', () => {
     files.failNextRemove = true;
     const fail = await sup.owner.request('POST', `/api/org/content-assets/${img.body.id}/delete`, { org: sup.id });
     expect(fail.status).toBe(503);
-    expect((await pub(img.body.path)).status).toBe(200);
+    expect((await pub(img.body.path, sup.owner.cookies)).status).toBe(200);
     expect((await sup.owner.request('POST', `/api/org/content-assets/${img.body.id}/delete`, { org: sup.id })).status).toBe(200);
-    expect((await pub(img.body.path)).status).toBe(404);
-    expect((await pub(`/pub/m/${copyId}`)).status).toBe(200);
+    expect((await pub(img.body.path, sup.owner.cookies)).status).toBe(404);
+    expect((await pub(`/pub/m/${copyId}`, s.owner.cookies)).status).toBe(200);
     // 다른 사업체 이미지는 지울 수 없다
     expect((await sup.owner.request('POST', `/api/org/content-assets/${copyId}/delete`, { org: sup.id })).status).toBe(404);
   });
@@ -143,7 +145,7 @@ describe('기존 DB 파일 이전과 정리', () => {
     let [row] = await t.db.select().from(contentAssets).where(eq(contentAssets.id, legacyId));
     expect(row!.storageKey).toBe(`orgs/${s.id}/content-assets/${legacyId}`);
     expect(row!.bytes).not.toBeNull(); // 아직 남겨 둔다
-    expect((await pub(`/pub/m/${legacyId}`)).body.equals(PNG)).toBe(true);
+    expect((await pub(`/pub/m/${legacyId}`, s.owner.cookies)).body.equals(PNG)).toBe(true);
 
     await migrate(t.db, files, { purgeDbBytes: true });
     [row] = await t.db.select().from(contentAssets).where(eq(contentAssets.id, legacyId));
@@ -151,7 +153,7 @@ describe('기존 DB 파일 이전과 정리', () => {
     const [bad] = await t.db.select().from(contentAssets).where(eq(contentAssets.id, broken));
     expect(bad!.storageKey).toBeNull();
     expect(bad!.bytes).not.toBeNull();
-    expect((await pub(`/pub/m/${legacyId}`)).status).toBe(200);
+    expect((await pub(`/pub/m/${legacyId}`, s.owner.cookies)).status).toBe(200);
 
     const v = await verify(t.db, files);
     expect(v.contentAssets.failed.find((f) => f.id === legacyId)).toBeUndefined();

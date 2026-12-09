@@ -20,7 +20,7 @@ const one = new RegExp(`^${len}$`);
 const color = /^(?:#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}%?\s*,\s*\d{1,3}%?\s*,\s*\d{1,3}%?\s*(?:,\s*(?:0|1|0?\.\d+))?\s*\)|[a-z]{3,20})$/i;
 const border = new RegExp(`^(?:none|${len}\\s+(?:solid|dashed|dotted)\\s+(?:#[0-9a-f]{3,8}|[a-z]{3,20}))$`, 'i');
 
-const STYLES: Record<string, RegExp[]> = {
+export const STYLES: Record<string, RegExp[]> = {
   color: [color],
   'background-color': [color],
   'text-align': [/^(?:left|right|center|justify)$/],

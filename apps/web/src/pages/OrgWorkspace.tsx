@@ -8,7 +8,8 @@ import { Contents } from './Content';
 import { StoreFundings, StoreRecruitments, SupplierCampaigns, SupplierFundings, SupplierRecruitments } from './Cooperation';
 import { ExcelImport } from './ExcelImport';
 import { Ledger } from './Ledger';
-import { CoopApplications, CoopNotices, StoreCooperatives } from './Cooperatives';
+import { CoopApplications, CoopNotices, CoopProfile, StoreCooperatives } from './Cooperatives';
+import { CoopProposals, SupplierCoopProposals } from './CoopSupply';
 import { Members } from './Members';
 import { OrgProfile } from './OrgProfile';
 import { Contract } from './Policies';
@@ -43,10 +44,13 @@ const tabs: Tab[] = [
   { id: 'supplier-products', label: '상품 등록', kinds: ['supplier'], roles: ['owner', 'manager'], render: (m) => <Products m={m} /> },
   { id: 'recruitments', label: '공급자 모집', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <StoreRecruitments m={m} /> },
   { id: 'fundings', label: '펀딩', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <StoreFundings m={m} /> },
+  { id: 'supply-proposals', label: '조합 공급 제안', kinds: ['supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <SupplierCoopProposals m={m} /> },
   { id: 'supplier-recruitments', label: '판매 매장 모집', kinds: ['supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <SupplierRecruitments m={m} /> },
   { id: 'supplier-fundings', label: '펀딩', kinds: ['supplier'], roles: ['owner', 'manager'], render: (m) => <SupplierFundings m={m} /> },
   { id: 'campaigns', label: '크리에이터 캠페인', kinds: ['supplier'], roles: ['owner', 'manager'], render: (m) => <SupplierCampaigns m={m} /> },
   { id: 'coops', label: '협동조합', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <StoreCooperatives m={m} /> },
+  { id: 'coop-profile', label: '조합 소개', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopProfile m={m} /> },
+  { id: 'coop-proposals', label: '공급 제안', kinds: ['cooperative'], roles: ['owner', 'manager', 'staff'], render: (m) => <CoopProposals m={m} /> },
   { id: 'coop-members', label: '참여 매장', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopApplications m={m} /> },
   { id: 'coop-notices', label: '공지', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopNotices m={m} /> },
   { id: 'billing', label: '구독·결제', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <Billing m={m} /> },

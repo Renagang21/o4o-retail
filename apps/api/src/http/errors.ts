@@ -39,6 +39,10 @@ const uniqueMessages: Record<string, [code: string, message: string, nextAction?
   funding_accounts_pending_uq: ['ACCOUNT_REVIEW_PENDING', '검토 중인 계좌 변경이 이미 있습니다.', '운영자 검토가 끝난 뒤 다시 요청하세요.'],
   campaign_participations_uq: ['ALREADY_APPLIED', '이미 지원한 캠페인입니다.'],
   policy_documents_open_uq: ['POLICY_SCOPE_BUSY', '같은 약관을 동시에 게시하고 있습니다.', '화면을 새로 불러온 뒤 다시 시도하세요.'],
+  community_forums_slug_uq: ['FORUM_SLUG_TAKEN', '이미 쓰는 포럼 주소입니다.', '다른 주소를 정하세요.'],
+  cooperative_profiles_slug_uq: ['COOP_SLUG_TAKEN', '이미 다른 조합이 쓰는 공개 주소입니다.', '다른 주소를 정하세요.'],
+  coop_supply_proposals_pending_uq: ['PROPOSAL_PENDING', '이 조합에 검토 대기 중인 제안이 이미 있습니다.', '앞 제안을 철회한 뒤 다시 보내거나, 조합의 결정을 기다리세요.'],
+  coop_supply_proposals_approved_uq: ['PROPOSAL_BUSY', '같은 공급자의 조건을 동시에 승인하고 있습니다.', '목록을 새로 불러온 뒤 다시 시도하세요.'],
   policy_documents_scope_version_uq: ['POLICY_VERSION_TAKEN', '같은 판 번호가 이미 있습니다.', '다시 시도하세요.'],
 };
 

@@ -101,7 +101,7 @@ async function assertProducts(db: DbOrTx, orgId: string, ids: string[]) {
   }
 }
 
-async function ownedAssets(db: DbOrTx, orgId: string, html: string) {
+export async function ownedAssets(db: DbOrTx, orgId: string, html: string) {
   const ids = assetIdsIn(html);
   if (!ids.length) return new Set<string>();
   const rows = await db
@@ -493,7 +493,7 @@ async function listQr(db: Db, scope: OrgScope) {
 // ── 화면 ─────────────────────────────────────────
 
 async function assertScreenItems(db: DbOrTx, scope: OrgScope, v: ScreenInput) {
-  const ids = [...new Set(v.items.map((i) => i.contentId))];
+  const ids = [...new Set(v.items.flatMap((i) => (i.contentId ? [i.contentId] : [])))];
   if (!ids.length) return;
   const rows = await db
     .select({ id: contentItems.id })
@@ -507,7 +507,7 @@ async function assertScreenItems(db: DbOrTx, scope: OrgScope, v: ScreenInput) {
 // ── 라우트 ───────────────────────────────────────
 
 /** 새 창·iframe 은 헤더를 못 붙이므로 ?org= 로 사업체를 받는다. 검증은 같은 함수가 한다. */
-async function orgFromQuery(ctx: RequestContext, request: FastifyRequest, permission: Permission) {
+export async function orgFromQuery(ctx: RequestContext, request: FastifyRequest, permission: Permission) {
   const actor = await requireActor(ctx, request);
   const { org } = z.object({ org: z.uuid().optional() }).parse(request.query);
   return resolveOrgScope(ctx.db, actor, org, permission);
@@ -668,6 +668,16 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
         .where(and(eq(contentItems.orgId, scope.org.id), sql`strpos(${contentItems.body}, ${`/pub/m/${id}`}) > 0`))
         .limit(1);
       if (used) throw conflict('ASSET_IN_USE', '콘텐츠 본문에서 쓰고 있는 이미지입니다.', '본문에서 이미지를 뺀 뒤 지우세요.');
+      const [onSite] = await tx
+        .select({ id: storeSites.orgId })
+        .from(storeSites)
+        .where(
+          and(
+            eq(storeSites.orgId, scope.org.id),
+            sql`strpos(coalesce(${storeSites.draft}::text, '') || coalesce(${storeSites.published}::text, '') || coalesce(${storeSites.previous}::text, ''), ${`/pub/m/${id}`}) > 0`,
+          ),
+        );
+      if (onSite) throw conflict('ASSET_IN_USE', '홈페이지(초안·게시본·직전 게시본)에서 쓰고 있는 이미지입니다.', '홈페이지에서 이미지를 뺀 뒤 게시하고 지우세요.');
       const [asset] = await tx
         .select({ storageKey: contentAssets.storageKey })
         .from(contentAssets)
@@ -761,7 +771,7 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
   app.get('/api/org/screens', async (request) => {
     const scope = await requireOrg(ctx, request, 'channels.read');
     const rows = await db.select().from(screens).where(eq(screens.orgId, scope.org.id)).orderBy(screens.createdAt);
-    return { items: rows.map((s) => ({ id: s.id, name: s.name, items: s.items, enabled: s.enabled, consultEnabled: s.consultEnabled, path: `/pub/s/${s.key}` })), publicOrigin: opts.publicOrigin };
+    return { items: rows.map((s) => ({ id: s.id, name: s.name, items: s.items, enabled: s.enabled, consultEnabled: s.consultEnabled, lastSeenAt: s.lastSeenAt, path: `/pub/s/${s.key}` })), publicOrigin: opts.publicOrigin };
   });
   app.post('/api/org/screens', async (request) => {
     const scope = await requireOrg(ctx, request, 'channels.manage');

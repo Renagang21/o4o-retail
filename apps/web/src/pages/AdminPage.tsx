@@ -12,6 +12,7 @@ import { Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialo
 import { AdminInquiries, AdminOverview, AdminPublicInquiries } from './AdminSupport';
 import { AdminMail } from './MailPages';
 import { AdminJobs } from './AdminJobs';
+import { AdminCommunity } from './AdminCommunity';
 
 /** 운영 관리 바로가기 (한 화면이 길어 위쪽에 고정) */
 const adminNav: [string, string][] = [
@@ -26,6 +27,7 @@ const adminNav: [string, string][] = [
   ['productEdit', '상품 고치기'],
   ['qr', 'QR'],
   ['cooperation', '펀딩·캠페인'],
+  ['community', '커뮤니티'],
   ['ai', 'AI'],
   ['legal', '약관·사업자 정보'],
   ['billing', '이용료·환불'],
@@ -74,6 +76,9 @@ export function AdminPage() {
         </Anchor>
         <Anchor id="mail">
           <AdminMail />
+        </Anchor>
+        <Anchor id="community">
+          <AdminCommunity />
         </Anchor>
         <Anchor id="approvals" />
         <Section title="사업 참여 승인 대기" aside={<span className="muted">{orgs.data?.length ?? 0}건</span>}>

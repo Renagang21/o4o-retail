@@ -16,6 +16,8 @@ export async function loadSite() {
 }
 
 export const spacesOn = () => !!site?.spaces;
+/** 공개 페이지(QR·홈페이지·조합 소개) 주소의 시작 */
+export const publicOrigin = () => site?.publicOrigin ?? window.location.origin;
 
 /** 지금 화면의 공간. 주소 공간을 쓰지 않으면 'single' */
 export function currentSpace(): SpaceKey | 'apex' | 'single' {

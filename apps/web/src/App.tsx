@@ -2,9 +2,10 @@ import { policyKindLabel, policyPath, type PolicyKind } from '@o4o-retail/shared
 import { useEffect, useState, type ReactNode } from 'react';
 import { spaceLabel, type OrgKind, type SpaceKey } from '@o4o-retail/shared';
 import { AdminApp } from './pages/AdminApp';
+import { CommunityPage } from './pages/Community';
 import { WorkFooter } from './public/PublicSite';
 import { apexHref, currentSpace, loginHref, orgHref, spaceHref } from './site';
-import { AiGuidePage, HomePage, PolicyPage, PricingPage, RoleStartPage, SupportPage } from './public/PublicSite';
+import { AiGuidePage, HomePage, PartnersPage, PolicyPage, PricingPage, RoleStartPage, SupportPage } from './public/PublicSite';
 import type { RoleKey } from './public/content';
 import { api, authClient, kindLabel, orgStatusLabel, policyHref, roleLabel, type Me, type MembershipView } from './api';
 import { PolicyChangeBanner } from './pages/Policies';
@@ -25,6 +26,7 @@ const ADMIN = 'admin';
 const AI = 'ai';
 const CREATOR = 'creator';
 const ACCOUNT = 'account';
+const COMMUNITY = 'community';
 
 const roleKeys: RoleKey[] = ['store', 'supplier', 'cooperative', 'creator'];
 
@@ -41,7 +43,7 @@ function usePath() {
 
 /** 대표 주소에서만 내는 화면 경로 */
 const isApexPath = (path: string) =>
-  ['/about', '/ai', '/pricing', '/support', '/login', '/signup', '/reset-password', '/consent'].includes(path) ||
+  ['/about', '/ai', '/pricing', '/support', '/partners', '/login', '/signup', '/reset-password', '/consent'].includes(path) ||
   path.startsWith('/start/') ||
   (Object.values(policyPath) as string[]).includes(path);
 
@@ -74,6 +76,7 @@ function MainApp({ space }: { space: ReturnType<typeof currentSpace> }) {
   if (policy) return <PolicyPage key={policy} kind={policy} signedIn={signedIn} />;
   if (path === '/pricing') return <PricingPage signedIn={signedIn} />;
   if (path === '/support') return <SupportPage signedIn={signedIn} />;
+  if (path === '/partners') return <PartnersPage signedIn={signedIn} />;
   const start = path.match(/^\/start\/([a-z]+)$/)?.[1] as RoleKey | undefined;
   if (start && roleKeys.includes(start)) return <RoleStartPage role={start} signedIn={signedIn} />;
 
@@ -172,6 +175,7 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
     if (q.get('go') === 'account') return ACCOUNT;
     if (q.has('apply')) return null;
     if (space === 'campaign' && !q.get('org')) return CREATOR;
+    if (space === 'community' || q.get('go') === 'community') return COMMUNITY;
     return q.get('org') ?? localStorage.getItem(ORG_KEY);
   });
   // 크리에이터 화면은 캠페인 공간에서 연다
@@ -185,7 +189,7 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
   const memberships = all.filter((m) => kinds.includes(m.kind));
   const elsewhere = all.filter((m) => !kinds.includes(m.kind));
   const current = memberships.find((m) => m.orgId === active) ?? null;
-  const personal = (id: string | null) => id === AI || id === CREATOR || id === ACCOUNT || (id === ADMIN && me.data?.isPlatformAdmin);
+  const personal = (id: string | null) => id === COMMUNITY || id === AI || id === CREATOR || id === ACCOUNT || (id === ADMIN && me.data?.isPlatformAdmin);
 
   useEffect(() => {
     if (!me.data) return;
@@ -253,6 +257,12 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
               <span className="org-meta">플랫폼 운영자</span>
             </button>
           )}
+          {(single || space === 'community') && (
+            <button className={`org-btn ${active === COMMUNITY ? 'is-active' : ''}`} onClick={() => choose(COMMUNITY)}>
+              <span className="org-name">커뮤니티</span>
+              <span className="org-meta">포럼·공지·자료</span>
+            </button>
+          )}
           {personalLink(AI, 'AI 연결', 'Claude·ChatGPT 등', '/?go=ai')}
           {single && (
             <button className={`org-btn ${active === CREATOR ? 'is-active' : ''}`} onClick={() => choose(CREATOR)}>
@@ -298,7 +308,9 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
         <ErrorNote error={me.error} loads={[me]} />
         {me.data && <PolicyChangeBanner changes={me.data.policyChanges ?? []} onDone={me.reload} />}
         {inviteToken && <InviteAccept token={inviteToken} onDone={(orgId) => choose(orgId)} />}
-        {active === CREATOR ? (
+        {active === COMMUNITY ? (
+          <CommunityPage />
+        ) : active === CREATOR ? (
           <CreatorPage />
         ) : active === ACCOUNT && me.data ? (
           <AccountPage memberships={all} user={me.data.user} onChanged={me.reload} />

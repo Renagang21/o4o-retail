@@ -31,6 +31,9 @@ import { z } from 'zod';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import {
+  cooperativeMemberships,
+  coopSupplyProposalItems,
+  coopSupplyProposals,
   importRequests,
   orderItems,
   orders,
@@ -42,6 +45,7 @@ import {
 import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { listNotifications, markNotificationsSeen, notify } from '../notify.js';
+import { activeCoopTerms } from './coop.js';
 
 /*
  * 매장 → 공급자 발주 (약국 O4O 공급 상품·발주 작업대·주문·공급자 처리 계승).
@@ -164,6 +168,14 @@ export async function searchSupplyOffers(db: DbOrTx, scope: OrgScope, q: SupplyO
       supplier: { id: organizations.id, name: organizations.name, minOrderWon: organizations.minOrderWon, orderNote: organizations.orderNote },
       product: { id: products.id, name: products.name, barcode: products.barcode, brand: products.brand, category: products.category, spec: products.spec, taxType: products.taxType },
       listed: sql<boolean>`exists (select 1 from ${storeListings} where ${storeListings.storeOrgId} = ${scope.org.id} and ${storeListings.productId} = ${products.id})`,
+      /** 내가 회원인 조합의 적용 중 공급가(가입하지 않은 조합의 조건은 보이지 않는다) */
+      coopPrices: sql<{ cooperativeOrgId: string; name: string; unitPriceWon: number }[]>`coalesce((
+        select json_agg(json_build_object('cooperativeOrgId', p.cooperative_org_id, 'name', co.name, 'unitPriceWon', pi.unit_price_won) order by co.name)
+        from ${coopSupplyProposalItems} pi
+        join ${coopSupplyProposals} p on p.id = pi.proposal_id and p.status = 'approved'
+        join ${cooperativeMemberships} m on m.cooperative_org_id = p.cooperative_org_id and m.store_org_id = ${scope.org.id} and m.status = 'approved'
+        join ${organizations} co on co.id = p.cooperative_org_id and co.status = 'active'
+        where pi.offer_id = ${supplierOffers.id}), '[]'::json)`,
     })
     .from(supplierOffers)
     .innerJoin(products, eq(products.id, supplierOffers.productId))
@@ -268,6 +280,9 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
       .from(organizations)
       .where(and(eq(organizations.id, supplierOrgId), eq(organizations.kind, 'supplier'), eq(organizations.status, 'active')));
     if (!supplier) throw notFound('공급자');
+    // 조합 공급 조건: 회원 자격과 적용 중 조건을 지금 다시 확인한다
+    const coop = input.cooperativeOrgId ? await activeCoopTerms(tx, scope.org.id, input.cooperativeOrgId, supplierOrgId) : null;
+    const coopPrice = new Map((coop?.items ?? []).map((i) => [i.productId, i.unitPriceWon]));
 
     if (input.expected) {
       const now = await tx.select({ productId: orderItems.productId, quantity: orderItems.quantity }).from(orderItems).where(eq(orderItems.orderId, id));
@@ -314,22 +329,40 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
         '수량을 줄이거나 공급자에게 재고를 문의하세요.',
       );
     }
-    const total = items.reduce((sum, i) => sum + i.offerPrice! * i.quantity, 0);
+    // 조합 조건에 있는 상품은 조합 공급가, 나머지는 일반 공급가
+    const total = items.reduce((sum, i) => sum + (coopPrice.get(i.productId) ?? i.offerPrice!) * i.quantity, 0);
+    if (total > 2_000_000_000) throw badRequest('ORDER_TOO_LARGE', '발주 금액이 너무 큽니다.', '여러 발주로 나누세요.');
+    if (coop && total < coop.minOrderWon) {
+      throw conflict('BELOW_MIN_ORDER', `${coop.cooperative.name} 조건의 최소 주문 금액(${won(coop.minOrderWon)})보다 적습니다.`, `${won(coop.minOrderWon - total)} 더 담거나 일반 공급가로 보내세요.`);
+    }
+    const shippingFeeWon = coop ? (coop.freeShippingOverWon != null && total >= coop.freeShippingOverWon ? 0 : coop.shippingFeeWon) : null;
     // 보낼 때 공급가를 품목에 고정한다(품목 수만큼 따로 쓰지 않고 한 번에)
     await tx.execute(sql`
-      update ${orderItems} set unit_price_won = o.supply_price_won
+      update ${orderItems} set unit_price_won = coalesce(
+        (select pi.unit_price_won from ${coopSupplyProposalItems} pi where pi.proposal_id = ${coop?.proposalId ?? null}::uuid and pi.offer_id = o.id),
+        o.supply_price_won)
       from ${supplierOffers} o
       where ${orderItems.orderId} = ${id} and o.supplier_org_id = ${supplierOrgId} and o.product_id = ${orderItems.productId}`);
-    if (total > 2_000_000_000) throw badRequest('ORDER_TOO_LARGE', '발주 금액이 너무 큽니다.', '여러 발주로 나누세요.');
     const now = new Date();
     await tx
       .update(orders)
-      .set({ status: 'submitted', supplierOrgId, totalWon: total, shipTo: await shipToOf(tx, scope.org.id), submittedBy: scope.actor.userId, submittedAt: now, updatedAt: now })
+      .set({
+        status: 'submitted',
+        supplierOrgId,
+        totalWon: total,
+        cooperativeOrgId: coop?.cooperative.id ?? null,
+        supplyProposalId: coop?.proposalId ?? null,
+        shippingFeeWon,
+        shipTo: await shipToOf(tx, scope.org.id),
+        submittedBy: scope.actor.userId,
+        submittedAt: now,
+        updatedAt: now,
+      })
       .where(and(eq(orders.id, id), eq(orders.status, 'draft')));
     await notify(tx, {
       orgId: supplierOrgId,
       kind: 'order.submitted',
-      message: `${scope.org.name}에서 발주가 왔습니다 (${items.length}개 품목, ${won(total)}).`,
+      message: `${scope.org.name}에서 발주가 왔습니다 (${items.length}개 품목, ${won(total)}${coop ? `, ${coop.cooperative.name} 조합 조건, 배송비 ${won(shippingFeeWon ?? 0)}` : ''}).`,
       targetType: 'order',
       targetId: id,
     });
@@ -339,7 +372,7 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
       action: 'order.submit',
       targetType: 'order',
       targetId: id,
-      detail: { supplierOrgId, itemCount: items.length, totalWon: total },
+      detail: { supplierOrgId, itemCount: items.length, totalWon: total, cooperativeOrgId: coop?.cooperative.id, supplyProposalId: coop?.proposalId, shippingFeeWon },
     });
   });
   return loadStoreOrder(db, scope.org.id, id);
@@ -412,6 +445,10 @@ const orderView = {
   closedAt: orders.closedAt,
   closeReason: orders.closeReason,
   adjustNote: orders.adjustNote,
+  /** 조합 공급 조건으로 보낸 발주: 그 조합과 보낼 때의 배송비 */
+  cooperativeOrgId: orders.cooperativeOrgId,
+  cooperativeName: sql<string | null>`(select name from ${organizations} c where c.id = ${orders.cooperativeOrgId})`,
+  shippingFeeWon: orders.shippingFeeWon,
   createdAt: orders.createdAt,
   updatedAt: orders.updatedAt,
 };

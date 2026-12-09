@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 263개
+전체 314개
 
 ## /api/admin/ai
 
@@ -31,6 +31,20 @@
 | --- | --- | --- | --- |
 | GET | `/api/admin/campaigns` | 플랫폼 운영자 | modules/cooperation.ts |
 | POST | `/api/admin/campaigns/:id/visibility` | 플랫폼 운영자 | modules/cooperation.ts |
+
+## /api/admin/community
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/admin/community/articles` | 플랫폼 운영자 | modules/community.ts |
+| POST | `/api/admin/community/articles` | 플랫폼 운영자 | modules/community.ts |
+| POST | `/api/admin/community/articles/:id` | 플랫폼 운영자 | modules/community.ts |
+| GET | `/api/admin/community/forum-requests` | 플랫폼 운영자 | modules/community.ts |
+| POST | `/api/admin/community/forum-requests/:id/:decision` | 플랫폼 운영자 | modules/community.ts |
+| POST | `/api/admin/community/forums` | 플랫폼 운영자 | modules/community.ts |
+| POST | `/api/admin/community/forums/:id/archive` | 플랫폼 운영자 | modules/community.ts |
+| GET | `/api/admin/community/reports` | 플랫폼 운영자 | modules/community.ts |
+| POST | `/api/admin/community/reports/:id/resolve` | 플랫폼 운영자 | modules/community.ts |
 
 ## /api/admin/contracts
 
@@ -198,6 +212,37 @@
 | --- | --- | --- | --- |
 | POST | `/api/billing/toss/webhook` | 처리 코드에서 확인 | modules/billing.ts |
 
+## /api/community
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/community/articles` | 로그인 | modules/community.ts |
+| GET | `/api/community/articles/:id` | 로그인 | modules/community.ts |
+| POST | `/api/community/comments/:id/delete` | 로그인 | modules/community.ts |
+| POST | `/api/community/comments/:id/moderate` | 로그인 | modules/community.ts |
+| GET | `/api/community/forum-requests` | 로그인 | modules/community.ts |
+| POST | `/api/community/forum-requests` | 로그인 | modules/community.ts |
+| GET | `/api/community/forums` | 로그인 | modules/community.ts |
+| GET | `/api/community/forums/:slug/members` | 로그인 | modules/community.ts |
+| POST | `/api/community/forums/:slug/members` | 로그인 | modules/community.ts |
+| POST | `/api/community/forums/:slug/members/:userId/remove` | 로그인 | modules/community.ts |
+| GET | `/api/community/forums/:slug/posts` | 로그인 | modules/community.ts |
+| POST | `/api/community/forums/:slug/posts` | 로그인 | modules/community.ts |
+| GET | `/api/community/posts/:id` | 로그인 | modules/community.ts |
+| POST | `/api/community/posts/:id` | 로그인 | modules/community.ts |
+| POST | `/api/community/posts/:id/comments` | 로그인 | modules/community.ts |
+| POST | `/api/community/posts/:id/delete` | 로그인 | modules/community.ts |
+| POST | `/api/community/posts/:id/like` | 로그인 | modules/community.ts |
+| POST | `/api/community/posts/:id/moderate` | 로그인 | modules/community.ts |
+| POST | `/api/community/reports` | 로그인 | modules/community.ts |
+
+## /api/coop-directory
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/coop-directory` | 로그인 | modules/coop.ts |
+| GET | `/api/coop-directory/:id` | 로그인 | modules/coop.ts |
+
 ## /api/cooperatives
 
 | 방식 | 주소 | 접근 | 코드 |
@@ -337,6 +382,26 @@
 | POST | `/api/org/coop-notices` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
 | GET | `/api/org/coop-notices/:id/acks` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
 | POST | `/api/org/coop-notices/:id/archive` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
+
+## /api/org/coop-profile
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/coop-profile` | 사업체 권한 `coop_proposals.read` | modules/coop.ts |
+| POST | `/api/org/coop-profile` | 사업체 권한 `coop.profile` | modules/coop.ts |
+
+## /api/org/coop-proposals
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/coop-proposals` | 사업체 권한 `coop_proposals.read` | modules/coop.ts |
+| POST | `/api/org/coop-proposals/:id/:decision` | 사업체 권한 `coop_proposals.decide` | modules/coop.ts |
+
+## /api/org/coop-supply-terms
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/coop-supply-terms` | 사업체 권한 `orders.read` | modules/coop.ts |
 
 ## /api/org/cooperative-members
 
@@ -492,6 +557,12 @@
 | GET | `/api/org/profile` | 사업체 권한 `org.read` | modules/organizations.ts |
 | POST | `/api/org/profile` | 사업체 권한 `org.profile` | modules/organizations.ts |
 
+## /api/org/public-stats
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/public-stats` | 사업체 권한 `channels.read` | modules/site.ts |
+
 ## /api/org/qr-codes
 
 | 방식 | 주소 | 접근 | 코드 |
@@ -548,6 +619,13 @@
 | --- | --- | --- | --- |
 | GET | `/api/org/site` | 사업체 권한 `channels.read` | modules/content.ts |
 | POST | `/api/org/site` | 사업체 권한 `channels.manage` | modules/content.ts |
+| GET | `/api/org/site/design` | 사업체 권한 `channels.read` | modules/site.ts |
+| POST | `/api/org/site/draft` | 사업체 권한 `channels.manage` | modules/site.ts |
+| GET | `/api/org/site/kit` | 사업체 권한 `channels.read` | modules/site.ts |
+| GET | `/api/org/site/preview` | 사업체 권한 `channels.read` | modules/site.ts |
+| POST | `/api/org/site/publish` | 사업체 권한 `channels.manage` | modules/site.ts |
+| POST | `/api/org/site/restore` | 사업체 권한 `channels.manage` | modules/site.ts |
+| GET | `/api/org/site/templates` | 사업체 권한 `channels.read` | modules/site.ts |
 
 ## /api/org/supplier-import
 
@@ -578,6 +656,15 @@
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | GET | `/api/org/supply-offers` | 사업체 권한 `orders.read` | modules/ordering.ts |
+
+## /api/org/supply-proposals
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/supply-proposals` | 사업체 권한 `supply_proposals.read` | modules/coop.ts |
+| POST | `/api/org/supply-proposals` | 사업체 권한 `supply_proposals.manage` | modules/coop.ts |
+| POST | `/api/org/supply-proposals/:id/:action` | 사업체 권한 `supply_proposals.manage` | modules/coop.ts |
+| GET | `/api/org/supply-proposals/cooperatives` | 사업체 권한 `supply_proposals.read` | modules/coop.ts |
 
 ## /api/org/trade-documents
 
@@ -691,8 +778,22 @@
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | GET | `/pub/c/:key` | 공개 | modules/public-pages.ts |
+| GET | `/pub/coop/:slug` | 공개 | modules/public-pages.ts |
 | GET | `/pub/h/:slug` | 공개 | modules/public-pages.ts |
+| GET | `/pub/h/:slug/:page` | 공개 | modules/public-pages.ts |
 | GET | `/pub/m/:id` | 공개 | modules/public-pages.ts |
 | GET | `/pub/q/:code` | 공개 | modules/public-pages.ts |
 | GET | `/pub/s/:key` | 공개 | modules/public-pages.ts |
 | POST | `/pub/s/:key/call` | 공개 | modules/public-pages.ts |
+
+## /robots.txt
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/robots.txt` | 처리 코드에서 확인 | modules/public-pages.ts |
+
+## /sitemap.xml
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/sitemap.xml` | 처리 코드에서 확인 | modules/public-pages.ts |

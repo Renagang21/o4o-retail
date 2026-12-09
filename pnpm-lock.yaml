@@ -43,6 +43,9 @@ importers:
       pg:
         specifier: 8.23.1
         version: 8.23.1
+      postcss:
+        specifier: 8.5.34
+        version: 8.5.34
       qrcode:
         specifier: 1.5.4
         version: 1.5.4

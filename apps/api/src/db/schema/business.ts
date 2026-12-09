@@ -156,6 +156,10 @@ export const cooperativeMemberships = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     status: coopMembershipStatus('status').notNull().default('applied'),
+    /** 신청 답변(가입 사유 등)과 동의한 가입기준·운영 규칙 판 */
+    applicationAnswer: text('application_answer'),
+    agreedVersion: integer('agreed_version'),
+    agreedAt: timestamp('agreed_at', { withTimezone: true }),
     decidedBy: text('decided_by').references(() => user.id),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     createdAt: createdAt(),
@@ -265,6 +269,10 @@ export const orders = pgTable(
     closeReason: text('close_reason'),
     /** 공급자가 수량을 줄여 접수했을 때 매장에 남긴 사유 */
     adjustNote: text('adjust_note'),
+    /** 조합 공급 조건으로 보낸 발주: 그 조합·제안과 보낼 때의 배송비 */
+    cooperativeOrgId: uuid('cooperative_org_id').references(() => organizations.id),
+    supplyProposalId: uuid('supply_proposal_id'),
+    shippingFeeWon: integer('shipping_fee_won'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

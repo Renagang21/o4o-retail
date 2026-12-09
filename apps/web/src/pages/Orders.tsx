@@ -20,6 +20,8 @@ interface SupplyOffer {
   supplyPriceWon: number;
   stockState: StockState;
   listed: boolean;
+  /** 내가 회원인 조합의 적용 중 공급가 */
+  coopPrices: { cooperativeOrgId: string; name: string; unitPriceWon: number }[];
   supplier: { id: string; name: string; minOrderWon: number | null; orderNote: string | null };
   product: {
     id: string;
@@ -59,6 +61,29 @@ export interface OrderDetail extends OrderSummary {
   supplierTerms: { minOrderWon: number | null; orderNote: string | null; supplyTotalWon: number | null; shortWon: number | null } | null;
   /** 보낸 발주에서만: 공급자 연락처 */
   supplierContact?: { phone: string | null; address: string | null } | null;
+  /** 조합 공급 조건으로 보낸 발주 */
+  cooperativeName: string | null;
+  shippingFeeWon: number | null;
+}
+
+/** 매장이 회원인 조합의 적용 중 공급 조건 */
+export interface CoopTerms {
+  proposalId: string;
+  cooperative: { id: string; name: string };
+  supplier: { id: string; name: string };
+  minOrderWon: number;
+  shippingFeeWon: number;
+  freeShippingOverWon: number | null;
+  note: string;
+  items: { offerId: string; productId: string; name: string; supplyPriceWon: number; unitPriceWon: number }[];
+}
+
+/** 조합 조건으로 본 이 초안의 합계·배송비·최소 주문 부족액 */
+export function coopEstimate(t: CoopTerms, items: { productId: string; quantity: number; unitPriceWon: number | null }[], general: Map<string, number>) {
+  const price = new Map(t.items.map((i) => [i.productId, i.unitPriceWon]));
+  const total = items.reduce((a, i) => a + (price.get(i.productId) ?? general.get(i.productId) ?? i.unitPriceWon ?? 0) * i.quantity, 0);
+  const shipping = t.freeShippingOverWon != null && total >= t.freeShippingOverWon ? 0 : t.shippingFeeWon;
+  return { total, shipping, short: Math.max(0, t.minOrderWon - total), applied: items.filter((i) => price.has(i.productId)).length };
 }
 
 export const orderTone = (s: OrderStatus) =>
@@ -158,9 +183,19 @@ export function Orders({ m }: { m: MembershipView }) {
     });
 
   const [edit, setEdit] = useState<Record<string, string>>({});
+  // 초안을 보낼 때 고르는 공급 조건(일반 공급가 또는 회원 조합 조건)
+  const [coopChoice, setCoopChoice] = useState('');
+  const coopTerms = useLoad(
+    () =>
+      detail?.status === 'draft' && detail.supplierOrgId && canSubmit
+        ? api<CoopTerms[]>(`/api/org/coop-supply-terms?supplierOrgId=${detail.supplierOrgId}`, { org: m.orgId })
+        : Promise.resolve([] as CoopTerms[]),
+    [m.orgId, detail?.id, detail?.status],
+  );
   const show = (d: OrderDetail | null) => {
     setDetail(d);
     setEdit({});
+    setCoopChoice('');
   };
   const open = (id: string) => action.run(async () => show(await api<OrderDetail>(`/api/org/orders/${id}`, { org: m.orgId })));
   const draftItems = (detail?.items ?? [])
@@ -229,6 +264,11 @@ export function Orders({ m }: { m: MembershipView }) {
                     </td>
                     <td className="num">
                       {formatWon(o.supplyPriceWon)}
+                      {o.coopPrices.map((c) => (
+                        <div key={c.cooperativeOrgId} className="small muted" title="조합 공급 조건으로 보낼 때의 공급가">
+                          {c.name} {formatWon(c.unitPriceWon)}
+                        </div>
+                      ))}
                       <div>
                         <Badge tone={stockTone(o.stockState)}>{stockStateLabel[o.stockState]}</Badge>
                       </div>
@@ -408,6 +448,8 @@ export function Orders({ m }: { m: MembershipView }) {
                     to: { name: detail.supplierName ?? '공급자', ...detail.supplierContact },
                     items: detail.items,
                     totalWon: detail.totalWon,
+                    cooperativeName: detail.cooperativeName,
+                    shippingFeeWon: detail.shippingFeeWon,
                     memo: detail.memo,
                     adjustNote: detail.adjustNote,
                   })
@@ -462,7 +504,12 @@ export function Orders({ m }: { m: MembershipView }) {
                 </button>
               </div>
             )}
-            {detail.totalWon != null && <p>합계 {formatWon(detail.totalWon)} (보낼 때 공급가로 고정)</p>}
+            {detail.totalWon != null && (
+              <p>
+                합계 {formatWon(detail.totalWon)} (보낼 때 공급가로 고정)
+                {detail.shippingFeeWon != null && ` + 배송비 ${formatWon(detail.shippingFeeWon)}`}
+              </p>
+            )}
             {detail.adjustNote && (
               <p className="note note-warn small" role="status">
                 공급자가 일부 수량을 바꿔 접수했습니다: {detail.adjustNote}
@@ -475,6 +522,37 @@ export function Orders({ m }: { m: MembershipView }) {
               </p>
             )}
             {detail.closeReason && <p className="muted">사유: {detail.closeReason}</p>}
+            {detail.cooperativeName && (
+              <p className="small">
+                <Badge tone="ok">{detail.cooperativeName} 조합 조건</Badge> 배송비 {formatWon(detail.shippingFeeWon ?? 0)}
+              </p>
+            )}
+            {detail.status === 'draft' && canSubmit && (coopTerms.data?.length ?? 0) > 0 && (
+              <fieldset className="choice-list">
+                <legend>적용할 공급 조건</legend>
+                <label className="check">
+                  <input type="radio" name="coop-terms" checked={coopChoice === ''} onChange={() => setCoopChoice('')} /> 일반 공급가
+                </label>
+                {coopTerms.data!.map((t) => {
+                  const general = new Map((offers.data ?? []).filter((o) => o.supplier.id === detail.supplierOrgId).map((o) => [o.product.id, o.supplyPriceWon]));
+                  const est = coopEstimate(t, detail.items, general);
+                  return (
+                    <label key={t.proposalId} className="check">
+                      <input type="radio" name="coop-terms" checked={coopChoice === t.cooperative.id} onChange={() => setCoopChoice(t.cooperative.id)} />{' '}
+                      <strong>{t.cooperative.name}</strong> 조합 조건 — 예상 {formatWon(est.total)} + 배송비 {formatWon(est.shipping)}
+                      <span className="muted small">
+                        {' '}
+                        (조합가 적용 {est.applied}/{detail.items.length}개 · 최소 주문 {formatWon(t.minOrderWon)}
+                        {t.freeShippingOverWon != null && ` · ${formatWon(t.freeShippingOverWon)} 이상 무료 배송`})
+                      </span>
+                      {est.short > 0 && <Badge tone="warn">{formatWon(est.short)} 부족</Badge>}
+                      {t.note && <div className="muted small">{t.note}</div>}
+                    </label>
+                  );
+                })}
+                <p className="muted small">보낼 때 서버가 조합 회원 자격과 조건을 다시 확인합니다. 조건에 없는 상품은 일반 공급가로 계산됩니다.</p>
+              </fieldset>
+            )}
             {detail.status === 'draft' && !canSubmit && <p className="muted">경영자·관리자가 확인하고 공급자에게 보냅니다.</p>}
             {canSubmit && (
               <div className="form-inline">
@@ -484,7 +562,9 @@ export function Orders({ m }: { m: MembershipView }) {
                     disabled={action.busy || !detail.supplierOrgId || Object.keys(edit).length > 0}
                     title={Object.keys(edit).length > 0 ? '바꾼 수량을 먼저 저장하세요' : undefined}
                     // 지금 보고 있는 품목·수량을 함께 보낸다. 그 사이 바뀌었으면 서버가 거절한다(CART_CHANGED)
-                    onClick={() => act('submit', { expected: detail.items.map((i) => ({ productId: i.productId, quantity: i.quantity })) })}
+                    onClick={() =>
+                      act('submit', { cooperativeOrgId: coopChoice || null, expected: detail.items.map((i) => ({ productId: i.productId, quantity: i.quantity })) })
+                    }
                   >
                     공급자에게 보내기
                   </button>

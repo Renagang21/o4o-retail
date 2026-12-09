@@ -11,6 +11,7 @@ import {
   policyPhaseLabel,
   type PolicyAudience,
   type PolicyKind,
+  collaboratorTypes,
 } from '@o4o-retail/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiFailure, api, policyApi, type PolicyBrief } from '../api';
@@ -45,7 +46,8 @@ export function PublicLayout({ signedIn, children }: { signedIn: boolean; childr
   const nav = [
     ['/start/store', '전문매장'],
     ['/start/supplier', '공급자'],
-    ['/start/cooperative', '협동조합·협력'],
+    ['/start/cooperative', '협동조합'],
+    ['/partners', '협업체 사업'],
     ['/start/creator', '크리에이터'],
     ['/ai', 'AI 활용'],
     ['/pricing', '이용요금'],
@@ -497,6 +499,55 @@ export function PricingPage({ signedIn }: { signedIn: boolean }) {
 }
 
 /** 고객센터: 연락처·운영시간 (운영자가 입력한 값) */
+/** 협업체 사업 안내: 협동조합 외 협업체는 소개·문의만(전용 기능·주소 없음) */
+export function PartnersPage({ signedIn }: { signedIn: boolean }) {
+  return (
+    <PublicLayout signedIn={signedIn}>
+      <section className="pub-hero pub-hero-sm">
+        <p className="pub-eyebrow">협업체 사업 안내</p>
+        <h1>여러 매장이 함께 하는 사업을 O4O-Retail 위에서</h1>
+        <p className="pub-lead">
+          협동조합은 바로 이용할 수 있습니다. 그 밖의 협업체는 문의를 받아 상담한 뒤, 사업에 맞게 O4O-Retail 의 공통 기반을 묶어 구축합니다.
+        </p>
+      </section>
+      <section className="pub-section">
+        <h2>이런 협업체와 함께 합니다</h2>
+        <div className="pub-grid">
+          {collaboratorTypes.map((c) => (
+            <div key={c.key} className="pub-card">
+              <strong>{c.label}</strong>
+              <span>{c.body}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section className="pub-section">
+        <h2>공통 기반</h2>
+        <ul className="pub-list">
+          <li>회원 매장 관리: 참여 신청·승인·탈퇴, 가입기준 동의 기록</li>
+          <li>공지·확인과 자료 공유: 회원 매장이 자기 매장 콘텐츠로 가져다 씀</li>
+          <li>공급 조건: 공급자가 제안하고 운영진이 승인한 가격·배송 조건을 회원 매장 발주에 적용(대금은 O4O 밖)</li>
+          <li>커뮤니티 공간: 회원끼리 묻고 답하는 전용 게시판</li>
+          <li>공개 콘텐츠·홈페이지: QR·TV·태블릿 안내, 검색엔진과 AI 가 읽기 쉬운 매장 홈페이지</li>
+          <li>외부 AI 연결: 쓰고 있는 AI 로 콘텐츠·홈페이지를 만들어 등록</li>
+        </ul>
+      </section>
+      <section className="pub-section pub-band">
+        <h2>진행 순서</h2>
+        <ol className="pub-steps">
+          <li>아래 문의 남기기(협업체 사업 문의)</li>
+          <li>상담: 참여 매장 규모·필요한 기능 확인</li>
+          <li>사업에 맞는 협업체 구성과 운영 시작</li>
+        </ol>
+        <p className="muted">
+          협동조합은 문의 없이 <Link href="/start/cooperative">협동조합 안내</Link>에서 바로 시작할 수 있습니다.
+        </p>
+      </section>
+      <PublicInquiryForm initialKind="collaborator" />
+    </PublicLayout>
+  );
+}
+
 export function SupportPage({ signedIn }: { signedIn: boolean }) {
   const profile = useLegalProfile();
   const d = profile.data;
@@ -529,7 +580,7 @@ export function SupportPage({ signedIn }: { signedIn: boolean }) {
           </div>
         </div>
       </section>
-      <PublicInquiryForm />
+      <PublicInquiryForm initialKind={inquiryKindFromUrl()} />
       <section className="pub-section">
         <h2>자주 묻는 결제 질문</h2>
         <ul className="pub-list">
@@ -703,8 +754,14 @@ export function PolicyPage({ kind, signedIn }: { kind: PolicyKind; signedIn: boo
 }
 
 /** 로그인 전 도입·제휴 문의. 운영자가 메일·전화로 답한다(접수 1년 뒤 파기) */
-function PublicInquiryForm() {
-  const empty = { kind: 'store' as PublicInquiryKind, companyName: '', contactName: '', email: '', phone: '', message: '', website: '' };
+/** 작업공간에서 '/support?kind=homepage' 처럼 문의 유형을 골라 둔 채 들어온다 */
+function inquiryKindFromUrl(): PublicInquiryKind {
+  const k = new URLSearchParams(window.location.search).get('kind');
+  return (publicInquiryKinds as readonly string[]).includes(k ?? '') ? (k as PublicInquiryKind) : 'store';
+}
+
+function PublicInquiryForm({ initialKind = 'store' }: { initialKind?: PublicInquiryKind } = {}) {
+  const empty = { kind: initialKind, companyName: '', contactName: '', email: '', phone: '', message: '', website: '' };
   const [f, setF] = useState(empty);
   const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);

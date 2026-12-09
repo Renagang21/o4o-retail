@@ -19,6 +19,10 @@ export function configureServiceGate(db: Db, on: boolean) {
   enforced.set(db, on);
 }
 
+export function serviceGateEnforced(db: Db) {
+  return Boolean(enforced.get(db));
+}
+
 export const USABLE_STATUSES = ['active', 'past_due', 'canceled'] as const;
 
 /** 제한 중에도 허용하는 권한: 조회(*.read), 구독·계약·양도, 사업체 관리(구성원·사업체 정보: 결제·양도를 맡길 사람을 정할 수 있어야 한다) */

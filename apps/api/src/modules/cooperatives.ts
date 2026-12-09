@@ -1,10 +1,10 @@
-import { applyCooperativeInput } from '@o4o-retail/shared';
+import { coopApplicationInput } from '@o4o-retail/shared';
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { notify } from '../notify.js';
 import { audit } from '../audit.js';
-import { cooperativeMemberships, organizations } from '../db/schema/index.js';
+import { cooperativeMemberships, cooperativeProfiles, organizations } from '../db/schema/index.js';
 import { requireActor, requireOrg, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
 
@@ -20,8 +20,16 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
   app.get('/api/cooperatives', async (request) => {
     await requireActor(ctx, request);
     return db
-      .select({ id: organizations.id, name: organizations.name })
+      .select({
+        id: organizations.id,
+        name: organizations.name,
+        slug: cooperativeProfiles.slug,
+        industry: cooperativeProfiles.industry,
+        region: cooperativeProfiles.region,
+        version: cooperativeProfiles.version,
+      })
       .from(organizations)
+      .leftJoin(cooperativeProfiles, eq(cooperativeProfiles.orgId, organizations.id))
       .where(and(eq(organizations.kind, 'cooperative'), eq(organizations.status, 'active')))
       .orderBy(organizations.name);
   });
@@ -35,15 +43,19 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
         name: organizations.name,
         status: cooperativeMemberships.status,
         decidedAt: cooperativeMemberships.decidedAt,
+        agreedVersion: cooperativeMemberships.agreedVersion,
+        currentVersion: cooperativeProfiles.version,
       })
       .from(cooperativeMemberships)
       .innerJoin(organizations, eq(organizations.id, cooperativeMemberships.cooperativeOrgId))
+      .leftJoin(cooperativeProfiles, eq(cooperativeProfiles.orgId, cooperativeMemberships.cooperativeOrgId))
       .where(eq(cooperativeMemberships.storeOrgId, scope.org.id));
   });
 
   app.post('/api/org/cooperatives', async (request, reply) => {
     const scope = await requireOrg(ctx, request, 'cooperatives.apply');
-    const { cooperativeOrgId } = applyCooperativeInput.parse(request.body);
+    const input = coopApplicationInput.parse(request.body);
+    const { cooperativeOrgId } = input;
     const coop = await db.query.organizations.findFirst({
       where: and(
         eq(organizations.id, cooperativeOrgId),
@@ -52,17 +64,38 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
       ),
     });
     if (!coop) throw notFound('협동조합');
+    const profile = await db.query.cooperativeProfiles.findFirst({ where: eq(cooperativeProfiles.orgId, cooperativeOrgId) });
+    // 조합이 가입기준·운영 규칙을 올렸으면, 지금 판에 동의해야 신청할 수 있다
+    if (profile && input.agreedVersion !== profile.version) {
+      throw conflict('AGREEMENT_REQUIRED', '협동조합의 가입기준·운영 규칙을 확인하고 동의해 주세요.', `지금 판(${profile.version}판)을 읽고 동의한 뒤 다시 신청하세요.`);
+    }
+    const agreement = {
+      applicationAnswer: input.answer || null,
+      agreedVersion: profile ? profile.version : null,
+      agreedAt: profile ? new Date() : null,
+    };
+    let reagreed = false;
     const row = await db.transaction(async (tx) => {
-      const existing = await tx.query.cooperativeMemberships.findFirst({
-        where: and(
-          eq(cooperativeMemberships.cooperativeOrgId, cooperativeOrgId),
-          eq(cooperativeMemberships.storeOrgId, scope.org.id),
-        ),
-      });
+      const [existing] = await tx
+        .select()
+        .from(cooperativeMemberships)
+        .where(and(eq(cooperativeMemberships.cooperativeOrgId, cooperativeOrgId), eq(cooperativeMemberships.storeOrgId, scope.org.id)))
+        .for('update');
+      if (existing?.status === 'applied' && profile && existing.agreedVersion !== profile.version) {
+        // 결정 전에 가입기준이 바뀌었다: 새 판 동의만 고쳐 남긴다
+        reagreed = true;
+        const [saved] = await tx
+          .update(cooperativeMemberships)
+          .set({ ...agreement, updatedAt: new Date() })
+          .where(and(eq(cooperativeMemberships.cooperativeOrgId, cooperativeOrgId), eq(cooperativeMemberships.storeOrgId, scope.org.id)))
+          .returning();
+        await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'cooperative.reagree', targetType: 'organization', targetId: cooperativeOrgId, detail: { version: profile.version } });
+        return saved;
+      }
       if (existing && (existing.status === 'applied' || existing.status === 'approved')) {
         throw conflict('ALREADY_APPLIED', '이미 신청했거나 참여 중인 협동조합입니다.');
       }
-      const values = { status: 'applied' as const, decidedBy: null, decidedAt: null, updatedAt: new Date() };
+      const values = { status: 'applied' as const, ...agreement, decidedBy: null, decidedAt: null, updatedAt: new Date() };
       const [saved] = existing
         ? await tx
             .update(cooperativeMemberships)
@@ -84,10 +117,12 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
         action: 'cooperative.apply',
         targetType: 'organization',
         targetId: cooperativeOrgId,
+        detail: { agreedVersion: agreement.agreedVersion },
       });
       await notify(tx, { orgId: cooperativeOrgId, kind: 'cooperative.applied', audience: 'managers', message: `${scope.org.name}이(가) 협동조합 참여를 신청했습니다.`, targetType: 'organization', targetId: scope.org.id });
       return saved;
     });
+    if (reagreed) return reply.status(200).send(row);
     return reply.status(201).send(row);
   });
 
@@ -124,9 +159,14 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
         name: organizations.name,
         status: cooperativeMemberships.status,
         appliedAt: cooperativeMemberships.updatedAt,
+        answer: cooperativeMemberships.applicationAnswer,
+        agreedVersion: cooperativeMemberships.agreedVersion,
+        agreedAt: cooperativeMemberships.agreedAt,
+        currentVersion: cooperativeProfiles.version,
       })
       .from(cooperativeMemberships)
       .innerJoin(organizations, eq(organizations.id, cooperativeMemberships.storeOrgId))
+      .leftJoin(cooperativeProfiles, eq(cooperativeProfiles.orgId, cooperativeMemberships.cooperativeOrgId))
       .where(eq(cooperativeMemberships.cooperativeOrgId, scope.org.id));
   });
 
@@ -157,6 +197,12 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
         return removed;
       }
       if (existing.status !== 'applied') throw conflict('INVALID_STATE', '결정 대기 중인 신청이 아닙니다.');
+      if (decision === 'approve') {
+        const [profile] = await tx.select({ version: cooperativeProfiles.version }).from(cooperativeProfiles).where(eq(cooperativeProfiles.orgId, scope.org.id));
+        if (profile && existing.agreedVersion !== profile.version) {
+          throw conflict('AGREEMENT_OUTDATED', '매장이 동의한 가입기준이 지금 판과 다릅니다.', '기준을 고칠 때 신청 매장에 다시 동의하라고 알렸습니다. 매장이 동의하면 승인할 수 있습니다.');
+        }
+      }
       const [updated] = await tx
         .update(cooperativeMemberships)
         .set({

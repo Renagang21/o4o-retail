@@ -5,7 +5,8 @@ import { accountRoutes } from './modules/account.js';
 import { legalRoutes } from './modules/legal.js';
 import { pcRoutes } from './modules/pc.js';
 import { ledgerRoutes } from './modules/ledger.js';
-import { publicRoutes, renderPreview } from './modules/public-pages.js';
+import { configureMediaSigning, publicRoutes, renderPreview } from './modules/public-pages.js';
+import { siteRoutes } from './modules/site.js';
 import { productDataRoutes } from './modules/product-data.js';
 import { mcpRoutes } from './mcp.js';
 import { sendWeb, toWebRequest } from './http/web.js';
@@ -38,6 +39,8 @@ import { supportRoutes } from './modules/support.js';
 import { storeChannelRoutes } from './modules/store-channels.js';
 import { catalogRoutes } from './modules/catalog.js';
 import { cooperativeRoutes } from './modules/cooperatives.js';
+import { coopRoutes } from './modules/coop.js';
+import { communityRoutes } from './modules/community.js';
 import { workspaceRoutes } from './modules/workspace.js';
 import { organizationRoutes } from './modules/organizations.js';
 import { mailRoutes } from './modules/mail.js';
@@ -131,6 +134,8 @@ export async function buildApp(
 
   organizationRoutes(app, ctx, { mcpUrl: mcpResource(env) });
   cooperativeRoutes(app, ctx);
+  coopRoutes(app, ctx);
+  communityRoutes(app, ctx);
   workspaceRoutes(app, ctx);
   catalogRoutes(app, ctx);
   orderingRoutes(app, ctx);
@@ -141,7 +146,9 @@ export async function buildApp(
   productDataRoutes(app, ctx);
   ledgerRoutes(app, ctx);
   contentRoutes(app, ctx, { publicOrigin: site.publicOrigin, renderPreview });
-  publicRoutes(app, ctx);
+  configureMediaSigning(env.BETTER_AUTH_SECRET);
+  siteRoutes(app, ctx, { publicOrigin: site.publicOrigin });
+  publicRoutes(app, ctx, { publicOrigin: site.publicOrigin, apexOrigin: site.apex });
   cooperationRoutes(app, ctx);
   legalRoutes(app, ctx);
   contractRoutes(app, ctx);

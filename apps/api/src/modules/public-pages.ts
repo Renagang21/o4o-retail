@@ -1,7 +1,8 @@
-import { storeServiceLimited } from '../http/service-gate.js';
-import { consultTopicLabel, consultTopics, guideLangLabel, guideLangs, type ConsultTopic, type GuideLang } from '@o4o-retail/shared';
+import { serviceGateEnforced, storeServiceLimited } from '../http/service-gate.js';
+import { screenItemActive, screenVideoEmbed, coopIndustryLabel, type CoopIndustry, consultTopicLabel, consultTopics, guideLangLabel, guideLangs, type ConsultTopic, type GuideLang } from '@o4o-retail/shared';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import {
@@ -15,11 +16,15 @@ import {
   qrScanDaily,
   screens,
   storeListings,
+  cooperativeProfiles,
   storeSites,
+  publicViewsDaily,
+  memberships,
 } from '../db/schema/index.js';
 import { readAssetBytes, type PreviewPage } from './content.js';
+import type { SiteDoc } from '../db/schema/content.js';
 import { requestConsult } from './store-channels.js';
-import type { RequestContext } from '../http/context.js';
+import { getActor, type RequestContext } from '../http/context.js';
 
 /*
  * 공개 페이지 (/pub/*): QR·TV/태블릿 화면·매장 홈페이지·콘텐츠·이미지.
@@ -34,15 +39,22 @@ import type { RequestContext } from '../http/context.js';
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
+/** Schema.org JSON-LD (검색엔진·AI 가 읽는 구조화 정보). 실행되지 않는 자료 블록이라 CSP 에 막히지 않는다 */
+export const jsonLd = (data: Record<string, unknown>) =>
+  `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...data }).replace(/</g, '\\u003c')}</script>`;
+
 const BASE_CSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 const SANDBOX = 'sandbox allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation';
 
 type Mode = 'public' | 'screen' | 'preview' | 'print';
-function csp(mode: Mode, allowForm = false) {
+/** 화면(TV)에 넣을 수 있는 영상 재생기 출처 */
+const SCREEN_FRAME_SRC = 'https://www.youtube-nocookie.com https://player.vimeo.com';
+
+function csp(mode: Mode, allowForm = false, frameSrc?: string) {
   const ancestors = mode === 'preview' ? "frame-ancestors 'self'" : "frame-ancestors 'none'";
   // 직원 호출 버튼이 있는 화면만 같은 출처로 폼을 보낼 수 있다(스크립트는 여전히 막힘)
   const base = allowForm ? BASE_CSP.replace("form-action 'none'", "form-action 'self'") : BASE_CSP;
-  return [base, ancestors, ...(mode === 'screen' ? [] : [SANDBOX])].join('; ');
+  return [base, ancestors, ...(frameSrc ? [`frame-src ${frameSrc}`] : []), ...(mode === 'screen' ? [] : [SANDBOX])].join('; ');
 }
 
 const STYLE = `
@@ -56,6 +68,7 @@ main{max-width:720px;margin:0 auto;padding:20px 16px 48px}h1{font-size:1.5rem;li
 hr.sep{border:0;border-top:1px solid #e4e7eb;margin:28px 0}footer{margin-top:40px;font-size:.8rem;color:#9aa5b1}
 .screen main{max-width:none;padding:4vh 5vw}.screen h1{font-size:5vh}.screen .summary{font-size:3vh}.screen .body{font-size:3vh}
 .screen .dots{position:fixed;bottom:2vh;right:3vw;color:#9aa5b1;font-size:2vh}
+.video-slide{position:fixed;inset:0;background:#000}.has-call .video-slide{bottom:14vh}.video-slide iframe{width:100%;height:100%;border:0;display:block}
 .langs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 1em}.langs a{border:1px solid #d9e2ec;border-radius:999px;padding:2px 10px;text-decoration:none;font-size:.9rem}
 .langs a.on{background:#1f2933;color:#fff;border-color:#1f2933}.guide{white-space:pre-wrap}.video{display:inline-block;margin:.6em 0;font-weight:600}
 .call{position:fixed;left:0;right:0;bottom:0;background:#f5f7fa;border-top:1px solid #d9e2ec;padding:1.5vh 3vw;display:flex;gap:1.5vw;align-items:center;flex-wrap:wrap}
@@ -67,13 +80,43 @@ hr.sep{border:0;border-top:1px solid #e4e7eb;margin:28px 0}footer{margin-top:40p
 .pop .pname{font-size:1.1rem;font-weight:600;margin:.2em 0 0}.pop .price{font-size:2.4rem;color:#c2410c;margin:0 0 .4em}.pop.card .price{font-size:1.4rem}
 `;
 
-function page(reply: FastifyReply, mode: Mode, opts: { title: string; html: string; status?: number; index?: boolean; bodyClass?: string; head?: string; lang?: string; allowForm?: boolean }) {
+/*
+ * 이미지 공개 판단: 자료함 이미지는 공개된 콘텐츠·게시된 홈페이지에서 쓰일 때만 누구에게나 낸다.
+ * 미리보기·POP 인쇄(로그인 사용자)는 격리된 문서라 쿠키가 가지 않으므로, 1시간짜리 서명 주소(?pt=)로 낸다.
+ */
+let mediaKey: Buffer | null = null;
+export function configureMediaSigning(secret: string) {
+  mediaKey = createHash('sha256').update(`o4o-media:${secret}`).digest();
+}
+const PREVIEW_MEDIA_SECONDS = 3600;
+const mediaSig = (id: string, exp: number) => createHmac('sha256', mediaKey!).update(`${id}.${exp}`).digest('base64url').slice(0, 22);
+function signMedia(html: string) {
+  if (!mediaKey) return html;
+  const exp = Math.floor(Date.now() / 1000) + PREVIEW_MEDIA_SECONDS;
+  return html.replace(/\/pub\/m\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![?\w-])/g, (_m, id: string) => `/pub/m/${id}?pt=${exp}.${mediaSig(id, exp)}`);
+}
+function mediaTokenValid(id: string, pt: string | undefined) {
+  if (!mediaKey || !pt) return false;
+  const m = /^(\d{10})\.([A-Za-z0-9_-]{22})$/.exec(pt);
+  if (!m || Number(m[1]) < Date.now() / 1000) return false;
+  const want = Buffer.from(mediaSig(id, Number(m[1])));
+  const got = Buffer.from(m[2]!);
+  return want.length === got.length && timingSafeEqual(want, got);
+}
+
+function page(
+  reply: FastifyReply,
+  mode: Mode,
+  opts: { title: string; html: string; status?: number; index?: boolean; bodyClass?: string; head?: string; lang?: string; allowForm?: boolean; bare?: boolean; style?: string; frameSrc?: string | undefined },
+) {
+  const html = mode === 'preview' || mode === 'print' ? signMedia(opts.html) : opts.html;
+  const body = opts.bare ? html : `<main>${html}</main>`;
   const doc = `<!doctype html><html lang="${opts.lang ?? 'ko'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(opts.title)}</title>${opts.head ?? ''}<style>${STYLE}</style></head><body class="${opts.bodyClass ?? ''}"><main>${opts.html}</main></body></html>`;
+<title>${esc(opts.title)}</title>${opts.head ?? ''}<style>${STYLE}${opts.style ?? ''}</style></head><body class="${opts.bodyClass ?? ''}">${body}</body></html>`;
   return reply
     .status(opts.status ?? 200)
     .header('content-type', 'text/html; charset=utf-8')
-    .header('content-security-policy', csp(mode, opts.allowForm))
+    .header('content-security-policy', csp(mode, opts.allowForm, opts.frameSrc))
     .header('x-content-type-options', 'nosniff')
     .header('referrer-policy', 'no-referrer')
     .header('cache-control', mode === 'public' || mode === 'screen' ? 'no-store' : 'private, no-store')
@@ -150,8 +193,238 @@ async function isPublished(db: Db, c: { id: string; orgId: string; onHomepage: b
 /** 공개해도 되는 매장 콘텐츠 조건: 매장 소유(원본 아님)·ready·매장 활성 */
 const publicContent = and(eq(contentItems.status, 'ready'), ne(contentItems.origin, 'original'), eq(organizations.status, 'active'), eq(organizations.kind, 'store'));
 
+/* ───────────── 매장 홈페이지(게시본) ───────────── */
+
+/** O4O 가 붙이는 영역(머리·바닥글·목록 묶음) 기본 모양. 사용자 CSS 는 .o4o-site 안에만 적용된다 */
+const SITE_STYLE = `
+.o4o-head{border-bottom:1px solid #e4e7eb;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center}
+.o4o-brand{font-weight:700;color:inherit;text-decoration:none;font-size:1.05rem}
+.o4o-head ul{list-style:none;display:flex;flex-wrap:wrap;gap:4px 14px;margin:0;padding:0}.o4o-head a[aria-current]{font-weight:700;text-decoration:underline}
+.o4o-frame{contain:layout paint}
+.o4o-site{max-width:960px;margin:0 auto;padding:16px 16px 32px}
+.o4o-site img{max-width:100%;height:auto}
+.o4o-products ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.o4o-product{border:1px solid #e4e7eb;border-radius:10px;padding:10px 12px}.o4o-product b{display:block}.o4o-price{font-weight:700}
+.o4o-news a{display:block;border:1px solid #e4e7eb;border-radius:10px;padding:10px 14px;margin:8px 0;text-decoration:none;color:inherit}
+.o4o-visit{display:grid;grid-template-columns:auto 1fr;gap:4px 12px}.o4o-visit dt{color:#52606d}.o4o-visit dd{margin:0}
+.o4o-foot{border-top:1px solid #e4e7eb;margin-top:24px;padding:16px;font-size:.8rem;color:#52606d}.o4o-foot p{margin:.2em 0}
+`;
+
+export interface SiteStoreRow {
+  orgId: string;
+  slug: string;
+  title: string;
+  intro: string;
+  storeName: string;
+  address: string | null;
+  phone: string | null;
+  hours: string | null;
+  ceoName: string | null;
+  bizNo: string | null;
+}
+
+const siteRowColumns = {
+  orgId: storeSites.orgId,
+  slug: storeSites.slug,
+  title: storeSites.title,
+  intro: storeSites.intro,
+  storeName: organizations.name,
+  address: organizations.address,
+  phone: organizations.phone,
+  hours: organizations.businessHours,
+  ceoName: organizations.ceoName,
+  bizNo: organizations.bizNo,
+};
+
+export async function siteStoreRow(db: Db, orgId: string): Promise<SiteStoreRow | null> {
+  const [row] = await db.select(siteRowColumns).from(storeSites).innerJoin(organizations, eq(organizations.id, storeSites.orgId)).where(eq(storeSites.orgId, orgId));
+  return row ?? null;
+}
+
+/** 홈페이지 상품 목록: 매장 판매 상품(이름·판매가) */
+async function siteProducts(db: Db, orgId: string) {
+  return db
+    .select({ id: products.id, name: products.name, priceWon: storeListings.priceWon })
+    .from(storeListings)
+    .innerJoin(products, eq(products.id, storeListings.productId))
+    .where(eq(storeListings.storeOrgId, orgId))
+    .orderBy(products.name)
+    .limit(300);
+}
+
+async function siteNews(db: Db, orgId: string) {
+  return db
+    .select({ title: contentItems.title, summary: contentItems.summary, publicKey: contentItems.publicKey })
+    .from(contentItems)
+    .innerJoin(organizations, eq(organizations.id, contentItems.orgId))
+    .where(and(eq(contentItems.orgId, orgId), eq(contentItems.onHomepage, true), publicContent))
+    .orderBy(desc(contentItems.updatedAt))
+    .limit(100);
+}
+
+const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`;
+
+function visitList(row: Pick<SiteStoreRow, 'address' | 'phone' | 'hours'>, cls: string) {
+  const visit = [
+    row.address ? `<dt>주소</dt><dd>${esc(row.address)}</dd>` : '',
+    row.phone ? `<dt>전화</dt><dd><a href="${esc(telHref(row.phone))}">${esc(row.phone)}</a></dd>` : '',
+    row.hours ? `<dt>영업시간</dt><dd>${esc(row.hours)}</dd>` : '',
+  ].join('');
+  return visit ? `<dl class="${cls}">${visit}</dl>` : '';
+}
+
+/** 매장 구조화 정보(Schema.org Store = LocalBusiness 의 한 종류) */
+function storeJsonLd(row: SiteStoreRow, url: string) {
+  return jsonLd({
+    '@type': 'Store',
+    name: row.storeName,
+    url,
+    description: row.intro || undefined,
+    telephone: row.phone || undefined,
+    address: row.address ? { '@type': 'PostalAddress', streetAddress: row.address, addressCountry: 'KR' } : undefined,
+  });
+}
+
+const PLACEHOLDER = /\{\{\s*(block:[a-z]+|link:[a-z0-9-]*|[a-z]+\.[a-z]+)\s*\}\}/g;
+
+export const siteUrl = (origin: string, slug: string, path: string) => `${origin}/pub/h/${slug}${path ? `/${path}` : ''}`;
+
+/**
+ * 게시본(또는 미리보기 초안) 한 페이지를 그린다.
+ * 매장 정보·상품·소식은 그릴 때마다 지금 자료로 채운다(디자인과 자료를 나눠 보관).
+ */
+export async function renderSitePage(
+  db: Db,
+  reply: FastifyReply,
+  mode: 'public' | 'preview',
+  row: SiteStoreRow,
+  doc: SiteDoc,
+  path: string,
+  publicOrigin: string,
+) {
+  const pg = doc.pages.find((p) => p.path === path);
+  if (!pg) return missing(reply);
+  const uses = (name: string) => new RegExp(`\\{\\{\\s*block:${name}\\s*\\}\\}`).test(pg.html);
+  const items = uses('products') ? await siteProducts(db, row.orgId) : [];
+  const news = uses('news') ? await siteNews(db, row.orgId) : [];
+  const link = (p: string) => (mode === 'preview' ? '#' : `/pub/h/${row.slug}${p ? `/${p}` : ''}`);
+  const fields: Record<string, string> = {
+    'store.name': row.storeName,
+    'store.address': row.address ?? '',
+    'store.phone': row.phone ?? '',
+    'store.hours': row.hours ?? '',
+    'site.title': row.title,
+    'site.intro': row.intro,
+  };
+  const blocks: Record<string, () => string> = {
+    products: () =>
+      `<section class="o4o-products"><ul>${items
+        .map((p) => `<li class="o4o-product"><b>${esc(p.name)}</b>${p.priceWon != null ? `<span class="o4o-price">${p.priceWon.toLocaleString('ko-KR')}원</span>` : ''}</li>`)
+        .join('')}</ul>${items.length ? '' : '<p>준비 중입니다.</p>'}</section>`,
+    news: () =>
+      `<section class="o4o-news">${
+        news.length
+          ? news.map((c) => `<a href="/pub/c/${esc(c.publicKey)}"><b>${esc(c.title)}</b>${c.summary ? `<br><span>${esc(c.summary)}</span>` : ''}</a>`).join('')
+          : '<p>아직 올린 소식이 없습니다.</p>'
+      }</section>`,
+    visit: () => visitList(row, 'o4o-visit'),
+  };
+  const html = pg.html.replace(PLACEHOLDER, (m, key: string) => {
+    if (key.startsWith('block:')) return blocks[key.slice(6)]?.() ?? '';
+    if (key.startsWith('link:')) return esc(link(key.slice(5)));
+    return key in fields ? esc(fields[key]!) : m;
+  });
+  const nav = doc.pages
+    .filter((p) => p.inNav)
+    .map((p) => `<li><a href="${esc(link(p.path))}"${p.path === path ? ' aria-current="page"' : ''}>${esc(p.title)}</a></li>`)
+    .join('');
+  // 사업자 정보: 사용자 디자인과 무관하게 항상 보인다(전자상거래 표시 사항)
+  const biz = [
+    `상호 ${esc(row.storeName)}`,
+    row.ceoName ? `대표 ${esc(row.ceoName)}` : '',
+    row.bizNo ? `사업자등록번호 ${esc(row.bizNo)}` : '',
+  ].filter(Boolean).join(' · ');
+  const contact = [row.address ? esc(row.address) : '', row.phone ? `전화 <a href="${esc(telHref(row.phone))}">${esc(row.phone)}</a>` : '']
+    .filter(Boolean)
+    .join(' · ');
+  const url = siteUrl(publicOrigin, row.slug, path);
+  const homeUrl = siteUrl(publicOrigin, row.slug, '');
+  const productLd =
+    items.length > 0
+      ? jsonLd({
+          '@type': 'ItemList',
+          name: `${row.storeName} 판매 상품`,
+          itemListElement: items.map((p, i) => ({
+            '@type': 'ListItem',
+            position: i + 1,
+            item: {
+              '@type': 'Product',
+              name: p.name,
+              offers: p.priceWon != null ? { '@type': 'Offer', price: p.priceWon, priceCurrency: 'KRW', availability: 'https://schema.org/InStoreOnly' } : undefined,
+            },
+          })),
+        })
+      : '';
+  const title = path ? `${pg.title} — ${row.title}` : row.title;
+  const description = pg.description || row.intro;
+  const head = [
+    description ? `<meta name="description" content="${esc(description)}">` : '',
+    mode === 'public' ? `<link rel="canonical" href="${esc(url)}">` : '',
+    `<meta property="og:title" content="${esc(title)}"><meta property="og:type" content="website"><meta property="og:url" content="${esc(url)}">`,
+    storeJsonLd(row, homeUrl),
+    productLd,
+  ].join('');
+  return page(reply, mode, {
+    title,
+    index: mode === 'public',
+    bare: true,
+    head,
+    style: SITE_STYLE + doc.css,
+    bodyClass: 'o4o-page',
+    html: `<header class="o4o-head"><a class="o4o-brand" href="${esc(link(''))}">${esc(row.title)}</a>${nav ? `<nav aria-label="홈페이지 메뉴"><ul>${nav}</ul></nav>` : ''}</header><div class="o4o-frame"><main class="o4o-site" id="content">${html}</main></div><footer class="o4o-foot"><p>${biz}</p>${contact ? `<p>${contact}</p>` : ''}<p>이 홈페이지는 O4O Retail 에서 운영합니다.</p></footer>`,
+  });
+}
+
+/** 검색 로봇·미리보기 수집기는 세지 않는다 */
+const BOT_UA = /bot|crawl|spider|slurp|facebookexternalhit|preview|headless|lighthouse|python|curl|wget/i;
+
+/** 익명 방문 수(하루 합계). 방문자 정보는 남기지 않는다. 세기가 실패해도 페이지는 보인다 */
+async function countView(db: Db, request: FastifyRequest, orgId: string, targetType: 'site' | 'content', targetKey: string) {
+  if (BOT_UA.test(String(request.headers['user-agent'] ?? ''))) return;
+  try {
+    await db
+      .insert(publicViewsDaily)
+      .values({ orgId, targetType, targetKey, day: sql`(now() at time zone 'Asia/Seoul')::date`, count: 1 })
+      .onConflictDoUpdate({
+        target: [publicViewsDaily.orgId, publicViewsDaily.targetType, publicViewsDaily.targetKey, publicViewsDaily.day],
+        set: { count: sql`${publicViewsDaily.count} + 1` },
+      });
+  } catch (err) {
+    request.log.warn({ err }, 'public view count failed');
+  }
+}
+
+/** 이 이미지가 지금 공개된 곳(사용 중인 매장 콘텐츠·켜진 홈페이지 게시본)에서 쓰이는가. 5분간 기억한다 */
+const publicMediaCache = new Map<string, number>();
+async function mediaIsPublic(db: Db, id: string) {
+  const hit = publicMediaCache.get(id);
+  if (hit && hit > Date.now()) return true;
+  const path = `/pub/m/${id}`;
+  const [row] = await db.execute<{ ok: boolean }>(sql`
+    select (
+      exists (select 1 from ${contentItems} c join ${organizations} o on o.id = c.org_id
+              where c.status = 'ready' and c.origin <> 'original' and o.status = 'active' and o.kind = 'store' and strpos(c.body, ${path}) > 0)
+      or exists (select 1 from ${storeSites} s join ${organizations} o on o.id = s.org_id
+              where s.enabled and o.status = 'active' and strpos(coalesce(s.published::text, ''), ${path}) > 0)
+    ) as ok`).then((r) => r.rows);
+  if (!row?.ok) return false;
+  if (publicMediaCache.size > 5000) publicMediaCache.clear();
+  publicMediaCache.set(id, Date.now() + 5 * 60_000);
+  return true;
+}
+
 /** 공개 경로의 오류는 JSON 대신 사람이 읽는 HTML 로(손님 휴대폰·매장 TV) */
-export function publicRoutes(app: FastifyInstance, ctx: RequestContext) {
+export function publicRoutes(app: FastifyInstance, ctx: RequestContext, opts: { publicOrigin: string; apexOrigin: string }) {
   app.register(async (pub) => {
     pub.setErrorHandler((err, request, reply) => {
       const status = (err as { statusCode?: number }).statusCode;
@@ -159,32 +432,48 @@ export function publicRoutes(app: FastifyInstance, ctx: RequestContext) {
       request.log.error({ err }, 'public page error');
       return temporaryErrorPage(reply, request.url.split('?')[0]!);
     });
-    registerPublicRoutes(pub, ctx);
+    registerPublicRoutes(pub, ctx, opts.publicOrigin);
   });
+  searchRoutes(app, ctx.db, opts);
 }
 
-function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext) {
+function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext, publicOrigin: string) {
   const { db } = ctx;
   const key = z.string().regex(/^[A-Za-z0-9_-]{8,40}$/);
 
   app.get('/pub/m/:id', async (request, reply) => {
     const parsed = z.object({ id: z.uuid() }).safeParse(request.params);
     if (!parsed.success) return reply.status(404).send();
+    const { pt } = z.object({ pt: z.string().max(64).optional().catch(undefined) }).parse(request.query);
     const [a] = await db
-      .select({ bytes: contentAssets.bytes, storageKey: contentAssets.storageKey, mimeType: contentAssets.mimeType })
+      .select({ orgId: contentAssets.orgId, bytes: contentAssets.bytes, storageKey: contentAssets.storageKey, mimeType: contentAssets.mimeType })
       .from(contentAssets)
       .where(eq(contentAssets.id, parsed.data.id));
     if (!a) return reply.status(404).send();
+    // 공개되지 않은 이미지: 서명 주소(미리보기·인쇄)나 그 사업체 구성원(자료함 화면)에게만
+    let restricted = mediaTokenValid(parsed.data.id, pt);
+    if (!restricted && !(await mediaIsPublic(db, parsed.data.id))) {
+      const actor = request.headers.cookie ? await getActor(ctx, request) : null;
+      const member = actor
+        ? await db
+            .select({ id: memberships.id })
+            .from(memberships)
+            .where(and(eq(memberships.orgId, a.orgId), eq(memberships.userId, actor.userId), eq(memberships.status, 'active')))
+            .limit(1)
+        : [];
+      if (!member.length) return reply.status(404).header('cache-control', 'no-store').send();
+      restricted = true;
+    }
     const bytes = await readAssetBytes(ctx.files, a);
     if (!bytes) return reply.status(404).send();
-    // 이미지 ID 는 내용이 바뀌지 않으므로 오래 캐시한다
+    // 이미지 ID 의 내용은 바뀌지 않는다. 공개를 거두면 하루 안에 캐시에서도 사라지도록 하루만 캐시한다
     return reply
       .header('content-type', a.mimeType)
       .header('x-content-type-options', 'nosniff')
       .header('content-security-policy', "default-src 'none'")
       // 격리된(opaque 출처) 공개·미리보기 문서에서도 불러야 하므로 cross-origin 으로 둔다
       .header('cross-origin-resource-policy', 'cross-origin')
-      .header('cache-control', 'public, max-age=31536000, immutable')
+      .header('cache-control', restricted ? 'private, max-age=600' : 'public, max-age=86400')
       .send(bytes);
   });
 
@@ -198,6 +487,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext) {
       .where(and(eq(contentItems.publicKey, parsed.data.key), publicContent));
     if (!row || !(await isPublished(db, row.c))) return gone(reply);
     if (await storeServiceLimited(db, row.c.orgId)) return paused(reply);
+    await countView(db, request, row.c.orgId, 'content', row.c.id);
     return page(reply, 'public', {
       title: row.c.title,
       index: row.c.onHomepage,
@@ -311,7 +601,18 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext) {
     if (!row) return missing(reply);
     if (!row.s.enabled || row.orgStatus !== 'active') return gone(reply, 'screen');
     if (await storeServiceLimited(db, row.s.orgId)) return paused(reply, 'screen');
-    const ids = row.s.items.map((x) => x.contentId);
+    // 화면 기기 연결 확인: 1분에 한 번만 기록한다. 실패해도 화면은 보인다
+    try {
+      await db
+        .update(screens)
+        .set({ lastSeenAt: sql`now()` })
+        .where(and(eq(screens.id, row.s.id), sql`(${screens.lastSeenAt} is null or ${screens.lastSeenAt} < now() - interval '1 minute')`));
+    } catch (err) {
+      request.log.warn({ err }, 'screen last seen failed');
+    }
+    const now = ctx.now?.() ?? new Date();
+    const scheduled = row.s.items.filter((x) => screenItemActive(x, now));
+    const ids = scheduled.flatMap((x) => (x.contentId ? [x.contentId] : []));
     const ready = ids.length
       ? await db
           .select({ id: contentItems.id, title: contentItems.title, summary: contentItems.summary, body: contentItems.body })
@@ -320,7 +621,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext) {
           .where(and(eq(contentItems.orgId, row.s.orgId), inArray(contentItems.id, ids), publicContent))
       : [];
     const byId = new Map(ready.map((c) => [c.id, c]));
-    const slides = row.s.items.filter((x) => byId.has(x.contentId));
+    const slides = scheduled.filter((x) => (x.contentId ? byId.has(x.contentId) : x.videoUrl && screenVideoEmbed(x.videoUrl)));
     const consult = row.s.consultEnabled;
     // 직원 호출 버튼(스크립트 없는 폼). 부른 뒤에는 안내 문구를 잠시 보인다
     const call = consult
@@ -335,17 +636,23 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext) {
         bodyClass,
         allowForm: consult,
         head: '<meta http-equiv="refresh" content="60;url=?">',
-        html: `${consult ? '<p class="notice">도움이 필요하시면 아래 버튼을 눌러 주세요.</p>' : '<p class="notice">표시할 콘텐츠가 없습니다.</p>'}${call}`,
+        html: `${consult ? '<p class="notice">도움이 필요하시면 아래 버튼을 눌러 주세요.</p>' : '<p class="notice">지금 표시할 콘텐츠가 없습니다.</p>'}${call}`,
       });
     }
     const n = i % slides.length;
     const slide = slides[n]!;
+    const embed = slide.videoUrl ? screenVideoEmbed(slide.videoUrl) : null;
+    // 외부 영상: 영상 사이트 재생기만 화면 안에 넣는다(소리 끔·자동 재생). 그 밖의 외부 로딩은 계속 막는다
+    const body = embed
+      ? `<div class="video-slide"><iframe src="${esc(embed)}" title="${esc(slide.title || '영상')}" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`
+      : contentBlock(byId.get(slide.contentId!)!);
     return page(reply, 'screen', {
       title: row.s.name,
       bodyClass,
       allowForm: consult,
+      frameSrc: embed ? SCREEN_FRAME_SRC : undefined,
       head: `<meta http-equiv="refresh" content="${called ? Math.max(slide.seconds, 10) : slide.seconds};url=?i=${(n + 1) % slides.length}">`,
-      html: `${contentBlock(byId.get(slide.contentId)!)}<div class="dots">${n + 1} / ${slides.length}</div>${call}`,
+      html: `${body}<div class="dots">${n + 1} / ${slides.length}</div>${call}`,
     });
   });
 
@@ -366,40 +673,142 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext) {
     });
   });
 
-  app.get('/pub/h/:slug', async (request, reply) => {
-    const parsed = z.object({ slug: z.string().regex(/^[a-z0-9-]{3,40}$/) }).safeParse(request.params);
-    if (!parsed.success) return missing(reply);
+  const siteSlugParam = z.string().regex(/^[a-z0-9-]{3,40}$/);
+  /** 공개 가능한 홈페이지인가. 아니면 응답을 대신 보낸다 */
+  async function openSite(slug: string, reply: FastifyReply) {
     const [row] = await db
-      .select({ site: storeSites, orgStatus: organizations.status, storeName: organizations.name, address: organizations.address, phone: organizations.phone, hours: organizations.businessHours })
+      .select({ site: storeSites, orgStatus: organizations.status })
       .from(storeSites)
       .innerJoin(organizations, eq(organizations.id, storeSites.orgId))
-      .where(eq(storeSites.slug, parsed.data.slug));
-    if (!row) return missing(reply);
-    if (!row.site.enabled || row.orgStatus !== 'active') return gone(reply);
-    if (await storeServiceLimited(db, row.site.orgId)) return paused(reply);
-    const items = await db
-      .select({ title: contentItems.title, summary: contentItems.summary, publicKey: contentItems.publicKey })
-      .from(contentItems)
-      .innerJoin(organizations, eq(organizations.id, contentItems.orgId))
-      .where(and(eq(contentItems.orgId, row.site.orgId), eq(contentItems.onHomepage, true), publicContent))
-      .orderBy(desc(contentItems.updatedAt))
-      .limit(100);
+      .where(eq(storeSites.slug, slug));
+    if (!row) return { done: missing(reply) };
+    if (!row.site.enabled || row.orgStatus !== 'active') return { done: gone(reply) };
+    if (await storeServiceLimited(db, row.site.orgId)) return { done: paused(reply) };
+    const store = await siteStoreRow(db, row.site.orgId);
+    if (!store) return { done: missing(reply) };
+    return { site: row.site, store };
+  }
+
+  app.get('/pub/h/:slug', async (request, reply) => {
+    const parsed = z.object({ slug: siteSlugParam }).safeParse(request.params);
+    if (!parsed.success) return missing(reply);
+    const opened = await openSite(parsed.data.slug, reply);
+    if ('done' in opened) return opened.done;
+    const { site, store } = opened;
+    await countView(db, request, site.orgId, 'site', '');
+    if (site.published) return renderSitePage(db, reply, 'public', store, site.published, '', publicOrigin);
+    // 디자인을 아직 게시하지 않은 매장: 기본 모양(제목·소개·소식·찾아오는 길)
+    const items = await siteNews(db, site.orgId);
     const list = items.length
       ? items
           .map((c) => `<a class="card" href="/pub/c/${esc(c.publicKey)}"><b>${esc(c.title)}</b>${c.summary ? `<span>${esc(c.summary)}</span>` : ''}</a>`)
           .join('')
       : '<p class="notice">아직 올린 소식이 없습니다.</p>';
-    // 매장 찾아오는 길: 사업체 정보에 적은 주소·전화·영업시간(적은 것만)
-    const visit = [
-      row.address ? `<dt>주소</dt><dd>${esc(row.address)}</dd>` : '',
-      row.phone ? `<dt>전화</dt><dd><a href="tel:${esc(row.phone.replace(/[^\d+]/g, ''))}">${esc(row.phone)}</a></dd>` : '',
-      row.hours ? `<dt>영업시간</dt><dd>${esc(row.hours)}</dd>` : '',
-    ].join('');
-    const visitBlock = visit ? `<dl class="visit">${visit}</dl>` : '';
+    const homeUrl = siteUrl(publicOrigin, site.slug, '');
     return page(reply, 'public', {
-      title: row.site.title,
+      title: site.title,
       index: true,
-      html: `<p class="store">${esc(row.storeName)}</p><h1>${esc(row.site.title)}</h1>${row.site.intro ? `<p class="summary">${esc(row.site.intro)}</p>` : ''}${list}${visitBlock}<footer>O4O Retail</footer>`,
+      head: `${site.intro ? `<meta name="description" content="${esc(site.intro)}">` : ''}<link rel="canonical" href="${esc(homeUrl)}">${storeJsonLd(store, homeUrl)}`,
+      html: `<p class="store">${esc(store.storeName)}</p><h1>${esc(site.title)}</h1>${site.intro ? `<p class="summary">${esc(site.intro)}</p>` : ''}${list}${visitList(store, 'visit')}<footer>${[
+        `상호 ${esc(store.storeName)}`,
+        store.ceoName ? `대표 ${esc(store.ceoName)}` : '',
+        store.bizNo ? `사업자등록번호 ${esc(store.bizNo)}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')}<br>O4O Retail</footer>`,
     });
+  });
+
+  app.get('/pub/h/:slug/:page', async (request, reply) => {
+    const parsed = z.object({ slug: siteSlugParam, page: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/) }).safeParse(request.params);
+    if (!parsed.success) return missing(reply);
+    const opened = await openSite(parsed.data.slug, reply);
+    if ('done' in opened) return opened.done;
+    if (!opened.site.published?.pages.some((p) => p.path === parsed.data.page)) return missing(reply);
+    await countView(db, request, opened.site.orgId, 'site', parsed.data.page);
+    return renderSitePage(db, reply, 'public', opened.store, opened.site.published, parsed.data.page, publicOrigin);
+  });
+
+  /** 협동조합 공개 소개: 공개로 둔 조합만. 가입은 로그인한 매장 경영자가 업무 화면에서 신청한다 */
+  app.get('/pub/coop/:slug', async (request, reply) => {
+    const parsed = z.object({ slug: z.string().regex(/^[a-z0-9-]{3,40}$/) }).safeParse(request.params);
+    if (!parsed.success) return missing(reply);
+    const [row] = await db
+      .select({ p: cooperativeProfiles, name: organizations.name, status: organizations.status })
+      .from(cooperativeProfiles)
+      .innerJoin(organizations, eq(organizations.id, cooperativeProfiles.orgId))
+      .where(eq(cooperativeProfiles.slug, parsed.data.slug));
+    if (!row) return missing(reply);
+    if (!row.p.published || row.status !== 'active') return gone(reply);
+    const industry = coopIndustryLabel[row.p.industry as CoopIndustry] ?? row.p.industry;
+    const section = (title: string, body: string) => (body ? `<h2>${esc(title)}</h2><p class="guide">${esc(body)}</p>` : '');
+    return page(reply, 'public', {
+      title: `${row.name} — 협동조합`,
+      index: true,
+      head: jsonLd({ '@type': 'Organization', name: row.name, description: row.p.intro || undefined, areaServed: row.p.region, knowsAbout: industry }),
+      html: `<p class="store">협동조합 · ${esc(industry)} · ${esc(row.p.region)}</p><h1>${esc(row.name)}</h1>${row.p.intro ? `<p class="summary guide">${esc(row.p.intro)}</p>` : ''}${section(`가입기준 (${row.p.version}판)`, row.p.eligibility)}${section('운영 규칙', row.p.policyText)}${row.p.contact ? `<dl class="visit"><dt>연락</dt><dd>${esc(row.p.contact)}</dd></dl>` : ''}<p class="summary">가입 신청은 O4O Retail 매장 업무 화면의 ‘협동조합’에서 할 수 있습니다. 회비는 조합에 직접 냅니다.</p><footer>O4O Retail</footer>`,
+    });
+  });
+}
+
+/* ───────────── 검색엔진 안내 (robots.txt · sitemap.xml) ───────────── */
+
+const xmlEsc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!);
+
+function searchRoutes(app: FastifyInstance, db: Db, opts: { publicOrigin: string; apexOrigin: string }) {
+  const separate = new URL(opts.publicOrigin).host !== new URL(opts.apexOrigin).host;
+  const pubHost = new URL(opts.publicOrigin).host.toLowerCase();
+
+  app.get('/robots.txt', async (request, reply) => {
+    const host = (request.headers.host ?? '').toLowerCase();
+    const onPublic = !separate || host === pubHost;
+    // 공개 주소: 매장 홈페이지·조합 소개·홈페이지 소식만 검색에 연다. 앱 주소: 안내 화면만 열고 업무 API 는 닫는다.
+    const lines = onPublic
+      ? ['User-agent: *', 'Allow: /pub/h/', 'Allow: /pub/coop/', 'Allow: /pub/c/', 'Allow: /pub/m/', 'Disallow: /pub/', ...(separate ? ['Disallow: /'] : ['Disallow: /api/', 'Disallow: /mcp'])]
+      : ['User-agent: *', 'Disallow: /api/', 'Disallow: /mcp', 'Disallow: /pub/'];
+    lines.push('', `Sitemap: ${opts.publicOrigin}/sitemap.xml`);
+    return reply.header('content-type', 'text/plain; charset=utf-8').header('cache-control', 'public, max-age=3600').send(lines.join('\n') + '\n');
+  });
+
+  app.get('/sitemap.xml', async (_request, reply) => {
+    const urls: { loc: string; lastmod?: Date | null }[] = [];
+    const limited = serviceGateEnforced(db);
+    const sites = await db
+      .select({ orgId: storeSites.orgId, slug: storeSites.slug, published: storeSites.published, publishedAt: storeSites.publishedAt, updatedAt: storeSites.updatedAt })
+      .from(storeSites)
+      .innerJoin(organizations, eq(organizations.id, storeSites.orgId))
+      .where(
+        and(
+          eq(storeSites.enabled, true),
+          eq(organizations.status, 'active'),
+          limited ? sql`exists (select 1 from subscriptions s where s.org_id = ${storeSites.orgId} and s.status in ('active','past_due','canceled'))` : undefined,
+        ),
+      )
+      .limit(20000);
+    for (const s of sites) {
+      const pages = s.published?.pages.map((p) => p.path) ?? [''];
+      for (const p of pages) urls.push({ loc: siteUrl(opts.publicOrigin, s.slug, p), lastmod: s.publishedAt ?? s.updatedAt });
+    }
+    if (sites.length) {
+      const news = await db
+        .select({ key: contentItems.publicKey, updatedAt: contentItems.updatedAt })
+        .from(contentItems)
+        .innerJoin(organizations, eq(organizations.id, contentItems.orgId))
+        .where(and(eq(contentItems.onHomepage, true), publicContent, inArray(contentItems.orgId, sites.map((s) => s.orgId))))
+        .limit(20000);
+      for (const n of news) urls.push({ loc: `${opts.publicOrigin}/pub/c/${n.key}`, lastmod: n.updatedAt });
+    }
+    const coops = await db
+      .select({ slug: cooperativeProfiles.slug, updatedAt: cooperativeProfiles.updatedAt })
+      .from(cooperativeProfiles)
+      .innerJoin(organizations, eq(organizations.id, cooperativeProfiles.orgId))
+      .where(and(eq(cooperativeProfiles.published, true), eq(organizations.status, 'active')))
+      .limit(5000);
+    for (const c of coops) urls.push({ loc: `${opts.publicOrigin}/pub/coop/${c.slug}`, lastmod: c.updatedAt });
+    const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+      .slice(0, 50000)
+      .map((u) => `<url><loc>${xmlEsc(u.loc)}</loc>${u.lastmod ? `<lastmod>${u.lastmod.toISOString()}</lastmod>` : ''}</url>`)
+      .join('\n')}\n</urlset>\n`;
+    return reply.header('content-type', 'application/xml; charset=utf-8').header('cache-control', 'public, max-age=3600').send(body);
   });
 }
