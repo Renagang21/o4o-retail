@@ -1,6 +1,7 @@
 import { api, authClient } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 import { scopeLabel } from './Consent';
+import { chatgptGuide, chatgptTroubleshooting } from './chatgpt-guide';
 
 interface Consent {
   id: string;
@@ -80,7 +81,12 @@ export function AiConnections({ mcpUrl }: { mcpUrl: string }) {
           역할·사업체 권한 범위에서 화면과 같은 업무를 돕습니다. 거래장·콘텐츠·매장 PC 는 동의 화면에서 따로 허락합니다.
         </p>
         <code className="copy">{mcpUrl}</code>
+        <p className="small muted">
+          AI 연결 하나로 내가 속한 모든 사업체(매장·공급자·협업체)의 업무를 씁니다. 사업체가 늘어도 다시 연결할 필요가 없고, 각
+          사업체 자료는 그 사업체의 내 역할 범위에서만 보입니다.
+        </p>
       </Section>
+      <ChatGptGuide mcpUrl={mcpUrl} />
       <Section title="업무별로 이렇게 쓰세요">
         <div className="stack">
           {guides.map((g) => (
@@ -134,6 +140,86 @@ export function AiConnections({ mcpUrl }: { mcpUrl: string }) {
         )}
       </Section>
     </div>
+  );
+}
+
+/** ChatGPT 연결 안내. 요금제 조건 등 바뀌기 쉬운 내용은 chatgpt-guide.ts 에서 고친다 */
+function ChatGptGuide({ mcpUrl }: { mcpUrl: string }) {
+  const g = chatgptGuide;
+  return (
+    <Section title="ChatGPT 에 연결하기">
+      <ol className="small">
+        {g.steps.map((s) => (
+          <li key={s}>{s}</li>
+        ))}
+      </ol>
+      <code className="copy">{mcpUrl}</code>
+      <div className="stack small">
+        <div>
+          <strong>O4O 계정 인증</strong> — ChatGPT 는 O4O 비밀번호를 받지 않습니다. O4O 로그인 화면에서 직접 로그인하고, 동의한
+          범위만큼만 ChatGPT 가 업무를 돕습니다. 이 화면 아래 ‘연결된 AI’에서 언제든 해제할 수 있습니다.
+        </div>
+        <div>
+          <strong>구독과 업무 권한</strong> — 매장 업무는 매장 구독이 있어야 쓸 수 있고, 공급자·협업체 업무는 구독 없이 씁니다.
+          ChatGPT 가 할 수 있는 일은 그 사업체에서 내 역할(경영자·관리자·직원)로 화면에서 할 수 있는 일과 같습니다.
+        </div>
+        <div>
+          <strong>쓸 수 있는 업무</strong> — 아래 ‘업무별로 이렇게 쓰세요’의 업무를 ChatGPT 대화로 요청할 수 있습니다. 처음에는
+          “내 O4O 사업체와 쓸 수 있는 도구 보여 줘”라고 물어보세요.
+        </div>
+        <div>
+          <strong>쓰기 확인</strong> — {g.writeNote}
+        </div>
+      </div>
+      <h3>ChatGPT 요금제별 이용 조건</h3>
+      <table className="table">
+        <thead>
+          <tr>
+            <th>요금제</th>
+            <th>사용자 지정 앱 연결</th>
+            <th>설명</th>
+          </tr>
+        </thead>
+        <tbody>
+          {g.plans.map((p) => (
+            <tr key={p.plan}>
+              <td>{p.plan}</td>
+              <td>{p.status}</td>
+              <td className="small">{p.note}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="small muted">
+        {g.checkedOn} 기준 OpenAI 안내로 정리했으며 OpenAI 가 바꿀 수 있습니다. 최신 조건은{' '}
+        {g.sources.map((s, i) => (
+          <span key={s.url}>
+            {i > 0 && ' · '}
+            <a href={s.url} target="_blank" rel="noreferrer">
+              {s.label}
+            </a>
+          </span>
+        ))}
+        에서 확인하세요. {g.afterReview}
+      </p>
+      <h3>연결이 안 될 때</h3>
+      <table className="table">
+        <thead>
+          <tr>
+            <th>증상</th>
+            <th>해결 방법</th>
+          </tr>
+        </thead>
+        <tbody>
+          {chatgptTroubleshooting.map((x) => (
+            <tr key={x.symptom}>
+              <td className="small">{x.symptom}</td>
+              <td className="small">{x.fix}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Section>
   );
 }
 

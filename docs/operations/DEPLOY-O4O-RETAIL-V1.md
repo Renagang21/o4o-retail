@@ -89,7 +89,7 @@ GitHub Actions(수동 실행·승인) ─WIF▶ Artifact Registry 이미지 → 
 | | Storage Object Admin | 두 버킷 각각(프로젝트 전체 아님) |
 | | Cloud Speech Client (`roles/speech.client`) | 음성 인식을 쓸 때만 |
 | `o4o-retail-deploy` | Artifact Registry Writer | 저장소 `o4o-retail` |
-| | `cloudsql.backupRuns.create`(Cloud SQL Editor 또는 사용자 지정 역할) | 인스턴스 `o4o-retail-db` — 마이그레이션 직전 백업 |
+| | 사용자 지정 역할 `o4oRetailPreMigrateBackup`(백업 생성·조회, 인스턴스 조회 4개 권한, 6-4) | 프로젝트 — 마이그레이션 직전 백업. Cloud SQL Editor 같은 넓은 역할은 주지 않는다 |
 | | Cloud Run Admin | 프로젝트 (첫 배포의 공개 설정에 서비스 IAM 정책 권한이 필요해 Developer 대신 사용, 실제 구축 반영) |
 | | Service Account User | `o4o-retail-run` 에만 |
 | `o4o-retail-scheduler` | Cloud Run Invoker | 두 정기 작업에만 |
@@ -232,7 +232,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 - 마이그레이션은 서비스 배포 **전에** 실행된다.
   - 그래서 새 마이그레이션은 이전 버전 코드와 함께 동작하도록 만든다. 열·표는 추가만 하고, 삭제·이름 변경은 다음 배포로 미룬다.
 - 표·칸 삭제는 두 번에 나눈다. 먼저 코드에서 쓰지 않게 배포하고(schema 에 `@deprecated` 로 남김), 그다음 배포의 마이그레이션에서 지운다. 지우기 계획은 `DB-CLEANUP-PLAN-V1.md` 4장.
-- **마이그레이션 직전 수동 백업**: `deploy.yml` 이 `gcloud sql backups create` 로 만든다. 실패하면 배포가 멈춘다. 배포 서비스 계정 `o4o-retail-deploy` 에 `cloudsql.backupRuns.create` 권한이 필요하다(Cloud SQL Editor 또는 이 권한만 담은 사용자 지정 역할). 예외로 건너뛸 때만 저장소 변수 `SKIP_PRE_MIGRATE_BACKUP=true` 를 둔다.
+- **마이그레이션 직전 수동 백업**: `deploy.yml` 이 `gcloud sql backups create` 로 만든다. 실패하면 배포가 멈춘다. 배포 서비스 계정 `o4o-retail-deploy` 에 사용자 지정 역할 `o4oRetailPreMigrateBackup` 이 필요하다(6-4). **건너뛰는 설정은 두지 않는다**(대표자 결정 2026-12-09, 예전 `SKIP_PRE_MIGRATE_BACKUP` 변수는 없앴다).
 - 되돌리기: Cloud Run 이전 리비전으로 트래픽을 돌린다(`gcloud run services update-traffic`).
   - DB 는 되돌리지 않는다. 필요하면 PITR 로 새 인스턴스에 복원해 비교한다.
 
@@ -272,7 +272,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 
 - **마이그레이션 0021** `0021_commercial_readiness`: 회원 탈퇴(`auth_user.withdrawn_at`, `withdrawn_accounts`), 환불(`payments.refunded_won`, 결제 상태 `partial_canceled`, `payment_refunds`), 약관 동의·공지 기록의 회원 FK 를 cascade → no action(회원 행을 지워도 동의 증빙이 같이 사라지지 않게). 기존 자료 변경 없음.
 - **보존기간 정리**: 기존 정기 작업 `o4o-retail-storage-purge`(`storage purge-closed`, 04:40) 출력에 `retention`(기간 지난 건수)이 함께 나온다. 기본은 **건수만 보고**. 대표자가 보존기간을 확정하면 저장소 변수 `RETENTION_PURGE_ENABLED=true` 를 두고 배포하면 실제로 지운다([PRIVACY-FACTS-V1](PRIVACY-FACTS-V1.md) 3·4장). 새 작업·스케줄러는 필요 없다.
-- **요청 제한**: 운영은 기본 켜짐(로그인·가입 30회/10분, 외부 AI 120회/분 등, `apps/api/src/http/rate-limit.ts`). 접속자 IP 는 `TRUST_PROXY_HOPS=2` 로 판정한다. 정상 사용자가 잘못 막히는 비상시에는 저장소 변수 `RATE_LIMITS=off` 를 두고 다시 배포하면 꺼진다(문제 해결 뒤 변수를 지우고 재배포). `on`·`off` 외 값은 배포가 멈춘다.
+- **요청 제한**: 운영은 기본 켜짐(로그인·가입 30회/10분, 외부 AI 는 6-4, `apps/api/src/http/rate-limit.ts`). 접속자 IP 는 `TRUST_PROXY_HOPS=2` 로 판정한다. 정상 사용자가 잘못 막히는 비상시에는 저장소 변수 `RATE_LIMITS=off` 를 두고 다시 배포하면 꺼진다(문제 해결 뒤 변수를 지우고 재배포). `on`·`off` 외 값은 배포가 멈춘다.
 - **PC 연결 프로그램 배포판**
   0. **배포판 서명 키(한 번만)**: 서버·저장소 변수가 침해되어도 매장 PC 에 코드를 넣을 수 없게, PC 는 **자기에게 고정된 공개키**로 서명을 확인한 배포판만 받는다.
      - 대표자(또는 위임받은 사람)가 저장소 밖 안전한 PC 에서 `node apps/pc-agent/scripts/keygen.mjs <비밀키 경로>` → 비밀키 PEM 은 그 PC(와 오프라인 백업)에만 둔다. **Secret Manager·GitHub·채팅에 올리지 않는다.**
@@ -298,6 +298,60 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
   4. 바꾼 뒤 admin. 로그인·store. 업무 화면·대표 주소 로그인 유지 확인.
 - **토스 키 등록 전**: 운영 매장의 구독 상태를 먼저 정리한다(키를 넣으면 `SUBSCRIPTION_ENFORCEMENT` 가 비어 있어도 매장 구독 제한이 켜진다). 정리 전에 키를 넣어야 하면 `SUBSCRIPTION_ENFORCEMENT=off` 를 함께 둔다.
 - **출처 확인(Origin)**: 쿠키로 인증하는 `/api/` 상태 변경 요청은 대표·공간 주소 출처만 받는다. 토스 카드 등록창은 결과를 화면 주소로 **GET 이동**시키고 화면이 같은 출처에서 POST 하므로 영향이 없다. 토스 웹훅(`/api/billing/toss/webhook`)·로그인(`/api/auth/`)은 대상이 아니다.
+
+### 6-4. 외부 AI 요청 제한·배포 백업 권한 (2026-12-09, 마이그레이션 없음)
+
+**배포 백업 권한 — 대표자가 Cloud Shell 에서 한 번 실행(병합·배포 세션이 같은 명령을 대표자에게 전달함)**
+
+배포 서비스 계정에는 백업 생성·조회와 인스턴스 조회 권한만 준다. 아래 `<프로젝트 ID>` 는 저장소 변수 `GCP_PROJECT_ID`, 서비스 계정은 `GCP_DEPLOY_SA` 값이다(실제 값은 저장소에 적지 않는다).
+
+| 권한 | 쓰는 곳 |
+| --- | --- |
+| `cloudsql.backupRuns.create` | `gcloud sql backups create`(마이그레이션 직전 백업) |
+| `cloudsql.backupRuns.get` · `cloudsql.backupRuns.list` | 백업 결과 확인·목록 |
+| `cloudsql.instances.get` | 백업 작업 완료 대기(작업 상태 조회)와 인스턴스 확인 |
+
+```bash
+PROJECT=<프로젝트 ID>
+DEPLOY_SA=o4o-retail-deploy@${PROJECT}.iam.gserviceaccount.com
+
+# 1) 최소 권한 역할 만들기
+gcloud iam roles create o4oRetailPreMigrateBackup --project "$PROJECT" \
+  --title "O4O Retail pre-migrate backup" \
+  --description "Pre-migration Cloud SQL backup only" \
+  --permissions cloudsql.backupRuns.create,cloudsql.backupRuns.get,cloudsql.backupRuns.list,cloudsql.instances.get \
+  --stage GA
+
+# 2) 배포 서비스 계정에 부여
+gcloud projects add-iam-policy-binding "$PROJECT" \
+  --member "serviceAccount:${DEPLOY_SA}" \
+  --role "projects/${PROJECT}/roles/o4oRetailPreMigrateBackup" --condition None
+
+# 3) 확인: 역할의 권한 4개, 서비스 계정에 붙은 역할
+gcloud iam roles describe o4oRetailPreMigrateBackup --project "$PROJECT" --format "value(includedPermissions)"
+gcloud projects get-iam-policy "$PROJECT" --flatten "bindings[].members" \
+  --filter "bindings.members:serviceAccount:${DEPLOY_SA}" --format "table(bindings.role)"
+```
+
+확인 결과에 `projects/<프로젝트 ID>/roles/o4oRetailPreMigrateBackup` 이 보이면 병합·배포 세션이 배포한다. 예전에 백업 때문에 Cloud SQL Editor·Admin 을 임시로 주었다면 확인 뒤 회수한다(`gcloud projects remove-iam-policy-binding ... --role roles/cloudsql.editor`).
+
+**외부 AI(MCP) 요청 제한** — 사용자가 아주 많아지는 것을 전제로 짰다.
+
+| 규칙 | 무엇으로 세나 | 기본 한도 | 저장 |
+| --- | --- | --- | --- |
+| `mcp-connection` | 사용자 + 연결(OAuth 클라이언트). 토큰을 갱신해도 이어서 센다 | 120회/분 | DB(인스턴스 공통) |
+| `mcp-user` | 사용자 한 명의 모든 연결 합계 | 300회/분 | DB |
+| `mcp-bad-token` | 같은 틀린 토큰의 반복 | 10회/분 | DB |
+| `mcp-unauth` | 토큰 없음·틀림·해제된 연결만 IP 로 | 600회/분 | DB |
+| `mcp-instance` | 서버 인스턴스 하나의 전체 요청(서버 보호) | 6000회/분 | 인스턴스 메모리 |
+| `oauth-register` | 연결 등록(동적 클라이언트 등록) IP 당 | 300회/시간 | DB |
+
+- **IP 로 인증된 사용자를 막지 않는다.** ChatGPT 등은 수많은 사용자의 요청을 소수의 같은 서버 IP 로 보낸다. 인증된 요청에 IP 한도를 걸면 한 IP 뒤의 모든 사용자가 함께 막히므로, IP 는 인증에 실패한 요청에만 쓴다.
+- **사용자·연결마다 행이 따로**라 사용자가 늘어도 한 행에 쓰기가 몰리지 않는다. 서버 보호 상한은 DB 한 행으로 세면 모든 요청이 그 행에 몰려 병목이 되므로 인스턴스 메모리로 센다. 인스턴스가 늘면 전체 처리량도 함께 는다(Cloud Run 최대 인스턴스 수가 전체 상한).
+- 인증된 요청 하나당 DB 쓰기 2번(연결·사용자, 동시에 실행). 오래된 계수 행은 매일 정리 작업이 지운다(하루 지난 것).
+- 넘으면 `429` + `Retry-After` 헤더 + `{ error: { code: 'RATE_LIMITED', message, nextAction: 'N초 뒤에 다시 시도하세요.', details: { rule, retryAfterSeconds } } }`.
+- **운영 설정**: 저장소 변수 `RATE_LIMIT_OVERRIDES` 로 코드 변경 없이 바꾼다. `이름=최대횟수[/창 초]` 를 **세미콜론**으로 잇는다(예: `mcp-connection=200;mcp-user=500;oauth-register=1000/3600`). 비우면 위 기본값. 모르는 이름·형식 오류는 서버가 시작하지 않으므로(배포 확인에서 드러남) 값을 고친 뒤 다시 배포한다. 모든 규칙 이름은 `apps/api/src/http/rate-limit.ts`.
+- **조정 기준**: 실제 ChatGPT 이용 로그의 `rate limited` 경고(규칙 이름 포함)를 보고 올린다. 사용자 모집이 몰리는 날 `oauth-register`(같은 OpenAI IP 에서 많은 사용자가 연결 등록)를 먼저 확인한다.
 
 ## 7. 예상 비용 (서울, A안, 2026-12 공개 가격 기준 추정)
 

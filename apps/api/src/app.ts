@@ -33,7 +33,7 @@ import { aiRoutes } from './modules/ai.js';
 import { type Env } from './env.js';
 import type { RequestContext } from './http/context.js';
 import { registerErrorHandler } from './http/errors.js';
-import { registerRateLimits } from './http/rate-limit.js';
+import { applyOverrides, createLimiter, LIMIT_RULES, registerRateLimits } from './http/rate-limit.js';
 import { billingRoutes } from './modules/billing.js';
 import { orderingRoutes } from './modules/ordering.js';
 import { supportRoutes } from './modules/support.js';
@@ -89,7 +89,12 @@ export async function buildApp(
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
   });
   registerErrorHandler(app);
-  if ((env.RATE_LIMITS ?? (env.NODE_ENV === 'production' ? 'on' : 'off')) === 'on') registerRateLimits(app, db);
+  // 요청 제한: 운영(production)은 기본 켬. 한도는 RATE_LIMIT_OVERRIDES 로 바꾼다
+  const limiter =
+    (env.RATE_LIMITS ?? (env.NODE_ENV === 'production' ? 'on' : 'off')) === 'on'
+      ? createLimiter(db, applyOverrides(LIMIT_RULES, env.RATE_LIMIT_OVERRIDES))
+      : null;
+  if (limiter) registerRateLimits(app, limiter);
   // 요청 중 쌓인 알림 메일을 응답 뒤 한 번 보낸다(못 보낸 것은 정기 작업 o4o-retail-mail 이 보낸다)
   if (mailer) app.addHook('onResponse', async () => kickDispatch(db, mailer, (err) => app.log.error({ err }, 'mail dispatch failed')));
   hostRouting(app, site);
@@ -173,7 +178,7 @@ export async function buildApp(
     gemini: opts.gemini !== undefined ? opts.gemini : env.GEMINI_API_KEY ? createGeminiClient(env.GEMINI_API_KEY) : null,
     voice: opts.voice !== undefined ? opts.voice : env.GOOGLE_CLOUD_PROJECT ? createGoogleVoice(env.GOOGLE_CLOUD_PROJECT) : null,
   });
-  mcpRoutes(app, { db, auth, env });
+  mcpRoutes(app, { db, auth, env, limiter });
 
   return { app, db, auth, adminAuth, billing, files, mailer };
 }

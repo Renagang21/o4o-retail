@@ -23,7 +23,7 @@ import {
   tradeDocumentStates,
 } from '@o4o-retail/shared';
 import { and, eq, isNull, or } from 'drizzle-orm';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z, ZodError } from 'zod';
 import { MCP_SCOPES, mcpResource, type Auth } from './auth.js';
 import type { Db } from './db/client.js';
@@ -32,6 +32,7 @@ import type { Env } from './env.js';
 import { resolveOrgScope, type Actor } from './http/context.js';
 import { subscriptionRequired } from './http/service-gate.js';
 import { AppError, fromDbError } from './http/errors.js';
+import { sendLimited, type Limiter } from './http/rate-limit.js';
 import { permissions, type Permission } from './http/permissions.js';
 import { sendWeb, toWebRequest } from './http/web.js';
 import {
@@ -131,8 +132,8 @@ const allowedTools = (kind: string, role: string) =>
     .map(([name]) => name)
     .sort();
 
-export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env: Env }) {
-  const { db, auth, env } = deps;
+export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env: Env; limiter?: Limiter | null }) {
+  const { db, auth, env, limiter } = deps;
   const resource = mcpResource(env);
   const resourceMetadataUrl = `${new URL(resource).origin}/.well-known/oauth-protected-resource/mcp`;
   const resourceClient = oauthProviderResourceClient(auth).getActions();
@@ -157,6 +158,21 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
     );
   }
 
+  /**
+   * 토큰이 없거나 틀린 요청만 센다: IP 전체(넉넉히)와, 같은 틀린 토큰의 반복(빨리 막음).
+   * 넘으면 401 대신 429. 정상 토큰 사용자는 이 한도와 무관하다.
+   */
+  const unauthLimited = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!limiter) return null;
+    const token = /^Bearer\s+(.+)$/i.exec(request.headers.authorization ?? '')?.[1];
+    const [byIp, byToken] = await Promise.all([
+      limiter.hit('mcp-unauth', request.ip, request.log),
+      token ? limiter.hit('mcp-bad-token', token, request.log) : null,
+    ]);
+    const r = byToken ?? byIp;
+    return r ? sendLimited(reply, r) : null;
+  };
+
   app.post('/mcp', async (request, reply) => {
     const webRequest = toWebRequest(request, env.BETTER_AUTH_URL);
     let payload: Awaited<ReturnType<typeof resourceClient.verifyAccessTokenRequest>>;
@@ -165,6 +181,7 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
     } catch (error) {
       const e = error as { statusCode?: number; headers?: Headers | Record<string, string>; body?: unknown };
       if (!e.statusCode) throw error;
+      if (await unauthLimited(request, reply)) return reply;
       return reply
         .status(e.statusCode)
         .headers(e.headers instanceof Headers ? Object.fromEntries(e.headers) : (e.headers ?? {}))
@@ -174,7 +191,10 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
     const row = payload.sub
       ? await db.query.user.findFirst({ where: eq(user.id, payload.sub), columns: { id: true, email: true, name: true } })
       : undefined;
-    if (!row) return reply.status(401).send({ error: 'invalid_token' });
+    if (!row) {
+      if (await unauthLimited(request, reply)) return reply;
+      return reply.status(401).send({ error: 'invalid_token' });
+    }
 
     const clientId =
       typeof payload.azp === 'string' ? payload.azp : typeof payload.client_id === 'string' ? payload.client_id : null;
@@ -195,6 +215,7 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
           .limit(1)
       : [];
     if (!consent) {
+      if (await unauthLimited(request, reply)) return reply;
       return reply
         .status(401)
         .header(
@@ -202,6 +223,16 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
           `Bearer error="invalid_token", error_description="connection revoked", resource_metadata="${resourceMetadataUrl}"`,
         )
         .send({ error: 'invalid_token', error_description: 'AI 연결이 해제되었습니다. 다시 연결하세요.' });
+    }
+    // 인증된 요청: 사용자 + 연결(클라이언트)마다, 그리고 사용자 전체로 센다(동시에 세어 응답 지연을 줄인다).
+    // 토큰을 갱신해도 같은 연결이다. 행은 사용자·연결마다 따로라 사용자가 많아도 한 행에 몰리지 않는다
+    if (limiter) {
+      const [byConn, byUser] = await Promise.all([
+        limiter.hit('mcp-connection', `${row.id}:${clientId}`, request.log),
+        limiter.hit('mcp-user', row.id, request.log),
+      ]);
+      const r = byConn ?? byUser;
+      if (r) return sendLimited(reply, r);
     }
     // 토큰 범위와 현재 동의 범위가 모두 허용한 것만 쓴다(동의 범위를 줄이면 바로 반영).
     const consented = new Set(consent.scopes);
