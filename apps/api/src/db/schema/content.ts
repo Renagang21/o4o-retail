@@ -152,6 +152,19 @@ export const qrCodes = pgTable(
   (t) => [index('qr_codes_org_idx').on(t.orgId), index('qr_codes_content_idx').on(t.contentId)],
 );
 
+/** @deprecated 2026-12-09 기능 제거. 이번 배포에서는 이전 판 코드와 함께 돌도록 남겨 두고 쓰지 않는다. 다음 배포 마이그레이션(0029)에서 삭제 — docs/operations/DB-CLEANUP-PLAN-V1.md */
+export const qrScanDaily = pgTable(
+  'qr_scan_daily',
+  {
+    qrId: uuid('qr_id')
+      .notNull()
+      .references(() => qrCodes.id, { onDelete: 'cascade' }),
+    day: date('day').notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.qrId, t.day] })],
+);
+
 
 export interface ScreenItem {
   /** 콘텐츠 칸 */

@@ -1,5 +1,5 @@
 {
-  "id": "57a2f445-cbf4-4ddd-a123-1e56ce40a55b",
+  "id": "1ac70b04-e2a8-4004-95e0-782f6f0a2414",
   "prevId": "2f9c9cba-69d6-4687-b012-5d8990e9c4ac",
   "version": "7",
   "dialect": "postgresql",
@@ -2280,6 +2280,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "requested_quantity": {
+          "name": "requested_quantity",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "stock_taken": {
           "name": "stock_taken",
           "type": "integer",
@@ -2346,7 +2352,7 @@
       "checkConstraints": {
         "order_items_quantity_positive": {
           "name": "order_items_quantity_positive",
-          "value": "\"order_items\".\"quantity\" > 0"
+          "value": "\"order_items\".\"quantity\" > 0 or (\"order_items\".\"quantity\" = 0 and \"order_items\".\"requested_quantity\" is not null)"
         }
       },
       "isRLSEnabled": false
@@ -2468,6 +2474,12 @@
         },
         "close_reason": {
           "name": "close_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "adjust_note": {
+          "name": "adjust_note",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -6121,6 +6133,60 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.qr_scan_daily": {
+      "name": "qr_scan_daily",
+      "schema": "",
+      "columns": {
+        "qr_id": {
+          "name": "qr_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "qr_scan_daily_qr_id_qr_codes_id_fk": {
+          "name": "qr_scan_daily_qr_id_qr_codes_id_fk",
+          "tableFrom": "qr_scan_daily",
+          "tableTo": "qr_codes",
+          "columnsFrom": [
+            "qr_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "qr_scan_daily_qr_id_day_pk": {
+          "name": "qr_scan_daily_qr_id_day_pk",
+          "columns": [
+            "qr_id",
+            "day"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -10608,6 +10674,92 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.cooperative_notice_acks": {
+      "name": "cooperative_notice_acks",
+      "schema": "",
+      "columns": {
+        "notice_id": {
+          "name": "notice_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "store_org_id": {
+          "name": "store_org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ack_by": {
+          "name": "ack_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ack_at": {
+          "name": "ack_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "cooperative_notice_acks_notice_id_cooperative_notices_id_fk": {
+          "name": "cooperative_notice_acks_notice_id_cooperative_notices_id_fk",
+          "tableFrom": "cooperative_notice_acks",
+          "tableTo": "cooperative_notices",
+          "columnsFrom": [
+            "notice_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "cooperative_notice_acks_store_org_id_organizations_id_fk": {
+          "name": "cooperative_notice_acks_store_org_id_organizations_id_fk",
+          "tableFrom": "cooperative_notice_acks",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "store_org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "cooperative_notice_acks_ack_by_auth_user_id_fk": {
+          "name": "cooperative_notice_acks_ack_by_auth_user_id_fk",
+          "tableFrom": "cooperative_notice_acks",
+          "tableTo": "auth_user",
+          "columnsFrom": [
+            "ack_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "cooperative_notice_acks_notice_id_store_org_id_pk": {
+          "name": "cooperative_notice_acks_notice_id_store_org_id_pk",
+          "columns": [
+            "notice_id",
+            "store_org_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.cooperative_notices": {
       "name": "cooperative_notices",
       "schema": "",
@@ -10636,6 +10788,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "requires_ack": {
+          "name": "requires_ack",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_by": {
           "name": "created_by",

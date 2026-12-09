@@ -271,6 +271,8 @@ export const orders = pgTable(
     closedAt: timestamp('closed_at', { withTimezone: true }),
     closedBy: text('closed_by').references(() => user.id),
     closeReason: text('close_reason'),
+    /** @deprecated 2026-12-09 기능 제거. 이번 배포에서는 이전 판 코드와 함께 돌도록 남겨 두고 쓰지 않는다. 다음 배포 마이그레이션(0029)에서 삭제 — docs/operations/DB-CLEANUP-PLAN-V1.md */
+    adjustNote: text('adjust_note'),
     /** 조합 공급 조건으로 보낸 발주: 그 조합·제안과 보낼 때의 배송비 */
     cooperativeOrgId: uuid('cooperative_org_id').references(() => organizations.id),
     supplyProposalId: uuid('supply_proposal_id'),
@@ -297,12 +299,15 @@ export const orderItems = pgTable(
     quantity: integer('quantity').notNull(),
     /** 보낼 때 고정한 공급가(원). 초안에서는 비어 있다 */
     unitPriceWon: integer('unit_price_won'),
+    /** @deprecated 2026-12-09 기능 제거. 이번 배포에서는 이전 판 코드와 함께 돌도록 남겨 두고 쓰지 않는다. 다음 배포 마이그레이션(0029)에서 삭제 — docs/operations/DB-CLEANUP-PLAN-V1.md */
+    requestedQuantity: integer('requested_quantity'),
     /** 접수 때 실제로 재고에서 뺀 수량(재고를 표시하지 않았으면 비어 있음). 접수 뒤 취소하면 이만큼만 되돌린다 */
     stockTaken: integer('stock_taken'),
   },
   (t) => [
     primaryKey({ columns: [t.orderId, t.productId] }),
-    check('order_items_quantity_positive', sql`${t.quantity} > 0`),
+    // 새 코드는 0 을 만들지 않는다. 옛 '품절로 뺀 줄(0)' 허용은 0029 에서 requested_quantity 와 함께 정리(> 0 으로 좁힘)
+    check('order_items_quantity_positive', sql`${t.quantity} > 0 or (${t.quantity} = 0 and ${t.requestedQuantity} is not null)`),
     index('order_items_product_idx').on(t.productId),
   ],
 );

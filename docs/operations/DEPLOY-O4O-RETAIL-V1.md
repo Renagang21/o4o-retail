@@ -89,6 +89,7 @@ GitHub Actions(수동 실행·승인) ─WIF▶ Artifact Registry 이미지 → 
 | | Storage Object Admin | 두 버킷 각각(프로젝트 전체 아님) |
 | | Cloud Speech Client (`roles/speech.client`) | 음성 인식을 쓸 때만 |
 | `o4o-retail-deploy` | Artifact Registry Writer | 저장소 `o4o-retail` |
+| | `cloudsql.backupRuns.create`(Cloud SQL Editor 또는 사용자 지정 역할) | 인스턴스 `o4o-retail-db` — 마이그레이션 직전 백업 |
 | | Cloud Run Admin | 프로젝트 (첫 배포의 공개 설정에 서비스 IAM 정책 권한이 필요해 Developer 대신 사용, 실제 구축 반영) |
 | | Service Account User | `o4o-retail-run` 에만 |
 | `o4o-retail-scheduler` | Cloud Run Invoker | 두 정기 작업에만 |
@@ -230,6 +231,8 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 ### 5-2. 배포·마이그레이션 규칙
 - 마이그레이션은 서비스 배포 **전에** 실행된다.
   - 그래서 새 마이그레이션은 이전 버전 코드와 함께 동작하도록 만든다. 열·표는 추가만 하고, 삭제·이름 변경은 다음 배포로 미룬다.
+- 표·칸 삭제는 두 번에 나눈다. 먼저 코드에서 쓰지 않게 배포하고(schema 에 `@deprecated` 로 남김), 그다음 배포의 마이그레이션에서 지운다. 지우기 계획은 `DB-CLEANUP-PLAN-V1.md` 4장.
+- **마이그레이션 직전 수동 백업**: `deploy.yml` 이 `gcloud sql backups create` 로 만든다. 실패하면 배포가 멈춘다. 배포 서비스 계정 `o4o-retail-deploy` 에 `cloudsql.backupRuns.create` 권한이 필요하다(Cloud SQL Editor 또는 이 권한만 담은 사용자 지정 역할). 예외로 건너뛸 때만 저장소 변수 `SKIP_PRE_MIGRATE_BACKUP=true` 를 둔다.
 - 되돌리기: Cloud Run 이전 리비전으로 트래픽을 돌린다(`gcloud run services update-traffic`).
   - DB 는 되돌리지 않는다. 필요하면 PITR 로 새 인스턴스에 복원해 비교한다.
 
@@ -238,6 +241,8 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 | 항목 | 설정 | 복구·확인 |
 | --- | --- | --- |
 | DB 백업 | 자동 일일 백업 7개 + PITR 7일 | 복구는 **새 인스턴스로 복제/복원** 후 확인하고 전환한다(운영 인스턴스 덮어쓰기 금지). 복원 연습은 통합 시험 때 1회 |
+| 배포 전 백업 | 마이그레이션 직전 수동 백업(설명 `pre-migrate <커밋> run <실행 번호>`). 수동 백업은 자동 삭제되지 않음 | 한 달에 한 번 최근 5개만 남기고 지운다(`gcloud sql backups list/delete`). 마이그레이션 문제는 이 백업을 새 인스턴스로 복원해 비교한다 |
+| DB 정리 | 시험 자료 정리는 `DB-CLEANUP-PLAN-V1.md` 순서로, 실행 직전 수동 백업 뒤에만 | 스크립트는 미리 보기가 기본, 실제 삭제는 확인 값과 한 트랜잭션 |
 | 파일 | GCS 소프트 삭제 7일 | 실수로 지운 객체를 7일 안에 되살린다 |
 | 비밀값 | Secret Manager 버전 관리 | `BETTER_AUTH_SECRET` 은 바꾸면 모든 로그인·외부 AI 토큰이 끊긴다. 유출 때만 교체 |
 | 로그 | Cloud Logging 기본 보관 30일, 무료 범위(월 50GiB) 안 | 오류는 `severity>=ERROR` 로 조회. 알림 정책: 5xx 증가·작업 실패 메일 |

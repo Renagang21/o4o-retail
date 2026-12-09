@@ -97,8 +97,9 @@ describe('QR 스캔 통계', () => {
     const a = await s.owner.request('POST', '/api/org/qr-codes', { org: s.org, body: { label: '계산대', targetType: 'link', url: 'https://example.com/a' } });
     expect((await pub(a.body.path)).status).toBe(302);
     expect((await s.owner.request('GET', '/api/org/qr-stats?days=7', { org: s.org })).status).toBe(404);
-    const tables = await t.db.execute<{ n: number }>(sql`select count(*)::int as n from information_schema.tables where table_name = 'qr_scan_daily'`);
-    expect(tables.rows[0]!.n).toBe(0);
+    // 옛 표는 다음 배포(0029)에서 지운다. 그때까지 스캔해도 아무것도 쌓이지 않는다
+    const rows = await t.db.execute<{ n: number }>(sql`select count(*)::int as n from qr_scan_daily`);
+    expect(rows.rows[0]!.n).toBe(0);
   });
 
 });
