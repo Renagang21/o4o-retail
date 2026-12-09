@@ -6,7 +6,7 @@ import { auditLogs, orderItems, userNotices } from '../src/db/schema/index.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
- * 4차 보완(W10·W11) 수용시험: 공급자 일부 수량 접수(품절·사유·재고 되돌리기), 공급자 연락처,
+ * 4차 보완(W10·W11) 수용시험: 공급자 발주 접수(재고 되돌리기·일부 수량 접수 제거 확인), 공급자 연락처,
  * 알림 읽음 기준(upTo), 내 알림(구성원 승인·역할·해제), 이름·비밀번호 바꾸기, PC 절차 고치기, 상품 분류 검색.
  */
 
@@ -64,12 +64,12 @@ afterAll(async () => {
   await t.app.close();
 });
 
-describe('공급자 일부 수량 접수', () => {
-  it('줄이거나 품절(0)로 접수하면 사유가 필요하고, 합계·재고·알림에 반영되며 취소하면 뺀 재고만 돌아온다', async () => {
+describe('공급자 발주 접수(일부 수량 접수는 2026-12-09 제거)', () => {
+  it('발주는 그대로만 접수되고, 예전 화면의 수량 조정 요청은 거절되며, 취소하면 뺀 재고만 돌아온다', async () => {
     const sup = await supplier('r4a');
     await sup.owner.request('POST', '/api/org/profile', { org: sup.org, body: { phone: '02-000-1111', address: '가상시 공급로 1' } });
     const owner = await signUp(t, 'r4a-store');
-    const store = await activeOrg(admin, owner, 'store', '일부 접수 매장');
+    const store = await activeOrg(admin, owner, 'store', '접수 매장');
     const draft = await owner.request('POST', '/api/org/orders', {
       org: store,
       body: { requestId: randomUUID(), supplierOrgId: sup.org, items: [{ productId: sup.cream, quantity: 3 }, { productId: sup.wash, quantity: 2 }] },
@@ -81,34 +81,28 @@ describe('공급자 일부 수량 접수', () => {
     expect(sent.body.supplierContact).toEqual({ phone: '02-000-1111', address: '가상시 공급로 1' });
 
     const act = (body: object) => sup.owner.request('POST', `/api/org/supplier-orders/${draft.body.id}`, { org: sup.org, body });
-    expect((await act({ action: 'accept', adjust: [{ productId: sup.cream, quantity: 1 }] })).status).toBe(400); // 사유 없음
-    expect((await act({ action: 'accept', adjust: [{ productId: sup.cream, quantity: 4 }], note: '수량 조정' })).body.error.code).toBe('QUANTITY_INCREASE');
-    expect((await act({ action: 'accept', adjust: [{ productId: randomUUID(), quantity: 0 }], note: '수량 조정' })).body.error.code).toBe('UNKNOWN_ITEM');
-    expect(
-      (await act({ action: 'accept', adjust: [{ productId: sup.cream, quantity: 0 }, { productId: sup.wash, quantity: 0 }], note: '전부 품절' })).body.error.code,
-    ).toBe('ALL_REMOVED');
+    expect((await act({ action: 'accept', adjust: [{ productId: sup.cream, quantity: 1 }], note: '재고 부족' })).status).toBe(400);
+    expect((await owner.request('GET', `/api/org/orders/${draft.body.id}`, { org: store })).body.status).toBe('submitted');
 
-    const ok = await act({ action: 'accept', adjust: [{ productId: sup.cream, quantity: 1 }, { productId: sup.wash, quantity: 0 }], note: '재고 부족' });
-    expect(ok.status).toBe(200);
+    expect((await act({ action: 'accept' })).status).toBe(200);
     const after = await owner.request('GET', `/api/org/orders/${draft.body.id}`, { org: store });
-    expect(after.body).toMatchObject({ status: 'accepted', totalWon: 1200, adjustNote: '재고 부족' });
+    expect(after.body.status).toBe('accepted');
+    expect(after.body).not.toHaveProperty('adjustNote');
     const items = Object.fromEntries(after.body.items.map((i: { productId: string }) => [i.productId, i]));
-    expect(items[sup.cream]).toMatchObject({ quantity: 1, requestedQuantity: 3 });
-    expect(items[sup.wash]).toMatchObject({ quantity: 0, requestedQuantity: 2 });
-    expect(await offerStock(sup)).toBe(4);
+    expect(items[sup.cream]).toMatchObject({ quantity: 3 });
+    expect(items[sup.cream]).not.toHaveProperty('requestedQuantity');
+    expect(await offerStock(sup)).toBe(2);
     const taken = await t.db.select({ p: orderItems.productId, s: orderItems.stockTaken }).from(orderItems).where(eq(orderItems.orderId, draft.body.id));
-    expect(Object.fromEntries(taken.map((r) => [r.p, r.s]))).toEqual({ [sup.cream]: 1, [sup.wash]: null });
+    expect(Object.fromEntries(taken.map((r) => [r.p, r.s]))).toEqual({ [sup.cream]: 3, [sup.wash]: null });
 
     const notes = await owner.request('GET', '/api/org/notifications', { org: store });
-    const accepted = notes.body.items.find((n: { kind: string }) => n.kind === 'order.accepted');
-    expect(accepted.message).toContain('품절');
-    expect(accepted.message).toContain('재고 부족');
+    expect(notes.body.items.find((n: { kind: string }) => n.kind === 'order.accepted').message).toContain('발주를 접수했습니다');
 
-    // 같은 사이 재고를 공급자가 고쳤어도, 취소하면 실제로 뺀 1개만 돌아온다
+    // 취소하면 실제로 뺀 3개만 돌아온다
     expect((await act({ action: 'cancel', reason: '포장 파손' })).status).toBe(200);
     expect(await offerStock(sup)).toBe(5);
     const log = await t.db.select().from(auditLogs).where(and(eq(auditLogs.targetId, draft.body.id), eq(auditLogs.action, 'supplier_order.accept')));
-    expect(JSON.stringify(log[0]?.detail)).toContain('adjusted');
+    expect(log).toHaveLength(1);
   });
 
   it('알림 읽음은 화면에 보인 마지막 알림(upTo)까지만 처리된다', async () => {

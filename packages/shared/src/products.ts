@@ -150,7 +150,8 @@ export const productInfoItem = z
           title: z.string().trim().min(1).max(100),
           kind: z.enum(productInfoKinds),
           text: z.string().trim().min(1).max(5000),
-          referenceUrls: z.array(httpsUrl).min(1, '각 항목에는 근거 주소가 있어야 합니다').max(10),
+          /** 공급자가 직접 등록하는 자기 상품 정보는 근거 주소 없이 낼 수 있다(서버가 사업체 종류로 확인) */
+          referenceUrls: z.array(httpsUrl).max(10).default([]),
         }),
       )
       .min(1)
@@ -163,8 +164,8 @@ export const productInfoItem = z
           checkedOn: z.iso.date(),
         }),
       )
-      .min(1)
-      .max(20),
+      .max(20)
+      .default([]),
   })
   .superRefine((v, ctx) => {
     const declared = new Set(v.evidence.map((e) => e.url));
@@ -177,6 +178,12 @@ export const productInfoItem = z
     });
   });
 export type ProductInfoItem = z.infer<typeof productInfoItem>;
+
+/** 근거 주소가 있어야 하는 제출인가: 매장·외부 AI 조사 자료는 항목마다 근거가 필요하고, 공급자 자기 상품 정보는 필요 없다 */
+export function productInfoMissingEvidence(item: ProductInfoItem): number[] {
+  if (!item.evidence.length) return item.sections.map((_, i) => i);
+  return item.sections.flatMap((s, i) => (s.referenceUrls.length ? [] : [i]));
+}
 
 export const productInfoBatchInput = z.object({
   format: z.literal(PRODUCT_INFO_FORMAT),

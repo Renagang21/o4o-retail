@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { user } from './auth.js';
 
 /**
  * 요청 제한 계수(여러 서버 인스턴스가 함께 센다).
@@ -46,3 +47,32 @@ export const reminderSends = pgTable(
   },
   (t) => [primaryKey({ columns: [t.kind, t.targetId] })],
 );
+
+/**
+ * 운영자 알림 보낸 기록: key 는 'urgent'(작업 실패·늦음 묶음) 또는 'digest:YYYY-MM-DD'(하루 요약).
+ * 같은 내용(signature)은 다시 보내지 않는다.
+ */
+export const opsAlertState = pgTable('ops_alert_state', {
+  key: text('key').primaryKey(),
+  signature: text('signature').notNull(),
+  sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * 운영자 카카오톡 알림 연결(Retail 전용 PlayMCP 클라이언트, 운영자 본인 카카오 계정의 '나에게 보내기').
+ * 토큰은 암호화해 둔다(사용자 ID 를 함께 묶어 다른 사람 행으로 옮겨도 풀리지 않는다).
+ * problem: reconnect_required(갱신 실패) · disconnected. sentDay/sentCount 는 하루 발송 한도용.
+ */
+export const operatorKakaoConnections = pgTable('operator_kakao_connections', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  credentialCipher: text('credential_cipher'),
+  problem: text('problem'),
+  sentDay: text('sent_day'),
+  sentCount: integer('sent_count').notNull().default(0),
+  lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
+  lastError: text('last_error'),
+  connectedAt: timestamp('connected_at', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

@@ -48,6 +48,10 @@ jobs:
       # 소셜로그인 클라이언트 ID(공개 값). 있으면 켜고 비밀키는 Secret Manager 의 retail-google-client-secret·retail-kakao-client-secret 를 붙인다
       GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
       KAKAO_CLIENT_ID: ${{ vars.KAKAO_CLIENT_ID }}
+      # 운영자 카카오 알림(Retail 전용 PlayMCP 클라이언트, 비밀값 아님). 둘 다 있고 BILLING_ENCRYPTION_KEY 비밀이 있을 때 켜진다
+      PLAYMCP_KAKAO_CLIENT_ID: ${{ vars.PLAYMCP_KAKAO_CLIENT_ID }}
+      PLAYMCP_KAKAO_MEMO_TOOL: ${{ vars.PLAYMCP_KAKAO_MEMO_TOOL }}
+      OPS_KAKAO_DAILY_LIMIT: ${{ vars.OPS_KAKAO_DAILY_LIMIT }}
       # 서비스별 주소 공간(admin.·store. 등). DNS·인증서·Google 리디렉션 준비 뒤 'true'. 비상 복귀는 'false'
       SPACES_ENABLED: ${{ vars.SPACES_ENABLED }}
       # 매장 구독 제한: on|off. 비우면 토스 키가 있을 때 켜진다(토스 키 등록 전에 운영 매장 구독 상태 정리)
@@ -105,6 +109,10 @@ jobs:
             ENV_VARS="${ENV_VARS},GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}"
             SECRETS="${SECRETS},GOOGLE_CLIENT_SECRET=retail-google-client-secret:latest"
           fi
+          if [ -n "$PLAYMCP_KAKAO_CLIENT_ID" ] && [ -n "$PLAYMCP_KAKAO_MEMO_TOOL" ]; then
+            ENV_VARS="${ENV_VARS},PLAYMCP_KAKAO_CLIENT_ID=${PLAYMCP_KAKAO_CLIENT_ID},PLAYMCP_KAKAO_MEMO_TOOL=${PLAYMCP_KAKAO_MEMO_TOOL}"
+          fi
+          if [ -n "$OPS_KAKAO_DAILY_LIMIT" ]; then ENV_VARS="${ENV_VARS},OPS_KAKAO_DAILY_LIMIT=${OPS_KAKAO_DAILY_LIMIT}"; fi
           if [ -n "$KAKAO_CLIENT_ID" ]; then
             ENV_VARS="${ENV_VARS},KAKAO_CLIENT_ID=${KAKAO_CLIENT_ID}"
             SECRETS="${SECRETS},KAKAO_CLIENT_SECRET=retail-kakao-client-secret:latest"
@@ -115,6 +123,16 @@ jobs:
             echo "ENV_VARS=$ENV_VARS"
             echo "SECRETS=$SECRETS"
           } >> "$GITHUB_ENV"
+
+      # 마이그레이션 직전 수동(on-demand) 백업. 실패하면 배포를 멈춘다(백업 없이 스키마를 바꾸지 않는다).
+      # 배포 서비스 계정에 cloudsql.backupRuns.create 권한이 있어야 한다(DEPLOY 문서 6장).
+      # 대표자·병합 세션이 정한 예외 때만 저장소 변수 SKIP_PRE_MIGRATE_BACKUP=true 로 건너뛴다.
+      - name: Back up database before migrations
+        if: vars.SKIP_PRE_MIGRATE_BACKUP != 'true'
+        run: |
+          gcloud sql backups create --quiet \
+            --project "$PROJECT" --instance "$SQL_INSTANCE" \
+            --description "pre-migrate ${GITHUB_SHA::12} run ${GITHUB_RUN_ID}"
 
       - name: Run database migrations (Cloud Run Job)
         run: |

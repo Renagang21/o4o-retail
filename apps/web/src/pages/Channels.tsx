@@ -16,7 +16,6 @@ interface Qr {
   url: string | null;
   active: boolean;
   blocked: { at: string; reason: string | null } | null;
-  scans: { total: number; last30Days: number };
 }
 interface ScreenItem {
   contentId?: string;
@@ -91,7 +90,7 @@ interface Listing {
  */
 export function Channels({ m }: { m: MembershipView }) {
   const canManage = m.role !== 'staff';
-  const [tab, setTab] = useState<'qr' | 'stats' | 'screen' | 'calls' | 'site'>('qr');
+  const [tab, setTab] = useState<'qr' | 'screen' | 'calls' | 'site'>('qr');
   const contents = useLoad(() => api<{ items: ContentSummary[] }>('/api/org/contents', { org: m.orgId }), [m.orgId]);
   const usable = (contents.data?.items ?? []).filter((c) => c.origin !== 'original' && c.status !== 'archived');
   return (
@@ -100,7 +99,6 @@ export function Channels({ m }: { m: MembershipView }) {
         {(
           [
             ['qr', 'QR'],
-            ['stats', 'QR 통계'],
             ['screen', 'TV·태블릿 화면'],
             ['calls', '직원 호출'],
             ['site', '홈페이지'],
@@ -113,7 +111,6 @@ export function Channels({ m }: { m: MembershipView }) {
       </div>
       <ErrorNote error={contents.error} loads={[contents]} />
       {tab === 'qr' && <QrCodes m={m} canManage={canManage} contents={usable} />}
-      {tab === 'stats' && <QrStats m={m} />}
       {tab === 'screen' && <Screens m={m} canManage={canManage} contents={usable} />}
       {tab === 'calls' && <ConsultRequests m={m} />}
       {tab === 'site' && <Homepage m={m} canManage={canManage} contents={usable} reloadContents={contents.reload} />}
@@ -178,7 +175,7 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
         )
       }
     >
-      <p className="lead">QR 주소는 한 번 만들면 바뀌지 않습니다. 인쇄한 뒤에도 연결 대상을 바꾸거나 끌 수 있습니다. 스캔 수는 익명 합계만 셉니다.</p>
+      <p className="lead">QR 주소는 한 번 만들면 바뀌지 않습니다. 인쇄한 뒤에도 연결 대상을 바꾸거나 끌 수 있습니다. 스캔 수는 세지 않습니다.</p>
       <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {editing && (
         <div className="review">
@@ -257,7 +254,6 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
                 <th>이름 · 주소</th>
                 <th>연결</th>
                 <th>상태</th>
-                <th className="num">스캔(30일/전체)</th>
                 <th />
               </tr>
             </thead>
@@ -282,9 +278,6 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
                     ) : (
                       <Badge>꺼짐</Badge>
                     )}
-                  </td>
-                  <td className="num">
-                    {q.scans.last30Days} / {q.scans.total}
                   </td>
                   <td className="actions">
                     <a className="btn btn-sm" href={`/api/org/qr-codes/${q.id}/svg?org=${m.orgId}`} target="_blank" rel="noopener">
@@ -600,85 +593,6 @@ function Homepage({
         </ul>
       </Section>
     </>
-  );
-}
-
-// ── QR 통계 ─────────────────────────────────────
-
-interface QrStatsData {
-  days: number;
-  total: number;
-  daily: { day: string; count: number }[];
-  top: { qrId: string; label: string; code: string; active: boolean; count: number }[];
-}
-
-/** 익명 하루 합계만 있다(방문자 정보 없음) */
-function QrStats({ m }: { m: MembershipView }) {
-  const [days, setDays] = useState<7 | 30 | 90>(30);
-  const stats = useLoad(() => api<QrStatsData>(`/api/org/qr-stats?days=${days}`, { org: m.orgId }), [m.orgId, days]);
-  const active = stats.data?.daily.filter((d) => d.count > 0).reverse() ?? [];
-  return (
-    <Section
-      title="QR 스캔 통계"
-      aside={
-        <div className="tabs tabs-sm" role="tablist">
-          {([7, 30, 90] as const).map((d) => (
-            <button key={d} role="tab" aria-selected={days === d} className={days === d ? 'is-active' : ''} onClick={() => setDays(d)}>
-              {d}일
-            </button>
-          ))}
-        </div>
-      }
-    >
-      <ErrorNote error={stats.error} loads={[stats]} />
-      {stats.data && (
-        <>
-          <p className="summary-row">
-            최근 {stats.data.days}일 스캔 {stats.data.total.toLocaleString('ko-KR')}회 · 하루 평균 {(stats.data.total / stats.data.days).toFixed(1)}회
-          </p>
-          {stats.data.total === 0 ? (
-            <Empty>이 기간에 찍힌 QR 이 없습니다. 방문자 정보는 남기지 않고 하루 합계만 셉니다.</Empty>
-          ) : (
-            <div className="grid-2">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>많이 찍힌 QR</th>
-                    <th className="num">스캔</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stats.data.top.map((q) => (
-                    <tr key={q.qrId} className={q.active ? '' : 'is-dim'}>
-                      <td>
-                        {q.label} {!q.active && <Badge>꺼짐</Badge>}
-                      </td>
-                      <td className="num">{q.count.toLocaleString('ko-KR')}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>날짜</th>
-                    <th className="num">스캔</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {active.slice(0, 31).map((d) => (
-                    <tr key={d.day}>
-                      <td>{d.day}</td>
-                      <td className="num">{d.count.toLocaleString('ko-KR')}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </>
-      )}
-    </Section>
   );
 }
 

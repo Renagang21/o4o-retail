@@ -60,6 +60,7 @@ function deviceView(d: typeof pcDevices.$inferSelect, designatedId: string | nul
     designated: d.id === designatedId,
     folders: d.capabilities?.folders ?? [],
     programs: d.capabilities?.programs ?? [],
+    updateError: d.capabilities?.updateError ?? null,
     createdAt: d.createdAt,
   };
 }
@@ -566,6 +567,11 @@ const capabilitiesInput = z
     folders: z.array(z.string().regex(/^[\p{L}\p{N}_-]{1,40}$/u)).max(50).default([]),
     programs: z.array(z.string().regex(/^[\p{L}\p{N}_-]{1,40}$/u)).max(50).default([]),
     tasks: z.array(z.string().max(40)).max(20).default([]),
+    /** 마지막 자동 업데이트 실패(되돌림 여부 포함). 성공하거나 새 판이 되면 null 로 지운다 */
+    updateError: z
+      .object({ version: z.string().max(20), message: z.string().max(300), rolledBack: z.boolean().nullable(), at: z.string().max(40) })
+      .nullable()
+      .optional(),
   })
   .default({ folders: [], programs: [], tasks: [] });
 
@@ -722,7 +728,7 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
     return db.transaction(async (tx) => {
       await tx
         .update(pcDevices)
-        .set({ lastSeenAt: new Date(), capabilities: { folders: caps.folders, programs: caps.programs, tasks: caps.tasks }, ...(caps.agentVersion ? { agentVersion: caps.agentVersion } : {}) })
+        .set({ lastSeenAt: new Date(), capabilities: { folders: caps.folders, programs: caps.programs, tasks: caps.tasks, updateError: caps.updateError ?? null }, ...(caps.agentVersion ? { agentVersion: caps.agentVersion } : {}) })
         .where(eq(pcDevices.id, device.id));
       await recoverLeases(tx, { deviceId: device.id });
       const [next] = await tx

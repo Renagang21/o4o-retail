@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 323개
+전체 328개
 
 ## /api/admin/ai
 
@@ -16,6 +16,12 @@
 | GET | `/api/admin/ai/settings` | 플랫폼 운영자 | modules/ai.ts |
 | POST | `/api/admin/ai/settings` | 플랫폼 운영자 | modules/ai.ts |
 | GET | `/api/admin/ai/usage` | 플랫폼 운영자 | modules/ai.ts |
+
+## /api/admin/alerts
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/admin/alerts` | 플랫폼 운영자 | modules/ops.ts |
 
 ## /api/admin/billing
 
@@ -85,6 +91,15 @@
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | GET | `/api/admin/jobs` | 플랫폼 운영자 | modules/mail.ts |
+
+## /api/admin/kakao-alerts
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/admin/kakao-alerts` | 플랫폼 운영자 | modules/ops.ts |
+| DELETE | `/api/admin/kakao-alerts/connection` | 플랫폼 운영자 | modules/ops.ts |
+| POST | `/api/admin/kakao-alerts/connection` | 플랫폼 운영자 | modules/ops.ts |
+| POST | `/api/admin/kakao-alerts/test` | 플랫폼 운영자 | modules/ops.ts |
 
 ## /api/admin/legal-profile
 
@@ -380,8 +395,14 @@
 | --- | --- | --- | --- |
 | GET | `/api/org/coop-notices` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
 | POST | `/api/org/coop-notices` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
-| GET | `/api/org/coop-notices/:id/acks` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
 | POST | `/api/org/coop-notices/:id/archive` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
+
+## /api/org/coop-orders
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/coop-orders/export` | 사업체 권한 `coop_orders.read` | modules/coop.ts |
+| GET | `/api/org/coop-orders/summary` | 사업체 권한 `coop_orders.read` | modules/coop.ts |
 
 ## /api/org/coop-profile
 
@@ -416,7 +437,6 @@
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | GET | `/api/org/cooperative-notices` | 사업체 권한 `coop_notices.read` | modules/support.ts |
-| POST | `/api/org/cooperative-notices/:id/ack` | 사업체 권한 `coop_notices.ack` | modules/support.ts |
 | GET | `/api/org/cooperative-notices/export` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
 
 ## /api/org/cooperatives
@@ -503,6 +523,7 @@
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | GET | `/api/org/onboarding` | 사업체 권한 `org.read` | modules/workspace.ts |
+| POST | `/api/org/onboarding/purposes` | 사업체 권한 `org.profile` | modules/workspace.ts |
 
 ## /api/org/orders
 
@@ -577,12 +598,6 @@
 | POST | `/api/org/qr-codes` | 사업체 권한 `channels.manage` | modules/content.ts |
 | POST | `/api/org/qr-codes/:id` | 사업체 권한 `channels.manage` | modules/content.ts |
 | GET | `/api/org/qr-codes/:id/svg` | 사업체 권한 `channels.read` | modules/content.ts |
-
-## /api/org/qr-stats
-
-| 방식 | 주소 | 접근 | 코드 |
-| --- | --- | --- | --- |
-| GET | `/api/org/qr-stats` | 사업체 권한 `channels.read` | modules/store-channels.ts |
 
 ## /api/org/recruitment-applications
 

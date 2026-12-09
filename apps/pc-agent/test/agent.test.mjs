@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { RELEASE_PUBLIC_KEYS, downloadVerified, isOlder, releaseMessage, runTask, signatureValid } from '../agent.mjs';
+import { RELEASE_PUBLIC_KEYS, downloadVerified, isOlder, recordUpdateFailure, releaseMessage, runTask, signatureValid, updateBackoff, updateOutcome, updateState } from '../agent.mjs';
 import { makeXlsx } from './xlsx.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'agent-'));
@@ -164,4 +164,25 @@ test('업데이트: 버전 비교, 고정 공개키 서명, sha256 확인', asyn
   await assert.rejects(downloadVerified({ ...good, sha256: evil, signature: sig('0.4.0', evil) }, fake, keys), /sha256/);
   await assert.rejects(downloadVerified({ ...good, downloadUrl: 'http://example.com/a.zip' }, fake, keys), /https/);
   await assert.rejects(downloadVerified({ ...good, sha256: undefined }, fake, keys), /sha256/);
+});
+
+test('업데이트 실패 복구: 되돌림 결과를 알리고, 같은 판은 6시간 동안 다시 시도하지 않는다', () => {
+  assert.deepEqual(updateOutcome({ updated: true }, '0.4.0'), { updated: true });
+  assert.throws(() => updateOutcome({ error: 'disk full', rolledBack: true }, '0.4.0'), (e) => e.rolledBack === true && /되돌렸습니다/.test(e.message));
+  assert.throws(() => updateOutcome({ error: 'locked', rolledBack: false, backup: 'C:\\tmp\\b' }, '0.4.0'), (e) => e.rolledBack === false && /새로 받아/.test(e.message));
+  assert.throws(() => updateOutcome({ error: 'ZIP_LAYOUT' }, '0.4.0'), (e) => e.rolledBack === null);
+
+  const at = new Date('2026-12-09T00:00:00Z');
+  try {
+    updateOutcome({ error: 'disk full', rolledBack: true }, '0.4.0');
+  } catch (e) {
+    recordUpdateFailure('0.4.0', e, at);
+  }
+  assert.equal(updateState.failed.version, '0.4.0');
+  assert.equal(updateState.failed.rolledBack, true);
+  assert.ok(updateState.failed.message.length <= 300);
+  assert.equal(updateBackoff('0.4.0', at.getTime() + 60_000), true);
+  assert.equal(updateBackoff('0.4.0', at.getTime() + 7 * 3600_000), false);
+  assert.equal(updateBackoff('0.5.0', at.getTime() + 60_000), false);
+  updateState.failed = null;
 });

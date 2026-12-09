@@ -45,7 +45,7 @@ import {
 import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { listNotifications, markNotificationsSeen, notify } from '../notify.js';
-import { activeCoopTerms } from './coop.js';
+import { activeCoopTerms, checkEventLimits } from './coop.js';
 
 /*
  * 매장 → 공급자 발주 (약국 O4O 공급 상품·발주 작업대·주문·공급자 처리 계승).
@@ -169,10 +169,14 @@ export async function searchSupplyOffers(db: DbOrTx, scope: OrgScope, q: SupplyO
       product: { id: products.id, name: products.name, barcode: products.barcode, brand: products.brand, category: products.category, spec: products.spec, taxType: products.taxType },
       listed: sql<boolean>`exists (select 1 from ${storeListings} where ${storeListings.storeOrgId} = ${scope.org.id} and ${storeListings.productId} = ${products.id})`,
       /** 내가 회원인 조합의 적용 중 공급가(가입하지 않은 조합의 조건은 보이지 않는다) */
-      coopPrices: sql<{ cooperativeOrgId: string; name: string; unitPriceWon: number }[]>`coalesce((
-        select json_agg(json_build_object('cooperativeOrgId', p.cooperative_org_id, 'name', co.name, 'unitPriceWon', pi.unit_price_won) order by co.name)
+      coopPrices: sql<
+        { cooperativeOrgId: string; name: string; unitPriceWon: number; proposalId: string; kind: 'regular' | 'event'; eventEndsOn: string | null }[]
+      >`coalesce((
+        select json_agg(json_build_object('cooperativeOrgId', p.cooperative_org_id, 'name', co.name, 'unitPriceWon', pi.unit_price_won,
+          'proposalId', p.id, 'kind', p.kind, 'eventEndsOn', p.event_ends_on) order by co.name, p.kind desc)
         from ${coopSupplyProposalItems} pi
         join ${coopSupplyProposals} p on p.id = pi.proposal_id and p.status = 'approved'
+          and (p.kind = 'regular' or (now() at time zone 'Asia/Seoul')::date between p.event_starts_on and p.event_ends_on)
         join ${cooperativeMemberships} m on m.cooperative_org_id = p.cooperative_org_id and m.store_org_id = ${scope.org.id} and m.status = 'approved'
         join ${organizations} co on co.id = p.cooperative_org_id and co.status = 'active'
         where pi.offer_id = ${supplierOffers.id}), '[]'::json)`,
@@ -281,7 +285,10 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
       .where(and(eq(organizations.id, supplierOrgId), eq(organizations.kind, 'supplier'), eq(organizations.status, 'active')));
     if (!supplier) throw notFound('공급자');
     // 조합 공급 조건: 회원 자격과 적용 중 조건을 지금 다시 확인한다
-    const coop = input.cooperativeOrgId ? await activeCoopTerms(tx, scope.org.id, input.cooperativeOrgId, supplierOrgId) : null;
+    // supplyProposalId 를 주면 그 조건(이벤트 공급 포함), 없으면 상시 조합가
+    const coop = input.cooperativeOrgId
+      ? await activeCoopTerms(tx, scope.org.id, input.cooperativeOrgId, supplierOrgId, input.supplyProposalId)
+      : null;
     const coopPrice = new Map((coop?.items ?? []).map((i) => [i.productId, i.unitPriceWon]));
 
     if (input.expected) {
@@ -328,6 +335,14 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
         `재고보다 많이 담은 상품이 있습니다: ${short.map((s) => s.name).join(', ')}`,
         '수량을 줄이거나 공급자에게 재고를 문의하세요.',
       );
+    }
+    // 이벤트 공급: 기간(위 activeCoopTerms)과 수량 한도를 확인한다
+    if (coop?.kind === 'event') {
+      const inEvent = items.filter((i) => coopPrice.has(i.productId));
+      if (!inEvent.length) {
+        throw conflict('EVENT_NO_ITEMS', '이 이벤트 공급 상품이 발주에 없습니다.', '이벤트 상품을 담거나 상시 조합가·일반 공급가로 보내세요.');
+      }
+      await checkEventLimits(tx, coop.proposalId, scope.org.id, id, inEvent);
     }
     // 조합 조건에 있는 상품은 조합 공급가, 나머지는 일반 공급가
     const total = items.reduce((sum, i) => sum + (coopPrice.get(i.productId) ?? i.offerPrice!) * i.quantity, 0);
@@ -444,7 +459,6 @@ const orderView = {
   deliveredAt: orders.deliveredAt,
   closedAt: orders.closedAt,
   closeReason: orders.closeReason,
-  adjustNote: orders.adjustNote,
   /** 조합 공급 조건으로 보낸 발주: 그 조합과 보낼 때의 배송비 */
   cooperativeOrgId: orders.cooperativeOrgId,
   cooperativeName: sql<string | null>`(select name from ${organizations} c where c.id = ${orders.cooperativeOrgId})`,
@@ -487,7 +501,6 @@ async function orderItemsView(db: DbOrTx, id: string, withSupplierCode?: string)
       name: products.name,
       barcode: products.barcode,
       quantity: orderItems.quantity,
-      requestedQuantity: orderItems.requestedQuantity,
       unitPriceWon: orderItems.unitPriceWon,
       ...(withSupplierCode ? { supplierCode: supplierOffers.supplierCode, stock: supplierOffers.stock } : {}),
     })
@@ -626,24 +639,6 @@ export async function supplierOrderAction(db: Db, scope: OrgScope, id: string, i
       .innerJoin(products, eq(products.id, orderItems.productId))
       .where(eq(orderItems.orderId, id));
 
-    // 부분 접수: 줄인 수량을 먼저 반영한다(늘릴 수는 없고, 모두 0 이면 거절로)
-    const adjusted: { name: string; from: number; to: number }[] = [];
-    if (input.action === 'accept' && input.adjust?.length) {
-      for (const a of input.adjust) {
-        const it = items.find((i) => i.productId === a.productId);
-        if (!it) throw badRequest('UNKNOWN_ITEM', '발주에 없는 상품입니다.');
-        if (a.quantity > it.quantity) throw badRequest('QUANTITY_INCREASE', `「${it.name}」 수량은 늘릴 수 없습니다.`, '매장에 새 발주를 요청하세요.');
-        if (a.quantity === it.quantity) continue;
-        adjusted.push({ name: it.name, from: it.quantity, to: a.quantity });
-        await tx
-          .update(orderItems)
-          .set({ quantity: a.quantity, requestedQuantity: it.quantity })
-          .where(and(eq(orderItems.orderId, id), eq(orderItems.productId, a.productId)));
-        it.quantity = a.quantity;
-      }
-      if (items.every((i) => i.quantity === 0)) throw badRequest('ALL_REMOVED', '모든 줄을 뺄 수는 없습니다.', '사유를 적어 거절하세요.');
-    }
-
     // 접수하면 재고를 표시한 상품의 재고를 줄이고, 접수 후 취소하면 되돌린다.
     if (input.action === 'accept') {
       const short: string[] = [];
@@ -661,7 +656,7 @@ export async function supplierOrderAction(db: Db, scope: OrgScope, id: string, i
       const takenBy: { productId: string; quantity: number }[] = [];
       for (const i of items) {
         const offer = byProduct.get(i.productId);
-        if (!offer || offer.stock === null || i.quantity === 0) continue;
+        if (!offer || offer.stock === null) continue;
         if (offer.stock < i.quantity) short.push(i.name);
         else {
           take.push({ id: offer.id, quantity: i.quantity });
@@ -703,19 +698,13 @@ export async function supplierOrderAction(db: Db, scope: OrgScope, id: string, i
     const now = new Date();
     const set: Partial<typeof orders.$inferInsert> = { status: t.to, updatedAt: now };
     if (input.action === 'accept') set.acceptedAt = now;
-    if (adjusted.length) {
-      set.totalWon = items.every((i) => i.unitPriceWon != null) ? items.reduce((a, i) => a + i.unitPriceWon! * i.quantity, 0) : row.totalWon;
-      set.adjustNote = input.action === 'accept' ? (input.note ?? null) : null;
-    }
     if (input.action === 'ship') Object.assign(set, { shippedAt: now, carrier: input.carrier, trackingNumber: input.trackingNumber ?? null });
     if (input.action === 'deliver') set.deliveredAt = now;
     if (input.action === 'reject' || input.action === 'cancel') Object.assign(set, { closedAt: now, closedBy: scope.actor.userId, closeReason: input.reason });
     await tx.update(orders).set(set).where(and(eq(orders.id, id), eq(orders.status, t.from)));
 
     const message = {
-      accept: adjusted.length
-        ? `${scope.org.name}이(가) 일부 수량을 바꿔 발주를 접수했습니다: ${adjusted.map((a) => `${a.name} ${a.from}→${a.to === 0 ? '품절' : a.to}`).join(', ')}${'note' in input && input.note ? ` (사유: ${input.note})` : ''}`
-        : `${scope.org.name}이(가) 발주를 접수했습니다.`,
+      accept: `${scope.org.name}이(가) 발주를 접수했습니다.`,
       reject: `${scope.org.name}이(가) 발주를 거절했습니다: ${'reason' in input ? input.reason : ''}`,
       ship: `${scope.org.name}이(가) 발주 물건을 보냈습니다 (${'carrier' in input ? input.carrier : ''}${'trackingNumber' in input && input.trackingNumber ? ` ${input.trackingNumber}` : ''}).`,
       deliver: `${scope.org.name}이(가) 배송 완료로 표시했습니다.`,
@@ -728,7 +717,7 @@ export async function supplierOrderAction(db: Db, scope: OrgScope, id: string, i
       action: `supplier_order.${input.action}`,
       targetType: 'order',
       targetId: id,
-      detail: { storeOrgId: row.storeOrgId, ...(adjusted.length ? { adjusted } : {}) },
+      detail: { storeOrgId: row.storeOrgId },
     });
   });
   return loadSupplierOrder(db, scope, id);

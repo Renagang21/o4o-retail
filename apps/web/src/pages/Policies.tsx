@@ -275,6 +275,9 @@ export function Contract({ m }: { m: MembershipView }) {
             <p className="small">
               지금 신청하면 계약 종료일은 <strong>{v.earliestEndOn}</strong> 입니다. 매장은 자동결제도 함께 멈춥니다. 종료일 전까지 철회할 수 있습니다.
             </p>
+            <p className="small muted">
+              이용계약 해지는 사업체 전체의 이용을 끝내는 일입니다. 내 계정만 없애려면 ‘내 계정 → 회원 탈퇴’를, 한 협업체 회원만 그만두려면 ‘협업체’ 화면의 탈퇴를 쓰세요.
+            </p>
             <label>
               해지 사유(선택)
               <input value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} />

@@ -364,6 +364,40 @@ export async function downloadVerified(update, fetchImpl = fetch, keys = RELEASE
   return buf;
 }
 
+/** 마지막 업데이트 실패. 서버에 heartbeat 로 알려 PC 화면에 보인다 */
+export const updateState = { failed: null };
+const UPDATE_RETRY_MS = 6 * 60 * 60 * 1000;
+
+export function updateBackoff(version, now = Date.now()) {
+  const f = updateState.failed;
+  return !!f && f.version === version && now - Date.parse(f.at) < UPDATE_RETRY_MS;
+}
+
+/** update.ps1 결과를 해석한다: 실패면 되돌림 여부를 담은 오류를 던진다 */
+export function updateOutcome(r, version) {
+  if (r?.updated) return { updated: true };
+  const rolledBack = typeof r?.rolledBack === 'boolean' ? r.rolledBack : null;
+  const why = r?.error ?? '알 수 없는 결과';
+  const tail =
+    rolledBack === true
+      ? ' 이전 판으로 되돌렸습니다. 업무는 그대로 계속됩니다.'
+      : rolledBack === false
+        ? ` 이전 판으로 되돌리지 못했습니다. 설치 파일을 새로 받아 설치하세요.${r?.backup ? ` (백업: ${r.backup})` : ''}`
+        : '';
+  const err = new Error(`새 버전 ${version} 을 설치하지 못했습니다: ${why}.${tail}`);
+  err.rolledBack = rolledBack;
+  throw err;
+}
+
+export function recordUpdateFailure(version, e, now = new Date()) {
+  updateState.failed = {
+    version: String(version).slice(0, 20),
+    message: String(e?.message ?? e).slice(0, 300),
+    rolledBack: typeof e?.rolledBack === 'boolean' ? e.rolledBack : null,
+    at: now.toISOString(),
+  };
+}
+
 async function applyUpdate(update, log = console.log) {
   if (process.platform !== 'win32') throw new Error('자동 업데이트는 Windows 설치본에서만 됩니다. 새 파일로 바꿔 설치하세요.');
   const buf = await downloadVerified(update);
@@ -372,7 +406,8 @@ async function applyUpdate(update, log = console.log) {
   await writeFile(zip, buf);
   const installDir = dirname(fileURLToPath(import.meta.url));
   const r = await powershell('update.ps1', { O4O_ZIP: zip, O4O_INSTALL_DIR: installDir });
-  if (r?.error) throw new Error(`업데이트를 풀지 못했습니다: ${r.error}`);
+  updateOutcome(r, update.latestVersion);
+  updateState.failed = null;
   log(`새 버전 ${update.latestVersion} 을 설치했습니다. 다시 시작합니다.`);
 }
 
@@ -412,11 +447,14 @@ export async function pollOnce(config, credential, log = () => {}) {
     folders: Object.keys(config.folders ?? {}),
     programs: Object.keys(config.programs ?? {}),
     tasks: TASKS,
+    updateError: updateState.failed,
   });
   if (beat.update && isOlder(AGENT_VERSION, beat.update.latestVersion)) {
-    // 서명이 맞는 배포판만 자동 업데이트한다. 맞지 않으면 한 번만 알리고 업무는 계속한다
+    // 서명이 맞는 배포판만 자동 업데이트한다. 맞지 않으면 한 번만 알리고 업무는 계속한다.
+    // 같은 판이 실패했으면 6시간 동안 다시 시도하지 않는다(실패 반복으로 업무가 멈추지 않게)
     const signed = signatureValid(beat.update);
-    if (signed && config.autoUpdate && process.platform === 'win32' && !beat.job) return { pollAfterMs: 0, job: null, update: beat.update };
+    const backoff = updateBackoff(beat.update.latestVersion);
+    if (signed && !backoff && config.autoUpdate && process.platform === 'win32' && !beat.job) return { pollAfterMs: 0, job: null, update: beat.update };
     if (pollOnce.noted !== beat.update.latestVersion) {
       pollOnce.noted = beat.update.latestVersion;
       log(
@@ -457,8 +495,9 @@ async function runLoop() {
           await applyUpdate(r.update, log);
           process.exit(0);
         } catch (e) {
-          log(`자동 업데이트 실패: ${e.message}`);
-          r.pollAfterMs = 60_000;
+          recordUpdateFailure(r.update.latestVersion, e);
+          log(`자동 업데이트 실패: ${e.message} 6시간 뒤 다시 시도합니다.`);
+          r.pollAfterMs = 1000;
         }
       }
       wait = r.pollAfterMs;

@@ -76,6 +76,14 @@ const schema = z.object({
   KAKAO_CLIENT_ID: z.string().min(10).optional(),
   /** 카카오 Client Secret(카카오 로그인 → 보안에서 발급·사용함) */
   KAKAO_CLIENT_SECRET: z.string().min(10).optional(),
+  /**
+   * 운영자 카카오톡 알림(Kakao PlayMCP '나에게 보내기'). Retail 전용 PlayMCP 클라이언트로 등록한 값만 쓴다(약국 값 공유 금지).
+   * 셋 다(+ BILLING_ENCRYPTION_KEY) 있을 때만 켜진다. 없으면 관리자 화면·이메일 알림만 동작한다.
+   */
+  PLAYMCP_KAKAO_CLIENT_ID: z.string().min(4).optional(),
+  PLAYMCP_KAKAO_MEMO_TOOL: z.string().min(1).optional(),
+  /** 운영자 한 사람당 하루 카카오톡 알림 최대 건수(기본 20) */
+  OPS_KAKAO_DAILY_LIMIT: z.coerce.number().int().min(1).max(200).default(20),
   /** 요청 제한(DB 공용 계수). 비우면 운영(production)에서만 켠다. 시험에서 확인할 때 on */
   RATE_LIMITS: z.enum(['on', 'off']).optional(),
   ALIMTALK_PROVIDER: z.enum(['none']).default('none'),

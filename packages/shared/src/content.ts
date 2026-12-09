@@ -21,7 +21,7 @@ export const SCREEN_ITEMS_MAX = 50;
 
 export const contentOrigins = ['own', 'copy', 'original'] as const;
 export type ContentOrigin = (typeof contentOrigins)[number];
-/** draft: 비공개 초안 · ready: 사용 가능(공급자는 매장에 공유) · archived: 보관 */
+/** draft: 비공개 초안 · ready: 사용 가능(공급자는 매장에 공유) · archived: 공개 중단(자료는 남고 공개 화면·공유 목록에서 내려감, 되돌릴 수 있음). 실제 삭제는 별도(delete) */
 export const contentStatuses = ['draft', 'ready', 'archived'] as const;
 export type ContentStatus = (typeof contentStatuses)[number];
 
@@ -29,6 +29,16 @@ export const qrTargetTypes = ['content', 'product', 'link'] as const;
 export type QrTargetType = (typeof qrTargetTypes)[number];
 
 const title = z.string().trim().min(1).max(120);
+
+/** 콘텐츠 이용 권리: 상업적 이용(매장 홍보) 허용, 출처 표시 필요 여부와 표시 문구 */
+export const contentRightsInput = z
+  .object({
+    commercialUse: z.boolean(),
+    attributionRequired: z.boolean(),
+    attributionText: z.string().trim().max(120).nullable().optional(),
+  })
+  .refine((r) => !r.attributionRequired || !!r.attributionText, { message: '출처 표시가 필요하면 표시할 문구를 적어 주세요', path: ['attributionText'] });
+export type ContentRights = z.infer<typeof contentRightsInput>;
 const summary = z.string().trim().max(300);
 
 export const saveContentInput = z
@@ -43,6 +53,8 @@ export const saveContentInput = z
     /** 본문 HTML. 저장 시 정제되며, 정제로 지워진 것이 있으면 결과에 알린다 */
     body: z.string().max(CONTENT_BODY_MAX),
     productIds: z.array(z.uuid()).max(CONTENT_PRODUCTS_MAX).default([]),
+    /** 이용 권리(공급자·협업체 원본만 의미가 있다. 매장 자기 자료·사본에서는 무시) */
+    rights: contentRightsInput.optional(),
   })
   .refine((v) => !v.contentId || v.expectedVersion, {
     message: '고칠 때는 expectedVersion 이 필요합니다',

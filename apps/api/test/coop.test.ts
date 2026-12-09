@@ -270,6 +270,122 @@ describe('조합 공급 조건', () => {
   });
 });
 
+describe('이벤트 공급', () => {
+  it('기간·수량 한도(전체·매장당·1회)를 서버가 지키고, 상시 조합가와 따로 적용된다', async () => {
+    const sup = await supplier('ev1');
+    const c = await coop('ev1c', { slug: 'ev1-c' });
+    const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+    const later = new Date(Date.now() + 9 * 3600_000 + 7 * 86400_000).toISOString().slice(0, 10);
+    const terms = { minOrderWon: 0, shippingFeeWon: 0, freeShippingOverWon: null };
+    const propose = async (body: object) => sup.owner.request('POST', '/api/org/supply-proposals', { org: sup.org, body: { requestKey: randomUUID(), terms, cooperatives: [{ cooperativeOrgId: c.org }], ...body } });
+    // 한도는 이벤트에서만, 끝난 기간은 거절
+    expect((await propose({ items: [{ offerId: sup.offers[0], unitPriceWon: 500, totalLimit: 5 }] })).status).toBe(400);
+    expect((await propose({ items: [{ offerId: sup.offers[0], unitPriceWon: 500 }], event: { startsOn: '2020-01-01', endsOn: '2020-01-31' } })).body.error.code).toBe('EVENT_PAST');
+    const regular = (await propose({ items: [{ offerId: sup.offers[0], unitPriceWon: 900 }] })).body.results[0].proposalId as string;
+    const ev = (await propose({ items: [{ offerId: sup.offers[0], unitPriceWon: 500, totalLimit: 5, perStoreLimit: 3, perOrderLimit: 2 }], event: { startsOn: today, endsOn: later } })).body.results[0].proposalId as string;
+    // 하루 점검 신호: 공급 제안 결정 대기 2건
+    const home = await c.owner.request('GET', '/api/org/home', { org: c.org });
+    expect(home.body.signals).toContainEqual({ key: 'coop.proposals', label: '공급 제안 결정 대기', count: 2, tab: 'coop-proposals' });
+    // 이벤트와 상시 조건을 함께 승인할 수 있다(이벤트 승인이 상시 조건을 끝내지 않는다)
+    expect((await c.owner.request('POST', `/api/org/coop-proposals/${regular}/approve`, { org: c.org })).status).toBe(200);
+    expect((await c.owner.request('POST', `/api/org/coop-proposals/${ev}/approve`, { org: c.org })).status).toBe(200);
+    const list = (await c.owner.request('GET', '/api/org/coop-proposals', { org: c.org })).body as { id: string; status: string; kind: string }[];
+    expect(list.find((p) => p.id === regular)).toMatchObject({ status: 'approved', kind: 'regular' });
+    expect(list.find((p) => p.id === ev)).toMatchObject({ status: 'approved', kind: 'event' });
+
+    const mk = async (label: string) => {
+      const o = await signUp(t, label);
+      const s = { owner: o, org: await activeOrg(admin, o, 'store', `${label} 매장`) };
+      await join(s, c);
+      return s;
+    };
+    const s1 = await mk('ev1-s1');
+    const s2 = await mk('ev1-s2');
+    const termsSeen = (await s1.owner.request('GET', `/api/org/coop-supply-terms?supplierOrgId=${sup.org}`, { org: s1.org })).body as { proposalId: string; kind: string }[];
+    expect(termsSeen.map((x) => x.kind).sort()).toEqual(['event', 'regular']);
+    const offer = (await s1.owner.request('GET', `/api/org/supply-offers?supplierOrgId=${sup.org}`, { org: s1.org })).body.find((o: { offerId: string }) => o.offerId === sup.offers[0]);
+    expect(offer.coopPrices.map((x: { unitPriceWon: number }) => x.unitPriceWon).sort()).toEqual([500, 900]);
+
+    const send = async (s: { owner: Client; org: string }, qty: number, proposal: string | null) => {
+      const d = (await s.owner.request('POST', '/api/org/orders', { org: s.org, body: { requestId: randomUUID(), supplierOrgId: sup.org, items: [{ productId: sup.products[0], quantity: qty }] } })).body.id as string;
+      return s.owner.request('POST', `/api/org/orders/${d}/submit`, { org: s.org, body: { cooperativeOrgId: c.org, supplyProposalId: proposal } });
+    };
+    // 1회 한도 2
+    expect((await send(s1, 3, ev)).body.error.code).toBe('EVENT_LIMIT');
+    const ok1 = await send(s1, 2, ev);
+    expect(ok1.body).toMatchObject({ status: 'submitted', totalWon: 1000, cooperativeOrgId: c.org });
+    // 매장당 3: 2 + 2 는 넘는다
+    expect((await send(s1, 2, ev)).body.error.code).toBe('EVENT_LIMIT');
+    expect((await send(s1, 1, ev)).status).toBe(200);
+    // 전체 5: s2 가 2 → 5, 그다음 1 은 매진
+    expect((await send(s2, 2, ev)).status).toBe(200);
+    expect((await send(s2, 1, ev)).body.error.code).toBe('EVENT_SOLD_OUT');
+    // 상시 조합가는 그대로 쓸 수 있다(supplyProposalId 없으면 상시)
+    expect((await send(s2, 1, null)).body).toMatchObject({ totalWon: 900, cooperativeOrgId: c.org });
+    // 취소된 발주의 수량은 다시 쓸 수 있다
+    expect((await s1.owner.request('POST', `/api/org/orders/${ok1.body.id}/cancel`, { org: s1.org, body: { reason: '변경' } })).status).toBe(200);
+    expect((await send(s2, 1, ev)).status).toBe(200);
+    // 남은 수량이 보인다
+    const after = (await sup.owner.request('GET', '/api/org/supply-proposals', { org: sup.org })).body.find((p: { id: string }) => p.id === ev);
+    expect(after.items[0]).toMatchObject({ totalLimit: 5, orderedQty: 4 });
+    // 조합 자체 발주 집계: 이 조합 조건 발주만(취소 제외), CSV 도 같은 기준
+    const sum = await c.owner.request('GET', '/api/org/coop-orders/summary?by=store', { org: c.org });
+    expect(sum.body.total).toMatchObject({ orders: 4, stores: 2 });
+    const csv = await t.app.inject({ method: 'GET', url: '/api/org/coop-orders/export?by=product', headers: { cookie: c.owner.cookies, 'x-org-id': c.org } });
+    expect(csv.statusCode).toBe(200);
+    expect(csv.body).toContain('상품,발주 수,수량,금액(원)');
+    // 매장은 조합 집계를 볼 수 없다
+    expect((await s1.owner.request('GET', '/api/org/coop-orders/summary', { org: s1.org })).status).toBe(403);
+    // 다른 조합의 이벤트는 쓸 수 없다(조합 격리)
+    const other = await coop('ev1o', { slug: 'ev1-o' });
+    expect((await s1.owner.request('POST', '/api/org/orders', { org: s1.org, body: { requestId: randomUUID(), supplierOrgId: sup.org, items: [{ productId: sup.products[0], quantity: 1 }] } })).status).toBe(201);
+    const d = (await s1.owner.request('POST', '/api/org/orders', { org: s1.org, body: { requestId: randomUUID(), supplierOrgId: sup.org, items: [{ productId: sup.products[0], quantity: 1 }] } })).body.id;
+    expect((await s1.owner.request('POST', `/api/org/orders/${d}/submit`, { org: s1.org, body: { cooperativeOrgId: other.org, supplyProposalId: ev } })).body.error.code).toBe('COOP_TERMS_UNAVAILABLE');
+  });
+});
+
+describe('협업체 자료 → 회원 매장 사본(이용 권리)', () => {
+  it('회원 매장만 보고 가져가며, 상업 이용 불가 자료는 막고, 출처 표시는 사본에 이어진다', async () => {
+    const c = await coop('mat1', { slug: 'mat1-c' });
+    const other = await coop('mat2', { slug: 'mat2-c' });
+    const save = async (org: { owner: Client; org: string }, title: string, rights: object) => {
+      const r = await org.owner.request('POST', '/api/org/contents', { org: org.org, body: { requestId: randomUUID(), title, body: '<p>조합 홍보 문구</p>', rights } });
+      expect(r.status).toBe(200);
+      expect((await org.owner.request('POST', `/api/org/contents/${r.body.id}/status`, { org: org.org, body: { expectedVersion: r.body.version, status: 'ready' } })).status).toBe(200);
+      return r.body.id as string;
+    };
+    const credited = await save(c, '조합 공동 홍보물', { commercialUse: true, attributionRequired: true, attributionText: '자료 제공 mat1 협동조합' });
+    const refOnly = await save(c, '조합 내부 참고자료', { commercialUse: false, attributionRequired: false });
+    const otherDoc = await save(other, '다른 조합 자료', { commercialUse: true, attributionRequired: false });
+    // 출처 표시를 켜면 문구가 필요하다
+    expect((await c.owner.request('POST', '/api/org/contents', { org: c.org, body: { requestId: randomUUID(), title: 'x', body: '<p>x</p>', rights: { commercialUse: true, attributionRequired: true } } })).status).toBe(400);
+
+    const so = await signUp(t, 'mat-store');
+    const store = { owner: so, org: await activeOrg(admin, so, 'store', 'mat 매장') };
+    const listIds = async () => ((await so.request('GET', '/api/org/shared-contents', { org: store.org })).body.items as { id: string }[]).map((i) => i.id);
+    // 가입 전에는 조합 자료가 보이지 않는다
+    expect(await listIds()).not.toContain(credited);
+    expect((await so.request('POST', '/api/org/shared-contents/import', { org: store.org, body: { requestId: randomUUID(), sourceId: credited } })).status).toBe(404);
+    await join(store, c);
+    const ids = await listIds();
+    expect(ids).toContain(credited);
+    expect(ids).toContain(refOnly);
+    expect(ids).not.toContain(otherDoc);
+    const item = ((await so.request('GET', '/api/org/shared-contents', { org: store.org })).body.items as { id: string; sourceKind: string; rights: { commercialUse: boolean } }[]).find((i) => i.id === refOnly)!;
+    expect(item).toMatchObject({ sourceKind: 'cooperative', rights: { commercialUse: false } });
+    // 상업 이용 불가 자료는 가져갈 수 없다
+    expect((await so.request('POST', '/api/org/shared-contents/import', { org: store.org, body: { requestId: randomUUID(), sourceId: refOnly } })).body.error.code).toBe('CONTENT_NOT_COMMERCIAL');
+    // 가져온 사본은 출처 표시를 이어받는다
+    const copy = await so.request('POST', '/api/org/shared-contents/import', { org: store.org, body: { requestId: randomUUID(), sourceId: credited } });
+    expect(copy.status).toBe(200);
+    expect(copy.body).toMatchObject({ origin: 'copy', rights: { attributionRequired: true, attributionText: '자료 제공 mat1 협동조합' } });
+    // 탈퇴하면 다시 보이지 않는다(이미 가져간 사본은 매장 것으로 남는다)
+    expect((await so.request('POST', `/api/org/cooperatives/${c.org}/leave`, { org: store.org })).status).toBe(200);
+    expect(await listIds()).not.toContain(credited);
+    expect((await so.request('GET', `/api/org/contents/${copy.body.id}`, { org: store.org })).status).toBe(200);
+  });
+});
+
 describe('협업체 사업 안내', () => {
   it('공개 문의에 협업체 사업·홈페이지 비표준 작업 유형을 받는다', async () => {
     for (const kind of ['collaborator', 'homepage']) {

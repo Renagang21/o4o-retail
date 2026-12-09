@@ -2,7 +2,9 @@ import { and, eq } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { normalizeGtin } from '@o4o-retail/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { auditLogs } from '../src/db/schema/index.js';
+import { mcpToolPermissions } from '../src/mcp.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
@@ -191,8 +193,21 @@ describe('MCP 도구', () => {
     expect(init.body.result.instructions).toContain('workspace');
     const list = await rpc(rw, 'tools/list');
     expect(list.body.result.tools.map((x: { name: string }) => x.name).sort()).toEqual(
-      ['add_listing', 'update_listing_price', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace', 'get_pc_connection', 'request_pc_task', 'get_pc_task', 'get_trade_stats', 'get_work_guide', 'get_work_summary', 'list_supplier_offers', 'get_pc_run', 'run_pc_procedure', 'search_supply_offers', 'list_supplier_orders', 'get_supplier_order', 'update_supplier_offers', 'list_cooperative_notices', 'submit_improvement_request', 'get_qr_stats', 'list_consult_requests', 'get_product_guide', 'save_product_guide', 'list_improvement_requests', 'get_org_profile', 'get_site_kit', 'save_site_draft', 'get_store_sales'].sort(),
+      ['add_listing', 'update_listing_price', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace', 'get_pc_connection', 'request_pc_task', 'get_pc_task', 'get_trade_stats', 'get_work_guide', 'get_work_summary', 'list_supplier_offers', 'get_pc_run', 'run_pc_procedure', 'search_supply_offers', 'list_supplier_orders', 'get_supplier_order', 'update_supplier_offers', 'list_cooperative_notices', 'submit_improvement_request', 'list_consult_requests', 'get_product_guide', 'save_product_guide', 'list_improvement_requests', 'get_org_profile', 'get_site_kit', 'save_site_draft', 'get_store_sales', 'list_my_cooperatives', 'list_coop_members', 'list_coop_notices', 'list_coop_supply_proposals', 'get_coop_order_summary'].sort(),
     );
+  });
+
+  it('도구별 권한 표가 실제 도구 목록·mcp.ts 의 권한 확인과 같다', async () => {
+    const list = await rpc(rw, 'tools/list');
+    const names = list.body.result.tools.map((x: { name: string }) => x.name).filter((n: string) => n !== 'workspace').sort();
+    expect(Object.keys(mcpToolPermissions).sort()).toEqual(names);
+    const src = readFileSync(new URL('../src/mcp.ts', import.meta.url), 'utf8');
+    const parts = src.split(/server\.registerTool\(\s*'([a-z_]+)'/);
+    for (let i = 1; i < parts.length; i += 2) {
+      const used = [...new Set([...parts[i + 1]!.matchAll(/scope\([^,]+,\s*'([a-z_.]+)'/g)].map((m) => m[1]))];
+      if (parts[i] === 'workspace') continue;
+      expect(used, parts[i]).toEqual([mcpToolPermissions[parts[i]!]]);
+    }
   });
 
   it('사용자 본인의 사업체만 보이고 그 범위에서 업무를 한다', async () => {
@@ -578,5 +593,135 @@ describe('외부 AI 위험 업무는 화면 확인 후 실행', () => {
     expect(logs.map((l) => l.targetId)).toContain('decide_recruitment_application');
     const exec = await t.db.select().from(auditLogs).where(and(eq(auditLogs.targetId, pendingId), eq(auditLogs.action, 'ai_pending.execute')));
     expect(exec).toHaveLength(1);
+  });
+});
+
+/*
+ * 다중 협업체(협동조합·상인회·세미프랜차이즈) 수용시험.
+ * 하나의 연결·같은 공통 도구로 여러 협업체를 쓰고, 협업체 사이 자료는 막히며,
+ * 새 협업체(새 유형 포함)를 등록하면 도구·범위를 바꾸지 않고 바로 쓸 수 있는지 본다.
+ */
+describe('외부 AI: 다중 협업체 공통 도구와 격리', () => {
+  const gtin = () => {
+    const body = `88${String(Math.floor(Math.random() * 1e10)).padStart(10, '0')}`;
+    for (let d = 0; d < 10; d++) if (normalizeGtin(body + d)) return body + d;
+    throw new Error('unreachable');
+  };
+  const collab = async (label: string, collabType: string) => {
+    const u = await signUp(t, label);
+    const org = await activeOrg(admin, u, 'cooperative', `${label} 협업체`);
+    const res = await u.request('POST', '/api/org/coop-profile', {
+      org,
+      body: {
+        slug: `mc-${label}`,
+        collabType,
+        industry: 'food',
+        region: '서울',
+        eligibility: '소매 매장',
+        features: { notices: true, activities: true, materials: true, community: false, recruitments: true, supply: true },
+        published: true,
+      },
+    });
+    expect(res.status).toBe(200);
+    return { u, org };
+  };
+  const join = async (store: { u: Client; org: string }, c: { u: Client; org: string }) => {
+    const p = await store.u.request('GET', `/api/coop-directory/${c.org}`);
+    expect((await store.u.request('POST', '/api/org/cooperatives', { org: store.org, body: { cooperativeOrgId: c.org, agreedVersion: p.body.version } })).status).toBe(201);
+    expect((await c.u.request('POST', `/api/org/cooperative-members/${store.org}/approve`, { org: c.org })).status).toBe(200);
+  };
+
+  it('한 연결로 여러 협업체를 쓰고, 협업체 사이 자료는 서버가 막는다', async () => {
+    const a = await collab('mca', 'cooperative');
+    const b = await collab('mcb', 'merchant_association');
+    // 공급자 + 검수 상품
+    const su = await signUp(t, 'mc-sup');
+    const supOrg = await activeOrg(admin, su, 'supplier', 'mc 유통');
+    const sub = await su.request('POST', '/api/org/supplier-import/submit', {
+      org: supOrg,
+      body: { requestId: randomUUID(), rows: [{ name: 'mc 쌀과자', barcode: gtin(), supplierCode: 'MC-A', supplyPriceWon: 1000 }] },
+    });
+    for (const r of sub.body.rows) await admin.request('POST', `/api/admin/products/${r.productId}/review`, { body: { decision: 'verified' } });
+    const offer = (await su.request('GET', '/api/org/offers', { org: supOrg })).body[0] as { id: string; product: { id: string } };
+    const proposed = await su.request('POST', '/api/org/supply-proposals', {
+      org: supOrg,
+      body: {
+        requestKey: randomUUID(),
+        items: [{ offerId: offer.id, unitPriceWon: 900 }],
+        terms: { minOrderWon: 0, shippingFeeWon: 0, freeShippingOverWon: null },
+        cooperatives: [{ cooperativeOrgId: a.org }, { cooperativeOrgId: b.org, prices: { [offer.id]: 800 } }],
+      },
+    });
+    for (const r of proposed.body.results as { cooperativeOrgId: string; proposalId: string }[]) {
+      const c = r.cooperativeOrgId === a.org ? a : b;
+      expect((await c.u.request('POST', `/api/org/coop-proposals/${r.proposalId}/approve`, { org: c.org })).status).toBe(200);
+    }
+
+    // 한 사람이 매장과 다른 협업체를 함께 운영(사업체 여러 곳)
+    const mu = await signUp(t, 'mc-multi');
+    const store = { u: mu, org: await activeOrg(admin, mu, 'store', 'mc 매장') };
+    const own = await activeOrg(admin, mu, 'cooperative', 'mc 세미프랜차이즈');
+    await join(store, a);
+    await join(store, b);
+    // 매장이 A 조건으로 발주
+    const draft = await mu.request('POST', '/api/org/orders', { org: store.org, body: { requestId: randomUUID(), supplierOrgId: supOrg, items: [{ productId: offer.product.id, quantity: 3 }] } });
+    expect((await mu.request('POST', `/api/org/orders/${draft.body.id}/submit`, { org: store.org, body: { cooperativeOrgId: a.org } })).body.totalWon).toBe(2700);
+
+    const { accessToken: multi } = await connect(mu, 'retail:read');
+    const { accessToken: ta } = await connect(a.u, 'retail:read');
+    const { accessToken: tb } = await connect(b.u, 'retail:read');
+
+    // 한 연결: workspace 에 매장·협업체가 함께 보이고 orgId 로 골라 쓴다
+    const ws = await tool(multi, 'workspace');
+    expect(ws.ok && ws.data.memberships.map((m: { orgId: string }) => m.orgId).sort()).toEqual([store.org, own].sort());
+    // 사업체마다 그 역할로 쓸 수 있는 도구를 알려 준다(도구 목록 자체는 같다)
+    const wsStore = ws.ok && ws.data.memberships.find((m: { orgId: string }) => m.orgId === store.org);
+    const wsCoop = ws.ok && ws.data.memberships.find((m: { orgId: string }) => m.orgId === own);
+    expect(wsStore.tools).toContain('list_my_cooperatives');
+    expect(wsStore.tools).not.toContain('list_coop_members');
+    expect(wsCoop.tools).toContain('list_coop_members');
+    expect(wsCoop.tools).not.toContain('create_order_draft');
+    const mine = await tool(multi, 'list_my_cooperatives', { orgId: store.org });
+    expect(mine.ok && mine.data.memberships.map((m: { cooperativeOrgId: string }) => m.cooperativeOrgId).sort()).toEqual([a.org, b.org].sort());
+    expect(mine.ok && mine.data.memberships.find((m: { cooperativeOrgId: string }) => m.cooperativeOrgId === b.org).collabType).toBe('merchant_association');
+    expect(mine.ok && mine.data.supplyTerms.map((x: { items: { unitPriceWon: number }[] }) => x.items[0]!.unitPriceWon).sort()).toEqual([800, 900]);
+    // 같은 사람이 자기 협업체 orgId 로 바꾸면 그 협업체 자료만(A 발주는 보이지 않는다)
+    const ownSummary = await tool(multi, 'get_coop_order_summary', { orgId: own });
+    expect(ownSummary.ok && ownSummary.data.total.orders).toBe(0);
+    // 매장 orgId 로 협업체 운영 도구는 쓸 수 없다
+    const notCoop = await tool(multi, 'list_coop_members', { orgId: store.org });
+    expect(!notCoop.ok && notCoop.error.code).toBe('FORBIDDEN');
+
+    // A 운영진: 자기 발주·회원만
+    const sa = await tool(ta, 'get_coop_order_summary', { orgId: a.org, by: 'store' });
+    expect(sa.ok && sa.data.total).toMatchObject({ orders: 1, stores: 1, amountWon: 2700 });
+    expect(sa.ok && sa.data.rows[0]).toMatchObject({ id: store.org, name: 'mc 매장', quantity: 3 });
+    const ma = await tool(ta, 'list_coop_members', { orgId: a.org, status: 'approved' });
+    expect(ma.ok && ma.data.map((m: { storeOrgId: string }) => m.storeOrgId)).toEqual([store.org]);
+    // A 운영진이 B 의 orgId 를 넣어도 막힌다
+    for (const name of ['get_coop_order_summary', 'list_coop_members', 'list_coop_notices', 'list_coop_supply_proposals']) {
+      const denied = await tool(ta, name, { orgId: b.org });
+      expect(!denied.ok && denied.error.code).toBe('FORBIDDEN');
+    }
+    // B(상인회, 새 유형): 같은 도구가 그대로 동작하고 A 발주는 들어가지 않는다
+    const sb = await tool(tb, 'get_coop_order_summary', { orgId: b.org });
+    expect(sb.ok && sb.data.total.orders).toBe(0);
+    const pb = await tool(tb, 'list_coop_supply_proposals', { orgId: b.org });
+    expect(pb.ok && pb.data.map((p: { cooperative: { id: string } }) => p.cooperative.id)).toEqual([b.org]);
+    expect(pb.ok && pb.data[0].items[0].unitPriceWon).toBe(800);
+
+    // 회원이 아닌 매장은 어느 협업체 조건도 보지 못한다
+    const { accessToken: outsider } = await connect(other, 'retail:read');
+    const none = await tool(outsider, 'list_my_cooperatives', { orgId: otherStoreId });
+    expect(none.ok && none.data).toEqual({ memberships: [], supplyTerms: [] });
+
+    // 새 협업체를 등록하면 도구·연결 범위를 바꾸지 않고 바로 쓴다(이미 받은 토큰 그대로)
+    const c = await collab('mcc', 'semi_franchise');
+    await join(store, c);
+    const after = await tool(multi, 'list_my_cooperatives', { orgId: store.org });
+    expect(after.ok && after.data.memberships.length).toBe(3);
+    const { accessToken: tc } = await connect(c.u, 'retail:read');
+    const mc = await tool(tc, 'list_coop_members', { orgId: c.org });
+    expect(mc.ok && mc.data.map((m: { storeOrgId: string }) => m.storeOrgId)).toEqual([store.org]);
   });
 });

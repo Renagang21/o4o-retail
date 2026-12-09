@@ -218,21 +218,17 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
           count(*) filter (where action = 'mcp.write')::int as mcp_writes
         from audit_logs, r where org_id is not null and created_at >= r.s and created_at < r.e group by org_id),
       ai as (select org_id, count(*)::int as n from ai_usage_logs, r where created_at >= r.s and created_at < r.e group by org_id),
-      pc as (select org_id, count(*)::int as n from pc_jobs, r where status = 'completed' and finished_at >= r.s and finished_at < r.e group by org_id),
-      qr as (
-        select q.org_id, sum(d.count)::int as n from qr_scan_daily d join qr_codes q on q.id = d.qr_id
-        where d.day between ${from}::date and ${to}::date group by q.org_id)
+      pc as (select org_id, count(*)::int as n from pc_jobs, r where status = 'completed' and finished_at >= r.s and finished_at < r.e group by org_id)
       select o.id as org_id, o.name, o.kind,
         coalesce(a.actions, 0) as actions, coalesce(a.active_days, 0) as active_days, a.last_at,
         coalesce(a.orders, 0) as orders, coalesce(a.products, 0) as products, coalesce(a.ledger, 0) as ledger,
         coalesce(a.content, 0) as content, coalesce(a.cooperation, 0) as cooperation, coalesce(a.mcp_writes, 0) as mcp_writes,
-        coalesce(ai.n, 0) as ai_requests, coalesce(pc.n, 0) as pc_tasks, coalesce(qr.n, 0) as qr_scans
+        coalesce(ai.n, 0) as ai_requests, coalesce(pc.n, 0) as pc_tasks
       from organizations o
       left join a on a.org_id = o.id
       left join ai on ai.org_id = o.id
       left join pc on pc.org_id = o.id
-      left join qr on qr.org_id = o.id
-      where a.org_id is not null or ai.org_id is not null or pc.org_id is not null or qr.org_id is not null
+      where a.org_id is not null or ai.org_id is not null or pc.org_id is not null
       order by coalesce(a.actions, 0) desc
       limit 2000`);
     if (q.format === 'csv') {
@@ -241,8 +237,8 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
         reply,
         `usage-${from}-${to}.csv`,
         csvRows(
-          ['사업체', '종류', '업무 기록', '이용한 날', '마지막 이용', '발주', '상품', '거래장', '콘텐츠·QR', '협력', '외부 AI 쓰기', '업무 AI 요청', 'PC 업무', 'QR 조회'],
-          res.rows.map((r) => [r.name, kindLabel[r.kind] ?? r.kind, r.actions, r.active_days, r.last_at ? kstText(new Date(r.last_at)) : '', r.orders, r.products, r.ledger, r.content, r.cooperation, r.mcp_writes, r.ai_requests, r.pc_tasks, r.qr_scans]),
+          ['사업체', '종류', '업무 기록', '이용한 날', '마지막 이용', '발주', '상품', '거래장', '콘텐츠·QR', '협력', '외부 AI 쓰기', '업무 AI 요청', 'PC 업무'],
+          res.rows.map((r) => [r.name, kindLabel[r.kind] ?? r.kind, r.actions, r.active_days, r.last_at ? kstText(new Date(r.last_at)) : '', r.orders, r.products, r.ledger, r.content, r.cooperation, r.mcp_writes, r.ai_requests, r.pc_tasks]),
         ),
       );
     }
@@ -266,5 +262,4 @@ interface UsageRow {
   mcp_writes: number;
   ai_requests: number;
   pc_tasks: number;
-  qr_scans: number;
 }

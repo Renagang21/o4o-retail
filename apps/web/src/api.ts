@@ -103,7 +103,7 @@ export interface Product {
   status: 'unverified' | 'verified' | 'rejected';
 }
 
-export const kindLabel: Record<OrgKind, string> = { store: '매장', supplier: '공급자', cooperative: '협동조합' };
+export const kindLabel: Record<OrgKind, string> = { store: '매장', supplier: '공급자', cooperative: '협업체' };
 export const roleLabel: Record<MemberRole, string> = { owner: '경영자', manager: '관리자', staff: '직원' };
 export const orgStatusLabel: Record<OrgStatus, string> = {
   pending: '승인 대기',

@@ -5,6 +5,7 @@ import {
   nameKey,
   normalizeGtin,
   productInfoBatchInput,
+  productInfoMissingEvidence,
   reviewProductInfoInput,
   supplierImportCheckInput,
   supplierImportSubmitInput,
@@ -33,7 +34,7 @@ import {
   type ProductInfo,
 } from '../db/schema/index.js';
 import { requireOrg, requirePlatformAdmin, type OrgScope, type RequestContext } from '../http/context.js';
-import { conflict, notFound } from '../http/errors.js';
+import { badRequest, conflict, notFound } from '../http/errors.js';
 
 /*
  * 상품 자료 업무 (업무 02, IR 3·4장).
@@ -235,8 +236,18 @@ async function findExistingProduct(db: DbOrTx, orgId: string, barcode: string | 
 export async function submitProductInfo(db: Db, scope: OrgScope, items: ProductInfoItem[], channel: string) {
   return db.transaction(async (tx) => {
     const results: { index: number; id: string; outcome: 'submitted' | 'duplicate' }[] = [];
+    const supplier = scope.org.kind === 'supplier';
     for (const [index, item] of items.entries()) {
-      const payload = { summary: item.summary, sections: item.sections, evidence: item.evidence };
+      const missing = productInfoMissingEvidence(item);
+      if (!supplier && missing.length) {
+        throw badRequest(
+          'EVIDENCE_REQUIRED',
+          `${index + 1}번째 자료 「${item.name}」의 ${missing.map((i) => i + 1).join(', ')}번째 항목에 근거 주소가 없습니다.`,
+          '항목마다 evidence 에 적은 https 근거 주소를 referenceUrls 로 붙이세요. 근거 없는 효능·수치는 쓰지 마세요.',
+        );
+      }
+      const basis: 'evidence' | 'supplier' = supplier && missing.length ? 'supplier' : 'evidence';
+      const payload = { summary: item.summary, basis, sections: item.sections, evidence: item.evidence };
       const fp = fingerprint({ name: item.name, barcode: item.barcode ?? null, ...payload });
       const [row] = await tx
         .insert(productInfoSubmissions)

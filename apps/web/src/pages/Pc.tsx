@@ -16,6 +16,7 @@ interface Device {
   designated: boolean;
   folders: string[];
   programs: string[];
+  updateError: { version: string; message: string; rolledBack: boolean | null; at: string } | null;
 }
 interface Overview {
   designated: Device | null;
@@ -365,6 +366,17 @@ function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null 
                     · 마지막 연결 {d.lastSeenAt ? formatDate(d.lastSeenAt) : '없음'}
                     {!d.mine && ' · 다른 구성원의 PC'}
                   </div>
+                  {d.status === 'active' && d.updateError && (
+                    <div className="small">
+                      <Badge tone={d.updateError.rolledBack === false ? 'bad' : 'warn'}>
+                        업데이트 실패 v{d.updateError.version}
+                        {d.updateError.rolledBack === true ? ' · 이전 판으로 되돌림' : d.updateError.rolledBack === false ? ' · 되돌리지 못함' : ''}
+                      </Badge>{' '}
+                      <span className="muted">
+                        {formatDate(d.updateError.at)} — {d.updateError.rolledBack === false ? '설치 파일을 새로 받아 설치하세요.' : '6시간 뒤 다시 시도합니다.'}
+                      </span>
+                    </div>
+                  )}
                   {d.status === 'active' && (
                     <div className="small">
                       폴더: {d.folders.join(', ') || '없음'} · 프로그램: {d.programs.join(', ') || '없음'}

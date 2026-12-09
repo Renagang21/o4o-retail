@@ -189,7 +189,7 @@ describe('공개 채널', () => {
     expect((await pub(`/pub/h/${slug}`)).status).toBe(410);
     expect((await pub(`/pub/c/${key}`)).status).toBe(410);
 
-    // QR: 콘텐츠 연결 → 스캔 수 → 끄면 410 → 다시 켜면 같은 주소로 다시
+    // QR: 콘텐츠 연결 → 조회(스캔 수는 세지 않음) → 끄면 410 → 다시 켜면 같은 주소로 다시
     const qr = await s.owner.request('POST', '/api/org/qr-codes', { org: s.id, body: { label: '계산대', targetType: 'content', contentId: c.body.id } });
     expect(qr.status).toBe(200);
     const scan = await pub(qr.body.path);
@@ -197,7 +197,7 @@ describe('공개 채널', () => {
     expect(scan.text).toContain('행사 안내');
     await pub(qr.body.path);
     let list = await s.owner.request('GET', '/api/org/qr-codes', { org: s.id });
-    expect(list.body.items[0].scans).toEqual({ total: 2, last30Days: 2 });
+    expect(list.body.items[0]).not.toHaveProperty('scans');
     const off = await s.owner.request('POST', `/api/org/qr-codes/${qr.body.id}`, {
       org: s.id,
       body: { label: '계산대', targetType: 'content', contentId: c.body.id, active: false },
@@ -213,7 +213,7 @@ describe('공개 채널', () => {
     expect(redirect.status).toBe(302);
     expect(redirect.headers.location).toBe('https://example.com/event');
     list = await s.owner.request('GET', '/api/org/qr-codes', { org: s.id });
-    expect(list.body.items[0].scans.total).toBe(3); // 꺼진 동안의 요청은 세지 않는다
+    expect(list.body.items[0].active).toBe(true);
 
     // 외부 링크는 https 만
     const http = await s.owner.request('POST', `/api/org/qr-codes/${qr.body.id}`, {

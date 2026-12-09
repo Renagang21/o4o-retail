@@ -49,7 +49,6 @@ interface Usage {
     mcp_writes: number;
     ai_requests: number;
     pc_tasks: number;
-    qr_scans: number;
   }[];
 }
 
@@ -235,7 +234,6 @@ export function AdminBilling() {
               <th>외부 AI 쓰기</th>
               <th>업무 AI 요청</th>
               <th>PC 업무 완료</th>
-              <th>QR 조회</th>
               <th>마지막 이용</th>
             </tr>
           </thead>
@@ -253,7 +251,6 @@ export function AdminBilling() {
                 <td>{r.mcp_writes}</td>
                 <td>{r.ai_requests}</td>
                 <td>{r.pc_tasks}</td>
-                <td>{r.qr_scans}</td>
                 <td className="muted">{r.last_at ? formatDate(r.last_at) : '-'}</td>
               </tr>
             ))}

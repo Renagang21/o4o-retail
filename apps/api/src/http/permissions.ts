@@ -41,8 +41,9 @@ export const permissions = {
   'sales.write': { kinds: ['store'], roles: ['owner', 'manager'] },
   'sales.settings': { kinds: ['store'], roles: ['owner'] },
   /** 콘텐츠 자료함: 공급자는 원본, 매장은 사본·제작물 */
-  'content.read': { kinds: ['store', 'supplier'], roles: ['owner', 'manager', 'staff'] },
-  'content.write': { kinds: ['store', 'supplier'], roles: ['owner', 'manager'] },
+  /** 콘텐츠: 매장 자기 자료, 공급자·협업체 원본(협업체 자료는 승인된 회원 매장에만 공유) */
+  'content.read': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager', 'staff'] },
+  'content.write': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'] },
   /** 공개 채널(QR·화면·홈페이지)은 매장 경영자·관리자가 켠다 */
   'channels.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
   'channels.manage': { kinds: ['store'], roles: ['owner', 'manager'] },
@@ -70,10 +71,11 @@ export const permissions = {
   'supply_proposals.manage': { kinds: ['supplier'], roles: ['owner', 'manager'] },
   'coop_proposals.read': { kinds: ['cooperative'], roles: ['owner', 'manager', 'staff'] },
   'coop_proposals.decide': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
-  /** 협동조합 공지: 조합 운영진이 쓰고, 참여 매장 전원이 읽고, 경영자·관리자가 확인 표시 */
+  /** 협업체 자체 발주 집계: 자기 조건으로 들어온 회원 매장 발주만(다른 협업체·연합 집계 없음) */
+  'coop_orders.read': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
+  /** 협업체 공지: 운영진이 쓰고, 참여 매장 전원이 읽는다(확인 현황 추적은 2026-12-09 제거) */
   'coop_notices.manage': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
   'coop_notices.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
-  'coop_notices.ack': { kinds: ['store'], roles: ['owner', 'manager'] },
   /** 경영자 넘기기는 현재 경영자만 */
   'org.transfer': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner'] },
   /** 내장 업무 AI(대화·음성). 매장 구독이 제한되면 쓰지 못한다 */

@@ -13,6 +13,7 @@ import { AdminInquiries, AdminOverview, AdminPublicInquiries } from './AdminSupp
 import { AdminMail } from './MailPages';
 import { AdminJobs } from './AdminJobs';
 import { AdminCommunity } from './AdminCommunity';
+import { AdminAlerts } from './AdminOps';
 
 /** 운영 관리 바로가기 (한 화면이 길어 위쪽에 고정) */
 const adminNav: [string, string][] = [
@@ -64,6 +65,7 @@ export function AdminPage() {
       <ErrorNote error={action.error ?? orgs.error ?? products.error} loads={[orgs, products]} />
       <div className="stack">
         <Anchor id="overview">
+          <AdminAlerts />
           <AdminOverview />
           <AdminJobs />
         </Anchor>

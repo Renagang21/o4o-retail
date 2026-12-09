@@ -1,4 +1,3 @@
-import { allowedWhenLimited } from '../http/service-gate.js';
 import { createListingInput, createOrderDraftInput, createPcJobInput, listTradeDocumentsInput, runPcProcedureInput } from '@o4o-retail/shared';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
@@ -13,9 +12,11 @@ import { loadSupplierOrder, listSupplierOrders, searchSupplyOffers, supplierSumm
 import { storeOrderQuery, supplierOrderQuery, supplyOfferQuery, updateOffersInput } from '@o4o-retail/shared';
 import { eq } from 'drizzle-orm';
 import { organizations } from '../db/schema/index.js';
-import { createInquiry, listStoreCoopNotices } from '../modules/support.js';
-import { getProductGuide, listConsultRequests, qrStats } from '../modules/store-channels.js';
-import { qrStatsQuery } from '@o4o-retail/shared';
+import { createInquiry, listCoopNotices, listStoreCoopNotices } from '../modules/support.js';
+import { coopOrderSummary, listProposals, storeCoopTerms } from '../modules/coop.js';
+import { coopMembers, myCooperatives } from '../modules/cooperatives.js';
+import { cooperativeMembershipStatuses, coopOrderSummaryQuery, supplyProposalStatuses } from '@o4o-retail/shared';
+import { getProductGuide, listConsultRequests } from '../modules/store-channels.js';
 import { workGuides, workGuideTopics } from './knowledge.js';
 import { storeDataRecommendations, storeDataSummary } from '../modules/store-data.js';
 import type { MCP_SCOPES } from '../auth.js';
@@ -49,8 +50,9 @@ export interface BizTool {
   run: (db: Db, scope: OrgScope, input: never, channel: string) => Promise<unknown>;
 }
 
+/** 업무 AI·외부 AI 도구는 서비스 이용이라 구독 제한 중에는 하나도 쓰지 않는다(조회도 웹 화면에서) */
 export const can = (scope: OrgScope, p: Permission) =>
-  (!scope.serviceLimited || allowedWhenLimited(p)) &&
+  !scope.serviceLimited &&
   (permissions[p].kinds as readonly string[]).includes(scope.org.kind) && (permissions[p].roles as readonly string[]).includes(scope.role);
 
 const kstToday = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
@@ -230,13 +232,72 @@ export const bizTools: BizTool[] = [
   },
   {
     name: 'list_cooperative_notices',
-    description: '매장: 참여 중인 협동조합의 공지(확인이 필요한 공지와 우리 매장의 확인 여부 포함). 확인 표시는 사용자가 협동조합 화면에서 합니다.',
+    description: '매장: 참여 중인 협업체(협동조합·상인회·세미프랜차이즈 등)의 공지를 봅니다. 승인된 회원인 협업체의 공지만 나옵니다.',
     permission: 'coop_notices.read',
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
     input: z.object({}),
     run: (db, scope) => listStoreCoopNotices(db, scope),
+  },
+  // ── 협업체(협동조합·상인회·세미프랜차이즈 등) 공통 도구 ──
+  // 협업체마다 도구를 만들지 않는다. orgId 로 고른 사업체의 종류·역할·회원 자격을 호출 때마다 서버가 확인하고
+  // 그 협업체 자료만 돌려준다(다른 협업체 자료·협업체 사이 합산 없음).
+  {
+    name: 'list_my_cooperatives',
+    description: '매장: 우리 매장이 참여(신청)한 협업체 목록과 상태, 그리고 지금 쓸 수 있는 협업체 공급 조건(상시 조합가·기간 안의 이벤트 공급)을 봅니다. 여러 협업체에 가입했으면 모두 나옵니다.',
+    permission: 'orders.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: z.object({ supplierOrgId: z.uuid().optional().describe('특정 공급자의 조건만 볼 때') }),
+    run: async (db, scope, input: { supplierOrgId?: string }) => ({
+      memberships: await myCooperatives(db, scope.org.id),
+      supplyTerms: await storeCoopTerms(db, scope.org.id, input.supplierOrgId),
+    }),
+  },
+  {
+    name: 'list_coop_members',
+    description: '협업체 운영진: 우리 협업체의 참여 신청·회원 매장 목록(상태, 동의한 가입기준 판). 승인·반려·제명은 사용자가 협업체 화면에서 합니다.',
+    permission: 'cooperatives.decide',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: z.object({ status: z.enum(cooperativeMembershipStatuses).optional() }),
+    run: async (db, scope, input: { status?: string }) => {
+      const rows = await coopMembers(db, scope.org.id);
+      return input.status ? rows.filter((r) => r.status === input.status) : rows;
+    },
+  },
+  {
+    name: 'list_coop_notices',
+    description: '협업체 운영진: 우리 협업체가 회원 매장에 보낸 공지 목록. 새 공지 작성은 사용자가 협업체 화면에서 합니다.',
+    permission: 'coop_notices.manage',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: z.object({}),
+    run: (db, scope) => listCoopNotices(db, scope),
+  },
+  {
+    name: 'list_coop_supply_proposals',
+    description: '협업체 운영진: 공급자들이 우리 협업체에 보낸 공급 조건 제안(상시 조합가·이벤트 공급, 상품별 가격·수량 한도·발주된 수량). 승인·반려는 사용자가 협업체 화면에서 합니다.',
+    permission: 'coop_proposals.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: z.object({ status: z.enum(supplyProposalStatuses).optional() }),
+    run: (db, scope, input: { status?: string }) => listProposals(db, { cooperativeOrgId: scope.org.id, status: input.status }),
+  },
+  {
+    name: 'get_coop_order_summary',
+    description: '협업체 운영진: 우리 협업체 조건으로 회원 매장이 보낸 발주를 상품별·회원 매장별·공급자별로 합산합니다(기간 기본: 이번 달). 다른 협업체 발주는 포함되지 않습니다.',
+    permission: 'coop_orders.read',
+    mcpScope: 'retail:read',
+    write: false,
+    mcp: true,
+    input: coopOrderSummaryQuery,
+    run: (db, scope, input: z.infer<typeof coopOrderSummaryQuery>) => coopOrderSummary(db, scope.org.id, input),
   },
   {
     name: 'submit_improvement_request',
@@ -248,16 +309,6 @@ export const bizTools: BizTool[] = [
     input: improvementRequestInput,
     summarize: (i) => `운영자 문의 남기기: ${String(i.title ?? '')}`,
     run: (db, scope, input: z.infer<typeof improvementRequestInput>) => createInquiry(db, scope.actor, { ...input, orgId: scope.org.id }),
-  },
-  {
-    name: 'get_qr_stats',
-    description: '매장: 최근 7·30·90일 QR 스캔 수(날짜별 합계)와 많이 찍힌 QR 10개. 방문자 정보는 없고 하루 합계만 있습니다.',
-    permission: 'channels.read',
-    mcpScope: 'retail:read',
-    write: false,
-    mcp: true,
-    input: qrStatsQuery,
-    run: (db, scope, input: z.infer<typeof qrStatsQuery>) => qrStats(db, scope, input),
   },
   {
     name: 'list_consult_requests',

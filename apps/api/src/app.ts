@@ -45,13 +45,15 @@ import { communityRoutes } from './modules/community.js';
 import { workspaceRoutes } from './modules/workspace.js';
 import { organizationRoutes } from './modules/organizations.js';
 import { mailRoutes } from './modules/mail.js';
+import { opsRoutes } from './modules/ops.js';
+import { createGrantBox, kakaoFromEnv, type KakaoGateway } from './ops-kakao.js';
 import { createSmtpMailer, type Mailer } from './mail/mailer.js';
 import { createAlimtalk } from './alimtalk.js';
 import { configureMail, kickDispatch, mailIdle } from './mail/outbox.js';
 
 export async function buildApp(
   env: Env,
-  opts: { logger?: boolean; toss?: TossClient; now?: () => Date; files?: FileStore | null; gemini?: GeminiClient | null; voice?: VoiceClient | null; mailer?: Mailer | null; adminGoogle?: GoogleOverride } = {},
+  opts: { logger?: boolean; toss?: TossClient; now?: () => Date; files?: FileStore | null; gemini?: GeminiClient | null; voice?: VoiceClient | null; mailer?: Mailer | null; adminGoogle?: GoogleOverride; kakao?: KakaoGateway | null } = {},
 ) {
   const { db, pool } = createDb(env.DATABASE_URL, { max: env.DB_POOL_MAX });
   const mailer = opts.mailer !== undefined ? opts.mailer : createSmtpMailer(env);
@@ -142,6 +144,12 @@ export async function buildApp(
   orderingRoutes(app, ctx);
   supportRoutes(app, ctx);
   mailRoutes(app, ctx, createAlimtalk(env));
+  opsRoutes(app, ctx, {
+    gateway: opts.kakao !== undefined ? opts.kakao : kakaoFromEnv(env),
+    box: env.BILLING_ENCRYPTION_KEY ? createGrantBox(env.BILLING_ENCRYPTION_KEY) : null,
+    dailyLimit: env.OPS_KAKAO_DAILY_LIMIT,
+    appOrigin: webOrigin(env),
+  });
   storeChannelRoutes(app, ctx);
   billingRoutes(app, ctx, billing, env.TOSS_CLIENT_KEY ?? null);
   productDataRoutes(app, ctx);

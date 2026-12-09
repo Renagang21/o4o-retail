@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { normalizeGtin } from '@o4o-retail/shared';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
+import { eq } from 'drizzle-orm';
+import { productInfoSubmissions } from '../src/db/schema/index.js';
 
 /**
  * 업무 02 수용시험: 매장 엑셀 상품 대조, 상품 AI 자료 검토, 공급자 일괄 등록.
@@ -164,6 +166,27 @@ describe('상품 AI 자료', () => {
 
     const r3 = await owner.request('POST', '/api/org/product-info', { org: store, body: { format: 'other', items: [infoItem('상품')] } });
     expect(r3.status).toBe(400);
+
+    // 매장 조사 자료는 근거 주소가 있어야 한다
+    const bare = { name: '근거 없는 상품', sections: [{ title: '성분', kind: 'product-fact', text: '정제수' }] };
+    const r4 = await owner.request('POST', '/api/org/product-info', { org: store, body: { format: 'retail-product-info-v1', items: [bare] } });
+    expect(r4.status).toBe(400);
+    expect(r4.body.error.code).toBe('EVIDENCE_REQUIRED');
+  });
+
+  it('공급자가 직접 등록하는 자기 상품 정보는 근거 주소를 강제하지 않는다', async () => {
+    const owner = await signUp(t, 'supplier');
+    const supplier = await activeOrg(admin, owner, 'supplier', '직접 등록 공급자');
+    const bare = { name: '공급자 직접 상품', sections: [{ title: '사용법', kind: 'usage', text: '하루 한 번 바릅니다.' }] };
+    const r = await owner.request('POST', '/api/org/product-info', { org: supplier, body: { format: 'retail-product-info-v1', items: [bare] } });
+    expect(r.status).toBe(201);
+    expect(r.body[0].outcome).toBe('submitted');
+    const [row] = await t.db.select().from(productInfoSubmissions).where(eq(productInfoSubmissions.id, r.body[0].id));
+    expect(row!.payload).toMatchObject({ basis: 'supplier', evidence: [] });
+    // 근거를 붙여 내면 근거 자료로 남는다
+    const withEv = await owner.request('POST', '/api/org/product-info', { org: supplier, body: { format: 'retail-product-info-v1', items: [infoItem('공급자 근거 상품')] } });
+    const [row2] = await t.db.select().from(productInfoSubmissions).where(eq(productInfoSubmissions.id, withEv.body[0].id));
+    expect(row2!.payload).toMatchObject({ basis: 'evidence' });
   });
 
   it('제출 → 중복 제출 → 운영자 승인 시 상품에 반영, 바코드가 다르면 거부', async () => {

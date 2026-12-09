@@ -11,6 +11,7 @@ export const JOBS = {
   'storage-purge': { label: '파일 정리·보존기간 정리(하루 1번)', staleHours: 26 },
   'mail-dispatch': { label: '알림 메일 발송(10분마다)', staleHours: 1 },
   reminders: { label: '마감 하루 전 알림(하루 1번, 자동결제 작업과 함께)', staleHours: 26 },
+  'ops-alerts': { label: '운영자 알림 판단·발송(10분마다, 메일 발송 작업과 함께)', staleHours: 1 },
 } as const;
 export type JobName = keyof typeof JOBS;
 

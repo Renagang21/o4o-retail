@@ -13,7 +13,6 @@ import {
   productGuides,
   products,
   qrCodes,
-  qrScanDaily,
   screens,
   storeListings,
   cooperativeProfiles,
@@ -160,8 +159,10 @@ export function temporaryErrorPage(reply: FastifyReply, path: string, status = 5
 const missing = (reply: FastifyReply) =>
   page(reply, 'public', { title: '찾을 수 없음', status: 404, html: '<p class="notice">페이지를 찾을 수 없습니다.</p>' });
 
-function contentBlock(c: { title: string; summary: string | null; body: string }, heading: 'h1' | 'h2' = 'h1') {
-  return `<${heading}>${esc(c.title)}</${heading}>${c.summary ? `<p class="summary">${esc(c.summary)}</p>` : ''}<div class="body">${c.body}</div>`;
+function contentBlock(c: { title: string; summary: string | null; body: string; attributionRequired?: boolean; attributionText?: string | null }, heading: 'h1' | 'h2' = 'h1') {
+  // 원본이 출처 표시를 요구하면 공개 화면에 함께 보인다(콘텐츠 이용 권리)
+  const credit = c.attributionRequired && c.attributionText ? `<p class="credit">출처: ${esc(c.attributionText)}</p>` : '';
+  return `<${heading}>${esc(c.title)}</${heading}>${c.summary ? `<p class="summary">${esc(c.summary)}</p>` : ''}<div class="body">${c.body}</div>${credit}`;
 }
 
 /** 화면 미리보기·POP 인쇄 (로그인 사용자용, 같은 격리) */
@@ -507,15 +508,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext, publicO
     if (!row.q.active || row.q.blockedAt || row.orgStatus !== 'active') return gone(reply);
     if (await storeServiceLimited(db, row.q.orgId)) return paused(reply);
     const q = row.q;
-    // 익명 스캔 수 (하루 합계). 방문자 정보는 남기지 않는다. 세기가 실패해도 안내는 보인다.
-    try {
-      await db
-        .insert(qrScanDaily)
-        .values({ qrId: q.id, day: sql`(now() at time zone 'Asia/Seoul')::date`, count: 1 })
-        .onConflictDoUpdate({ target: [qrScanDaily.qrId, qrScanDaily.day], set: { count: sql`${qrScanDaily.count} + 1` } });
-    } catch (err) {
-      request.log.warn({ err }, 'qr scan count failed');
-    }
+    // QR 스캔 수는 세지 않는다(QR 통계 제외, 2026-12-09)
     const store = `<p class="store">${esc(row.storeName)}</p>`;
 
     if (q.targetType === 'link' && q.url) {

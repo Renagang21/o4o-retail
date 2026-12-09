@@ -5,7 +5,7 @@ import { organizations } from './business.js';
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 
-/** 협동조합 공지: 참여(승인된) 매장에 보인다. 확인 표시를 받을 수 있다 */
+/** 협동조합 공지: 참여(승인된) 매장에 보인다. 확인 여부는 추적하지 않는다(2026-12-09) */
 export const cooperativeNotices = pgTable(
   'cooperative_notices',
   {
@@ -15,6 +15,7 @@ export const cooperativeNotices = pgTable(
       .references(() => organizations.id, { onDelete: 'cascade' }),
     title: text('title').notNull(),
     body: text('body').notNull(),
+    /** @deprecated 2026-12-09 기능 제거. 이번 배포에서는 이전 판 코드와 함께 돌도록 남겨 두고 쓰지 않는다. 다음 배포 마이그레이션(0029)에서 삭제 — docs/operations/DB-CLEANUP-PLAN-V1.md */
     requiresAck: boolean('requires_ack').notNull().default(false),
     createdBy: text('created_by')
       .notNull()
@@ -25,6 +26,7 @@ export const cooperativeNotices = pgTable(
   (t) => [index('coop_notices_coop_created_idx').on(t.cooperativeOrgId, t.createdAt)],
 );
 
+/** @deprecated 2026-12-09 기능 제거. 이번 배포에서는 이전 판 코드와 함께 돌도록 남겨 두고 쓰지 않는다. 다음 배포 마이그레이션(0029)에서 삭제 — docs/operations/DB-CLEANUP-PLAN-V1.md */
 export const cooperativeNoticeAcks = pgTable(
   'cooperative_notice_acks',
   {

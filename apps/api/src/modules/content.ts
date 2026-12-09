@@ -28,12 +28,12 @@ import type { Db, DbOrTx } from '../db/client.js';
 import {
   contentAssets,
   contentItems,
+  cooperativeMemberships,
   contentProducts,
   importRequests,
   organizations,
   products,
   qrCodes,
-  qrScanDaily,
   screens,
   storeListings,
   storeSites,
@@ -113,7 +113,7 @@ export async function ownedAssets(db: DbOrTx, orgId: string, html: string) {
 }
 
 function originFor(scope: OrgScope) {
-  if (scope.org.kind === 'supplier') return 'original' as const;
+  if (scope.org.kind === 'supplier' || scope.org.kind === 'cooperative') return 'original' as const;
   if (scope.org.kind === 'store') return 'own' as const;
   throw new AppError(403, 'FORBIDDEN', '이 사업체 종류에서는 콘텐츠를 만들 수 없습니다.');
 }
@@ -146,6 +146,7 @@ function summaryView(row: Row, productIds: string[]) {
     summary: row.summary,
     onHomepage: row.onHomepage,
     productIds,
+    rights: { commercialUse: row.commercialUse, attributionRequired: row.attributionRequired, attributionText: row.attributionText },
     source: row.sourceContentId
       ? { contentId: row.sourceContentId, orgName: row.sourceOrgName, version: row.sourceVersion }
       : null,
@@ -231,7 +232,11 @@ export async function saveContent(db: DbOrTx, scope: OrgScope, input: SaveConten
     await assertProducts(tx, scope.org.id, productIds);
     const { html, removed } = sanitizeContentHtml(input.body, await ownedAssets(tx, scope.org.id, input.body));
     const userId = scope.actor.userId;
-    const fields = { title: input.title, summary: input.summary || null, body: html, updatedBy: userId, updatedAt: new Date() };
+    const rights =
+      input.rights && originFor(scope) === 'original'
+        ? { commercialUse: input.rights.commercialUse, attributionRequired: input.rights.attributionRequired, attributionText: input.rights.attributionRequired ? (input.rights.attributionText ?? null) : null }
+        : {};
+    const fields = { title: input.title, summary: input.summary || null, body: html, ...rights, updatedBy: userId, updatedAt: new Date() };
 
     let row: Row;
     if (input.contentId) {
@@ -289,16 +294,32 @@ export async function setContentStatus(db: Db, scope: OrgScope, id: string, expe
   return getContent(db, scope, id);
 }
 
-// ── 공급자 원본 → 매장 사본 ──────────────────────
+// ── 공급자·협업체 원본 → 매장 사본 ──────────────────────
 
-const sharedWhere = and(eq(contentItems.origin, 'original'), eq(contentItems.status, 'ready'), eq(organizations.status, 'active'));
+/**
+ * 매장이 볼 수 있는 원본: 공급자 원본(모든 매장), 협업체 자료(그 협업체에 승인된 회원 매장만).
+ * 다른 협업체 자료나 탈퇴·제명 뒤의 자료는 보이지 않는다.
+ */
+const sharedWhere = (storeOrgId: string) =>
+  and(
+    eq(contentItems.origin, 'original'),
+    eq(contentItems.status, 'ready'),
+    eq(organizations.status, 'active'),
+    or(
+      eq(organizations.kind, 'supplier'),
+      and(
+        eq(organizations.kind, 'cooperative'),
+        sql`exists (select 1 from ${cooperativeMemberships} m where m.cooperative_org_id = ${organizations.id} and m.store_org_id = ${storeOrgId} and m.status = 'approved')`,
+      ),
+    ),
+  );
 
 export async function listSharedContents(db: Db, scope: OrgScope) {
   const rows = await db
-    .select({ c: contentItems, supplierName: organizations.name })
+    .select({ c: contentItems, supplierName: organizations.name, sourceKind: organizations.kind })
     .from(contentItems)
     .innerJoin(organizations, eq(organizations.id, contentItems.orgId))
-    .where(sharedWhere)
+    .where(sharedWhere(scope.org.id))
     .orderBy(desc(contentItems.updatedAt))
     .limit(500);
   const links = await productsOf(
@@ -320,13 +341,16 @@ export async function listSharedContents(db: Db, scope: OrgScope) {
         )
     : [];
   return {
-    items: rows.map(({ c, supplierName }) => {
+    items: rows.map(({ c, supplierName, sourceKind }) => {
       const mine = copied.filter((x) => x.sourceId === c.id);
       return {
         id: c.id,
         title: c.title,
         summary: c.summary,
         supplierName,
+        /** supplier: 공급자 자료 · cooperative: 내가 회원인 협업체 자료 */
+        sourceKind,
+        rights: { commercialUse: c.commercialUse, attributionRequired: c.attributionRequired, attributionText: c.attributionText },
         version: c.version,
         productIds: links.get(c.id) ?? [],
         updatedAt: c.updatedAt,
@@ -338,13 +362,13 @@ export async function listSharedContents(db: Db, scope: OrgScope) {
   };
 }
 
-export async function getSharedContent(db: DbOrTx, id: string) {
+export async function getSharedContent(db: DbOrTx, id: string, storeOrgId: string) {
   const [row] = await db
     .select({ c: contentItems, supplierName: organizations.name })
     .from(contentItems)
     .innerJoin(organizations, eq(organizations.id, contentItems.orgId))
-    .where(and(eq(contentItems.id, id), sharedWhere));
-  if (!row) throw notFound('공급자 콘텐츠');
+    .where(and(eq(contentItems.id, id), sharedWhere(storeOrgId)));
+  if (!row) throw notFound('공급자·협업체 콘텐츠');
   return row;
 }
 
@@ -356,7 +380,10 @@ export async function importContent(db: Db, files: FileStore | null, scope: OrgS
     await tx.execute(lock(scope.org.id));
     const prior = await replay(tx, scope, input.requestId, fp);
     if (prior) return prior.id;
-    const { c: src, supplierName } = await getSharedContent(tx, input.sourceId);
+    const { c: src, supplierName } = await getSharedContent(tx, input.sourceId, scope.org.id);
+    if (!src.commercialUse) {
+      throw conflict('CONTENT_NOT_COMMERCIAL', '이 자료는 상업적 이용(매장 홍보)이 허용되지 않아 가져갈 수 없습니다.', '미리보기로 참고만 하거나, 자료를 올린 곳에 이용 허락을 문의하세요.');
+    }
     const userId = scope.actor.userId;
 
     // 이미지도 이 매장 소유로 복사한다. 원본 쪽 이미지가 지워져도 사본은 그대로다.
@@ -412,6 +439,10 @@ export async function importContent(db: Db, files: FileStore | null, scope: OrgS
         sourceOrgId: src.orgId,
         sourceOrgName: supplierName,
         sourceVersion: src.version,
+        // 이용 권리는 원본을 그대로 이어받는다
+        commercialUse: src.commercialUse,
+        attributionRequired: src.attributionRequired,
+        attributionText: src.attributionText,
         channel,
         createdBy: userId,
         updatedBy: userId,
@@ -476,17 +507,12 @@ async function assertQrTarget(db: DbOrTx, scope: OrgScope, v: SaveQrInput) {
 }
 
 async function listQr(db: Db, scope: OrgScope) {
-  const since = new Date(Date.now() + 9 * 3600_000 - 30 * 86400_000).toISOString().slice(0, 10); // 한국 날짜 기준 30일
   const rows = await db
-    .select({
-      q: qrCodes,
-      total: sql<number>`coalesce((select sum(${qrScanDaily.count}) from ${qrScanDaily} where ${qrScanDaily.qrId} = ${qrCodes.id}), 0)::int`,
-      recent: sql<number>`coalesce((select sum(${qrScanDaily.count}) from ${qrScanDaily} where ${qrScanDaily.qrId} = ${qrCodes.id} and ${qrScanDaily.day} >= ${since}), 0)::int`,
-    })
+    .select({ q: qrCodes })
     .from(qrCodes)
     .where(eq(qrCodes.orgId, scope.org.id))
     .orderBy(desc(qrCodes.createdAt));
-  return rows.map(({ q, total, recent }) => ({
+  return rows.map(({ q }) => ({
     id: q.id,
     code: q.code,
     path: `/pub/q/${q.code}`,
@@ -497,7 +523,6 @@ async function listQr(db: Db, scope: OrgScope) {
     url: q.url,
     active: q.active,
     blocked: q.blockedAt ? { at: q.blockedAt, reason: q.blockedReason } : null,
-    scans: { total, last30Days: recent },
     createdAt: q.createdAt,
   }));
 }
@@ -564,7 +589,7 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
     await db.transaction(async (tx) => {
       const row = await load(tx, scope.org.id, id, true);
       assertVersion(row, expectedVersion);
-      if (row.status === 'ready') throw conflict('CONTENT_IN_USE', '사용 중인 콘텐츠는 지울 수 없습니다.', '먼저 보관(archived)하거나 초안으로 되돌리세요.');
+      if (row.status === 'ready') throw conflict('CONTENT_IN_USE', '사용 중인 콘텐츠는 지울 수 없습니다.', '공개만 멈추려면 공개 중단(archived)으로 바꾸세요. 지우려면 먼저 공개 중단하거나 초안으로 되돌리세요.');
       await tx.delete(contentItems).where(eq(contentItems.id, id));
       await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'content.delete', targetType: 'content', targetId: id });
     });
@@ -614,7 +639,7 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
   app.get('/api/org/shared-contents/:id/preview', async (request, reply) => {
     const scope = await orgFromQuery(ctx, request, 'content.write');
     if (scope.org.kind !== 'store') throw badRequest('FORBIDDEN', '매장만 볼 수 있습니다.');
-    const { c } = await getSharedContent(db, idParam.parse(request.params).id);
+    const { c } = await getSharedContent(db, idParam.parse(request.params).id, scope.org.id);
     return opts.renderPreview(reply, { title: c.title, summary: c.summary, body: c.body, kind: 'preview' });
   });
   app.post('/api/org/shared-contents/import', async (request) => {
@@ -647,7 +672,7 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
     const scope = await requireOrg(ctx, request, 'content.write');
     const input = uploadAssetInput.parse(request.body);
     const rightsOk = input.rightsConfirmed === true && input.rightsTermsVersion === PHOTO_RIGHTS_TERMS.version;
-    if (scope.org.kind === 'supplier' && !rightsOk) {
+    if ((scope.org.kind === 'supplier' || scope.org.kind === 'cooperative') && !rightsOk) {
       throw badRequest('PHOTO_RIGHTS_REQUIRED', '이미지 사용 권리 확인과 사용 동의가 필요합니다.', `화면에서 권리 확인·동의(${PHOTO_RIGHTS_TERMS.version} 판)에 표시한 뒤 다시 올려 주세요.`);
     }
     const rights = rightsOk ? { rightsConfirmedBy: scope.actor.userId, rightsConfirmedAt: new Date(), rightsTermsVersion: PHOTO_RIGHTS_TERMS.version } : {};

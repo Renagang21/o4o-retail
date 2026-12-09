@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { notify } from '../notify.js';
 import { audit } from '../audit.js';
 import { cooperativeMemberships, cooperativeProfiles, organizations } from '../db/schema/index.js';
+import type { DbOrTx } from '../db/client.js';
 import { requireActor, requireOrg, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
 
@@ -37,19 +38,7 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
   /** 내 매장의 협동조합 참여 현황 */
   app.get('/api/org/cooperatives', async (request) => {
     const scope = await requireOrg(ctx, request, 'listings.read');
-    return db
-      .select({
-        cooperativeOrgId: cooperativeMemberships.cooperativeOrgId,
-        name: organizations.name,
-        status: cooperativeMemberships.status,
-        decidedAt: cooperativeMemberships.decidedAt,
-        agreedVersion: cooperativeMemberships.agreedVersion,
-        currentVersion: cooperativeProfiles.version,
-      })
-      .from(cooperativeMemberships)
-      .innerJoin(organizations, eq(organizations.id, cooperativeMemberships.cooperativeOrgId))
-      .leftJoin(cooperativeProfiles, eq(cooperativeProfiles.orgId, cooperativeMemberships.cooperativeOrgId))
-      .where(eq(cooperativeMemberships.storeOrgId, scope.org.id));
+    return myCooperatives(db, scope.org.id);
   });
 
   app.post('/api/org/cooperatives', async (request, reply) => {
@@ -153,21 +142,7 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
   /** 협동조합 운영자: 참여 신청 매장 목록 */
   app.get('/api/org/cooperative-members', async (request) => {
     const scope = await requireOrg(ctx, request, 'cooperatives.decide');
-    return db
-      .select({
-        storeOrgId: cooperativeMemberships.storeOrgId,
-        name: organizations.name,
-        status: cooperativeMemberships.status,
-        appliedAt: cooperativeMemberships.updatedAt,
-        answer: cooperativeMemberships.applicationAnswer,
-        agreedVersion: cooperativeMemberships.agreedVersion,
-        agreedAt: cooperativeMemberships.agreedAt,
-        currentVersion: cooperativeProfiles.version,
-      })
-      .from(cooperativeMemberships)
-      .innerJoin(organizations, eq(organizations.id, cooperativeMemberships.storeOrgId))
-      .leftJoin(cooperativeProfiles, eq(cooperativeProfiles.orgId, cooperativeMemberships.cooperativeOrgId))
-      .where(eq(cooperativeMemberships.cooperativeOrgId, scope.org.id));
+    return coopMembers(db, scope.org.id);
   });
 
   app.post('/api/org/cooperative-members/:storeOrgId/:decision', async (request) => {
@@ -224,4 +199,41 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
       return updated;
     });
   });
+}
+
+/** 내 매장이 참여(신청)한 협업체. 매장 자기 행만 본다 */
+export function myCooperatives(db: DbOrTx, storeOrgId: string) {
+  return db
+    .select({
+      cooperativeOrgId: cooperativeMemberships.cooperativeOrgId,
+      name: organizations.name,
+      collabType: cooperativeProfiles.collabType,
+      status: cooperativeMemberships.status,
+      decidedAt: cooperativeMemberships.decidedAt,
+      agreedVersion: cooperativeMemberships.agreedVersion,
+      currentVersion: cooperativeProfiles.version,
+    })
+    .from(cooperativeMemberships)
+    .innerJoin(organizations, eq(organizations.id, cooperativeMemberships.cooperativeOrgId))
+    .leftJoin(cooperativeProfiles, eq(cooperativeProfiles.orgId, cooperativeMemberships.cooperativeOrgId))
+    .where(eq(cooperativeMemberships.storeOrgId, storeOrgId));
+}
+
+/** 협업체 운영진: 자기 협업체의 참여 신청·회원 매장만 */
+export function coopMembers(db: DbOrTx, cooperativeOrgId: string) {
+  return db
+    .select({
+      storeOrgId: cooperativeMemberships.storeOrgId,
+      name: organizations.name,
+      status: cooperativeMemberships.status,
+      appliedAt: cooperativeMemberships.updatedAt,
+      answer: cooperativeMemberships.applicationAnswer,
+      agreedVersion: cooperativeMemberships.agreedVersion,
+      agreedAt: cooperativeMemberships.agreedAt,
+      currentVersion: cooperativeProfiles.version,
+    })
+    .from(cooperativeMemberships)
+    .innerJoin(organizations, eq(organizations.id, cooperativeMemberships.storeOrgId))
+    .leftJoin(cooperativeProfiles, eq(cooperativeProfiles.orgId, cooperativeMemberships.cooperativeOrgId))
+    .where(eq(cooperativeMemberships.cooperativeOrgId, cooperativeOrgId));
 }

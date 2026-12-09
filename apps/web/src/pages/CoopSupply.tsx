@@ -5,9 +5,10 @@ import {
   supplyProposalStatusLabel,
   type CoopIndustry,
   type SupplyProposalStatus,
+  type CoopOrderSummaryBy,
 } from "@o4o-retail/shared";
 import { useRef, useState } from "react";
-import { api, type MembershipView } from "../api";
+import { api, downloadFile, type MembershipView } from "../api";
 import {
   Badge,
   Empty,
@@ -61,11 +62,18 @@ interface Proposal extends Terms {
   decidedAt: string | null;
   decisionNote: string | null;
   endedAt: string | null;
+  kind: "regular" | "event";
+  eventStartsOn: string | null;
+  eventEndsOn: string | null;
   items: {
     offerId: string;
     name: string;
     supplyPriceWon: number;
     unitPriceWon: number;
+    totalLimit: number | null;
+    perStoreLimit: number | null;
+    perOrderLimit: number | null;
+    orderedQty: number;
   }[];
 }
 interface Offer {
@@ -373,6 +381,12 @@ export function SupplierCoopProposals({ m }: { m: MembershipView }) {
     (o) => o.active && o.product.status === "verified",
   );
   const [prices, setPrices] = useState<Record<string, string>>({});
+  /** 이벤트 공급(기간·수량 한도). 끄면 상시 조합가 */
+  const [eventOn, setEventOn] = useState(false);
+  const [eventDates, setEventDates] = useState({ startsOn: "", endsOn: "" });
+  const [limits, setLimits] = useState<
+    Record<string, { totalLimit: string; perStoreLimit: string; perOrderLimit: string }>
+  >({});
   const [terms, setTerms] = useState(emptyTerms);
   const [note, setNote] = useState("");
   /** 조합별로 다르게 줄 조건·가격(없으면 공통) */
@@ -396,7 +410,20 @@ export function SupplierCoopProposals({ m }: { m: MembershipView }) {
     .filter(
       (o) => num(prices[o.id] ?? "") != null && num(prices[o.id] ?? "")! > 0,
     )
-    .map((o) => ({ offerId: o.id, unitPriceWon: num(prices[o.id]!)! }));
+    .map((o) => {
+      const l = eventOn ? limits[o.id] : undefined;
+      return {
+        offerId: o.id,
+        unitPriceWon: num(prices[o.id]!)!,
+        ...(l
+          ? {
+              totalLimit: num(l.totalLimit) ?? null,
+              perStoreLimit: num(l.perStoreLimit) ?? null,
+              perOrderLimit: num(l.perOrderLimit) ?? null,
+            }
+          : {}),
+      };
+    });
   const coops = [...selected.values()];
   type CoopEntry = {
     cooperativeOrgId: string;
@@ -409,8 +436,10 @@ export function SupplierCoopProposals({ m }: { m: MembershipView }) {
     terms: Terms;
     note: string;
     cooperatives: CoopEntry[];
+    event?: { startsOn: string; endsOn: string };
   } => ({
     requestKey: requestKey.current,
+    ...(eventOn ? { event: eventDates } : {}),
     items,
     terms: toTerms(terms),
     note,
@@ -557,6 +586,39 @@ export function SupplierCoopProposals({ m }: { m: MembershipView }) {
               </div>
 
               <h4>2. 상품별 조합 공급가</h4>
+              <label className="row">
+                <input
+                  type="checkbox"
+                  checked={eventOn}
+                  onChange={(e) => setEventOn(e.target.checked)}
+                />{" "}
+                이벤트 공급(기간과 수량을 정해 공동구매·행사로 공급)
+              </label>
+              {eventOn && (
+                <div className="row">
+                  <label>
+                    시작{" "}
+                    <input
+                      type="date"
+                      value={eventDates.startsOn}
+                      onChange={(e) => setEventDates({ ...eventDates, startsOn: e.target.value })}
+                      aria-label="이벤트 시작일"
+                    />
+                  </label>
+                  <label>
+                    끝{" "}
+                    <input
+                      type="date"
+                      value={eventDates.endsOn}
+                      onChange={(e) => setEventDates({ ...eventDates, endsOn: e.target.value })}
+                      aria-label="이벤트 종료일"
+                    />
+                  </label>
+                  <span className="muted small">
+                    상시 조합가와 따로 적용됩니다. 수량 한도는 비우면 제한 없음.
+                  </span>
+                </div>
+              )}
               <ErrorNote error={offers.error} loads={[offers]} />
               {usable.length === 0 && (
                 <Empty>
@@ -569,7 +631,14 @@ export function SupplierCoopProposals({ m }: { m: MembershipView }) {
                   <tr>
                     <th>상품</th>
                     <th className="num">일반 공급가</th>
-                    <th className="num">조합 공급가</th>
+                    <th className="num">{eventOn ? "이벤트 공급가" : "조합 공급가"}</th>
+                    {eventOn && (
+                      <>
+                        <th className="num">전체 한도</th>
+                        <th className="num">매장당 한도</th>
+                        <th className="num">1회 한도</th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -590,6 +659,31 @@ export function SupplierCoopProposals({ m }: { m: MembershipView }) {
                           aria-label={`${o.product.name} 조합 공급가`}
                         />
                       </td>
+                      {eventOn &&
+                        (["totalLimit", "perStoreLimit", "perOrderLimit"] as const).map((k) => (
+                          <td className="num" key={k}>
+                            <input
+                              className="input-sm num"
+                              type="number"
+                              min={1}
+                              placeholder="제한 없음"
+                              value={limits[o.id]?.[k] ?? ""}
+                              onChange={(e) =>
+                                setLimits({
+                                  ...limits,
+                                  [o.id]: {
+                                    totalLimit: "",
+                                    perStoreLimit: "",
+                                    perOrderLimit: "",
+                                    ...limits[o.id],
+                                    [k]: e.target.value,
+                                  },
+                                })
+                              }
+                              aria-label={`${o.product.name} ${k === "totalLimit" ? "전체" : k === "perStoreLimit" ? "매장당" : "1회"} 한도`}
+                            />
+                          </td>
+                        ))}
                     </tr>
                   ))}
                 </tbody>
@@ -775,16 +869,25 @@ function ProposalTable({
               <strong>{p[who].name}</strong>{" "}
               <Badge tone={proposalTone(p.status)}>
                 {supplyProposalStatusLabel[p.status]}
-              </Badge>
+              </Badge>{" "}
+              {p.kind === "event" && (
+                <Badge>
+                  이벤트 {p.eventStartsOn}~{p.eventEndsOn}
+                </Badge>
+              )}
               <div className="muted small">
                 {formatDate(p.createdAt)} · {termsText(p)}
               </div>
               <div className="small">
                 {p.items
-                  .map(
-                    (i) =>
-                      `${i.name} ${formatWon(i.unitPriceWon)}(일반 ${formatWon(i.supplyPriceWon)})`,
-                  )
+                  .map((i) => {
+                    const lim = [
+                      i.totalLimit != null ? `전체 ${i.orderedQty}/${i.totalLimit}개` : null,
+                      i.perStoreLimit != null ? `매장당 ${i.perStoreLimit}개` : null,
+                      i.perOrderLimit != null ? `1회 ${i.perOrderLimit}개` : null,
+                    ].filter(Boolean);
+                    return `${i.name} ${formatWon(i.unitPriceWon)}(일반 ${formatWon(i.supplyPriceWon)})${lim.length ? ` [${lim.join(", ")}]` : ""}`;
+                  })
                   .join(", ")}
               </div>
               {p.note && <div className="muted small">메모: {p.note}</div>}
@@ -901,6 +1004,89 @@ export function CoopProposals({ m }: { m: MembershipView }) {
           )
         }
       />
+    </Section>
+  );
+}
+
+interface CoopOrderSummary {
+  from: string;
+  to: string;
+  by: CoopOrderSummaryBy;
+  total: { orders: number; stores: number; amountWon: number };
+  rows: { id: string; name: string; orderCount: number; quantity: number; amountWon: number }[];
+}
+const byLabel: Record<CoopOrderSummaryBy, string> = { product: "상품별", store: "회원 매장별", supplier: "공급자별" };
+
+/** 협업체 운영진: 우리 협업체 조건으로 들어온 회원 매장 발주 집계(다른 협업체 자료·연합 합산 없음) */
+export function CoopOrders({ m }: { m: MembershipView }) {
+  const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+  const [range, setRange] = useState({ from: `${today.slice(0, 8)}01`, to: today });
+  const [by, setBy] = useState<CoopOrderSummaryBy>("product");
+  const qs = new URLSearchParams({ ...range, by }).toString();
+  const data = useLoad(
+    () => api<CoopOrderSummary>(`/api/org/coop-orders/summary?${qs}`, { org: m.orgId }),
+    [m.orgId, qs],
+  );
+  return (
+    <Section
+      title="조합 발주 집계"
+      aside={
+        <button
+          className="btn"
+          onClick={() => downloadFile(`/api/org/coop-orders/export?${qs}`, m.orgId, `조합발주-${byLabel[by]}-${range.from}-${range.to}.csv`)}
+        >
+          CSV 내려받기
+        </button>
+      }
+    >
+      <p className="muted small">
+        우리 조합 조건(상시 조합가·이벤트 공급)으로 회원 매장이 공급자에게 보낸 발주만 셉니다. 초안·거절·취소는 빼고, 금액은 품목 공급가×수량(배송비 제외)입니다. 발주 대금은 O4O 밖에서 매장과 공급자가 주고받습니다.
+      </p>
+      <div className="form-inline">
+        <input type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} aria-label="시작일" />
+        ~
+        <input type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} aria-label="끝일" />
+        <select value={by} onChange={(e) => setBy(e.target.value as CoopOrderSummaryBy)} aria-label="집계 기준">
+          {(Object.keys(byLabel) as CoopOrderSummaryBy[]).map((k) => (
+            <option key={k} value={k}>
+              {byLabel[k]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <ErrorNote error={data.error} loads={[data]} />
+      {data.data && (
+        <>
+          <p>
+            발주 <strong>{data.data.total.orders}</strong>건 · 참여 매장 <strong>{data.data.total.stores}</strong>곳 · 합계{" "}
+            <strong>{formatWon(data.data.total.amountWon)}</strong>
+          </p>
+          {data.data.rows.length === 0 ? (
+            <Empty>이 기간에 조합 조건으로 들어온 발주가 없습니다.</Empty>
+          ) : (
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>{byLabel[by].replace("별", "")}</th>
+                  <th className="num">발주 수</th>
+                  <th className="num">수량</th>
+                  <th className="num">금액</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.data.rows.map((r) => (
+                  <tr key={r.id}>
+                    <td>{r.name}</td>
+                    <td className="num">{r.orderCount}</td>
+                    <td className="num">{r.quantity}</td>
+                    <td className="num">{formatWon(r.amountWon)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      )}
     </Section>
   );
 }

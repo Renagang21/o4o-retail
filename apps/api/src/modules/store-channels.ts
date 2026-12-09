@@ -6,7 +6,6 @@ import {
   consultTopics,
   listingVideoInput,
   productGuideInput,
-  qrStatsQuery,
   type ConsultTopic,
   type GuideLang,
 } from '@o4o-retail/shared';
@@ -15,7 +14,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
-import { consultRequests, productGuides, qrCodes, qrScanDaily, screens, storeListings } from '../db/schema/index.js';
+import { consultRequests, productGuides, qrCodes, screens, storeListings } from '../db/schema/index.js';
 import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { conflict, notFound } from '../http/errors.js';
 import { notify } from '../notify.js';
@@ -42,10 +41,6 @@ export function storeChannelRoutes(app: FastifyInstance, ctx: RequestContext) {
     const scope = await requireOrg(ctx, request, 'channels.manage');
     const { productId } = productParam.parse(request.params);
     return setListingVideo(db, scope, productId, listingVideoInput.parse(request.body).videoUrl);
-  });
-  app.get('/api/org/qr-stats', async (request) => {
-    const scope = await requireOrg(ctx, request, 'channels.read');
-    return qrStats(db, scope, qrStatsQuery.parse(request.query));
   });
   app.get('/api/org/consult-requests', async (request) => {
     const scope = await requireOrg(ctx, request, 'consult.handle');
@@ -101,34 +96,6 @@ export async function setListingVideo(db: Db, scope: OrgScope, productId: string
     await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'listing.video', targetType: 'product', targetId: productId, detail: { set: videoUrl !== null } });
   });
   return getProductGuide(db, scope, productId);
-}
-
-/** 최근 N일 QR 스캔: 날짜별 합계(빈 날 0 포함)와 많이 찍힌 QR */
-export async function qrStats(db: DbOrTx, scope: OrgScope, q: { days: number }) {
-  const since = sql`((now() at time zone 'Asia/Seoul')::date - ${q.days - 1}::int)`;
-  const daily = await db.execute<{ day: string; count: number }>(sql`
-    select to_char(d::date, 'YYYY-MM-DD') as day, coalesce(sum(s.count), 0)::int as count
-    from generate_series(${since}, (now() at time zone 'Asia/Seoul')::date, interval '1 day') d
-    left join ${qrScanDaily} s on s.day = d::date
-      and s.qr_id in (select id from ${qrCodes} where org_id = ${scope.org.id})
-    group by d order by d`);
-  const top = await db
-    .select({
-      qrId: qrCodes.id,
-      label: qrCodes.label,
-      code: qrCodes.code,
-      targetType: qrCodes.targetType,
-      active: qrCodes.active,
-      count: sql<number>`sum(${qrScanDaily.count})::int`,
-    })
-    .from(qrScanDaily)
-    .innerJoin(qrCodes, eq(qrCodes.id, qrScanDaily.qrId))
-    .where(and(eq(qrCodes.orgId, scope.org.id), gte(qrScanDaily.day, sql`${since}`)))
-    .groupBy(qrCodes.id)
-    .orderBy(desc(sql`sum(${qrScanDaily.count})`))
-    .limit(10);
-  const days = daily.rows.map((r) => ({ day: r.day, count: Number(r.count) }));
-  return { days: q.days, total: days.reduce((a, r) => a + r.count, 0), daily: days, top };
 }
 
 export async function listConsultRequests(db: DbOrTx, scope: OrgScope, status?: (typeof consultStatuses)[number]) {

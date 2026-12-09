@@ -17,7 +17,13 @@ export interface ContentSummary {
   channel: string;
   updatedAt: string;
 }
+interface Rights {
+  commercialUse: boolean;
+  attributionRequired: boolean;
+  attributionText: string | null;
+}
 interface ContentDetail extends ContentSummary {
+  rights: Rights;
   body: string;
   products: { id: string; name: string; barcode: string | null }[];
   publicKey: string | null;
@@ -29,6 +35,8 @@ interface Shared {
   title: string;
   summary: string | null;
   supplierName: string;
+  sourceKind: 'supplier' | 'cooperative';
+  rights: Rights;
   version: number;
   updatedAt: string;
   copies: number;
@@ -47,7 +55,7 @@ export const originLabel: Record<ContentOrigin, string> = { own: '매장 제작'
 export const statusLabel: Record<ContentStatus, [string, 'neutral' | 'ok' | 'warn']> = {
   draft: ['초안(비공개)', 'warn'],
   ready: ['사용 중', 'ok'],
-  archived: ['보관', 'neutral'],
+  archived: ['공개 중단', 'neutral'],
 };
 
 /**
@@ -88,7 +96,7 @@ function Library({ m, canWrite, onOpen }: { m: MembershipView; canWrite: boolean
     <>
       {canWrite && <AiGuide m={m} />}
       <Section
-        title={m.kind === 'supplier' ? '공급자 콘텐츠 원본' : '콘텐츠 자료함'}
+        title={m.kind === 'supplier' ? '공급자 콘텐츠 원본' : m.kind === 'cooperative' ? '협업체 자료(회원 매장에 공유)' : '콘텐츠 자료함'}
         aside={
           <div className="row-actions">
             <select aria-label="상태" value={status} onChange={(e) => setStatus(e.target.value as ContentStatus | '')}>
@@ -222,7 +230,12 @@ function SharedList({ m, onOpen }: { m: MembershipView; onOpen: (id: string) => 
                     />
                   )}
                 </td>
-                <td className="small">{s.supplierName}</td>
+                <td className="small">
+                  {s.supplierName}
+                  {s.sourceKind === 'cooperative' && <div className="muted">협업체 자료</div>}
+                  {!s.rights.commercialUse && <div className="text-warn">상업 이용 불가(참고만)</div>}
+                  {s.rights.attributionRequired && <div className="muted">출처 표시: {s.rights.attributionText}</div>}
+                </td>
                 <td className="small">
                   {s.copies ? `${s.copies}개` : '—'}
                   {s.newerThanCopy && <div className="text-warn">원본이 바뀌었습니다</div>}
@@ -231,7 +244,7 @@ function SharedList({ m, onOpen }: { m: MembershipView; onOpen: (id: string) => 
                   <button className="btn btn-sm" onClick={() => setPreview(preview === s.id ? null : s.id)}>
                     {preview === s.id ? '닫기' : '미리보기'}
                   </button>
-                  <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => void importIt(s.id)}>
+                  <button className="btn btn-sm btn-primary" disabled={action.busy || !s.rights.commercialUse} onClick={() => void importIt(s.id)}>
                     가져오기
                   </button>
                 </td>
@@ -260,7 +273,9 @@ function ContentEditor({
   const isStore = m.kind === 'store';
   const detail = useLoad(() => (id ? api<ContentDetail>(`/api/org/contents/${id}`, { org: m.orgId }) : Promise.resolve(null)), [id, m.orgId]);
   const d = detail.data;
-  const [form, setForm] = useState<{ title: string; summary: string; body: string; products: { id: string; name: string }[] } | null>(null);
+  const [form, setForm] = useState<{ title: string; summary: string; body: string; products: { id: string; name: string }[]; rights: Rights } | null>(null);
+  /** 원본을 만드는 공급자·협업체만 이용 권리를 정한다 */
+  const ownsRights = m.kind === 'supplier' || m.kind === 'cooperative';
   const [removed, setRemoved] = useState<string[]>([]);
   const action = useAction();
   const bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -270,10 +285,10 @@ function ContentEditor({
   const [formKey, setFormKey] = useState<string | null>(null);
   if (formKey !== loadedKey && (d || !id)) {
     setFormKey(loadedKey);
-    setForm({ title: d?.title ?? '', summary: d?.summary ?? '', body: d?.body ?? '', products: d?.products ?? [] });
+    setForm({ title: d?.title ?? '', summary: d?.summary ?? '', body: d?.body ?? '', products: d?.products ?? [], rights: d?.rights ?? { commercialUse: true, attributionRequired: false, attributionText: null } });
   }
   const dirty =
-    !!form && (!d || form.title !== d.title || form.summary !== (d.summary ?? '') || form.body !== d.body || form.products.map((p) => p.id).join() !== d.productIds.join());
+    !!form && (!d || form.title !== d.title || form.summary !== (d.summary ?? '') || form.body !== d.body || form.products.map((p) => p.id).join() !== d.productIds.join() || (ownsRights && JSON.stringify(form.rights) !== JSON.stringify(d.rights)));
 
   const save = () =>
     action.run(async () => {
@@ -288,6 +303,7 @@ function ContentEditor({
           summary: form.summary,
           body: form.body,
           productIds: form.products.map((p) => p.id),
+          ...(ownsRights ? { rights: form.rights } : {}),
         },
       });
       setRemoved(saved.removed ?? []);
@@ -306,7 +322,13 @@ function ContentEditor({
     });
   const remove = () =>
     action.run(async () => {
-      if (!(await confirmDialog('이 콘텐츠를 지울까요?'))) return;
+      if (
+        !(await confirmDialog(
+          `이 콘텐츠를 완전히 지울까요? 되돌릴 수 없습니다. 공개만 멈추려면 '공개 중단'을 쓰세요.${m.kind === 'store' ? '' : ' 이미 매장이 가져간 사본은 그 매장의 자료라 지워지지 않습니다.'}`,
+          { confirmLabel: '완전히 지우기', danger: true },
+        ))
+      )
+        return;
       await api(`/api/org/contents/${d!.id}/delete`, { method: 'POST', org: m.orgId, body: { expectedVersion: d!.version } });
       onClose();
     });
@@ -353,6 +375,29 @@ function ContentEditor({
                 요약 <small>목록·홈페이지 카드에 보입니다</small>
                 <input value={form.summary} maxLength={300} disabled={!canWrite} onChange={(e) => setForm({ ...form, summary: e.target.value })} />
               </label>
+              {ownsRights && (
+                <fieldset className="plain stack-sm">
+                  <legend>이용 권리(매장이 가져가 쓸 때)</legend>
+                  <label className="check">
+                    <input type="checkbox" checked={form.rights.commercialUse} disabled={!canWrite} onChange={(e) => setForm({ ...form, rights: { ...form.rights, commercialUse: e.target.checked } })} />{' '}
+                    매장 홍보(상업적 이용) 허용 — 끄면 매장은 미리보기로 참고만 하고 가져갈 수 없습니다
+                  </label>
+                  <label className="check">
+                    <input type="checkbox" checked={form.rights.attributionRequired} disabled={!canWrite} onChange={(e) => setForm({ ...form, rights: { ...form.rights, attributionRequired: e.target.checked } })} /> 출처 표시 필요
+                  </label>
+                  {form.rights.attributionRequired && (
+                    <input
+                      value={form.rights.attributionText ?? ''}
+                      maxLength={120}
+                      placeholder="공개 화면에 보일 출처 문구(예: 자료 제공 ○○협동조합)"
+                      disabled={!canWrite}
+                      onChange={(e) => setForm({ ...form, rights: { ...form.rights, attributionText: e.target.value } })}
+                      aria-label="출처 표시 문구"
+                    />
+                  )}
+                </fieldset>
+              )}
+              {!ownsRights && d?.rights.attributionRequired && <p className="small muted">출처 표시: {d.rights.attributionText} (공개 화면에 함께 보입니다)</p>}
               <label>
                 본문 (HTML)
                 <textarea
@@ -374,7 +419,7 @@ function ContentEditor({
                 </button>
                 {d && !dirty && d.status !== 'ready' && (
                   <button className="btn" disabled={action.busy} onClick={() => void setStatus('ready')}>
-                    {m.kind === 'supplier' ? '매장에 공유하기' : '사용하기'}
+                    {m.kind === 'supplier' ? '매장에 공유하기' : m.kind === 'cooperative' ? '회원 매장에 공유하기' : '사용하기'}
                   </button>
                 )}
                 {d && d.status === 'ready' && (
@@ -383,8 +428,13 @@ function ContentEditor({
                   </button>
                 )}
                 {d && d.status !== 'archived' && (
-                  <button className="btn" disabled={action.busy} onClick={() => void setStatus('archived')}>
-                    보관
+                  <button
+                    className="btn"
+                    disabled={action.busy}
+                    title="공개 화면·홈페이지·공유 목록에서 내리고 자료는 남깁니다. 다시 사용하기로 되돌릴 수 있습니다."
+                    onClick={() => void setStatus('archived')}
+                  >
+                    공개 중단
                   </button>
                 )}
                 {d && d.status !== 'ready' && (
@@ -525,7 +575,7 @@ function Assets({ m, onInsert }: { m: MembershipView; onInsert: (a: Asset) => vo
   );
   const action = useAction();
   // 공급자는 이미지마다 사용 권리 확인·동의가 필요하다(동의한 문안 판을 기록)
-  const needRights = m.kind === 'supplier';
+  const needRights = m.kind === 'supplier' || m.kind === 'cooperative';
   const [rights, setRights] = useState(false);
   const terms = list.data?.rightsTerms;
   const upload = (file: File) =>

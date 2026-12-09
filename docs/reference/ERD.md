@@ -3,7 +3,7 @@
 > 이 문서는 `apps/api/src/reference.ts` 가 drizzle 스키마(`apps/api/src/db/schema`)를 읽어 만든다. 손으로 고치지 않는다.
 > 다시 만들기: `pnpm --filter @o4o-retail/api docs:reference`.
 
-테이블 99개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
+테이블 101개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
 
 ```mermaid
 erDiagram
@@ -65,6 +65,7 @@ erDiagram
   auth_user ||--o{ oauth_client : "user_id"
   auth_user ||--o{ oauth_consent : "user_id"
   auth_user ||--o{ oauth_refresh_token : "user_id"
+  auth_user ||--o{ operator_kakao_connections : "user_id"
   auth_user ||--o{ orders : "closed_by"
   auth_user ||--o{ orders : "created_by"
   auth_user ||--o{ orders : "submitted_by"
@@ -619,6 +620,9 @@ erDiagram
 | source_org_id | uuid | 예 |  |  |
 | source_org_name | text | 예 |  |  |
 | source_version | integer | 예 |  |  |
+| commercial_use | boolean |  | `true` |  |
+| attribution_required | boolean |  | `false` |  |
+| attribution_text | text | 예 |  |  |
 | channel | text |  |  |  |
 | created_by | text |  |  | auth_user.id (삭제 시 no action) |
 | updated_by | text |  |  | auth_user.id (삭제 시 no action) |
@@ -643,6 +647,9 @@ erDiagram
 | proposal_id | uuid |  |  | coop_supply_proposals.id (삭제 시 cascade) |
 | offer_id | uuid |  |  | supplier_offers.id (삭제 시 cascade) |
 | unit_price_won | integer |  |  |  |
+| total_limit | integer | 예 |  |  |
+| per_store_limit | integer | 예 |  |  |
+| per_order_limit | integer | 예 |  |  |
 
 색인: `coop_supply_items_offer_idx`
 
@@ -656,6 +663,9 @@ erDiagram
 | batch_id | uuid |  |  |  |
 | request_key | uuid |  |  |  |
 | status | text |  | `pending` |  |
+| kind | text |  | `regular` |  |
+| event_starts_on | date | 예 |  |  |
+| event_ends_on | date | 예 |  |  |
 | min_order_won | integer |  | `0` |  |
 | shipping_fee_won | integer |  | `0` |  |
 | free_shipping_over_won | integer | 예 |  |  |
@@ -727,6 +737,7 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | org_id 🔑 | uuid |  |  | organizations.id (삭제 시 cascade) |
 | slug | text |  |  |  |
+| collab_type | text |  | `cooperative` |  |
 | intro | text |  | `` |  |
 | industry | text |  |  |  |
 | region | text |  |  |  |
@@ -1151,6 +1162,28 @@ erDiagram
 | policy_version | integer | 예 | `1` |  |
 | metadata | jsonb | 예 |  |  |
 
+## operator_kakao_connections
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| user_id 🔑 | text |  |  | auth_user.id (삭제 시 cascade) |
+| credential_cipher | text | 예 |  |  |
+| problem | text | 예 |  |  |
+| sent_day | text | 예 |  |  |
+| sent_count | integer |  | `0` |  |
+| last_sent_at | timestamp with time zone | 예 |  |  |
+| last_error | text | 예 |  |  |
+| connected_at | timestamp with time zone | 예 |  |  |
+| updated_at | timestamp with time zone |  | `sql` |  |
+
+## ops_alert_state
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| key 🔑 | text |  |  |  |
+| signature | text |  |  |  |
+| sent_at | timestamp with time zone |  | `sql` |  |
+
 ## order_items
 
 | 열 | 형식 | 비움 | 기본값 | 참조 |
@@ -1218,6 +1251,7 @@ erDiagram
 | low_stock_threshold | integer | 예 |  |  |
 | min_order_won | integer | 예 |  |  |
 | order_note | text | 예 |  |  |
+| store_purposes | text[] | 예 |  |  |
 | biz_no | text | 예 |  |  |
 | ceo_name | text | 예 |  |  |
 | phone | text | 예 |  |  |

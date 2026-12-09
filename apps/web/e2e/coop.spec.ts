@@ -41,7 +41,7 @@ test('공급자가 조합 여러 곳을 골라 한 번에 제안하고, 승인�
   const [cream] = await supplierWithOffers(page.request, admin, supOrg, `cs${tag}`);
 
   await page.goto(`/?org=${supOrg}`);
-  await page.getByRole('tab', { name: '조합 공급 제안' }).click();
+  await page.getByRole('tab', { name: '협업체 공급 제안' }).click();
   await page.getByLabel('조합 검색어').fill(tag);
   await page.getByRole('button', { name: '찾기' }).click();
   await expect(page.getByText('21곳 · 1/2쪽')).toBeVisible();
@@ -76,7 +76,7 @@ test('공급자가 조합 여러 곳을 골라 한 번에 제안하고, 승인�
   await signUp(store.request, 'e2e-cst');
   const storeOrg = await activeOrg(store.request, admin, 'store', `${tag} 매장`);
   await store.goto(`/?org=${storeOrg}`);
-  await store.getByRole('tab', { name: '협동조합' }).click();
+  await store.getByRole('tab', { name: '협업체' }).click();
   await store.getByLabel('조합 검색어').fill(`${tag} 조합 00`);
   await store.getByRole('button', { name: '찾기' }).click();
   await store.getByRole('button', { name: `${tag} 조합 00 소개 보기` }).click();

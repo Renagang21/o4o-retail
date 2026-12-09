@@ -53,6 +53,13 @@ export const contentItems = pgTable(
     sourceOrgId: uuid('source_org_id'),
     sourceOrgName: text('source_org_name'),
     sourceVersion: integer('source_version'),
+    /**
+     * 이용 권리(원본을 만든 공급자·협업체가 정한다. 사본은 가져올 때 이어받는다).
+     * commercialUse=false 면 매장이 홍보용 사본으로 가져갈 수 없다. attributionRequired 면 공개 화면에 출처를 함께 보인다.
+     */
+    commercialUse: boolean('commercial_use').notNull().default(true),
+    attributionRequired: boolean('attribution_required').notNull().default(false),
+    attributionText: text('attribution_text'),
     /** 처음 만든 경로: web, mcp:{클라이언트} */
     channel: text('channel').notNull(),
     createdBy: text('created_by')
@@ -145,7 +152,7 @@ export const qrCodes = pgTable(
   (t) => [index('qr_codes_org_idx').on(t.orgId), index('qr_codes_content_idx').on(t.contentId)],
 );
 
-/** 익명 스캔 수 (하루 단위 합계만, 방문자 정보는 남기지 않는다) */
+/** @deprecated 2026-12-09 기능 제거. 이번 배포에서는 이전 판 코드와 함께 돌도록 남겨 두고 쓰지 않는다. 다음 배포 마이그레이션(0029)에서 삭제 — docs/operations/DB-CLEANUP-PLAN-V1.md */
 export const qrScanDaily = pgTable(
   'qr_scan_daily',
   {
@@ -157,6 +164,7 @@ export const qrScanDaily = pgTable(
   },
   (t) => [primaryKey({ columns: [t.qrId, t.day] })],
 );
+
 
 export interface ScreenItem {
   /** 콘텐츠 칸 */

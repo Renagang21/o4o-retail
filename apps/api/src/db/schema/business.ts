@@ -25,9 +25,11 @@ import {
 } from 'drizzle-orm/pg-core';
 import { user } from './auth.js';
 
-/** 승인된 상품 AI 자료. 근거 없는 항목은 저장하지 않는다. */
+/** 승인된 상품 AI 자료. 매장·외부 AI 조사 자료는 근거 없는 항목을 저장하지 않는다. 공급자 자기 상품 정보는 근거 주소 없이 basis 'supplier' 로 둔다. */
 export interface ProductInfo {
   summary?: string;
+  /** 'evidence': 근거 주소로 확인한 조사 자료, 'supplier': 공급자가 직접 제공한 자기 상품 정보 */
+  basis?: 'evidence' | 'supplier';
   sections: { title: string; kind: string; text: string; referenceUrls: string[] }[];
   evidence: { url: string; publisher?: string; checkedOn: string }[];
   /** 승인한 제출 건 */
@@ -83,6 +85,8 @@ export const organizations = pgTable(
     /** 공급자 발주 조건(안내용): 최소 주문 금액·안내 문구 */
     minOrderWon: integer('min_order_won'),
     orderNote: text('order_note'),
+    /** 매장이 고른 이용 목적(첫 사용 안내를 목적별로). 비어 있으면 아직 고르지 않음 */
+    storePurposes: text('store_purposes').array(),
     /** 사업체 정보(운영자 승인 검토·발주 배송지·매장 홈페이지). 개인사업자는 개인정보일 수 있다 */
     bizNo: text('biz_no'),
     ceoName: text('ceo_name'),
@@ -267,7 +271,7 @@ export const orders = pgTable(
     closedAt: timestamp('closed_at', { withTimezone: true }),
     closedBy: text('closed_by').references(() => user.id),
     closeReason: text('close_reason'),
-    /** 공급자가 수량을 줄여 접수했을 때 매장에 남긴 사유 */
+    /** @deprecated 2026-12-09 기능 제거. 이번 배포에서는 이전 판 코드와 함께 돌도록 남겨 두고 쓰지 않는다. 다음 배포 마이그레이션(0029)에서 삭제 — docs/operations/DB-CLEANUP-PLAN-V1.md */
     adjustNote: text('adjust_note'),
     /** 조합 공급 조건으로 보낸 발주: 그 조합·제안과 보낼 때의 배송비 */
     cooperativeOrgId: uuid('cooperative_org_id').references(() => organizations.id),
@@ -295,14 +299,14 @@ export const orderItems = pgTable(
     quantity: integer('quantity').notNull(),
     /** 보낼 때 고정한 공급가(원). 초안에서는 비어 있다 */
     unitPriceWon: integer('unit_price_won'),
-    /** 공급자가 접수하며 수량을 줄였을 때 매장이 처음 요청한 수량. 바뀌지 않았으면 비어 있다 */
+    /** @deprecated 2026-12-09 기능 제거. 이번 배포에서는 이전 판 코드와 함께 돌도록 남겨 두고 쓰지 않는다. 다음 배포 마이그레이션(0029)에서 삭제 — docs/operations/DB-CLEANUP-PLAN-V1.md */
     requestedQuantity: integer('requested_quantity'),
     /** 접수 때 실제로 재고에서 뺀 수량(재고를 표시하지 않았으면 비어 있음). 접수 뒤 취소하면 이만큼만 되돌린다 */
     stockTaken: integer('stock_taken'),
   },
   (t) => [
     primaryKey({ columns: [t.orderId, t.productId] }),
-    // 0 은 공급자가 품절로 뺀 줄(요청 수량이 남는다)
+    // 새 코드는 0 을 만들지 않는다. 옛 '품절로 뺀 줄(0)' 허용은 0029 에서 requested_quantity 와 함께 정리(> 0 으로 좁힘)
     check('order_items_quantity_positive', sql`${t.quantity} > 0 or (${t.quantity} = 0 and ${t.requestedQuantity} is not null)`),
     index('order_items_product_idx').on(t.productId),
   ],

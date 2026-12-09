@@ -141,7 +141,14 @@ describe('첫 사용 안내', () => {
     const org = await activeOrg(admin, owner, 'store', '안내 상회');
     const steps = async (c: Client, o: string) => (await c.request('GET', '/api/org/onboarding', { org: o })).body.steps as { key: string; done: boolean; optional: boolean }[];
     const first = await steps(owner, org);
-    expect(first.map((s) => s.key)).toEqual(['profile', 'billing', 'listings', 'order', 'sales', 'channels', 'coops', 'pc', 'members']);
+    expect(first.map((s) => s.key)).toEqual(['profile', 'billing', 'listings', 'order', 'sales', 'ledger', 'channels', 'coops', 'pc', 'members']);
+    // 목적을 고르기 전에는 첫 발주가 필수가 아니다(첫 발주 위주 안내 아님)
+    expect(first.filter((s) => !s.optional).map((s) => s.key)).toEqual(['profile', 'billing']);
+    // 목적을 고르면 그 단계가 필수가 된다: 홍보 + 매입 정리
+    const chosen = await owner.request('POST', '/api/org/onboarding/purposes', { org, body: { purposes: ['promotion', 'ledger'] } });
+    expect(chosen.body.purposes).toEqual(['promotion', 'ledger']);
+    expect((chosen.body.steps as { key: string; optional: boolean }[]).filter((s) => !s.optional).map((s) => s.key)).toEqual(['profile', 'billing', 'listings', 'ledger', 'channels']);
+    expect((await owner.request('POST', '/api/org/onboarding/purposes', { org, body: { purposes: ['shopping'] } })).status).toBe(400);
     expect(first.find((s) => s.key === 'profile')!.done).toBe(false);
 
     await owner.request('POST', '/api/org/profile', { org, body: { bizNo: '123-45-67890', phone: '02-000-0000', address: '가상시 가상로 1' } });
@@ -152,6 +159,7 @@ describe('첫 사용 안내', () => {
 
     // 직원은 자기가 할 수 있는 일만
     expect((await steps(staff, org)).map((s) => s.key)).toEqual(['order', 'pc']);
+    expect((await staff.request('POST', '/api/org/onboarding/purposes', { org, body: { purposes: ['ordering'] } })).status).toBe(403);
 
     const sup = await signUp(t, 'onb-sup');
     const supOrg = await activeOrg(admin, sup, 'supplier', '안내 유통');
