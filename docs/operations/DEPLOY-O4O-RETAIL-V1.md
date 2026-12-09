@@ -280,6 +280,20 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 - **카카오 알림톡**: `ALIMTALK_PROVIDER=none`(기본) 고정. 대행사·템플릿 승인·휴대전화 수집 동의 전에는 바꾸지 않는다(코드에도 `none` 만 있음).
 - **환불**: 운영자 화면 ‘결제 내역 · 환불’에서 실행(토스 결제 취소 API). 토스 운영 키가 있어야 동작하고, 키가 없으면 ‘설정되지 않음’ 오류.
 
+### 6-3. 상용화 최종 통합 배포 (2026-12-09, 마이그레이션 0026·0027, 한 번에)
+
+- **마이그레이션**: 0026(조합·커뮤니티·홈페이지·방문 수)과 0027(사진 권리 열·판매·재고 표)이 한 배포에서 이어서 적용된다. 둘 다 새 표·**값 없는(null 허용) 열 추가**와 외래키·색인뿐이고, 기존 자료를 채우는(백필) 작업이나 NOT NULL 추가가 없어 잠금이 짧다. 0027 의 `content_assets` 외래키 추가는 그 표를 짧게 검사한다(행 수만큼).
+- **저장소 변수**(deploy.yml 이 넘김, 허용 값 외에는 배포가 멈춘다)
+  - `SPACES_ENABLED`: `true`|`false`. 비우면 꺼짐(한 주소 체계). `true` 는 `GOOGLE_CLIENT_ID` 가 있어야 배포된다. 비상 복귀는 `false` 로 두고 재배포.
+  - `SUBSCRIPTION_ENFORCEMENT`: `on`|`off`. 비우면 토스 키(`TOSS_CLIENT_KEY`)가 있을 때 켜진다.
+- **`SPACES_ENABLED=true` 로 바꾸기 전 확인 목록**
+  1. DNS A 7개(admin·store·supplier·coop·community·funding·campaign)와 인증서·URL 맵 호스트 규칙.
+  2. Google OAuth 리디렉션 URI `https://admin.o4o-retail.co.kr/api/admin-auth/callback/google`, 자바스크립트 원본에 공간 주소.
+  3. **대표자 운영자 계정에 Google 연결 완료**(대표 주소 로그인 → 내 계정 → Google 연결). 안 하면 관리자 화면에 들어갈 수 없다.
+  4. 바꾼 뒤 admin. 로그인·store. 업무 화면·대표 주소 로그인 유지 확인.
+- **토스 키 등록 전**: 운영 매장의 구독 상태를 먼저 정리한다(키를 넣으면 `SUBSCRIPTION_ENFORCEMENT` 가 비어 있어도 매장 구독 제한이 켜진다). 정리 전에 키를 넣어야 하면 `SUBSCRIPTION_ENFORCEMENT=off` 를 함께 둔다.
+- **출처 확인(Origin)**: 쿠키로 인증하는 `/api/` 상태 변경 요청은 대표·공간 주소 출처만 받는다. 토스 카드 등록창은 결과를 화면 주소로 **GET 이동**시키고 화면이 같은 출처에서 POST 하므로 영향이 없다. 토스 웹훅(`/api/billing/toss/webhook`)·로그인(`/api/auth/`)은 대상이 아니다.
+
 ## 7. 예상 비용 (서울, A안, 2026-12 공개 가격 기준 추정)
 
 생성 직전에 공식 가격표로 다시 확인한다. 환율은 $1 = ₩1,400 으로 계산했다.

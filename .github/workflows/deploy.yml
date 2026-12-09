@@ -48,6 +48,10 @@ jobs:
       # 소셜로그인 클라이언트 ID(공개 값). 있으면 켜고 비밀키는 Secret Manager 의 retail-google-client-secret·retail-kakao-client-secret 를 붙인다
       GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
       KAKAO_CLIENT_ID: ${{ vars.KAKAO_CLIENT_ID }}
+      # 서비스별 주소 공간(admin.·store. 등). DNS·인증서·Google 리디렉션 준비 뒤 'true'. 비상 복귀는 'false'
+      SPACES_ENABLED: ${{ vars.SPACES_ENABLED }}
+      # 매장 구독 제한: on|off. 비우면 토스 키가 있을 때 켜진다(토스 키 등록 전에 운영 매장 구독 상태 정리)
+      SUBSCRIPTION_ENFORCEMENT: ${{ vars.SUBSCRIPTION_ENFORCEMENT }}
       APP_ORIGIN: https://o4o-retail.co.kr
       PUBLIC_ORIGIN: https://pub.o4o-retail.co.kr
       SERVICE: o4o-retail
@@ -84,6 +88,9 @@ jobs:
           ENV_VARS="${ENV_VARS},GCS_PRIVATE_BUCKET=${GCS_PRIVATE_BUCKET},GCS_PUBLIC_BUCKET=${GCS_PUBLIC_BUCKET}"
           if [ -n "$TOSS_CLIENT_KEY" ]; then ENV_VARS="${ENV_VARS},TOSS_CLIENT_KEY=${TOSS_CLIENT_KEY}"; fi
           if [ "$RETENTION_PURGE_ENABLED" = "true" ]; then ENV_VARS="${ENV_VARS},RETENTION_PURGE_ENABLED=true"; fi
+          case "$SPACES_ENABLED" in true|false) ENV_VARS="${ENV_VARS},SPACES_ENABLED=${SPACES_ENABLED}" ;; "") ;; *) echo "SPACES_ENABLED 는 true 또는 false 만 됩니다" >&2; exit 1 ;; esac
+          if [ "$SPACES_ENABLED" = "true" ] && [ -z "$GOOGLE_CLIENT_ID" ]; then echo "SPACES_ENABLED=true 에는 GOOGLE_CLIENT_ID 가 필요합니다" >&2; exit 1; fi
+          case "$SUBSCRIPTION_ENFORCEMENT" in on|off) ENV_VARS="${ENV_VARS},SUBSCRIPTION_ENFORCEMENT=${SUBSCRIPTION_ENFORCEMENT}" ;; "") ;; *) echo "SUBSCRIPTION_ENFORCEMENT 는 on 또는 off 만 됩니다" >&2; exit 1 ;; esac
           case "$RATE_LIMITS" in on|off) ENV_VARS="${ENV_VARS},RATE_LIMITS=${RATE_LIMITS}" ;; "") ;; *) echo "RATE_LIMITS 는 on 또는 off 만 됩니다" >&2; exit 1 ;; esac
           if [ -n "$PC_AGENT_LATEST_VERSION" ] && [ -n "$PC_AGENT_DOWNLOAD_URL" ] && [ -n "$PC_AGENT_DOWNLOAD_SHA256" ] && [ -n "$PC_AGENT_DOWNLOAD_SIGNATURE" ]; then
             ENV_VARS="${ENV_VARS},PC_AGENT_LATEST_VERSION=${PC_AGENT_LATEST_VERSION},PC_AGENT_DOWNLOAD_URL=${PC_AGENT_DOWNLOAD_URL},PC_AGENT_DOWNLOAD_SHA256=${PC_AGENT_DOWNLOAD_SHA256},PC_AGENT_DOWNLOAD_SIGNATURE=${PC_AGENT_DOWNLOAD_SIGNATURE}"
