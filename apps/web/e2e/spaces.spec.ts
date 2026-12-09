@@ -1,4 +1,4 @@
-import { expect, request, test, type Page } from '@playwright/test';
+import { devices, expect, request, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { ADMIN, BASE, PASSWORD, signIn } from './helpers';
 
@@ -43,7 +43,8 @@ test('대표 주소 로그인 → 내 홈 → 매장 공간, 안내 화면은 �
   await expect(page).toHaveURL(new RegExp(`^${at('store')}/`));
   await expect(page.getByRole('heading', { name: '공간 시험 매장' })).toBeVisible();
   await expect(page.getByRole('tab', { name: '발주' })).toBeVisible();
-  await expect(page.getByRole('link', { name: '내 홈' })).toHaveAttribute('href', `${at()}/`);
+  await expect(page.locator('.topbar').getByRole('link', { name: 'My Home' })).toHaveAttribute('href', `${at()}/my`);
+  await expect(page.locator('.topbar').getByRole('link', { name: 'O4O Retail 대표 홈' })).toHaveAttribute('href', `${at()}/`);
   await expect(page.locator('.work-foot').getByRole('link', { name: '이용약관' })).toHaveAttribute('href', `${at()}/terms`);
 
   // 업무 공간 주소의 안내 화면은 대표 주소로 간다
@@ -76,4 +77,114 @@ test('운영 관리(admin.)는 Google 로그인만 있고, 들어오면 운영 �
   // 관리자 세션으로 업무 공간 API 는 쓰지 못한다
   await page.goto(`${at('store')}/`);
   await expect(page).toHaveURL(new RegExp(`^${at()}/login`));
+});
+
+/* ---- 대표 홈·My Home(WO-O4O-RETAIL-WORKSPACE-ARCHITECTURE-V2 PR-A) ---- */
+
+async function signUpAt(page: Page, label: string) {
+  const email = `${label}-${randomUUID().slice(0, 8)}@example.test`;
+  await page.goto(`${at()}/about`);
+  const res = await post(page, '/api/auth/sign-up/email', { email, password: PASSWORD, name: label });
+  expect(res.status, res.body).toBe(200);
+  return email;
+}
+
+/** 운영자(한 주소 서버, 같은 DB)로 사업체를 승인한다 */
+async function approve(orgId: string) {
+  const admin = await request.newContext({ baseURL: BASE });
+  await signIn(admin, ADMIN.email, ADMIN.password);
+  expect((await admin.post(`/api/admin/organizations/${orgId}/approve`, { headers: { origin: BASE } })).ok()).toBe(true);
+  await admin.dispose();
+}
+
+test('로그인 후 대표 홈은 같은 소개 틀이고, 상단에 서비스 전환·My Home·계정 메뉴, 왼쪽 업무 메뉴는 없다', async ({ page }) => {
+  await signUpAt(page, 'home-a');
+  await page.goto(`${at()}/`);
+  await expect(page.locator('.pub-head')).toBeVisible();
+  await expect(page.locator('.side')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /매장 업무는 가볍게/ })).toBeVisible();
+  await expect(page.locator('.pub-head').getByRole('link', { name: 'My Home' })).toHaveAttribute('href', '/my');
+  await expect(page.getByRole('heading', { name: '내 업무 공간' })).toBeVisible();
+  // 사업체가 없어도 함께 쓰는 공간(커뮤니티·크리에이터 캠페인)은 들어간다
+  await expect(page.locator('.my-entry').getByRole('link', { name: /커뮤니티/ })).toHaveAttribute('href', `${at('community')}/`);
+  await expect(page.locator('.my-entry').getByRole('link', { name: /크리에이터 캠페인/ })).toBeVisible();
+  await expect(page.locator('.my-entry').getByRole('link', { name: /펀딩/ })).toHaveCount(0);
+  await page.getByRole('button', { name: /서비스/ }).click();
+  await expect(page.getByRole('menu', { name: '서비스 전환' }).getByText('참여 중인 사업체가 없습니다')).toBeVisible();
+  await page.getByRole('button', { name: /home-a/ }).click();
+  await expect(page.getByRole('menu', { name: '계정 메뉴' }).getByRole('menuitem', { name: '로그아웃' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '운영 관리' })).toHaveCount(0);
+});
+
+test('관리자 계정도 대표 홈·My Home 에서는 일반 회원과 같다(운영 관리 링크 없음)', async ({ page }) => {
+  await page.goto(`${at()}/about`);
+  const res = await post(page, '/api/auth/sign-in/email', { email: ADMIN.email, password: ADMIN.password });
+  expect(res.status, res.body).toBe(200);
+  for (const path of ['/', '/my', '/my/services']) {
+    await page.goto(`${at()}${path}`);
+    await expect(page.getByRole('link', { name: 'My Home' }).first()).toBeVisible();
+    await page.getByRole('button', { name: /서비스/ }).click();
+    await expect(page.getByRole('link', { name: /운영 관리/ })).toHaveCount(0);
+    await expect(page.locator(`a[href^="${at('admin')}"]`)).toHaveCount(0);
+  }
+});
+
+test('My Home: 8개 메뉴, 복수 사업체 진입, 즐겨찾기는 서버에 저장되어 다른 기기에서도 같고, 이동하면 최근 이동에 남는다', async ({ page, browser }) => {
+  const email = await signUpAt(page, 'home-b');
+  await page.goto(`${at('store')}/`);
+  const s1 = JSON.parse((await post(page, '/api/organizations', { kind: 'store', name: '홈 시험 매장' })).body).id as string;
+  const s2 = JSON.parse((await post(page, '/api/organizations', { kind: 'supplier', name: '홈 시험 공급' })).body).id as string;
+  await approve(s1);
+
+  await page.goto(`${at()}/my`);
+  const nav = page.getByRole('navigation', { name: 'My Home 메뉴' });
+  for (const name of ['홈', '알림', '서비스 이용·신청', '커뮤니티 활동', '내 정보', 'AI 연결', '계정 설정', '문의·개선 요청']) {
+    await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
+  }
+  const space = page.getByRole('region', { name: '내 업무 공간' });
+  await expect(space.getByRole('link', { name: /홈 시험 매장/ })).toHaveAttribute('href', `${at('store')}/?org=${s1}`);
+  await expect(space.getByRole('link', { name: /홈 시험 공급/ })).toHaveAttribute('href', `${at('supplier')}/?org=${s2}`);
+  await expect(space.getByText('승인 대기', { exact: true })).toBeVisible();
+  await expect(space.getByRole('link', { name: /펀딩/ })).toBeVisible();
+
+  await space.getByRole('button', { name: '홈 시험 매장 즐겨찾기' }).click();
+  await expect(space.getByRole('heading', { name: '즐겨찾기' })).toBeVisible();
+  // 다른 브라우저(다른 PC·휴대폰)에서 같은 계정으로 들어가도 즐겨찾기가 같다
+  const other = await browser.newContext({ ...devices['Pixel 7'] });
+  const p2 = await other.newPage();
+  await p2.goto(`${at()}/about`);
+  expect((await post(p2, '/api/auth/sign-in/email', { email, password: PASSWORD })).status).toBe(200);
+  await p2.goto(`${at()}/my`);
+  await expect(p2.getByRole('region', { name: '내 업무 공간' }).getByRole('button', { name: '홈 시험 매장 즐겨찾기 해제' }).first()).toBeVisible();
+  const overflow = await p2.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+  await other.close();
+
+  // 이동하면 최근 이동에 남는다
+  await space.getByRole('link', { name: /홈 시험 공급/ }).click();
+  await expect(page).toHaveURL(new RegExp(`^${at('supplier')}/`));
+  await expect(page.locator('.topbar')).toBeVisible();
+  await expect(page.locator('.side').getByRole('link', { name: /AI 연결|내 계정/ })).toHaveCount(0);
+  await page.goto(`${at()}/my`);
+  await expect(page.getByRole('heading', { name: '최근 이동' })).toBeVisible();
+  await expect(page.locator('.chips').getByRole('link', { name: '홈 시험 공급' })).toBeVisible();
+});
+
+test('옛 주소는 새 주소로: 계정·AI 연결·사업 참여 신청·초대, 로그인 전이면 로그인 후 그곳으로', async ({ page }) => {
+  await page.goto(`${at()}/?go=ai`);
+  await expect(page).toHaveURL(new RegExp(`^${at()}/login\\?next=`));
+  await signUpAt(page, 'home-c');
+  await page.goto(`${at()}/?go=account`);
+  await expect(page).toHaveURL(`${at()}/my`);
+  await page.goto(`${at()}/?go=ai`);
+  await expect(page).toHaveURL(`${at()}/my/ai`);
+  await page.goto(`${at()}/?apply=supplier`);
+  await expect(page).toHaveURL(`${at()}/my/services?apply=supplier#apply`);
+  await expect(page.getByRole('radio', { name: /공급자/ })).toBeChecked();
+  await page.goto(`${at('store')}/?invite=abc`);
+  await expect(page).toHaveURL(`${at()}/my/services?invite=abc`);
+  await expect(page.getByText('사업체 초대가 있습니다.')).toBeVisible();
+  // 업무 공간 주소로 온 My Home 은 대표 주소로
+  await page.goto(`${at('store')}/my/profile`);
+  await expect(page).toHaveURL(`${at()}/my/profile`);
 });

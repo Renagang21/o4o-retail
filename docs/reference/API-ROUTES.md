@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 334개
+전체 337개
 
 ## /.well-known
 
@@ -259,6 +259,7 @@
 | POST | `/api/community/forums/:slug/members/:userId/remove` | 로그인 | modules/community.ts |
 | GET | `/api/community/forums/:slug/posts` | 로그인 | modules/community.ts |
 | POST | `/api/community/forums/:slug/posts` | 로그인 | modules/community.ts |
+| GET | `/api/community/me` | 로그인 | modules/community.ts |
 | GET | `/api/community/posts/:id` | 로그인 | modules/community.ts |
 | POST | `/api/community/posts/:id` | 로그인 | modules/community.ts |
 | POST | `/api/community/posts/:id/comments` | 로그인 | modules/community.ts |
@@ -322,6 +323,8 @@
 | GET | `/api/me/policies` | 로그인 | modules/legal.ts |
 | POST | `/api/me/policy-acceptances` | 로그인 | modules/legal.ts |
 | POST | `/api/me/policy-responses` | 로그인 | modules/legal.ts |
+| GET | `/api/me/preferences` | 로그인 | modules/me.ts |
+| POST | `/api/me/preferences` | 로그인 | modules/me.ts |
 | POST | `/api/me/withdraw` | 로그인 | modules/account.ts |
 
 ## /api/org/activity

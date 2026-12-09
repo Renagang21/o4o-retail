@@ -448,3 +448,76 @@ textarea.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, mono
 .onboarding { margin: 4px 0 12px; }
 .onboarding-steps { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 6px; }
 .onboarding-steps .is-done .link { color: var(--muted); text-decoration: line-through; }
+
+/* 공통 상단 바(대표 홈 로그인 후·My Home·업무 공간) */
+.topbar { position: sticky; top: 0; z-index: 30; height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 20px; background: #fff; border-bottom: 1px solid var(--line); }
+.topbar-brand { color: var(--side); text-decoration: none; padding: 0; }
+.topbar-brand span { color: var(--accent); }
+.topbar-space { font-weight: 600; color: var(--muted); padding-left: 12px; border-left: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar-gap { flex: 1; }
+.user-menus { display: flex; align-items: center; gap: 8px; }
+.my-home-btn { position: relative; text-decoration: none; }
+.dot-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 999px; background: var(--bad); color: #fff; font-size: 0.72rem; font-weight: 700; }
+.dd { position: relative; }
+.dd-btn { display: inline-flex; align-items: center; gap: 6px; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; color: var(--text); min-height: 36px; }
+.dd-btn:hover { border-color: var(--accent); }
+.dd-avatar { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 0.8rem; font-weight: 700; }
+.dd-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dd-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: min(300px, calc(100vw - 24px)); max-height: 70vh; overflow-y: auto; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 12%); padding: 6px; display: flex; flex-direction: column; }
+.dd-group { font-size: 0.75rem; font-weight: 700; color: var(--muted); padding: 8px 10px 4px; }
+.dd-item { display: flex; flex-direction: column; gap: 1px; text-align: left; background: none; border: 0; border-radius: 6px; padding: 8px 10px; color: var(--text); text-decoration: none; min-height: 40px; justify-content: center; }
+.dd-item:hover { background: var(--accent-soft); }
+.dd-item-label { font-weight: 600; }
+.dd-item-meta { font-size: 0.78rem; color: var(--muted); }
+.dd-empty { padding: 6px 10px; color: var(--muted); font-size: 0.85rem; }
+.dd-foot { border-top: 1px solid var(--line); margin-top: 6px; border-radius: 0 0 6px 6px; color: var(--accent); font-weight: 600; }
+.dd-who { display: flex; flex-direction: column; padding: 8px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; overflow-wrap: anywhere; }
+.pub-nav-wait { width: 160px; }
+
+/* 업무 공간: 상단 바 아래 사업체 목록 + 업무 */
+.work .shell { min-height: calc(100vh - 56px); }
+.work .side { top: 56px; height: calc(100vh - 56px); padding-top: 16px; }
+
+/* My Home */
+.my { min-height: 100vh; display: flex; flex-direction: column; background: var(--bg); }
+.my-body { flex: 1; display: grid; grid-template-columns: 220px minmax(0, 1fr); width: min(1240px, 100%); margin: 0 auto; gap: 24px; padding: 24px clamp(12px, 3vw, 32px); }
+.my-nav { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 80px; align-self: start; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; }
+.my-nav-item { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: 8px; color: var(--text); text-decoration: none; min-height: 44px; }
+.my-nav-item:hover { background: var(--accent-soft); }
+.my-nav-item.is-active { background: var(--accent); color: #fff; font-weight: 600; }
+.my-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.place-block { display: flex; flex-direction: column; gap: 8px; }
+.place-block h3 { font-size: 0.85rem; color: var(--muted); }
+.place-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.place-card { position: relative; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 40px 12px 14px; color: var(--text); text-decoration: none; }
+.place-card:hover { border-color: var(--accent); }
+.place-link { display: flex; flex-direction: column; gap: 2px; color: var(--text); text-decoration: none; }
+.place-link::after { content: ''; position: absolute; inset: 0; }
+.place-card .pin { position: absolute; z-index: 1; top: 6px; right: 6px; background: none; border: 0; font-size: 1.2rem; color: var(--muted); width: 32px; height: 32px; border-radius: 6px; }
+.place-card .pin.is-on { color: #d99a00; }
+.place-card .pin:hover { background: var(--accent-soft); }
+.place-card .badge { position: relative; z-index: 1; }
+.summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.summary-item { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 12px; color: var(--text); text-decoration: none; }
+.summary-item:hover { border-color: var(--accent); }
+.summary-title { font-weight: 600; color: var(--accent); }
+.my-entry { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+
+@media (max-width: 860px) {
+  .my-body { grid-template-columns: minmax(0, 1fr); padding-top: 12px; gap: 12px; }
+  .my-nav { position: static; flex-direction: row; overflow-x: auto; padding: 4px; }
+  .my-nav-item { white-space: nowrap; min-height: 40px; padding: 8px 12px; }
+  .summary-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .topbar { padding: 0 12px; gap: 8px; }
+  .topbar-space { display: none; }
+  .dd-name { display: none; }
+  .my-home-btn { padding: 6px 8px; }
+  .pub-nav .user-menus { flex-wrap: wrap; }
+  .work .shell { grid-template-columns: minmax(0, 1fr); }
+  .work .side { position: static; height: auto; }
+}
+.my > .work-foot { width: min(1240px, 100%); margin: 0 auto; padding: 16px clamp(12px, 3vw, 32px) 24px; }
+a.chip { color: var(--text); text-decoration: none; padding: 4px 12px; }
+a.chip:hover { background: #cde9e2; }

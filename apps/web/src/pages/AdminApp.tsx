@@ -14,8 +14,8 @@ interface AdminSession {
 
 const ERRORS: Record<string, string> = {
   NOT_PLATFORM_ADMIN: '플랫폼 운영자로 등록된 계정이 아닙니다.',
-  signup_disabled: 'Google 계정이 O4O Retail 회원 계정에 연결되어 있지 않습니다. 대표 주소의 ‘내 계정’에서 Google 을 먼저 연결하세요.',
-  account_not_linked: 'Google 계정이 O4O Retail 회원 계정에 연결되어 있지 않습니다. 대표 주소의 ‘내 계정’에서 Google 을 먼저 연결하세요.',
+  signup_disabled: 'Google 계정이 O4O Retail 회원 계정에 연결되어 있지 않습니다. 대표 주소 My Home 의 ‘내 정보’에서 Google 을 먼저 연결하세요.',
+  account_not_linked: 'Google 계정이 O4O Retail 회원 계정에 연결되어 있지 않습니다. 대표 주소 My Home 의 ‘내 정보’에서 Google 을 먼저 연결하세요.',
 };
 
 /**
@@ -80,7 +80,7 @@ export function AdminApp() {
           )}
           <SocialButton provider="google" label="Google 계정으로 로그인" onClick={() => void signIn()} />
           <p className="muted small">
-            처음이면 <a href={apexHref('/?go=account')}>대표 주소의 ‘내 계정’</a>에서 Google 계정을 먼저 연결하세요. 로그인은 12시간 동안 유지됩니다.
+            처음이면 <a href={apexHref('/my/profile')}>대표 주소 My Home 의 ‘내 정보’</a>에서 Google 계정을 먼저 연결하세요. 로그인은 12시간 동안 유지됩니다.
           </p>
         </div>
       </div>

@@ -244,3 +244,11 @@ export const userNoticeKindLabel: Record<UserNoticeKind, string> = {
   'member.revoked': '구성원 권한 해제',
   'member.role': '역할 변경',
 };
+
+/** My Home 개인 설정(서버 저장). 공간 키: `org:<사업체 id>` · `space:<공동 공간>` */
+export const homePlaceKey = z.string().regex(/^(org:[0-9a-f-]{36}|space:[a-z]{2,20})$/);
+export const HOME_PIN_LIMIT = 12;
+export const HOME_RECENT_LIMIT = 8;
+export const homePrefsInput = z
+  .object({ pinned: z.array(homePlaceKey).max(HOME_PIN_LIMIT).optional(), visit: homePlaceKey.optional() })
+  .refine((v) => v.pinned !== undefined || v.visit !== undefined, '바꿀 값이 없습니다.');

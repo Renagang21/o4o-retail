@@ -45,6 +45,7 @@ import { communityRoutes } from './modules/community.js';
 import { workspaceRoutes } from './modules/workspace.js';
 import { organizationRoutes } from './modules/organizations.js';
 import { mailRoutes } from './modules/mail.js';
+import { meRoutes } from './modules/me.js';
 import { kakaoUnlinkRoutes } from './modules/kakao-unlink.js';
 import { opsRoutes } from './modules/ops.js';
 import { createGrantBox, kakaoFromEnv, type KakaoGateway } from './ops-kakao.js';
@@ -145,6 +146,7 @@ export async function buildApp(
   cooperativeRoutes(app, ctx);
   coopRoutes(app, ctx);
   communityRoutes(app, ctx);
+  meRoutes(app, ctx);
   workspaceRoutes(app, ctx);
   catalogRoutes(app, ctx);
   orderingRoutes(app, ctx);

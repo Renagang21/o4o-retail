@@ -160,6 +160,45 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
     return rows.map(({ ownerUserId, ...r }) => ({ ...r, mine: ownerUserId === actor.userId }));
   });
 
+  /** 내 커뮤니티 활동(My Home): 내가 쓴 글·댓글(작성자 삭제 제외, 최근 30개씩). 운영 숨김은 상태로 보인다 */
+  app.get('/api/community/me', async (request) => {
+    const actor = await requireActor(ctx, request);
+    const posts = await db
+      .select({
+        id: communityPosts.id,
+        title: communityPosts.title,
+        status: communityPosts.status,
+        commentCount: communityPosts.commentCount,
+        likeCount: communityPosts.likeCount,
+        createdAt: communityPosts.createdAt,
+        forumSlug: communityForums.slug,
+        forumName: communityForums.name,
+      })
+      .from(communityPosts)
+      .innerJoin(communityForums, eq(communityForums.id, communityPosts.forumId))
+      .where(and(eq(communityPosts.authorId, actor.userId), inArray(communityPosts.status, ['published', 'hidden'])))
+      .orderBy(desc(communityPosts.createdAt))
+      .limit(30);
+    const comments = await db
+      .select({
+        id: communityComments.id,
+        body: sql<string>`left(${communityComments.body}, 120)`,
+        status: communityComments.status,
+        createdAt: communityComments.createdAt,
+        postId: communityPosts.id,
+        postTitle: communityPosts.title,
+        forumSlug: communityForums.slug,
+        forumName: communityForums.name,
+      })
+      .from(communityComments)
+      .innerJoin(communityPosts, eq(communityPosts.id, communityComments.postId))
+      .innerJoin(communityForums, eq(communityForums.id, communityPosts.forumId))
+      .where(and(eq(communityComments.authorId, actor.userId), inArray(communityComments.status, ['published', 'hidden']), inArray(communityPosts.status, ['published', 'hidden'])))
+      .orderBy(desc(communityComments.createdAt))
+      .limit(30);
+    return { posts, comments };
+  });
+
   app.get('/api/community/forums/:slug/posts', async (request) => {
     const actor = await requireActor(ctx, request);
     const { forum, access } = await forumBySlug(db, actor, slugParam(request.params));

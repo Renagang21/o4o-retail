@@ -15,7 +15,7 @@ export const spaceLabel: Record<SpaceKey, string> = {
   admin: '운영 관리',
   store: '매장',
   supplier: '공급자',
-  coop: '협동조합',
+  coop: '협업체',
   community: '커뮤니티',
   funding: '펀딩',
   campaign: '크리에이터 캠페인',

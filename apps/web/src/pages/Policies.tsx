@@ -9,7 +9,7 @@ import {
   type PolicyResponseState,
 } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
-import { api, downloadFile, policyApi, policyHref, type Me, type MembershipView, type PolicyBrief } from '../api';
+import { api, authClient, downloadFile, policyApi, policyHref, type Me, type MembershipView, type PolicyBrief } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
 
 /*
@@ -305,6 +305,52 @@ export function Contract({ m }: { m: MembershipView }) {
       ) : (
         <p className="muted">이용계약 해지는 경영자만 신청할 수 있습니다.</p>
       )}
+    </div>
+  );
+}
+
+/** 처음 이용하는 회원(동의 기록이 없는 회원)만 작업공간 전에 동의를 받는다. 약관 개정은 막지 않고 안내 띠로 알린다 */
+export function PolicyGate({ pending, onDone }: { pending: Me['pendingPolicies']; onDone: () => Promise<void> }) {
+  const [agreed, setAgreed] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  return (
+    <div className="auth">
+      <div className="auth-panel">
+        <h1>약관 동의</h1>
+        <p className="auth-sub">O4O Retail 을 이용하려면 아래 문서를 확인하고 동의해 주세요.</p>
+        <ul>
+          {pending.map((p) => (
+            <li key={p.id}>
+              <a href={policyHref(p)} target="_blank" rel="noopener">
+                {policyKindLabel[p.kind]} 제{p.version}판
+              </a>{' '}
+              <small className="muted">{p.phase === 'scheduled' ? `${p.effectiveDate} 시행 예정` : `시행 ${p.effectiveDate}`}</small>
+            </li>
+          ))}
+        </ul>
+        <label className="check">
+          <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+          위 문서를 확인했고 동의합니다
+        </label>
+        <ErrorNote error={error} />
+        <button
+          className="btn btn-primary"
+          disabled={!agreed}
+          onClick={async () => {
+            try {
+              await api('/api/me/policy-acceptances', { method: 'POST', body: { documentIds: pending.map((p) => p.id) } });
+              await onDone();
+            } catch (e) {
+              setError(e);
+            }
+          }}
+        >
+          동의하고 계속
+        </button>
+        <button className="link" onClick={() => void authClient.signOut().then(() => (window.location.href = '/'))}>
+          동의하지 않고 로그아웃
+        </button>
+      </div>
     </div>
   );
 }
