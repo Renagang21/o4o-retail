@@ -168,7 +168,7 @@ export async function buildApp(
   cooperationRoutes(app, ctx);
   legalRoutes(app, ctx);
   contractRoutes(app, ctx);
-  accountRoutes(app, ctx);
+  accountRoutes(app, ctx, { kakaoAdminKey: env.KAKAO_ADMIN_KEY ?? null });
   kakaoUnlinkRoutes(app, ctx, { adminKey: env.KAKAO_ADMIN_KEY ?? null, appId: env.KAKAO_APP_ID ?? null });
   pcRoutes(app, ctx, {
     latestVersion: env.PC_AGENT_LATEST_VERSION ?? null,

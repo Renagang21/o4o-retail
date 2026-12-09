@@ -4,6 +4,7 @@ import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/a
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { jwt } from 'better-auth/plugins';
 import { audit } from './audit.js';
+import { unlinkKakaoUser } from './kakao-api.js';
 import type { Db } from './db/client.js';
 import * as schema from './db/schema/index.js';
 import type { Env } from './env.js';
@@ -113,6 +114,8 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
           after: async (row) => {
             if (row.providerId === 'credential') return;
             await audit(db, { actorUserId: row.userId, action: 'auth.social_unlinked', targetType: 'auth_account', targetId: row.id, detail: { provider: row.providerId } });
+            // 내 계정에서 카카오를 해제하면 카카오 쪽 앱 연결도 끊는다(어드민 키가 있을 때만)
+            if (row.providerId === 'kakao') await unlinkKakaoUser(db, env.KAKAO_ADMIN_KEY, { kakaoUserId: row.accountId, userId: row.userId, reason: 'self_unlink' });
           },
         },
       },
