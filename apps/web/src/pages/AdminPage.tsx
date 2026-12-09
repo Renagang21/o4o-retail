@@ -1,7 +1,7 @@
 import type { OrgKind } from '@o4o-retail/shared';
 import { useState, type ReactNode } from 'react';
 import { api, kindLabel, type Product } from '../api';
-import { AdminPayments, AdminUsers } from './AdminAccounts';
+import { AdminAuthEvents, AdminPayments, AdminUsers } from './AdminAccounts';
 import { AdminAi } from './AdminAi';
 import { AdminBilling } from './AdminBilling';
 import { AdminCampaigns, AdminFundings } from './AdminCooperation';
@@ -75,6 +75,7 @@ export function AdminPage() {
         </Anchor>
         <Anchor id="users">
           <AdminUsers />
+          <AdminAuthEvents />
         </Anchor>
         <Anchor id="mail">
           <AdminMail />

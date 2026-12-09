@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { account, auditLogs, session, user, verification } from '../src/db/schema/index.js';
-import { createTestApp, signUp, type Client } from './helpers.js';
+import { createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
  * 소셜로그인(카카오·Google) 수용시험 — WO-O4O-RETAIL-SOCIAL-AUTH-V1.
@@ -49,8 +49,15 @@ const providerFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit)
       id_token: fakeIdToken({ sub: g.sub, email: g.email, email_verified: g.verified ?? true, name: g.name ?? '구글회원', picture: 'https://lh3.example/p.jpg' }),
     });
   }
+  if (url.startsWith('https://kapi.kakao.com/v1/user/unlink')) {
+    kakaoUnlinkCalls.push({ authorization: new Headers(init?.headers).get('authorization'), body: String(init?.body ?? '') });
+    return kakaoUnlinkFails ? new Response('{"code":-1}', { status: 500 }) : json({ id: Number(new URLSearchParams(String(init?.body)).get('target_id')) });
+  }
   return realFetch(input, init);
 });
+/** 서비스 쪽 카카오 연결 끊기 API 호출 기록 */
+const kakaoUnlinkCalls: { authorization: string | null; body: string }[] = [];
+let kakaoUnlinkFails = false;
 
 function cookieHeader(setCookie: string | string[] | undefined, prev = '') {
   const jar = new Map(prev ? prev.split('; ').map((c) => [c.split('=')[0]!, c] as const) : []);
@@ -436,5 +443,81 @@ describe('카카오 연결 해제 웹훅', () => {
     expect((await hook('POST', { app_id: '654321', user_id: '7001' })).statusCode).toBe(200);
     expect((await hook('POST', { app_id: 'x', user_id: 'abc' })).statusCode).toBe(200);
     expect(await t.db.$count(account)).toBe(total);
+  });
+});
+
+describe('O4O 쪽 해제·탈퇴 때 카카오 연결 끊기 API', () => {
+  const asClient = (userId: string, cookies: string): Client => ({
+    userId,
+    email: '',
+    cookies,
+    async request(method, url, opts = {}) {
+      const r = await t.app.inject({ method, url, headers: { cookie: cookies, origin: WEB }, ...(opts.body !== undefined ? { payload: opts.body as object } : {}) });
+      return { status: r.statusCode, body: r.body ? JSON.parse(r.body) : null };
+    },
+  });
+
+  it('내 계정에서 카카오를 해제하면 어드민 키로 카카오 쪽 연결도 끊고 결과를 남긴다', async () => {
+    const c = await signUp(t, 'kakao-self-unlink');
+    nextKakao = { id: 7101, email: 'self-unlink@example.test' };
+    expect(errorOf((await socialFlow('kakao', { cookies: c.cookies, link: true })).location)).toBeNull();
+    kakaoUnlinkCalls.length = 0;
+    expect((await unlink(c.cookies, 'kakao')).status).toBe(200);
+    expect(kakaoUnlinkCalls).toEqual([{ authorization: 'KakaoAK fake-kakao-admin-key-for-tests', body: 'target_id_type=user_id&target_id=7101' }]);
+    const [log] = await t.db.select().from(auditLogs).where(and(eq(auditLogs.action, 'auth.kakao_unlink_api'), eq(auditLogs.targetId, c.userId)));
+    expect(log?.detail).toEqual({ reason: 'self_unlink', ok: true, status: 200 });
+  });
+
+  it('Google 해제는 카카오 API 를 부르지 않는다', async () => {
+    const c = await signUp(t, 'google-self-unlink');
+    nextGoogle = { sub: 'g-7102', email: 'g-unlink@example.test' };
+    expect(errorOf((await socialFlow('google', { cookies: c.cookies, link: true })).location)).toBeNull();
+    kakaoUnlinkCalls.length = 0;
+    expect((await unlink(c.cookies, 'google')).status).toBe(200);
+    expect(kakaoUnlinkCalls).toHaveLength(0);
+  });
+
+  it('카카오 회원이 탈퇴하면 카카오 쪽 연결을 끊고, 카카오가 실패해도 탈퇴는 끝난다', async () => {
+    nextKakao = { id: 7103, email: 'withdraw-kakao@example.test' };
+    const s = await socialFlow('kakao');
+    const userId = (await me(s.cookies))!.user.id;
+    kakaoUnlinkCalls.length = 0;
+    kakaoUnlinkFails = true;
+    try {
+      const r = await asClient(userId, s.cookies).request('POST', '/api/me/withdraw', { body: { confirm: '탈퇴' } });
+      expect(r.status).toBe(200);
+    } finally {
+      kakaoUnlinkFails = false;
+    }
+    expect(kakaoUnlinkCalls.map((c) => c.body)).toEqual(['target_id_type=user_id&target_id=7103']);
+    expect((await t.db.select().from(user).where(eq(user.id, userId)))[0]?.withdrawnAt).toBeTruthy();
+    expect(await t.db.$count(account, eq(account.userId, userId))).toBe(0);
+    const [log] = await t.db.select().from(auditLogs).where(and(eq(auditLogs.action, 'auth.kakao_unlink_api'), eq(auditLogs.targetId, userId)));
+    expect(log?.detail).toEqual({ reason: 'withdraw', ok: false, status: 500 });
+  });
+
+  it('운영자 화면: 회원별 로그인 수단과 웹훅 수신 기록이 보인다', async () => {
+    const admin = await signUp(t, 'auth-events-admin');
+    await makeAdmin(t, admin);
+    const c = await signUp(t, 'auth-events-user');
+    nextKakao = { id: 7104, email: 'events@example.test' };
+    expect(errorOf((await socialFlow('kakao', { cookies: c.cookies, link: true })).location)).toBeNull();
+    const users = await admin.request('GET', `/api/admin/users?q=${encodeURIComponent(c.email)}`);
+    expect(users.body[0].logins).toEqual(['credential', 'kakao']);
+    await t.app.inject({
+      method: 'POST',
+      url: '/api/kakao/unlink',
+      headers: { authorization: 'KakaoAK fake-kakao-admin-key-for-tests', 'content-type': 'application/x-www-form-urlencoded' },
+      payload: 'app_id=123456&user_id=7104&referrer_type=UNLINK_FROM_APPS',
+    });
+    const after = await admin.request('GET', `/api/admin/users?q=${encodeURIComponent(c.email)}`);
+    expect(after.body[0].logins).toEqual(['credential']);
+    const events = await admin.request('GET', '/api/admin/auth-events');
+    expect(events.status).toBe(200);
+    const mine = (events.body as { userId: string; action: string; detail: Record<string, unknown> }[]).filter((e) => e.userId === c.userId);
+    expect(mine.map((e) => e.action)).toEqual(['auth.kakao_unlinked', 'auth.social_linked']);
+    expect(mine[0]!.detail).toMatchObject({ referrerType: 'UNLINK_FROM_APPS', sessionsEnded: false });
+    // 일반 회원은 볼 수 없다
+    expect((await c.request('GET', '/api/admin/auth-events')).status).toBe(403);
   });
 });

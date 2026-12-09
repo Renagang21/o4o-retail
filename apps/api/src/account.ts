@@ -1,5 +1,6 @@
 import { and, eq, ilike, inArray, ne, or } from 'drizzle-orm';
 import { audit } from './audit.js';
+import { unlinkKakaoUser } from './kakao-api.js';
 import type { Db, DbOrTx } from './db/client.js';
 import {
   account,
@@ -42,7 +43,7 @@ export const anonymizedEmail = (userId: string) => `withdrawn-${userId.toLowerCa
 export async function withdrawAccount(
   db: Db,
   userId: string,
-  input: { reason: string; processedBy: string; actorUserId: string },
+  input: { reason: string; processedBy: string; actorUserId: string; kakaoAdminKey?: string | null },
   now = new Date(),
 ) {
   const u = await db.query.user.findFirst({ where: eq(user.id, userId) });
@@ -59,6 +60,7 @@ export async function withdrawAccount(
     );
   }
   const retainUntil = addYears(kstToday(now), WITHDRAWN_RETAIN_YEARS);
+  let kakaoIds: string[] = [];
   await db.transaction(async (tx) => {
     // 경영자 넘기기와 겹치지 않게 이 회원이 속한 사업체의 구성원 행을 잠근 뒤 다시 확인한다(넘기기도 같은 행을 잠근다)
     const orgIds = (await tx.select({ orgId: memberships.orgId }).from(memberships).where(eq(memberships.userId, userId))).map((r) => r.orgId);
@@ -74,7 +76,9 @@ export async function withdrawAccount(
       .where(eq(user.id, userId));
     // 로그인 수단·세션·외부 AI 연결을 모두 끊는다
     await tx.delete(session).where(eq(session.userId, userId));
-    await tx.delete(account).where(eq(account.userId, userId));
+    kakaoIds = (await tx.delete(account).where(eq(account.userId, userId)).returning({ providerId: account.providerId, accountId: account.accountId }))
+      .filter((a) => a.providerId === 'kakao')
+      .map((a) => a.accountId);
     // 인증 코드: 비밀번호 재설정은 value=회원 ID, 이메일 기준 코드는 identifier=이메일(정확 일치. LIKE 는 _·% 가 와일드카드라 쓰지 않음)
     await tx.delete(verification).where(or(eq(verification.value, userId), eq(verification.identifier, u.email)));
     await tx.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId));
@@ -99,6 +103,8 @@ export async function withdrawAccount(
     await tx.update(inquiries).set({ status: 'closed' }).where(and(eq(inquiries.userId, userId), eq(inquiries.category, 'withdrawal'), inArray(inquiries.status, ['open', 'answered'])));
     await audit(tx, { actorUserId: input.actorUserId, action: 'account.withdrawn', targetType: 'user', targetId: userId, detail: { processedBy: input.processedBy, retainUntil } });
   });
+  // 탈퇴가 확정된 뒤 카카오 쪽 앱 연결도 끊는다(카카오 정책: 서비스 탈퇴 시 연결 끊기). 실패해도 탈퇴는 그대로이고 감사 기록에 남는다
+  for (const kakaoUserId of kakaoIds) await unlinkKakaoUser(db, input.kakaoAdminKey, { kakaoUserId, userId, reason: 'withdraw' });
   return { withdrawn: true, retainUntil };
 }
 

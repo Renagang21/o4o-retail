@@ -11,7 +11,10 @@ interface AdminUser {
   withdrawnAt: string | null;
   isAdmin: boolean;
   orgs: number;
+  logins: string[];
 }
+
+const loginLabel: Record<string, string> = { credential: '이메일', kakao: '카카오', google: 'Google' };
 interface WithdrawnRow {
   userId: string;
   email: string;
@@ -62,6 +65,7 @@ export function AdminUsers() {
             <tr>
               <th>이름</th>
               <th>이메일</th>
+              <th>로그인 수단</th>
               <th>사업체</th>
               <th>가입일</th>
               <th />
@@ -76,6 +80,7 @@ export function AdminUsers() {
                 <td className="small">
                   {u.email} {!u.emailVerified && !u.withdrawnAt && <span className="muted">(미인증)</span>}
                 </td>
+                <td className="small">{u.logins.length ? u.logins.map((l) => loginLabel[l] ?? l).join(' · ') : <span className="muted">없음</span>}</td>
                 <td>{u.orgs}</td>
                 <td className="muted">{formatDate(u.createdAt)}</td>
                 <td className="actions">
@@ -300,6 +305,67 @@ export function AdminPayments() {
             토스 결제 취소로 처리됩니다. 결과를 받지 못하면 ‘환불 확인 필요’로 남고, 같은 금액으로 다시 실행하면 한 번만 취소됩니다.
           </span>
         </form>
+      )}
+    </Section>
+  );
+}
+
+interface AuthEvent {
+  id: string;
+  at: string;
+  action: string;
+  detail: Record<string, unknown> | null;
+  userId: string;
+  name: string;
+  email: string;
+}
+
+const referrerLabel: Record<string, string> = {
+  ACCOUNT_DELETE: '카카오계정 탈퇴',
+  FORCED_ACCOUNT_DELETE: '카카오계정 강제 탈퇴',
+  UNLINK_FROM_ADMIN: '카카오 고객센터 처리',
+  UNLINK_FROM_APPS: '카카오계정에서 연결 끊기',
+  INCOMPLETE_SIGN_UP: '가입 미완료',
+};
+
+function describeAuthEvent(e: AuthEvent) {
+  const d = e.detail ?? {};
+  const provider = loginLabel[String(d.provider)] ?? String(d.provider ?? '');
+  switch (e.action) {
+    case 'auth.social_linked':
+      return `${provider} 연결`;
+    case 'auth.social_unlinked':
+      return `${provider} 해제(내 계정)`;
+    case 'auth.kakao_unlinked':
+      return `카카오 연결 해제 웹훅 수신 · ${referrerLabel[String(d.referrerType)] ?? '경로 미상'}${d.sessionsEnded ? ' · 로그인 수단이 없어 로그아웃' : ''}`;
+    case 'auth.kakao_unlink_api':
+      return `카카오 쪽 연결 끊기 ${d.ok ? '완료' : `실패(${String(d.status)})`} · ${d.reason === 'withdraw' ? '회원 탈퇴' : '내 계정에서 해제'}`;
+    default:
+      return e.action;
+  }
+}
+
+/** 운영자: 최근 로그인 연결 기록(카카오 연결 해제 웹훅이 실제로 들어왔는지 확인) */
+export function AdminAuthEvents() {
+  const list = useLoad(() => api<AuthEvent[]>('/api/admin/auth-events'), []);
+  return (
+    <Section title="로그인 연결 기록" aside={<span className="muted">최근 50건</span>}>
+      <ErrorNote error={list.error} loads={[list]} />
+      {list.data?.length === 0 && <Empty>기록이 없습니다.</Empty>}
+      {!!list.data?.length && (
+        <table className="table">
+          <tbody>
+            {list.data.map((e) => (
+              <tr key={e.id}>
+                <td className="muted small">{new Date(e.at).toLocaleString('ko-KR')}</td>
+                <td>
+                  {e.name} <span className="muted small">{e.email}</span>
+                </td>
+                <td>{describeAuthEvent(e)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </Section>
   );
