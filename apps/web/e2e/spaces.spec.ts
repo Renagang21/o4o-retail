@@ -326,3 +326,95 @@ test('휴대폰: 매장 업무 화면의 영역·항목 줄과 매장 관리 메
   expect(overflow).toBeLessThanOrEqual(1);
   await phone.close();
 });
+
+/* ---- BUG-O4O-RETAIL-STORE-ENTRY-AFTER-APPROVAL-V1: 신청 → 운영자 승인 → My Home → 실제 업무 공간 주소 ---- */
+
+/** 대표 주소에서(My Home 의 신청과 같은 주소) 신청하고, 운영자가 승인하고, My Home 의 ‘업무 공간으로’로 들어간다 */
+async function applyApproveEnter(page: Page, kind: 'store' | 'supplier' | 'cooperative', name: string, space: string) {
+  await page.goto(`${at()}/my/services`);
+  const res = await post(page, '/api/organizations', { kind, name });
+  expect(res.status, res.body).toBe(201);
+  const orgId = JSON.parse(res.body).id as string;
+  await approve(orgId);
+  await page.goto(`${at()}/my/services`);
+  const row = page.locator('.notice-list > li', { hasText: name });
+  await expect(row.getByText('경영자')).toBeVisible();
+  await expect(row.getByText('이용 중')).toBeVisible();
+  await row.getByRole('link', { name: '업무 공간으로' }).click();
+  await expect(page).toHaveURL(`${at(space)}/?org=${orgId}`);
+  await expect(page.getByRole('heading', { name })).toBeVisible();
+  await expect(page.getByText('이 공간에서 이용할 사업체가 아직 없습니다')).toHaveCount(0);
+  return orgId;
+}
+
+test('일반 회원: 사업 참여 신청 → 운영자 승인 → My Home → 매장 업무 공간 진입', async ({ page }) => {
+  await signUpAt(page, 'entry-member');
+  await applyApproveEnter(page, 'store', '진입시험 일반 매장', 'store');
+  await expect(page.getByRole('tablist', { name: '업무 영역' })).toBeVisible();
+});
+
+test('플랫폼 관리자 겸 경영자: 매장·공급자·협업체 모두 신청 → 승인 → My Home → 업무 공간 진입', async ({ page }) => {
+  await page.goto(`${at()}/about`);
+  const res = await post(page, '/api/auth/sign-in/email', { email: ADMIN.email, password: ADMIN.password });
+  expect(res.status, res.body).toBe(200);
+  const tag = randomUUID().slice(0, 6);
+  await applyApproveEnter(page, 'store', `진입시험 관리자 매장 ${tag}`, 'store');
+  await expect(page.getByRole('tablist', { name: '업무 영역' })).toBeVisible();
+  await applyApproveEnter(page, 'supplier', `진입시험 관리자 공급자 ${tag}`, 'supplier');
+  await applyApproveEnter(page, 'cooperative', `진입시험 관리자 협업체 ${tag}`, 'coop');
+});
+
+test('대표 주소 전용 옛 로그인 쿠키가 남아 있어도 대표 주소와 매장 공간이 같은 계정을 읽고, 옛 쿠키는 지워진다', async ({ page, context, browser }) => {
+  // 서브도메인 공유 전 대표 주소에서만 쓰이던 로그인(관리자 겸 경영자)이 남아 있는 상태를 만든다
+  await page.goto(`${at()}/about`);
+  expect((await post(page, '/api/auth/sign-in/email', { email: ADMIN.email, password: ADMIN.password })).status).toBe(200);
+  const shared = (await context.cookies(at())).find((c) => c.name === 'better-auth.session_token')!;
+  expect(shared.domain).toBe('.retail.test');
+  await context.clearCookies();
+  await context.addCookies([{ name: shared.name, value: shared.value, url: at(), httpOnly: true, sameSite: 'Lax' }]);
+  // 그 뒤 다른 계정이 공유 쿠키로 로그인했다(옛 쿠키가 먼저 만들어져 브라우저가 먼저 보낸다)
+  const side = await browser.newContext();
+  const sidePage = await side.newPage();
+  const other = await signUpAt(sidePage, 'entry-other');
+  const otherCookie = (await side.cookies(at())).find((c) => c.name === 'better-auth.session_token')!;
+  await side.close();
+  await context.addCookies([{ ...otherCookie }]);
+  const names = (await context.cookies(at())).filter((c) => c.name === 'better-auth.session_token').map((c) => c.domain);
+  expect(names.sort()).toEqual(['.retail.test', 'retail.test'].sort());
+
+  // 대표 주소와 매장 공간이 같은 계정(공유 쿠키)을 읽는다
+  await page.goto(`${at()}/my`);
+  const apexMe = await page.evaluate(async () => (await (await fetch('/api/me', { credentials: 'include' })).json()).user.email);
+  expect(apexMe).toBe(other);
+  await page.goto(`${at('store')}/`);
+  const storeMe = await page.evaluate(async () => (await (await fetch('/api/me', { credentials: 'include' })).json()).user.email);
+  expect(storeMe).toBe(other);
+  // 대표 주소 전용 옛 쿠키는 지워졌다
+  const left = (await context.cookies(at())).filter((c) => c.name === 'better-auth.session_token').map((c) => c.domain);
+  expect(left).toEqual(['.retail.test']);
+});
+
+test('주소의 사업체가 이 계정의 것이 아니면 로그인한 계정과 로그아웃을 안내하고, 다른 종류 공간이면 맞는 공간으로 보낸다', async ({ page }) => {
+  // 다른 계정의 매장
+  await signUpAt(page, 'entry-owner');
+  await page.goto(`${at()}/my`);
+  const foreign = JSON.parse((await post(page, '/api/organizations', { kind: 'store', name: '남의 매장' })).body).id as string;
+  await approve(foreign);
+  // 내 공급자
+  const email = await signUpAt(page, 'entry-me');
+  await page.goto(`${at()}/my`);
+  const mine = JSON.parse((await post(page, '/api/organizations', { kind: 'supplier', name: '진입시험 내 공급자' })).body).id as string;
+  await approve(mine);
+
+  await page.goto(`${at('store')}/?org=${foreign}`);
+  const alert = page.getByRole('alert').filter({ hasText: '이용할 수 있는 사업체가 아닙니다' });
+  await expect(alert).toContainText(email);
+  await expect(alert.getByRole('button', { name: '로그아웃' })).toBeVisible();
+  await expect(page.getByText('남의 매장')).toHaveCount(0);
+  await expect(page.getByText(`로그인한 계정: ${email}`)).toBeVisible();
+
+  // 공급자를 매장 공간 주소로 열면 공급자 공간으로
+  await page.goto(`${at('store')}/?org=${mine}`);
+  await expect(page).toHaveURL(`${at('supplier')}/?org=${mine}`);
+  await expect(page.getByRole('heading', { name: '진입시험 내 공급자' })).toBeVisible();
+});
