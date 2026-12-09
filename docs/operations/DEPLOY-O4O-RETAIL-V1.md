@@ -89,7 +89,7 @@ GitHub Actions(수동 실행·승인) ─WIF▶ Artifact Registry 이미지 → 
 | | Storage Object Admin | 두 버킷 각각(프로젝트 전체 아님) |
 | | Cloud Speech Client (`roles/speech.client`) | 음성 인식을 쓸 때만 |
 | `o4o-retail-deploy` | Artifact Registry Writer | 저장소 `o4o-retail` |
-| | 사용자 지정 역할 `o4oRetailDeployBackup`(백업 생성·조회, 인스턴스 조회 4개 권한, 6-4) | 프로젝트 — 마이그레이션 직전 백업. Cloud SQL Editor 같은 넓은 역할은 주지 않는다 |
+| | 사용자 지정 역할 `o4oRetailPreMigrateBackup`(백업 생성·조회, 인스턴스 조회 4개 권한, 6-4) | 프로젝트 — 마이그레이션 직전 백업. Cloud SQL Editor 같은 넓은 역할은 주지 않는다 |
 | | Cloud Run Admin | 프로젝트 (첫 배포의 공개 설정에 서비스 IAM 정책 권한이 필요해 Developer 대신 사용, 실제 구축 반영) |
 | | Service Account User | `o4o-retail-run` 에만 |
 | `o4o-retail-scheduler` | Cloud Run Invoker | 두 정기 작업에만 |
@@ -232,7 +232,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 - 마이그레이션은 서비스 배포 **전에** 실행된다.
   - 그래서 새 마이그레이션은 이전 버전 코드와 함께 동작하도록 만든다. 열·표는 추가만 하고, 삭제·이름 변경은 다음 배포로 미룬다.
 - 표·칸 삭제는 두 번에 나눈다. 먼저 코드에서 쓰지 않게 배포하고(schema 에 `@deprecated` 로 남김), 그다음 배포의 마이그레이션에서 지운다. 지우기 계획은 `DB-CLEANUP-PLAN-V1.md` 4장.
-- **마이그레이션 직전 수동 백업**: `deploy.yml` 이 `gcloud sql backups create` 로 만든다. 실패하면 배포가 멈춘다. 배포 서비스 계정 `o4o-retail-deploy` 에 사용자 지정 역할 `o4oRetailDeployBackup` 이 필요하다(6-4). **건너뛰는 설정은 두지 않는다**(대표자 결정 2026-12-09, 예전 `SKIP_PRE_MIGRATE_BACKUP` 변수는 없앴다).
+- **마이그레이션 직전 수동 백업**: `deploy.yml` 이 `gcloud sql backups create` 로 만든다. 실패하면 배포가 멈춘다. 배포 서비스 계정 `o4o-retail-deploy` 에 사용자 지정 역할 `o4oRetailPreMigrateBackup` 이 필요하다(6-4). **건너뛰는 설정은 두지 않는다**(대표자 결정 2026-12-09, 예전 `SKIP_PRE_MIGRATE_BACKUP` 변수는 없앴다).
 - 되돌리기: Cloud Run 이전 리비전으로 트래픽을 돌린다(`gcloud run services update-traffic`).
   - DB 는 되돌리지 않는다. 필요하면 PITR 로 새 인스턴스에 복원해 비교한다.
 
@@ -301,7 +301,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 
 ### 6-4. 외부 AI 요청 제한·배포 백업 권한 (2026-12-09, 마이그레이션 없음)
 
-**배포 백업 권한 — 대표자가 Cloud Shell 에서 한 번 실행**
+**배포 백업 권한 — 대표자가 Cloud Shell 에서 한 번 실행(병합·배포 세션이 같은 명령을 대표자에게 전달함)**
 
 배포 서비스 계정에는 백업 생성·조회와 인스턴스 조회 권한만 준다. 아래 `<프로젝트 ID>` 는 저장소 변수 `GCP_PROJECT_ID`, 서비스 계정은 `GCP_DEPLOY_SA` 값이다(실제 값은 저장소에 적지 않는다).
 
@@ -316,8 +316,8 @@ PROJECT=<프로젝트 ID>
 DEPLOY_SA=o4o-retail-deploy@${PROJECT}.iam.gserviceaccount.com
 
 # 1) 최소 권한 역할 만들기
-gcloud iam roles create o4oRetailDeployBackup --project "$PROJECT" \
-  --title "O4O Retail deploy backup" \
+gcloud iam roles create o4oRetailPreMigrateBackup --project "$PROJECT" \
+  --title "O4O Retail pre-migrate backup" \
   --description "Pre-migration Cloud SQL backup only" \
   --permissions cloudsql.backupRuns.create,cloudsql.backupRuns.get,cloudsql.backupRuns.list,cloudsql.instances.get \
   --stage GA
@@ -325,15 +325,15 @@ gcloud iam roles create o4oRetailDeployBackup --project "$PROJECT" \
 # 2) 배포 서비스 계정에 부여
 gcloud projects add-iam-policy-binding "$PROJECT" \
   --member "serviceAccount:${DEPLOY_SA}" \
-  --role "projects/${PROJECT}/roles/o4oRetailDeployBackup" --condition None
+  --role "projects/${PROJECT}/roles/o4oRetailPreMigrateBackup" --condition None
 
 # 3) 확인: 역할의 권한 4개, 서비스 계정에 붙은 역할
-gcloud iam roles describe o4oRetailDeployBackup --project "$PROJECT" --format "value(includedPermissions)"
+gcloud iam roles describe o4oRetailPreMigrateBackup --project "$PROJECT" --format "value(includedPermissions)"
 gcloud projects get-iam-policy "$PROJECT" --flatten "bindings[].members" \
   --filter "bindings.members:serviceAccount:${DEPLOY_SA}" --format "table(bindings.role)"
 ```
 
-확인 결과에 `projects/<프로젝트 ID>/roles/o4oRetailDeployBackup` 이 보이면 병합·배포 세션이 배포한다. 예전에 백업 때문에 Cloud SQL Editor·Admin 을 임시로 주었다면 확인 뒤 회수한다(`gcloud projects remove-iam-policy-binding ... --role roles/cloudsql.editor`).
+확인 결과에 `projects/<프로젝트 ID>/roles/o4oRetailPreMigrateBackup` 이 보이면 병합·배포 세션이 배포한다. 예전에 백업 때문에 Cloud SQL Editor·Admin 을 임시로 주었다면 확인 뒤 회수한다(`gcloud projects remove-iam-policy-binding ... --role roles/cloudsql.editor`).
 
 **외부 AI(MCP) 요청 제한** — 사용자가 아주 많아지는 것을 전제로 짰다.
 
