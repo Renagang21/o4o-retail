@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, kindLabel, roleLabel, type Me } from '../api';
 import { Link, WorkFooter } from '../public/PublicSite';
 import { PlaceLink, TopBar } from '../shell/TopBar';
-import { liveMemberships, loadPrefs, membershipStatus, placesOf, recordVisit, savePinned, sharedHelp, sharedHref, SHARED_SPACES, type HomePrefs, type Place } from '../shell/places';
+import { liveMemberships, loadPrefs, membershipStatus, placesOf, recordVisit, setPinned, sharedHelp, sharedHref, SHARED_SPACES, type HomePrefs, type Place } from '../shell/places';
 import { orgHref, spaceHref, spacesOn } from '../site';
 import { Badge, ConfirmHost, Empty, ErrorNote, Section, formatDate, useLoad } from '../ui';
 import { AccountInfo, AccountSettings, InquiriesSection, MyNotices } from './Account';
@@ -98,10 +98,10 @@ function usePrefs() {
   const [error, setError] = useState<unknown>(null);
   const now = local ?? prefs.data ?? { pinned: [], recent: [] };
   const toggle = async (key: string) => {
-    const pinned = now.pinned.includes(key) ? now.pinned.filter((k) => k !== key) : [...now.pinned, key];
-    setLocal({ ...now, pinned });
+    const on = !now.pinned.includes(key);
+    setLocal({ ...now, pinned: on ? [...now.pinned, key] : now.pinned.filter((k) => k !== key) });
     try {
-      setLocal(await savePinned(pinned));
+      setLocal(await setPinned(key, on));
       setError(null);
     } catch (e) {
       setLocal(now);

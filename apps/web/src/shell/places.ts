@@ -84,4 +84,5 @@ export function recordVisit(key: string) {
 }
 
 export const loadPrefs = () => api<HomePrefs>('/api/me/preferences');
-export const savePinned = (pinned: string[]) => api<HomePrefs>('/api/me/preferences', { method: 'POST', body: { pinned } });
+/** 한 곳씩만 켜고 끈다 — 다른 기기에서 바꾼 즐겨찾기를 덮어쓰지 않는다. */
+export const setPinned = (key: string, on: boolean) => api<HomePrefs>('/api/me/preferences', { method: 'POST', body: on ? { pin: key } : { unpin: key } });

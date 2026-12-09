@@ -1,6 +1,6 @@
 import { devices, expect, request, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { ADMIN, BASE, PASSWORD, signIn } from './helpers';
+import { ADMIN, BASE, call, PASSWORD, signIn, signUp } from './helpers';
 
 /*
  * 서비스별 주소 공간(대표자 결정: 약국과 같은 서브도메인 정책).
@@ -187,4 +187,87 @@ test('옛 주소는 새 주소로: 계정·AI 연결·사업 참여 신청·초�
   // 업무 공간 주소로 온 My Home 은 대표 주소로
   await page.goto(`${at('store')}/my/profile`);
   await expect(page).toHaveURL(`${at()}/my/profile`);
+});
+
+test('서비스 전환 후 상태 안내: 운영 승인 대기·구성원 최종 승인 대기·이용 정지는 업무 메뉴 대신 안내만 보인다', async ({ page }) => {
+  // 메뉴로 이동할 수 있어도 권한이 생기는 것은 아니다 — 서버가 막고, 화면은 이유를 알린다
+  const admin = await request.newContext({ baseURL: BASE });
+  await signIn(admin, ADMIN.email, ADMIN.password);
+  const owner = await request.newContext({ baseURL: BASE });
+  await signUp(owner, 'st-own');
+  const pendingOrg = (await call<{ id: string }>(owner, 'POST', '/api/organizations', { body: { kind: 'store', name: '상태 승인대기 매장' } })).id;
+  const liveOrg = (await call<{ id: string }>(owner, 'POST', '/api/organizations', { body: { kind: 'supplier', name: '상태 정지 공급' } })).id;
+  await call(admin, 'POST', `/api/admin/organizations/${liveOrg}/approve`);
+  const staffMail = await signUpAt(page, 'st-staff');
+  const inv = await call<{ token: string }>(owner, 'POST', '/api/org/invitations', { org: liveOrg, body: { email: staffMail, role: 'staff' } });
+  expect((await post(page, '/api/invitations/accept', { token: inv.token })).status).toBe(200);
+
+  // 1) 구성원 최종 승인 대기
+  await page.goto(`${at()}/`);
+  await page.getByRole('button', { name: /서비스/ }).click();
+  await page.getByRole('menu', { name: '서비스 전환' }).getByRole('menuitem', { name: /상태 정지 공급/ }).click();
+  await expect(page).toHaveURL(new RegExp(`^${at('supplier')}/`));
+  await expect(page.getByText('최종 승인 대기').first()).toBeVisible();
+  await expect(page.locator('.tabs-grouped')).toHaveCount(0);
+  const denied = await page.evaluate(async (org) => (await fetch('/api/org/members', { headers: { 'x-org-id': org } })).status, liveOrg);
+  expect(denied).toBe(403);
+
+  // 2) 운영 승인 대기(신청자 본인)
+  const ownerPage = await page.context().browser()!.newPage();
+  await ownerPage.goto(`${at()}/about`);
+  const ownerMail = JSON.parse(await (await owner.get('/api/auth/get-session')).text()).user.email as string;
+  expect((await post(ownerPage, '/api/auth/sign-in/email', { email: ownerMail, password: PASSWORD })).status).toBe(200);
+  await ownerPage.goto(`${at('store')}/?org=${pendingOrg}`);
+  await expect(ownerPage.getByText('운영자 승인 후 업무를 시작할 수 있습니다', { exact: false })).toBeVisible();
+  await expect(ownerPage.locator('.tabs-grouped')).toHaveCount(0);
+
+  // 3) 이용 정지: 경영자가 승인한 뒤 운영자가 정지하면 업무 대신 안내
+  const members = await call<{ id: string; status: string }[]>(owner, 'GET', '/api/org/members', { org: liveOrg });
+  const pendingMember = (Array.isArray(members) ? members : (members as any).members).find((m: { status: string }) => m.status === 'pending_approval');
+  await call(owner, 'POST', `/api/org/members/${pendingMember.id}/approve`, { org: liveOrg });
+  await page.reload();
+  await expect(page.locator('.tabs-grouped')).toBeVisible();
+  await call(admin, 'POST', `/api/admin/organizations/${liveOrg}/suspend`);
+  await page.reload();
+  await expect(page.getByText('현재 이 사업체의 업무를 이용할 수 없습니다', { exact: false })).toBeVisible();
+  await expect(page.locator('.tabs-grouped')).toHaveCount(0);
+  // My Home 에도 같은 상태가 보인다
+  await page.goto(`${at()}/my/services`);
+  await expect(page.getByText('이용 정지').first()).toBeVisible();
+  await ownerPage.close();
+  await owner.dispose();
+  await admin.dispose();
+});
+
+test('로그인 전 옛 신청 주소 → 로그인 화면 → 로그인하면 사업 참여 신청 화면으로', async ({ page }) => {
+  const email = await signUpAt(page, 'legacy-out');
+  await page.context().clearCookies();
+  await page.goto(`${at()}/?apply=store`);
+  await expect(page).toHaveURL(new RegExp(`^${at()}/login\\?next=`));
+  await page.getByRole('button', { name: /이메일로 로그인/ }).click();
+  await page.getByLabel('이메일').fill(email);
+  await page.getByLabel('비밀번호').fill(PASSWORD);
+  await page.getByRole('button', { name: '로그인', exact: true }).click();
+  await expect(page).toHaveURL(`${at()}/my/services?apply=store#apply`);
+  await expect(page.locator('input[name=kind][value=store]')).toBeChecked();
+});
+
+test('휴대폰: My Home 의 모든 메뉴와 대표 홈이 가로로 넘치지 않고, 메뉴로 이동할 수 있다', async ({ browser }) => {
+  const phone = await browser.newContext({ ...devices['Pixel 7'] });
+  const page = await phone.newPage();
+  {
+    await signUpAt(page, 'mob-home');
+    for (const path of ['/', '/my', '/my/notifications', '/my/services', '/my/activity', '/my/profile', '/my/ai', '/my/settings', '/my/support']) {
+      await page.goto(`${at()}${path}`);
+      await expect(page.locator('.topbar, .pub-head').first()).toBeVisible();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, path).toBeLessThanOrEqual(1);
+    }
+    await page.goto(`${at()}/my`);
+    await page.getByRole('navigation', { name: 'My Home 메뉴' }).getByRole('link', { name: '계정 설정', exact: true }).click();
+    await expect(page).toHaveURL(`${at()}/my/settings`);
+    await page.getByRole('button', { name: /서비스/ }).click();
+    await expect(page.getByRole('menu', { name: '서비스 전환' })).toBeVisible();
+  }
+  await phone.close();
 });

@@ -250,5 +250,11 @@ export const homePlaceKey = z.string().regex(/^(org:[0-9a-f-]{36}|space:[a-z]{2,
 export const HOME_PIN_LIMIT = 12;
 export const HOME_RECENT_LIMIT = 8;
 export const homePrefsInput = z
-  .object({ pinned: z.array(homePlaceKey).max(HOME_PIN_LIMIT).optional(), visit: homePlaceKey.optional() })
-  .refine((v) => v.pinned !== undefined || v.visit !== undefined, '바꿀 값이 없습니다.');
+  .object({
+    /** 즐겨찾기 하나 켜기·끄기(다른 기기에서 동시에 바꿔도 서로 덮어쓰지 않는다) */
+    pin: homePlaceKey.optional(),
+    unpin: homePlaceKey.optional(),
+    /** 이동 한 번을 최근 목록 맨 앞에 */
+    visit: homePlaceKey.optional(),
+  })
+  .refine((v) => v.pin !== undefined || v.unpin !== undefined || v.visit !== undefined, '바꿀 값이 없습니다.');
