@@ -27,6 +27,7 @@ import {
 import { requireActor, requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, fromDbError, notFound } from '../http/errors.js';
 import { notify } from '../notify.js';
+import { ensureCoopForum } from './community.js';
 
 /*
  * 협동조합 실운영 + 조합 공급 조건 (약국 협동조합·공급 제안·운영자 승인 설계 계승, Retail 매장 단위).
@@ -143,6 +144,7 @@ async function saveProfile(db: Db, scope: OrgScope, input: z.infer<typeof coopPr
       if (!input.slug) throw badRequest('SLUG_REQUIRED', '공개 주소를 정하세요.', '영문 소문자·숫자·하이픈 3~40자. 한 번 정하면 바꿀 수 없습니다.');
       await tx.insert(cooperativeProfiles).values({ orgId: scope.org.id, slug: input.slug, version: 1, ...body });
       await tx.insert(cooperativeProfileVersions).values({ orgId: scope.org.id, version: 1, eligibility: input.eligibility, policyText: input.policyText, createdBy: scope.actor.userId });
+      if (input.features.community) await ensureCoopForum(tx, scope.org.id, scope.org.name, input.slug);
       await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'coop.profile_create', targetType: 'organization', targetId: scope.org.id, detail: { slug: input.slug } });
       return;
     }
@@ -152,6 +154,7 @@ async function saveProfile(db: Db, scope: OrgScope, input: z.infer<typeof coopPr
     const rulesChanged = current.eligibility !== input.eligibility || current.policyText !== input.policyText;
     const version = rulesChanged ? current.version + 1 : current.version;
     await tx.update(cooperativeProfiles).set({ ...body, version }).where(eq(cooperativeProfiles.orgId, scope.org.id));
+    if (input.features.community) await ensureCoopForum(tx, scope.org.id, scope.org.name, current.slug);
     if (rulesChanged) {
       await tx.insert(cooperativeProfileVersions).values({ orgId: scope.org.id, version, eligibility: input.eligibility, policyText: input.policyText, createdBy: scope.actor.userId });
       // 결정 전 신청 매장은 새 기준에 다시 동의해야 승인된다

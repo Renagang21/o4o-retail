@@ -1,0 +1,126 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
+
+/**
+ * 커뮤니티 수용시험: 공개 포럼 글·댓글·답글·좋아요·검색·나눔, 작성자만 고침, 신고 → 운영자 숨김,
+ * 회원 전용 포럼 개설 요청 → 승인 → 회원 넣기·빼기, 조합 전용 포럼(조합 구성원·승인된 회원 매장만), 운영 글.
+ */
+
+let t: Awaited<ReturnType<typeof createTestApp>>;
+let admin: Client;
+
+beforeAll(async () => {
+  t = await createTestApp();
+  admin = await signUp(t, 'cm-admin');
+  await makeAdmin(t, admin);
+});
+afterAll(async () => {
+  await t.app.close();
+});
+
+const features = { notices: true, activities: true, materials: true, community: true, recruitments: true, supply: true };
+
+describe('커뮤니티', () => {
+  it('공개 포럼: 글·댓글·답글·좋아요·검색, 작성자만 고침, 신고 → 운영자 숨김', async () => {
+    const f = await admin.request('POST', '/api/admin/community/forums', { body: { slug: 'free-talk', name: '자유게시판', kind: 'open', description: '' } });
+    expect(f.status).toBe(201);
+    const a = await signUp(t, 'cm-a');
+    const b = await signUp(t, 'cm-b');
+    expect((await a.request('GET', '/api/community/forums')).body.some((x: { slug: string }) => x.slug === 'free-talk')).toBe(true);
+    const post = await a.request('POST', '/api/community/forums/free-talk/posts', { body: { title: '진열 질문', body: '<script>alert(1)</script> 계산대 앞 진열 어떻게 하세요?', type: 'question' } });
+    expect(post.status).toBe(201);
+    for (let i = 0; i < 6; i++) await b.request('POST', '/api/community/forums/free-talk/posts', { body: { title: `잡담 ${i}`, body: '내용' } });
+    const page1 = await b.request('GET', '/api/community/forums/free-talk/posts?size=5');
+    expect(page1.body.total).toBe(7);
+    expect(page1.body.items).toHaveLength(5);
+    expect((await b.request('GET', `/api/community/forums/free-talk/posts?q=${encodeURIComponent('진열')}`)).body.total).toBe(1);
+
+    // 남의 글은 못 고친다
+    expect((await b.request('POST', `/api/community/posts/${post.body.id}`, { body: { title: '바꿈', body: 'x' } })).status).toBe(403);
+    const c1 = await b.request('POST', `/api/community/posts/${post.body.id}/comments`, { body: { body: '저는 눈높이에 둡니다.' } });
+    const reply = await a.request('POST', `/api/community/posts/${post.body.id}/comments`, { body: { body: '감사합니다', parentId: c1.body.id } });
+    expect(reply.status).toBe(201);
+    expect((await a.request('POST', `/api/community/posts/${post.body.id}/comments`, { body: { body: '답글의 답글', parentId: reply.body.id } })).status).toBe(400);
+    expect((await b.request('POST', `/api/community/posts/${post.body.id}/like`)).body).toEqual({ liked: true, likeCount: 1 });
+    expect((await b.request('POST', `/api/community/posts/${post.body.id}/like`)).body).toEqual({ liked: false, likeCount: 0 });
+    const view = await a.request('GET', `/api/community/posts/${post.body.id}`);
+    expect(view.body).toMatchObject({ commentCount: 2, mine: true, authorName: expect.any(String) });
+    expect(view.body.body).toContain('<script>'); // 평문으로 저장, 화면은 글자로 보인다
+    // 일반 회원은 관리 못 함
+    expect((await b.request('POST', `/api/community/posts/${post.body.id}/moderate`, { body: { action: 'hide' } })).status).toBe(403);
+
+    // 신고: 한 사람 한 번, 운영자가 숨기면 작성자 외엔 안 보인다
+    expect((await b.request('POST', '/api/community/reports', { body: { targetType: 'post', targetId: post.body.id, reason: '광고성 글' } })).status).toBe(201);
+    expect((await b.request('POST', '/api/community/reports', { body: { targetType: 'post', targetId: post.body.id, reason: '다시' } })).body.error.code).toBe('ALREADY_REPORTED');
+    const reports = await admin.request('GET', '/api/admin/community/reports');
+    const rep = reports.body.find((r: { targetId: string }) => r.targetId === post.body.id);
+    expect(rep).toMatchObject({ reportCount: 1, excerpt: '진열 질문' });
+    expect((await b.request('GET', '/api/admin/community/reports')).status).toBe(403);
+    expect((await admin.request('POST', `/api/admin/community/reports/${rep.id}/resolve`, { body: { action: 'hide' } })).status).toBe(200);
+    expect((await b.request('GET', `/api/community/posts/${post.body.id}`)).status).toBe(404);
+    expect((await a.request('GET', `/api/community/posts/${post.body.id}`)).body.status).toBe('hidden');
+    // 댓글 지우기: 자리만 남는다
+    expect((await admin.request('POST', `/api/community/posts/${post.body.id}/moderate`, { body: { action: 'unhide' } })).status).toBe(200);
+    expect((await b.request('POST', `/api/community/comments/${c1.body.id}/delete`)).status).toBe(200);
+    const after = await b.request('GET', `/api/community/posts/${post.body.id}`);
+    expect(after.body.comments.find((c: { id: string }) => c.id === c1.body.id).body).toBe('(지운 댓글입니다)');
+    expect(after.body.commentCount).toBe(1);
+  });
+
+  it('회원 전용 포럼: 개설 요청 → 운영자 승인 → 개설자가 회원 관리, 회원 아니면 존재도 모른다', async () => {
+    const owner = await signUp(t, 'cm-own');
+    const friend = await signUp(t, 'cm-friend');
+    const stranger = await signUp(t, 'cm-str');
+    expect((await owner.request('POST', '/api/community/forum-requests', { body: { name: '강남 상인 모임', slug: 'coop-fake', kind: 'private' } })).body.error.code).toBe('FORUM_SLUG_RESERVED');
+    const req = await owner.request('POST', '/api/community/forum-requests', { body: { name: '강남 상인 모임', slug: 'gangnam-shops', kind: 'private', description: '모임 공지' } });
+    expect(req.status).toBe(201);
+    expect((await admin.request('POST', `/api/admin/community/forum-requests/${req.body.id}/approve`, { body: {} })).body.status).toBe('approved');
+    expect((await admin.request('POST', `/api/admin/community/forum-requests/${req.body.id}/approve`, { body: {} })).status).toBe(409);
+    expect((await owner.request('GET', '/api/community/forums')).body.find((f: { slug: string }) => f.slug === 'gangnam-shops')).toMatchObject({ kind: 'private', mine: true });
+    expect((await stranger.request('GET', '/api/community/forums/gangnam-shops/posts')).status).toBe(404);
+    expect((await stranger.request('GET', '/api/community/forums')).body.some((f: { slug: string }) => f.slug === 'gangnam-shops')).toBe(false);
+    expect((await owner.request('POST', '/api/community/forums/gangnam-shops/members', { body: { email: friend.email } })).status).toBe(201);
+    expect((await friend.request('POST', '/api/community/forums/gangnam-shops/members', { body: { email: stranger.email } })).status).toBe(403);
+    const p = await friend.request('POST', '/api/community/forums/gangnam-shops/posts', { body: { title: '반갑습니다', body: '잘 부탁드립니다' } });
+    expect(p.status).toBe(201);
+    const members = await owner.request('GET', '/api/community/forums/gangnam-shops/members');
+    expect(members.body).toHaveLength(1);
+    expect((await owner.request('POST', `/api/community/forums/gangnam-shops/members/${members.body[0].userId}/remove`)).status).toBe(200);
+    expect((await friend.request('GET', `/api/community/posts/${p.body.id}`)).status).toBe(404);
+  });
+
+  it('조합 전용 포럼: 조합 구성원과 승인된 회원 매장 구성원만, 기능을 끄면 닫힌다', async () => {
+    const co = await signUp(t, 'cm-coop');
+    const coop = await activeOrg(admin, co, 'cooperative', 'cm 협동조합');
+    const base = { slug: 'cm-coop', intro: '', industry: 'food', region: '서울', eligibility: '', policyText: '', features, published: true };
+    expect((await co.request('POST', '/api/org/coop-profile', { org: coop, body: base })).status).toBe(200);
+    const so = await signUp(t, 'cm-store');
+    const store = await activeOrg(admin, so, 'store', 'cm 매장');
+    const outsider = await signUp(t, 'cm-out');
+    expect((await co.request('GET', '/api/community/forums')).body.some((f: { slug: string }) => f.slug === 'coop-cm-coop')).toBe(true);
+    expect((await so.request('GET', '/api/community/forums/coop-cm-coop/posts')).status).toBe(404);
+    await so.request('POST', '/api/org/cooperatives', { org: store, body: { cooperativeOrgId: coop, agreedVersion: 1 } });
+    // 신청만으로는 못 본다
+    expect((await so.request('GET', '/api/community/forums/coop-cm-coop/posts')).status).toBe(404);
+    await co.request('POST', `/api/org/cooperative-members/${store}/approve`, { org: coop });
+    const p = await so.request('POST', '/api/community/forums/coop-cm-coop/posts', { body: { title: '공동구매 문의', body: '다음 달 일정?' } });
+    expect(p.status).toBe(201);
+    expect((await outsider.request('GET', `/api/community/posts/${p.body.id}`)).status).toBe(404);
+    // 조합 경영자는 자기 조합 포럼을 관리한다
+    expect((await co.request('POST', `/api/community/posts/${p.body.id}/moderate`, { body: { action: 'pin' } })).body.pinned).toBe(true);
+    // 커뮤니티 기능을 끄면 회원도 못 본다
+    await co.request('POST', '/api/org/coop-profile', { org: coop, body: { ...base, features: { ...features, community: false } } });
+    expect((await so.request('GET', `/api/community/posts/${p.body.id}`)).status).toBe(404);
+  });
+
+  it('운영 글: 운영자만 쓰고, 게시한 글만 회원에게 보인다', async () => {
+    const u = await signUp(t, 'cm-reader');
+    expect((await u.request('POST', '/api/admin/community/articles', { body: { kind: 'notice', title: '점검 안내' } })).status).toBe(403);
+    const draft = await admin.request('POST', '/api/admin/community/articles', { body: { kind: 'notice', title: '서비스 점검 안내', body: '12월 점검' } });
+    expect(draft.status).toBe(201);
+    expect((await u.request('GET', `/api/community/articles/${draft.body.id}`)).status).toBe(404);
+    expect((await admin.request('POST', `/api/admin/community/articles/${draft.body.id}`, { body: { kind: 'notice', title: '서비스 점검 안내', body: '12월 점검', published: true } })).body.publishedAt).toBeTruthy();
+    expect((await u.request('GET', '/api/community/articles?kind=notice')).body.some((a: { id: string }) => a.id === draft.body.id)).toBe(true);
+    expect((await admin.request('POST', '/api/admin/community/articles', { body: { kind: 'resource', title: '자료', linkUrl: 'http://insecure.example' } })).status).toBe(400);
+  });
+});

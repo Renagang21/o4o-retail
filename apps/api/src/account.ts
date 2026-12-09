@@ -18,6 +18,8 @@ import {
   userNotices,
   verification,
   withdrawnAccounts,
+  communityForumMembers,
+  communityForumRequests,
 } from './db/schema/index.js';
 import { conflict, notFound } from './http/errors.js';
 import { soleOwnedOrgs } from './modules/support.js';
@@ -88,6 +90,9 @@ export async function withdrawAccount(
     await tx.delete(userMailPrefs).where(eq(userMailPrefs.userId, userId));
     await tx.delete(creatorNotices).where(eq(creatorNotices.userId, userId));
     await tx.delete(userNotices).where(eq(userNotices.userId, userId));
+    // 커뮤니티: 쓴 글은 남기되(작성자 이름은 익명화) 회원 전용 포럼 자격과 대기 중 개설 요청은 정리한다
+    await tx.delete(communityForumMembers).where(eq(communityForumMembers.userId, userId));
+    await tx.update(communityForumRequests).set({ status: 'rejected', reviewComment: '회원 탈퇴' }).where(and(eq(communityForumRequests.requesterId, userId), eq(communityForumRequests.status, 'pending')));
     // 아직 안 보낸 메일은 보내지 않는다. 보낸 기록의 받는 주소도 익명 주소로 바꾼다
     await tx.update(mailOutbox).set({ status: 'skipped', lastError: '회원 탈퇴' }).where(and(eq(mailOutbox.userId, userId), eq(mailOutbox.status, 'pending')));
     await tx.update(mailOutbox).set({ toEmail: anonymizedEmail(userId) }).where(eq(mailOutbox.userId, userId));

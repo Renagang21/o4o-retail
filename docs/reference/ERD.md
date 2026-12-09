@@ -3,7 +3,7 @@
 > 이 문서는 `apps/api/src/reference.ts` 가 drizzle 스키마(`apps/api/src/db/schema`)를 읽어 만든다. 손으로 고치지 않는다.
 > 다시 만들기: `pnpm --filter @o4o-retail/api docs:reference`.
 
-테이블 86개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
+테이블 94개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
 
 ```mermaid
 erDiagram
@@ -19,6 +19,17 @@ erDiagram
   auth_user ||--o{ campaign_messages : "sender_user_id"
   auth_user ||--o{ campaign_participations : "user_id"
   auth_user ||--o{ campaigns : "created_by"
+  auth_user ||--o{ community_articles : "created_by"
+  auth_user ||--o{ community_comments : "author_id"
+  auth_user ||--o{ community_forum_members : "added_by"
+  auth_user ||--o{ community_forum_members : "user_id"
+  auth_user ||--o{ community_forum_requests : "requester_id"
+  auth_user ||--o{ community_forum_requests : "reviewed_by"
+  auth_user ||--o{ community_forums : "owner_user_id"
+  auth_user ||--o{ community_likes : "user_id"
+  auth_user ||--o{ community_posts : "author_id"
+  auth_user ||--o{ community_reports : "reporter_id"
+  auth_user ||--o{ community_reports : "resolved_by"
   auth_user ||--o{ consult_requests : "done_by"
   auth_user ||--o{ content_assets : "created_by"
   auth_user ||--o{ content_items : "created_by"
@@ -100,6 +111,11 @@ erDiagram
   campaign_participations ||--o{ campaign_messages : "participation_id"
   campaign_participations ||--o{ creator_notices : "participation_id"
   campaigns ||--o{ campaign_participations : "campaign_id"
+  community_forums ||--o{ community_forum_members : "forum_id"
+  community_forums ||--o{ community_forum_requests : "created_forum_id"
+  community_forums ||--o{ community_posts : "forum_id"
+  community_posts ||--o{ community_comments : "post_id"
+  community_posts ||--o{ community_likes : "post_id"
   content_items ||--o{ content_products : "content_id"
   content_items ||--o{ qr_codes : "content_id"
   coop_supply_proposals ||--o{ coop_supply_proposal_items : "proposal_id"
@@ -122,6 +138,7 @@ erDiagram
   organizations ||--o{ ai_usage_logs : "org_id"
   organizations ||--o{ audit_logs : "org_id"
   organizations ||--o{ campaigns : "supplier_org_id"
+  organizations ||--o{ community_forums : "cooperative_org_id"
   organizations ||--o{ consult_requests : "org_id"
   organizations ||--o{ content_assets : "org_id"
   organizations ||--o{ content_items : "org_id"
@@ -411,6 +428,128 @@ erDiagram
 | updated_at | timestamp with time zone |  | `sql` |  |
 
 색인: `campaigns_status_idx`, `campaigns_supplier_idx`
+
+## community_articles
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| id 🔑 | uuid |  | `sql` |  |
+| kind | text |  |  |  |
+| title | text |  |  |  |
+| summary | text |  | `` |  |
+| body | text |  | `` |  |
+| link_url | text | 예 |  |  |
+| published_at | timestamp with time zone | 예 |  |  |
+| created_by | text | 예 |  | auth_user.id (삭제 시 no action) |
+| created_at | timestamp with time zone |  | `sql` |  |
+| updated_at | timestamp with time zone |  | `sql` |  |
+
+색인: `community_articles_kind_idx`
+
+## community_comments
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| id 🔑 | uuid |  | `sql` |  |
+| post_id | uuid |  |  | community_posts.id (삭제 시 cascade) |
+| parent_id | uuid | 예 |  |  |
+| author_id | text |  |  | auth_user.id (삭제 시 no action) |
+| body | text |  |  |  |
+| status | text |  | `published` |  |
+| created_at | timestamp with time zone |  | `sql` |  |
+
+색인: `community_comments_post_idx`
+
+## community_forum_members
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| forum_id | uuid |  |  | community_forums.id (삭제 시 cascade) |
+| user_id | text |  |  | auth_user.id (삭제 시 cascade) |
+| added_by | text | 예 |  | auth_user.id (삭제 시 no action) |
+| created_at | timestamp with time zone |  | `sql` |  |
+
+색인: `community_forum_members_user_idx`
+
+## community_forum_requests
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| id 🔑 | uuid |  | `sql` |  |
+| requester_id | text |  |  | auth_user.id (삭제 시 cascade) |
+| name | text |  |  |  |
+| slug | text |  |  |  |
+| description | text |  | `` |  |
+| kind | text |  |  |  |
+| status | text |  | `pending` |  |
+| review_comment | text | 예 |  |  |
+| reviewed_by | text | 예 |  | auth_user.id (삭제 시 no action) |
+| reviewed_at | timestamp with time zone | 예 |  |  |
+| created_forum_id | uuid | 예 |  | community_forums.id (삭제 시 set null) |
+| created_at | timestamp with time zone |  | `sql` |  |
+
+색인: `community_forum_requests_status_idx`
+
+## community_forums
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| id 🔑 | uuid |  | `sql` |  |
+| slug | text |  |  |  |
+| name | text |  |  |  |
+| description | text |  | `` |  |
+| kind | text |  |  |  |
+| cooperative_org_id | uuid | 예 |  | organizations.id (삭제 시 cascade) |
+| owner_user_id | text | 예 |  | auth_user.id (삭제 시 no action) |
+| archived | boolean |  | `false` |  |
+| created_at | timestamp with time zone |  | `sql` |  |
+
+색인: 고유 `community_forums_slug_uq`, 고유 `community_forums_coop_uq`
+
+## community_likes
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| post_id | uuid |  |  | community_posts.id (삭제 시 cascade) |
+| user_id | text |  |  | auth_user.id (삭제 시 cascade) |
+| created_at | timestamp with time zone |  | `sql` |  |
+
+## community_posts
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| id 🔑 | uuid |  | `sql` |  |
+| forum_id | uuid |  |  | community_forums.id (삭제 시 cascade) |
+| author_id | text |  |  | auth_user.id (삭제 시 no action) |
+| title | text |  |  |  |
+| body | text |  |  |  |
+| type | text |  | `discussion` |  |
+| status | text |  | `published` |  |
+| pinned | boolean |  | `false` |  |
+| like_count | integer |  | `0` |  |
+| comment_count | integer |  | `0` |  |
+| last_comment_at | timestamp with time zone | 예 |  |  |
+| created_at | timestamp with time zone |  | `sql` |  |
+| updated_at | timestamp with time zone |  | `sql` |  |
+
+색인: `community_posts_forum_idx`, `community_posts_author_idx`
+
+## community_reports
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| id 🔑 | uuid |  | `sql` |  |
+| target_type | text |  |  |  |
+| target_id | uuid |  |  |  |
+| reporter_id | text |  |  | auth_user.id (삭제 시 cascade) |
+| reason | text |  |  |  |
+| status | text |  | `open` |  |
+| resolution | text | 예 |  |  |
+| resolved_by | text | 예 |  | auth_user.id (삭제 시 no action) |
+| resolved_at | timestamp with time zone | 예 |  |  |
+| created_at | timestamp with time zone |  | `sql` |  |
+
+색인: 고유 `community_reports_once_uq`, `community_reports_status_idx`
 
 ## consult_requests
 

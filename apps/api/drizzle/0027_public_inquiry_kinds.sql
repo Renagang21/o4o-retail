@@ -1,2 +1,0 @@
-ALTER TABLE "public_inquiries" DROP CONSTRAINT "public_inquiries_kind_ck";--> statement-breakpoint
-ALTER TABLE "public_inquiries" ADD CONSTRAINT "public_inquiries_kind_ck" CHECK ("public_inquiries"."kind" in ('store', 'supplier', 'cooperative', 'collaborator', 'homepage', 'partnership', 'other'));

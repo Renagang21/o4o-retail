@@ -13,7 +13,7 @@ import {
 import { useState } from 'react';
 import { api, type MembershipView } from '../api';
 import { publicOrigin } from '../site';
-import { CoopPicker, type CoopCard } from './CoopSupply';
+import { CoopPicker } from './CoopSupply';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
 
 const statusView: Record<CooperativeMembershipStatus, [string, 'ok' | 'warn' | 'bad' | 'neutral']> = {
@@ -48,7 +48,6 @@ interface CoopDetail {
 /** 매장: 여러 협동조합에 참여할 수 있다. 찾기 → 소개·가입기준 읽기 → 동의하고 신청(경영자만). */
 export function StoreCooperatives({ m }: { m: MembershipView }) {
   const mine = useLoad(() => api<MyCoop[]>('/api/org/cooperatives', { org: m.orgId }), [m.orgId]);
-  const [picked, setPicked] = useState<Map<string, CoopCard>>(new Map());
   const [detail, setDetail] = useState<CoopDetail | null>(null);
   const [answer, setAnswer] = useState('');
   const [agreed, setAgreed] = useState(false);
@@ -64,7 +63,6 @@ export function StoreCooperatives({ m }: { m: MembershipView }) {
     action.run(async () => {
       await api('/api/org/cooperatives', { method: 'POST', org: m.orgId, body: { cooperativeOrgId: detail!.id, agreedVersion: detail!.version, answer } });
       setDetail(null);
-      setPicked(new Map());
       await mine.reload();
     });
 
@@ -140,12 +138,9 @@ export function StoreCooperatives({ m }: { m: MembershipView }) {
             <CoopPicker
               m={m}
               endpoint="/api/coop-directory"
-              selected={picked}
-              onChange={(next) => {
-                const added = [...next.keys()].find((k) => !picked.has(k));
-                setPicked(new Map());
-                if (added) void openDetail(added);
-              }}
+              selected={new Map()}
+              onChange={() => undefined}
+              onOpen={(c) => void openDetail(c.id)}
               disabledReason={(c) => (joined.get(c.id)?.status === 'approved' ? '참여 중' : joined.has(c.id) ? '신청함' : null)}
             />
           )}
