@@ -18,7 +18,7 @@ import { Orders } from './Orders';
 import { Notifications } from './Notifications';
 import { SupplierOrders } from './SupplierOrders';
 import { Assistant } from './Assistant';
-import { Activity, HomeSignals } from './Activity';
+import { Activity, HomeSignals, Onboarding } from './Activity';
 import { PcWork } from './Pc';
 import { Products } from './Products';
 import { SupplierImport } from './SupplierImport';
@@ -100,6 +100,7 @@ export function OrgWorkspace({ m, only, exclude }: { m: MembershipView; only?: s
           )}
         </div>
       )}
+      <Onboarding key={`onb-${current?.id}`} m={m} tabs={visible.map((t) => t.id)} onOpen={setTab} />
       <HomeSignals key={current?.id} m={m} tabs={visible.map((t) => t.id)} onOpen={setTab} />
       {visible.length > 1 && (
         <div className="tabs" role="tablist">

@@ -134,3 +134,30 @@ describe('매장 판매·재고 수집', () => {
     expect(summary.total).toEqual({ qty: 7, amountWon: null });
   });
 });
+
+describe('첫 사용 안내', () => {
+  it('사업체 종류·역할별로 할 일과 해 둔 일을 실제 자료로 보인다', async () => {
+    const owner = await signUp(t, 'onb-owner');
+    const org = await activeOrg(admin, owner, 'store', '안내 상회');
+    const steps = async (c: Client, o: string) => (await c.request('GET', '/api/org/onboarding', { org: o })).body.steps as { key: string; done: boolean; optional: boolean }[];
+    const first = await steps(owner, org);
+    expect(first.map((s) => s.key)).toEqual(['profile', 'billing', 'listings', 'order', 'sales', 'channels', 'coops', 'pc', 'members']);
+    expect(first.find((s) => s.key === 'profile')!.done).toBe(false);
+
+    await owner.request('POST', '/api/org/profile', { org, body: { bizNo: '123-45-67890', phone: '02-000-0000', address: '가상시 가상로 1' } });
+    await owner.request('POST', '/api/org/store-data/settings', { org, body: { enabled: true, collectAmount: false } });
+    const staff = await memberWithRole(owner, org, 'staff');
+    const after = await steps(owner, org);
+    expect(after.filter((s) => s.done).map((s) => s.key)).toEqual(['profile', 'sales', 'members']);
+
+    // 직원은 자기가 할 수 있는 일만
+    expect((await steps(staff, org)).map((s) => s.key)).toEqual(['order', 'pc']);
+
+    const sup = await signUp(t, 'onb-sup');
+    const supOrg = await activeOrg(admin, sup, 'supplier', '안내 유통');
+    expect((await steps(sup, supOrg)).map((s) => s.key)).toEqual(['profile', 'offers', 'contents', 'coop-proposals', 'members']);
+    const coop = await signUp(t, 'onb-coop');
+    const coopOrg = await activeOrg(admin, coop, 'cooperative', '안내 조합');
+    expect((await steps(coop, coopOrg)).map((s) => s.key)).toEqual(['profile', 'coop-profile', 'coop-members', 'coop-notices', 'members']);
+  });
+});

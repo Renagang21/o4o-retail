@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 314개
+전체 323개
 
 ## /api/admin/ai
 
@@ -498,6 +498,12 @@
 | POST | `/api/org/offers/bulk` | 사업체 권한 `offers.write` | modules/ordering.ts |
 | GET | `/api/org/offers/export` | 사업체 권한 `offers.read` | modules/support.ts |
 
+## /api/org/onboarding
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/onboarding` | 사업체 권한 `org.read` | modules/workspace.ts |
+
 ## /api/org/orders
 
 | 방식 | 주소 | 접근 | 코드 |
@@ -626,6 +632,19 @@
 | POST | `/api/org/site/publish` | 사업체 권한 `channels.manage` | modules/site.ts |
 | POST | `/api/org/site/restore` | 사업체 권한 `channels.manage` | modules/site.ts |
 | GET | `/api/org/site/templates` | 사업체 권한 `channels.read` | modules/site.ts |
+
+## /api/org/store-data
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/store-data/export` | 사업체 권한 `sales.read` | modules/store-data.ts |
+| POST | `/api/org/store-data/import` | 사업체 권한 `sales.write` | modules/store-data.ts |
+| GET | `/api/org/store-data/imports` | 사업체 권한 `sales.read` | modules/store-data.ts |
+| DELETE | `/api/org/store-data/imports/:id` | 사업체 권한 `sales.write` | modules/store-data.ts |
+| GET | `/api/org/store-data/recommendations` | 사업체 권한 `sales.read` | modules/store-data.ts |
+| GET | `/api/org/store-data/settings` | 사업체 권한 `sales.read` | modules/store-data.ts |
+| POST | `/api/org/store-data/settings` | 사업체 권한 `sales.settings` | modules/store-data.ts |
+| GET | `/api/org/store-data/summary` | 사업체 권한 `sales.read` | modules/store-data.ts |
 
 ## /api/org/supplier-import
 
