@@ -23,6 +23,10 @@ DROP TABLE "cooperative_notice_acks" CASCADE;--> statement-breakpoint
 ALTER TABLE "order_items" DROP CONSTRAINT "order_items_quantity_positive";--> statement-breakpoint
 DROP INDEX "coop_supply_proposals_pending_uq";--> statement-breakpoint
 DROP INDEX "coop_supply_proposals_approved_uq";--> statement-breakpoint
+ALTER TABLE "organizations" ADD COLUMN "store_purposes" text[];--> statement-breakpoint
+ALTER TABLE "content_items" ADD COLUMN "commercial_use" boolean DEFAULT true NOT NULL;--> statement-breakpoint
+ALTER TABLE "content_items" ADD COLUMN "attribution_required" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "content_items" ADD COLUMN "attribution_text" text;--> statement-breakpoint
 ALTER TABLE "coop_supply_proposal_items" ADD COLUMN "total_limit" integer;--> statement-breakpoint
 ALTER TABLE "coop_supply_proposal_items" ADD COLUMN "per_store_limit" integer;--> statement-breakpoint
 ALTER TABLE "coop_supply_proposal_items" ADD COLUMN "per_order_limit" integer;--> statement-breakpoint

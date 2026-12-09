@@ -53,6 +53,13 @@ export const contentItems = pgTable(
     sourceOrgId: uuid('source_org_id'),
     sourceOrgName: text('source_org_name'),
     sourceVersion: integer('source_version'),
+    /**
+     * 이용 권리(원본을 만든 공급자·협업체가 정한다. 사본은 가져올 때 이어받는다).
+     * commercialUse=false 면 매장이 홍보용 사본으로 가져갈 수 없다. attributionRequired 면 공개 화면에 출처를 함께 보인다.
+     */
+    commercialUse: boolean('commercial_use').notNull().default(true),
+    attributionRequired: boolean('attribution_required').notNull().default(false),
+    attributionText: text('attribution_text'),
     /** 처음 만든 경로: web, mcp:{클라이언트} */
     channel: text('channel').notNull(),
     createdBy: text('created_by')

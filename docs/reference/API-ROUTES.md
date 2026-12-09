@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 327개
+전체 328개
 
 ## /api/admin/ai
 
@@ -523,6 +523,7 @@
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | GET | `/api/org/onboarding` | 사업체 권한 `org.read` | modules/workspace.ts |
+| POST | `/api/org/onboarding/purposes` | 사업체 권한 `org.profile` | modules/workspace.ts |
 
 ## /api/org/orders
 

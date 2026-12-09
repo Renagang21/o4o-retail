@@ -344,6 +344,48 @@ describe('이벤트 공급', () => {
   });
 });
 
+describe('협업체 자료 → 회원 매장 사본(이용 권리)', () => {
+  it('회원 매장만 보고 가져가며, 상업 이용 불가 자료는 막고, 출처 표시는 사본에 이어진다', async () => {
+    const c = await coop('mat1', { slug: 'mat1-c' });
+    const other = await coop('mat2', { slug: 'mat2-c' });
+    const save = async (org: { owner: Client; org: string }, title: string, rights: object) => {
+      const r = await org.owner.request('POST', '/api/org/contents', { org: org.org, body: { requestId: randomUUID(), title, body: '<p>조합 홍보 문구</p>', rights } });
+      expect(r.status).toBe(200);
+      expect((await org.owner.request('POST', `/api/org/contents/${r.body.id}/status`, { org: org.org, body: { expectedVersion: r.body.version, status: 'ready' } })).status).toBe(200);
+      return r.body.id as string;
+    };
+    const credited = await save(c, '조합 공동 홍보물', { commercialUse: true, attributionRequired: true, attributionText: '자료 제공 mat1 협동조합' });
+    const refOnly = await save(c, '조합 내부 참고자료', { commercialUse: false, attributionRequired: false });
+    const otherDoc = await save(other, '다른 조합 자료', { commercialUse: true, attributionRequired: false });
+    // 출처 표시를 켜면 문구가 필요하다
+    expect((await c.owner.request('POST', '/api/org/contents', { org: c.org, body: { requestId: randomUUID(), title: 'x', body: '<p>x</p>', rights: { commercialUse: true, attributionRequired: true } } })).status).toBe(400);
+
+    const so = await signUp(t, 'mat-store');
+    const store = { owner: so, org: await activeOrg(admin, so, 'store', 'mat 매장') };
+    const listIds = async () => ((await so.request('GET', '/api/org/shared-contents', { org: store.org })).body.items as { id: string }[]).map((i) => i.id);
+    // 가입 전에는 조합 자료가 보이지 않는다
+    expect(await listIds()).not.toContain(credited);
+    expect((await so.request('POST', '/api/org/shared-contents/import', { org: store.org, body: { requestId: randomUUID(), sourceId: credited } })).status).toBe(404);
+    await join(store, c);
+    const ids = await listIds();
+    expect(ids).toContain(credited);
+    expect(ids).toContain(refOnly);
+    expect(ids).not.toContain(otherDoc);
+    const item = ((await so.request('GET', '/api/org/shared-contents', { org: store.org })).body.items as { id: string; sourceKind: string; rights: { commercialUse: boolean } }[]).find((i) => i.id === refOnly)!;
+    expect(item).toMatchObject({ sourceKind: 'cooperative', rights: { commercialUse: false } });
+    // 상업 이용 불가 자료는 가져갈 수 없다
+    expect((await so.request('POST', '/api/org/shared-contents/import', { org: store.org, body: { requestId: randomUUID(), sourceId: refOnly } })).body.error.code).toBe('CONTENT_NOT_COMMERCIAL');
+    // 가져온 사본은 출처 표시를 이어받는다
+    const copy = await so.request('POST', '/api/org/shared-contents/import', { org: store.org, body: { requestId: randomUUID(), sourceId: credited } });
+    expect(copy.status).toBe(200);
+    expect(copy.body).toMatchObject({ origin: 'copy', rights: { attributionRequired: true, attributionText: '자료 제공 mat1 협동조합' } });
+    // 탈퇴하면 다시 보이지 않는다(이미 가져간 사본은 매장 것으로 남는다)
+    expect((await so.request('POST', `/api/org/cooperatives/${c.org}/leave`, { org: store.org })).status).toBe(200);
+    expect(await listIds()).not.toContain(credited);
+    expect((await so.request('GET', `/api/org/contents/${copy.body.id}`, { org: store.org })).status).toBe(200);
+  });
+});
+
 describe('협업체 사업 안내', () => {
   it('공개 문의에 협업체 사업·홈페이지 비표준 작업 유형을 받는다', async () => {
     for (const kind of ['collaborator', 'homepage']) {

@@ -41,8 +41,9 @@ export const permissions = {
   'sales.write': { kinds: ['store'], roles: ['owner', 'manager'] },
   'sales.settings': { kinds: ['store'], roles: ['owner'] },
   /** 콘텐츠 자료함: 공급자는 원본, 매장은 사본·제작물 */
-  'content.read': { kinds: ['store', 'supplier'], roles: ['owner', 'manager', 'staff'] },
-  'content.write': { kinds: ['store', 'supplier'], roles: ['owner', 'manager'] },
+  /** 콘텐츠: 매장 자기 자료, 공급자·협업체 원본(협업체 자료는 승인된 회원 매장에만 공유) */
+  'content.read': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager', 'staff'] },
+  'content.write': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'] },
   /** 공개 채널(QR·화면·홈페이지)은 매장 경영자·관리자가 켠다 */
   'channels.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
   'channels.manage': { kinds: ['store'], roles: ['owner', 'manager'] },

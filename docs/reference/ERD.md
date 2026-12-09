@@ -616,6 +616,9 @@ erDiagram
 | source_org_id | uuid | 예 |  |  |
 | source_org_name | text | 예 |  |  |
 | source_version | integer | 예 |  |  |
+| commercial_use | boolean |  | `true` |  |
+| attribution_required | boolean |  | `false` |  |
+| attribution_text | text | 예 |  |  |
 | channel | text |  |  |  |
 | created_by | text |  |  | auth_user.id (삭제 시 no action) |
 | updated_by | text |  |  | auth_user.id (삭제 시 no action) |
@@ -1232,6 +1235,7 @@ erDiagram
 | low_stock_threshold | integer | 예 |  |  |
 | min_order_won | integer | 예 |  |  |
 | order_note | text | 예 |  |  |
+| store_purposes | text[] | 예 |  |  |
 | biz_no | text | 예 |  |  |
 | ceo_name | text | 예 |  |  |
 | phone | text | 예 |  |  |

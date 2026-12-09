@@ -60,6 +60,7 @@ const tabs: Tab[] = [
   { id: 'coop-proposals', group: '업무', label: '공급 제안', kinds: ['cooperative'], roles: ['owner', 'manager', 'staff'], render: (m) => <CoopProposals m={m} /> },
   { id: 'coop-members', group: '업무', label: '참여 매장', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopApplications m={m} /> },
   { id: 'coop-orders', group: '업무', label: '발주 집계', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopOrders m={m} /> },
+  { id: 'coop-materials', group: '자료·채널', label: '자료', kinds: ['cooperative'], roles: ['owner', 'manager', 'staff'], render: (m) => <Contents m={m} /> },
   { id: 'coop-notices', group: '자료·채널', label: '공지', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopNotices m={m} /> },
   { id: 'billing', group: '관리', label: '구독·결제', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <Billing m={m} /> },
   { id: 'assistant', group: '도구', label: '업무 AI', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager', 'staff'], render: (m) => <Assistant m={m} /> },

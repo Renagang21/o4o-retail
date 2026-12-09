@@ -159,8 +159,10 @@ export function temporaryErrorPage(reply: FastifyReply, path: string, status = 5
 const missing = (reply: FastifyReply) =>
   page(reply, 'public', { title: '찾을 수 없음', status: 404, html: '<p class="notice">페이지를 찾을 수 없습니다.</p>' });
 
-function contentBlock(c: { title: string; summary: string | null; body: string }, heading: 'h1' | 'h2' = 'h1') {
-  return `<${heading}>${esc(c.title)}</${heading}>${c.summary ? `<p class="summary">${esc(c.summary)}</p>` : ''}<div class="body">${c.body}</div>`;
+function contentBlock(c: { title: string; summary: string | null; body: string; attributionRequired?: boolean; attributionText?: string | null }, heading: 'h1' | 'h2' = 'h1') {
+  // 원본이 출처 표시를 요구하면 공개 화면에 함께 보인다(콘텐츠 이용 권리)
+  const credit = c.attributionRequired && c.attributionText ? `<p class="credit">출처: ${esc(c.attributionText)}</p>` : '';
+  return `<${heading}>${esc(c.title)}</${heading}>${c.summary ? `<p class="summary">${esc(c.summary)}</p>` : ''}<div class="body">${c.body}</div>${credit}`;
 }
 
 /** 화면 미리보기·POP 인쇄 (로그인 사용자용, 같은 격리) */

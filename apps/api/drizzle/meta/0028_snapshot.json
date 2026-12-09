@@ -1,5 +1,5 @@
 {
-  "id": "15fc0e1b-f9bd-4882-9afd-0a5b12687e70",
+  "id": "57a2f445-cbf4-4ddd-a123-1e56ce40a55b",
   "prevId": "2f9c9cba-69d6-4687-b012-5d8990e9c4ac",
   "version": "7",
   "dialect": "postgresql",
@@ -2778,6 +2778,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "store_purposes": {
+          "name": "store_purposes",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
         "biz_no": {
           "name": "biz_no",
           "type": "text",
@@ -5511,6 +5517,26 @@
         "source_version": {
           "name": "source_version",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "commercial_use": {
+          "name": "commercial_use",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "attribution_required": {
+          "name": "attribution_required",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "attribution_text": {
+          "name": "attribution_text",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
