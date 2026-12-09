@@ -1,135 +1,230 @@
-import type { MemberRole, OrgKind } from '@o4o-retail/shared';
+import type { SpaceKey } from '@o4o-retail/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { kindLabel, roleLabel, type MembershipView } from '../api';
+import { Dropdown } from '../shell/TopBar';
+import { HOME, MANAGE, areaOf, menuFor, spaceItems, type Menu, type MenuItem } from '../shell/workspaceMenu';
+import { apexHref, spaceHref } from '../site';
 import { Badge } from '../ui';
-import { Billing } from './Billing';
-import { Channels } from './Channels';
-import { Contents } from './Content';
-import { StoreFundings, StoreRecruitments, SupplierCampaigns, SupplierFundings, SupplierRecruitments } from './Cooperation';
-import { ExcelImport } from './ExcelImport';
-import { Ledger } from './Ledger';
-import { StoreData } from './StoreData';
-import { CoopApplications, CoopNotices, CoopProfile, StoreCooperatives } from './Cooperatives';
-import { CoopOrders, CoopProposals, SupplierCoopProposals } from './CoopSupply';
-import { Members } from './Members';
-import { OrgProfile } from './OrgProfile';
-import { Contract } from './Policies';
-import { Orders } from './Orders';
+import { HomeSignals, Onboarding } from './Activity';
 import { Notifications } from './Notifications';
-import { SupplierOrders } from './SupplierOrders';
-import { Assistant } from './Assistant';
-import { Activity, HomeSignals, Onboarding } from './Activity';
-import { PcWork } from './Pc';
-import { Products } from './Products';
-import { SupplierImport } from './SupplierImport';
 
-/** 메뉴 묶음(R3): 사업체 종류마다 보이는 메뉴만 묶음별로 나란히 보인다 */
-const groupOrder = ['업무', '자료·채널', '협력', '도구', '관리'] as const;
-type Group = (typeof groupOrder)[number];
+type Space = SpaceKey | 'single' | 'apex' | 'admin';
 
-interface Tab {
-  id: string;
-  group: Group;
-  label: string;
-  kinds: OrgKind[];
-  roles: MemberRole[];
-  render: (m: MembershipView) => ReactNode;
+/** 고른 업무를 주소에 남긴다(새로 고침·뒤로 가기·알림 링크). 옛 ?tab= 은 지운다 */
+function writeUrl(area: string, item: string | null) {
+  const q = new URLSearchParams(window.location.search);
+  q.delete('tab');
+  q.set('area', area);
+  if (item) q.set('item', item);
+  else q.delete('item');
+  window.history.replaceState(null, '', `${window.location.pathname}?${q.toString()}${window.location.hash}`);
 }
 
-/** 권한 표(apps/api/src/http/permissions.ts)와 같은 기준으로 메뉴를 보인다. 서버가 최종 판단한다. */
-const tabs: Tab[] = [
-  { id: 'products', group: '업무', label: '취급상품', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Products m={m} /> },
-  { id: 'excel', group: '업무', label: '엑셀로 추가', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <ExcelImport m={m} /> },
-  { id: 'ledger', group: '자료·채널', label: '거래장', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <Ledger m={m} /> },
-  { id: 'sales', group: '자료·채널', label: '판매·재고', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <StoreData m={m} /> },
-  { id: 'contents', group: '자료·채널', label: '콘텐츠', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Contents m={m} /> },
-  { id: 'channels', group: '자료·채널', label: '공개 채널', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Channels m={m} /> },
-  { id: 'orders', group: '업무', label: '발주', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Orders m={m} /> },
-  { id: 'supplier-orders', group: '업무', label: '받은 발주', kinds: ['supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <SupplierOrders m={m} /> },
-  { id: 'offers', group: '업무', label: '공급 상품', kinds: ['supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <SupplierImport m={m} /> },
-  { id: 'supplier-contents', group: '자료·채널', label: '콘텐츠', kinds: ['supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <Contents m={m} /> },
-  { id: 'supplier-products', group: '업무', label: '상품 등록', kinds: ['supplier'], roles: ['owner', 'manager'], render: (m) => <Products m={m} /> },
-  { id: 'recruitments', group: '협력', label: '공급자 모집', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <StoreRecruitments m={m} /> },
-  { id: 'fundings', group: '협력', label: '펀딩', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <StoreFundings m={m} /> },
-  { id: 'supply-proposals', group: '협력', label: '협업체 공급 제안', kinds: ['supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <SupplierCoopProposals m={m} /> },
-  { id: 'supplier-recruitments', group: '협력', label: '판매 매장 모집', kinds: ['supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <SupplierRecruitments m={m} /> },
-  { id: 'supplier-fundings', group: '협력', label: '펀딩', kinds: ['supplier'], roles: ['owner', 'manager'], render: (m) => <SupplierFundings m={m} /> },
-  { id: 'campaigns', group: '협력', label: '크리에이터 캠페인', kinds: ['supplier'], roles: ['owner', 'manager'], render: (m) => <SupplierCampaigns m={m} /> },
-  { id: 'coops', group: '협력', label: '협업체', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <StoreCooperatives m={m} /> },
-  { id: 'coop-profile', group: '자료·채널', label: '협업체 소개', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopProfile m={m} /> },
-  { id: 'coop-proposals', group: '업무', label: '공급 제안', kinds: ['cooperative'], roles: ['owner', 'manager', 'staff'], render: (m) => <CoopProposals m={m} /> },
-  { id: 'coop-members', group: '업무', label: '참여 매장', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopApplications m={m} /> },
-  { id: 'coop-orders', group: '업무', label: '발주 집계', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopOrders m={m} /> },
-  { id: 'coop-materials', group: '자료·채널', label: '자료', kinds: ['cooperative'], roles: ['owner', 'manager', 'staff'], render: (m) => <Contents m={m} /> },
-  { id: 'coop-notices', group: '자료·채널', label: '공지', kinds: ['cooperative'], roles: ['owner', 'manager'], render: (m) => <CoopNotices m={m} /> },
-  { id: 'billing', group: '관리', label: '구독·결제', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <Billing m={m} /> },
-  { id: 'assistant', group: '도구', label: '업무 AI', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager', 'staff'], render: (m) => <Assistant m={m} /> },
-  { id: 'pc', group: '도구', label: '매장 PC', kinds: ['store', 'supplier'], roles: ['owner', 'manager', 'staff'], render: (m) => <PcWork m={m} /> },
-  { id: 'contract', group: '관리', label: '계약·해지', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'], render: (m) => <Contract m={m} /> },
-  { id: 'profile', group: '관리', label: '사업체 정보', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'], render: (m) => <OrgProfile m={m} /> },
-  { id: 'members', group: '관리', label: '구성원', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'], render: (m) => <Members m={m} /> },
-  { id: 'activity', group: '관리', label: '활동 기록', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner'], render: (m) => <Activity m={m} /> },
-];
+/** 처음 열 업무: ?item=·옛 ?tab=·카드 등록 뒤 ?billing → 그 항목, ?area= → 그 영역, 아니면 홈 */
+function initial(menu: Menu): { area: string; item: string | null } {
+  const q = new URLSearchParams(window.location.search);
+  const want = q.has('billing') ? 'billing' : (q.get('item') ?? q.get('tab'));
+  const area = want ? areaOf(menu, want) : null;
+  if (want && area) return { area, item: want };
+  const asked = q.get('area');
+  const a = menu.areas.find((x) => x.id === asked);
+  if (a) return { area: a.id, item: a.list[0]?.id ?? null };
+  if (asked === MANAGE && menu.manage.list.length) return { area: MANAGE, item: menu.manage.list[0]!.id };
+  return { area: HOME, item: null };
+}
 
-export function OrgWorkspace({ m, only, exclude }: { m: MembershipView; only?: string[] | undefined; exclude?: string[] | undefined }) {
-  const visible = tabs.filter(
-    (t) => t.kinds.includes(m.kind) && t.roles.includes(m.role) && (!only || only.includes(t.id)) && !exclude?.includes(t.id),
-  );
-  // 카드 등록창에서 돌아오면 구독·결제 화면을 연다.
-  const [tab, setTab] = useState(() => {
-    const q = new URLSearchParams(window.location.search);
-    return q.has('billing') ? 'billing' : (q.get('tab') ?? visible[0]?.id);
-  });
-  // 다른 화면에서 탭을 바꿔 달라고 할 때 (예: 매장 PC → 엑셀로 추가)
-  useEffect(() => {
-    const go = (e: Event) => setTab((e as CustomEvent<string>).detail);
-    window.addEventListener('o4o:tab', go);
-    return () => window.removeEventListener('o4o:tab', go);
-  }, []);
-  const current = visible.find((t) => t.id === tab) ?? visible[0];
+/**
+ * 사업체 업무 화면: 사업체 머리(이름·다른 사업체 선택·알림) → 위쪽 업무 영역 → 영역의 세부 항목 → 기존 업무 화면.
+ * 사업체 관리(정보·구성원·구독 등)는 오른쪽 보조 메뉴. 펀딩·캠페인 업무는 그 공간으로 이동한다(중복 화면 없음).
+ */
+export function OrgWorkspace({ m, space, picker }: { m: MembershipView; space: Space; picker?: ReactNode }) {
+  if (space === 'funding' || space === 'campaign') return <SpaceWork m={m} items={spaceItems(m, space)} picker={picker} />;
+  return <AreaWork m={m} space={space} picker={picker} />;
+}
 
+/** 다른 공간에서 하는 업무인지(한 주소 개발 방식에서는 모두 이 자리에서) */
+const elsewhere = (i: MenuItem, space: Space) => !!i.space && space !== 'single' && space !== i.space;
+const outHref = (i: MenuItem, m: MembershipView) => spaceHref(i.space!, `/?org=${encodeURIComponent(m.orgId)}`);
+
+function OrgHead({ m, picker, children }: { m: MembershipView; picker?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="page">
-      <header className="page-head">
+    <>
+      <header className="page-head org-head">
         <h1>{m.name}</h1>
         <Badge>{kindLabel[m.kind]}</Badge>
         <Badge tone="ok">{roleLabel[m.role]}</Badge>
+        {picker}
         <Notifications m={m} />
       </header>
-      {m.serviceLimited && (
-        <div className="notice-band warn" role="status">
-          <strong>구독이 없거나 끝나 업무 이용이 제한되었습니다.</strong> 기존 자료 조회·내보내기, 재구독·결제수단 변경, 해지·양도는 할 수 있습니다.
-          홈페이지·QR·TV·태블릿 공개 화면도 멈춰 있으며, 자료와 공개 주소는 그대로 보관됩니다.{' '}
-          {visible.some((t) => t.id === 'billing') && (
-            <button className="link" onClick={() => setTab('billing')}>
-              구독·결제로 가기
+      {children}
+    </>
+  );
+}
+
+function Limited({ m, onBilling }: { m: MembershipView; onBilling?: (() => void) | undefined }) {
+  if (!m.serviceLimited) return null;
+  return (
+    <div className="notice-band warn" role="status">
+      <strong>구독이 없거나 끝나 업무 이용이 제한되었습니다.</strong> 기존 자료 조회·내보내기, 재구독·결제수단 변경, 해지·양도는 할 수 있습니다.
+      홈페이지·QR·TV·태블릿 공개 화면도 멈춰 있으며, 자료와 공개 주소는 그대로 보관됩니다.{' '}
+      {onBilling && (
+        <button className="link" onClick={onBilling}>
+          구독·결제로 가기
+        </button>
+      )}
+    </div>
+  );
+}
+
+function AreaWork({ m, space, picker }: { m: MembershipView; space: Space; picker?: ReactNode }) {
+  const menu = menuFor(m);
+  const [pos, setPos] = useState(() => initial(menu));
+  const inline = menu.items.filter((i) => !elsewhere(i, space));
+
+  const open = (itemId: string) => {
+    const item = menu.items.find((i) => i.id === itemId);
+    if (item && elsewhere(item, space)) {
+      window.location.assign(outHref(item, m));
+      return;
+    }
+    const area = areaOf(menu, itemId);
+    if (!area) return;
+    setPos({ area, item: itemId });
+    window.scrollTo({ top: 0 });
+  };
+  const openArea = (area: string) => {
+    if (area === HOME) return setPos({ area: HOME, item: null });
+    const first = menu.areas.find((a) => a.id === area)?.list.find((i) => !elsewhere(i, space));
+    setPos({ area, item: first?.id ?? null });
+  };
+  useEffect(() => writeUrl(pos.area, pos.item), [pos]);
+  // 다른 화면이 업무를 바꿔 달라고 할 때(알림, 매장 PC → 엑셀로 추가 등)
+  useEffect(() => {
+    const go = (e: Event) => open((e as CustomEvent<string>).detail);
+    window.addEventListener('o4o:tab', go);
+    return () => window.removeEventListener('o4o:tab', go);
+  });
+
+  const area = menu.areas.find((a) => a.id === pos.area);
+  const current = menu.items.find((i) => i.id === pos.item && !elsewhere(i, space));
+  const subs = pos.area === MANAGE ? menu.manage.list : (area?.list ?? []);
+  const canBilling = inline.some((i) => i.id === 'billing');
+
+  return (
+    <div className="page">
+      <OrgHead m={m} picker={picker} />
+      <Limited m={m} onBilling={canBilling ? () => open('billing') : undefined} />
+      <div className="area-bar">
+        <div className="area-tabs" role="tablist" aria-label="업무 영역">
+          {[{ id: HOME, label: menu.home, short: '홈' }, ...menu.areas].map((a) => (
+            <button key={a.id} role="tab" aria-label={a.label} aria-selected={pos.area === a.id} className={pos.area === a.id ? 'is-active' : ''} onClick={() => openArea(a.id)}>
+              <span className="lbl-long">{a.label}</span>
+              <span className="lbl-short" aria-hidden="true">
+                {a.short}
+              </span>
             </button>
+          ))}
+        </div>
+        {menu.manage.list.length > 0 && (
+          <Dropdown label={
+              <>
+                ⚙ <span className="lbl-long">{menu.manage.label}</span>
+                <span className="lbl-short">관리</span> ▾
+              </>
+            } title={menu.manage.label} className={`dd-manage ${pos.area === MANAGE ? 'is-active' : ''}`}>
+            {menu.manage.list.map((i) => (
+              <button key={i.id} type="button" role="menuitem" className="dd-item" aria-current={pos.item === i.id ? 'page' : undefined} onClick={() => open(i.id)}>
+                <span className="dd-item-label">{i.label}</span>
+              </button>
+            ))}
+          </Dropdown>
+        )}
+      </div>
+      {pos.area !== HOME && subs.length > 0 && (
+        <div className="item-bar" role="tablist" aria-label={pos.area === MANAGE ? menu.manage.label : `${area?.label ?? ''} 세부 업무`}>
+          {subs.map((i) =>
+            elsewhere(i, space) ? (
+              <a key={i.id} className="item-link" href={outHref(i, m)}>
+                {i.label} →
+              </a>
+            ) : (
+              <button key={i.id} role="tab" aria-selected={i.id === current?.id} className={i.id === current?.id ? 'is-active' : ''} onClick={() => open(i.id)}>
+                {i.label}
+              </button>
+            ),
           )}
         </div>
       )}
-      <Onboarding key={`onb-${current?.id}`} m={m} tabs={visible.map((t) => t.id)} onOpen={setTab} />
-      <HomeSignals key={current?.id} m={m} tabs={visible.map((t) => t.id)} onOpen={setTab} />
-      {visible.length > 1 && (
-        <div className="tabs tabs-grouped" role="tablist">
-          {groupOrder.map((g) => {
-            const inGroup = visible.filter((t) => t.group === g);
-            if (!inGroup.length) return null;
-            return (
-              <div key={g} className="tab-group" role="presentation">
-                <span className="tab-group-label" aria-hidden="true">
-                  {g}
-                </span>
-                {inGroup.map((t) => (
-                  <button key={t.id} role="tab" aria-selected={t.id === current?.id} className={t.id === current?.id ? 'is-active' : ''} onClick={() => setTab(t.id)}>
-                    {t.label}
-                  </button>
-                ))}
+      {pos.area === HOME ? (
+        <OrgHome m={m} menu={menu} space={space} open={open} inline={inline.map((i) => i.id)} />
+      ) : current ? (
+        <div className="area-body">{current.render(m)}</div>
+      ) : (
+        <p className="lead">이 역할로 할 수 있는 업무가 아직 없습니다.</p>
+      )}
+    </div>
+  );
+}
+
+/** 사업체 홈: 처리할 일·첫 사용 안내(기존 API)와 영역별 업무 바로 가기. 새 통계는 만들지 않는다 */
+function OrgHome({ m, menu, space, open, inline }: { m: MembershipView; menu: Menu; space: Space; open: (id: string) => void; inline: string[] }) {
+  return (
+    <div className="stack org-home">
+      <section aria-label="처리할 일">
+        <h2 className="h-sub">처리할 일</h2>
+        <HomeSignals m={m} tabs={inline} onOpen={open} empty={<p className="muted small">지금 바로 처리할 일이 없습니다.</p>} />
+      </section>
+      <Onboarding m={m} tabs={inline} onOpen={open} />
+      <section aria-label="업무 바로 가기">
+        <h2 className="h-sub">업무 바로 가기</h2>
+        <div className="area-cards">
+          {menu.areas.map((a) => (
+            <div key={a.id} className="card area-card">
+              <h3>{a.label}</h3>
+              <div className="chips">
+                {a.list.map((i) =>
+                  elsewhere(i, space) ? (
+                    <a key={i.id} className="chip" href={outHref(i, m)}>
+                      {i.label} →
+                    </a>
+                  ) : (
+                    <button key={i.id} type="button" className="chip" onClick={() => open(i.id)}>
+                      {i.label}
+                    </button>
+                  ),
+                )}
               </div>
-            );
-          })}
+            </div>
+          ))}
+        </div>
+        {m.kind !== 'cooperative' && (
+          <p className="small muted">
+            외부 AI(ChatGPT 등) 연결과 개인 설정은 <a href={apexHref('/my/ai')}>My Home</a> 에서 합니다.
+          </p>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/** 펀딩·캠페인 공간의 사업체 업무: 그 공간의 항목만 */
+function SpaceWork({ m, items, picker }: { m: MembershipView; items: MenuItem[]; picker?: ReactNode }) {
+  const [id, setId] = useState(() => items[0]?.id);
+  const current = items.find((i) => i.id === id) ?? items[0];
+  return (
+    <div className="page">
+      <OrgHead m={m} picker={picker} />
+      <Limited m={m} />
+      {items.length > 1 && (
+        <div className="item-bar" role="tablist" aria-label="세부 업무">
+          {items.map((i) => (
+            <button key={i.id} role="tab" aria-selected={i.id === current?.id} className={i.id === current?.id ? 'is-active' : ''} onClick={() => setId(i.id)}>
+              {i.label}
+            </button>
+          ))}
         </div>
       )}
-      {current ? current.render(m) : <p className="lead">이 역할로 할 수 있는 업무가 아직 없습니다.</p>}
+      {current ? current.render(m) : <p className="lead">이 역할로 이 공간에서 할 수 있는 업무가 없습니다. 경영자·관리자가 이용합니다.</p>}
     </div>
   );
 }

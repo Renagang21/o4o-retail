@@ -521,3 +521,41 @@ textarea.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, mono
 .my > .work-foot { width: min(1240px, 100%); margin: 0 auto; padding: 16px clamp(12px, 3vw, 32px) 24px; }
 a.chip { color: var(--text); text-decoration: none; padding: 4px 12px; }
 a.chip:hover { background: #cde9e2; }
+
+/* ---- 사업체 업무 화면: 위쪽 업무 영역 + 세부 항목 + 관리 보조 메뉴 (PR-B) ---- */
+.work-main { max-width: 1240px; margin: 0 auto; }
+.org-head .dd-org { margin-left: 4px; }
+.org-head .notif { margin-left: auto; }
+.org-head-solo { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.area-bar { display: flex; align-items: flex-end; gap: 12px; border-bottom: 2px solid var(--line); margin-top: 12px; }
+.area-tabs { display: flex; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.area-tabs::-webkit-scrollbar { display: none; }
+.area-tabs button { background: none; border: 0; padding: 10px 14px; color: var(--muted); font-weight: 700; font-size: 0.98rem; border-bottom: 3px solid transparent; margin-bottom: -2px; white-space: nowrap; }
+.area-tabs button.is-active { color: var(--accent); border-bottom-color: var(--accent); }
+.area-tabs .lbl-short, .dd-manage .lbl-short { display: none; }
+.dd-manage { margin-bottom: 4px; }
+.dd-manage .dd-btn { font-weight: 600; white-space: nowrap; }
+.dd-manage.is-active .dd-btn { color: var(--accent); border-color: var(--accent); }
+.dd-manage .dd-panel { right: 0; left: auto; }
+.item-bar { display: flex; gap: 6px; padding: 10px 0; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.item-bar::-webkit-scrollbar { display: none; }
+.item-bar button, .item-bar .item-link { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 12px; font-size: 0.88rem; white-space: nowrap; color: inherit; text-decoration: none; }
+.item-bar button.is-active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.item-bar .item-link { border-style: dashed; color: var(--accent); }
+.area-body { margin-top: 4px; }
+.org-home { margin-top: 16px; }
+.h-sub { font-size: 1rem; margin: 0 0 8px; }
+.area-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-bottom: 8px; }
+.area-card h3 { margin: 0 0 8px; font-size: 0.98rem; }
+.area-card .chip { border: 0; cursor: pointer; color: inherit; text-decoration: none; }
+.area-card .chip:hover { background: #cfe9e1; }
+.dd-item[aria-current] .dd-item-label { color: var(--accent); font-weight: 700; }
+@media (max-width: 760px) {
+  .area-bar { gap: 6px; }
+  .area-tabs button { padding: 10px 10px; font-size: 0.92rem; }
+  .area-tabs .lbl-long, .dd-manage .lbl-long { display: none; }
+  .area-tabs .lbl-short, .dd-manage .lbl-short { display: inline; }
+  .dd-manage .dd-btn { padding: 6px 8px; font-size: 0.85rem; }
+  .org-head h1 { font-size: 1.2rem; }
+}
+.dd-org .dd-panel { left: 0; right: auto; }

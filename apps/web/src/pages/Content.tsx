@@ -62,16 +62,18 @@ export const statusLabel: Record<ContentStatus, [string, 'neutral' | 'ok' | 'war
  * 콘텐츠 자료함. 외부 AI 가 저장한 초안·직접 만든 자료·공급자 자료 사본을 한곳에서 관리한다.
  * 공개(QR·TV·홈페이지)는 '공개 채널' 메뉴에서 채널마다 따로 켠다.
  */
-export function Contents({ m }: { m: MembershipView }) {
+/** view 를 주면 업무 메뉴의 항목 줄이 고른 화면 하나만 낸다(안쪽 탭 줄 없음) */
+export function Contents({ m, view: fixed }: { m: MembershipView; view?: 'library' | 'shared' }) {
   const isStore = m.kind === 'store';
   const canWrite = m.role !== 'staff';
-  const [view, setView] = useState<'library' | 'shared'>('library');
+  const [picked, setView] = useState<'library' | 'shared'>('library');
+  const view = fixed ?? picked;
   const [open, setOpen] = useState<string | 'new' | null>(null);
 
   if (open) return <ContentEditor m={m} id={open === 'new' ? null : open} canWrite={canWrite} onClose={() => setOpen(null)} onOpen={setOpen} />;
   return (
     <div className="stack">
-      {isStore && canWrite && (
+      {isStore && canWrite && !fixed && (
         <div className="tabs tabs-sm" role="tablist">
           <button role="tab" aria-selected={view === 'library'} className={view === 'library' ? 'is-active' : ''} onClick={() => setView('library')}>
             우리 자료함

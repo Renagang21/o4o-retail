@@ -88,14 +88,18 @@ interface Listing {
  * 공개 채널: QR · TV/태블릿 화면 · 홈페이지. 채널마다 따로 켜고 끈다.
  * 사용 중(ready)인 매장 콘텐츠만 나가고, 끄면 공개 주소가 '제공하지 않음(410)'이 된다.
  */
-export function Channels({ m }: { m: MembershipView }) {
+export type ChannelSection = 'qr' | 'screen' | 'calls' | 'site';
+
+/** section 을 주면 업무 메뉴의 항목 줄이 고른 화면 하나만 낸다(안쪽 탭 줄 없음) */
+export function Channels({ m, section }: { m: MembershipView; section?: ChannelSection }) {
   const canManage = m.role !== 'staff';
-  const [tab, setTab] = useState<'qr' | 'screen' | 'calls' | 'site'>('qr');
+  const [picked, setTab] = useState<ChannelSection>('qr');
+  const tab = section ?? picked;
   const contents = useLoad(() => api<{ items: ContentSummary[] }>('/api/org/contents', { org: m.orgId }), [m.orgId]);
   const usable = (contents.data?.items ?? []).filter((c) => c.origin !== 'original' && c.status !== 'archived');
   return (
     <div className="stack">
-      <div className="tabs tabs-sm" role="tablist">
+      {!section && <div className="tabs tabs-sm" role="tablist">
         {(
           [
             ['qr', 'QR'],
@@ -108,7 +112,7 @@ export function Channels({ m }: { m: MembershipView }) {
             {label}
           </button>
         ))}
-      </div>
+      </div>}
       <ErrorNote error={contents.error} loads={[contents]} />
       {tab === 'qr' && <QrCodes m={m} canManage={canManage} contents={usable} />}
       {tab === 'screen' && <Screens m={m} canManage={canManage} contents={usable} />}

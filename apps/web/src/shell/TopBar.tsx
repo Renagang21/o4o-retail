@@ -10,7 +10,7 @@ import { placesOf, recordVisit, type Place } from './places';
  */
 
 /** 바깥을 누르거나 Esc 를 누르면 닫히는 작은 펼침 메뉴 */
-function Dropdown({ label, title, children, className = '' }: { label: ReactNode; title: string; children: ReactNode; className?: string }) {
+export function Dropdown({ label, title, children, className = '' }: { label: ReactNode; title: string; children: ReactNode; className?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {

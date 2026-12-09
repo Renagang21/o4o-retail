@@ -1,6 +1,6 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { ADMIN, BASE, activeOrg, call, signIn, signUp, supplierWithOffers } from './helpers';
+import { ADMIN, BASE, activeOrg, call, signIn, signUp, supplierWithOffers, openWork } from './helpers';
 
 /**
  * 협동조합·조합 공급 조건·커뮤니티 화면 시험.
@@ -41,7 +41,7 @@ test('공급자가 조합 여러 곳을 골라 한 번에 제안하고, 승인�
   const [cream] = await supplierWithOffers(page.request, admin, supOrg, `cs${tag}`);
 
   await page.goto(`/?org=${supOrg}`);
-  await page.getByRole('tab', { name: '협업체 공급 제안' }).click();
+  await openWork(page, '협업체 공급 제안');
   await page.getByLabel('조합 검색어').fill(tag);
   await page.getByRole('button', { name: '찾기' }).click();
   await expect(page.getByText('21곳 · 1/2쪽')).toBeVisible();
@@ -76,7 +76,7 @@ test('공급자가 조합 여러 곳을 골라 한 번에 제안하고, 승인�
   await signUp(store.request, 'e2e-cst');
   const storeOrg = await activeOrg(store.request, admin, 'store', `${tag} 매장`);
   await store.goto(`/?org=${storeOrg}`);
-  await store.getByRole('tab', { name: '협업체' }).click();
+  await openWork(store, '협업체');
   await store.getByLabel('조합 검색어').fill(`${tag} 조합 00`);
   await store.getByRole('button', { name: '찾기' }).click();
   await store.getByRole('button', { name: `${tag} 조합 00 소개 보기` }).click();
@@ -87,7 +87,7 @@ test('공급자가 조합 여러 곳을 골라 한 번에 제안하고, 승인�
   await call(c0.r, 'POST', `/api/org/cooperative-members/${storeOrg}/approve`, { org: c0.org });
 
   await call(store.request, 'POST', '/api/org/orders', { org: storeOrg, body: { requestId: randomUUID(), supplierOrgId: supOrg, items: [{ productId: cream, quantity: 2 }] } });
-  await store.getByRole('tab', { name: '발주', exact: true }).click();
+  await openWork(store, '발주');
   await store.getByRole('button', { name: new RegExp(`${tag} 공급`) }).first().click();
   await store.getByRole('radio', { name: new RegExp(`${tag} 조합 00`) }).check();
   await store.getByRole('button', { name: '공급자에게 보내기' }).click();
@@ -121,8 +121,7 @@ test('매장이 기본 틀로 홈페이지 초안을 만들고, 미리보기로 
   await call(page.request, 'POST', '/api/org/site', { org: store, body: { slug, title: `${tag} 가게`, intro: '동네 가게입니다', enabled: true } });
 
   await page.goto(`/?org=${store}`);
-  await page.getByRole('tab', { name: '공개 채널' }).click();
-  await page.getByRole('tab', { name: '홈페이지' }).click();
+  await openWork(page, '홈페이지');
   await expect(page.getByText('게시 전(기본 모양으로 보임)')).toBeVisible();
   await page.getByRole('button', { name: '동네 가게' }).click();
   await page.getByLabel('페이지 HTML').fill('<h1>{{store.name}}</h1><p>새 디자인 첫 판</p><script>alert(1)</script>');
