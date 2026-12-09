@@ -115,7 +115,7 @@ test('운영자: 정기 작업 표와 도입 문의 목록이 보인다', async 
   const page = await ctx.newPage();
   await page.goto('/?org=admin');
   await expect(page.getByRole('heading', { name: '도입·제휴 문의(로그인 전)' })).toBeVisible();
-  await expect(page.getByText('자동결제·계약 처리(하루 1번)')).toBeVisible();
+  await expect(page.getByRole('cell', { name: /자동결제·계약 처리\(하루 1번\)/ })).toBeVisible();
   await ctx.close();
 });
 
@@ -208,7 +208,7 @@ test('불러오기에 실패하면 안내와 ‘다시 시도’가 보이고, �
   await expect(retry).toHaveCount(0);
 });
 
-test('공급자: 일부 수량으로 접수(사유 필요)하고, 송장 파일로 출고를 채우며, 매장은 바뀐 수량과 공급자 연락처를 본다', async ({ page }) => {
+test('공급자: 발주를 그대로 접수하고, 송장 파일로 출고를 채우며, 매장은 공급자 연락처를 본다(일부 수량 접수는 없다)', async ({ page }) => {
   await signUp(page.request, 'e2esup4');
   const supOrg = await activeOrg(page.request, admin, 'supplier', '4차 유통');
   await call(page.request, 'POST', '/api/org/profile', { org: supOrg, body: { phone: '02-000-4444' } });
@@ -224,17 +224,13 @@ test('공급자: 일부 수량으로 접수(사유 필요)하고, 송장 파일�
     ids.push(d.id);
   }
 
-  // 첫 발주: 수분크림 3 → 1, 핸드크림 품절(0)
+  // 첫 발주: 화면에서 그대로 접수. 줄마다 수량을 바꾸는 칸은 없다
   await page.goto(`/?org=${supOrg}`);
   await page.getByRole('tab', { name: '받은 발주' }).click();
   await page.locator('.row-btn').filter({ hasText: '4차 매장' }).last().click();
-  await page.getByLabel('r4 수분크림 접수 수량').fill('1');
-  await page.getByLabel('r4 핸드크림 접수 수량').fill('0');
-  const accept = page.getByRole('button', { name: '일부 수량으로 접수(2줄 바꿈)' });
-  await expect(accept).toBeDisabled();
-  await page.getByLabel('수량 바꾼 사유').fill('재고 부족');
-  await accept.click();
-  await expect(page.getByText('수량 바꾼 사유: 재고 부족')).toBeVisible();
+  await expect(page.getByLabel('r4 수분크림 접수 수량')).toHaveCount(0);
+  await page.getByRole('button', { name: '접수(재고 차감)' }).click();
+  await expect(page.getByRole('button', { name: '접수(재고 차감)' })).toHaveCount(0);
 
   // 두 번째는 그대로 접수 → 출고 대기에서 송장 파일로 채워 한 번에 출고
   await call(page.request, 'POST', `/api/org/supplier-orders/${ids[1]}`, { org: supOrg, body: { action: 'accept' } });
@@ -249,16 +245,15 @@ test('공급자: 일부 수량으로 접수(사유 필요)하고, 송장 파일�
   await page.getByRole('button', { name: '고른 발주 출고 (2)' }).click();
   await expect(page.getByRole('status').filter({ hasText: '2건 처리했습니다.' })).toBeVisible();
 
-  // 매장: 바뀐 수량·사유·공급자 연락처
+  // 매장: 공급자 연락처(수량 변경 안내는 없다)
   const sp = await st.storageState();
   const ctx = await page.context().browser()!.newContext({ baseURL: BASE, storageState: sp });
   const p2 = await ctx.newPage();
   await p2.goto(`/?org=${store}`);
   await p2.getByRole('tab', { name: '발주', exact: true }).click();
   await p2.locator('.row-btn').filter({ hasText: '4차 유통' }).last().click();
-  await expect(p2.getByText('공급자가 일부 수량을 바꿔 접수했습니다: 재고 부족')).toBeVisible();
+  await expect(p2.getByText('공급자가 일부 수량을 바꿔 접수했습니다')).toHaveCount(0);
   await expect(p2.getByText('공급자 연락처: 02-000-4444')).toBeVisible();
-  await expect(p2.getByText('품절')).toBeVisible();
   await expect(p2.getByRole('button', { name: '발주서 인쇄' })).toBeVisible();
   await ctx.close();
   await st.dispose();
