@@ -307,3 +307,24 @@ test('매장: 판매·재고 수집을 켜고 POS 판매·재고 CSV 를 가져�
   await expect(row).toContainText('9');
   await expect(page.locator('tr').filter({ hasText: 'pos-stock.csv' })).toBeVisible();
 });
+
+test('소셜 로그인이 켜져 있으면 소셜 버튼이 먼저 보이고, 이메일 로그인은 펼쳐서 쓴다', async ({ page }) => {
+  // 시험 서버에는 소셜 설정이 없으므로 켜진 기능 응답만 바꿔서 화면 배치를 확인한다
+  await page.route('**/api/public/features', (route) => route.fulfill({ json: { mail: true, social: ['kakao', 'google'] } }));
+  await page.goto('/login');
+  await expect(page.getByRole('button', { name: '카카오 로그인' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Google 계정으로 로그인' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: '이메일' })).toHaveCount(0);
+  await page.getByRole('button', { name: /이메일로 로그인/ }).click();
+  await expect(page.getByRole('textbox', { name: '이메일' })).toBeVisible();
+  await page.getByRole('tab', { name: '회원가입' }).click();
+  await expect(page.getByRole('button', { name: 'Google 계정으로 시작하기' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /이메일로 가입/ })).toBeVisible();
+});
+
+test('소셜 설정이 하나만 켜지면 그 버튼만 보인다', async ({ page }) => {
+  await page.route('**/api/public/features', (route) => route.fulfill({ json: { mail: true, social: ['google'] } }));
+  await page.goto('/login');
+  await expect(page.getByRole('button', { name: 'Google 계정으로 로그인' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '카카오 로그인' })).toHaveCount(0);
+});

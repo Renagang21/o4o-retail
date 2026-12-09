@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { BrandLogo } from '../brand';
+import { SocialButton } from './SocialLogin';
 import { api, ApiFailure } from '../api';
 import { WorkFooter } from '../public/PublicSite';
 import { apexHref } from '../site';
@@ -50,16 +52,14 @@ export function AdminApp() {
     return (
       <div className="auth">
         <div className="auth-panel">
-          <h1>O4O Retail 운영 관리</h1>
+          <BrandLogo caption="운영 관리" />
           <p className="auth-sub">플랫폼 운영자만 들어올 수 있습니다. Google 계정으로 로그인하세요.</p>
           {state.error && (
             <p className="error" role="alert">
               {state.error}
             </p>
           )}
-          <button className="btn btn-primary" onClick={() => void signIn()}>
-            Google 로 로그인
-          </button>
+          <SocialButton provider="google" label="Google 계정으로 로그인" onClick={() => void signIn()} />
           <p className="muted small">
             처음이면 <a href={apexHref('/?go=account')}>대표 주소의 ‘내 계정’</a>에서 Google 계정을 먼저 연결하세요. 로그인은 12시간 동안 유지됩니다.
           </p>

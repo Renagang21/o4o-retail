@@ -58,7 +58,8 @@ test('로그인하지 않고 업무 공간에 오면 대표 주소 로그인으�
 
 test('운영 관리(admin.)는 Google 로그인만 있고, 들어오면 운영 화면이 열린다', async ({ page }) => {
   await page.goto(`${at('admin')}/`);
-  await expect(page.getByRole('button', { name: 'Google 로 로그인' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Google 계정으로 로그인' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'O4O Retail' })).toBeVisible();
   await expect(page.getByLabel(/이메일/)).toHaveCount(0);
   // 시험용 Google 확인(실제 Google 대신)
   const res = await post(page, '/api/admin-auth/sign-in/social', { provider: 'google', idToken: { token: 'e2e-google-admin' } });

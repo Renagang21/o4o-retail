@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { BrandLogo } from '../brand';
 import { api, authClient } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 
@@ -82,9 +83,7 @@ export function ResetPasswordPage() {
   return (
     <div className="auth">
       <div className="auth-panel">
-        <div className="brand brand-lg">
-          O4O <span>Retail</span>
-        </div>
+        <BrandLogo />
         <h1>새 비밀번호 정하기</h1>
         {done ? (
           <div className="stack-sm">

@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, authClient } from '../api';
 import { ForgotPassword } from './MailPages';
 import { SocialLoginButtons, socialErrorMessage, usePublicFeatures, useUrlError } from './SocialLogin';
+import { BrandLogo } from '../brand';
 
 interface PublishedPolicy {
   id: string;
@@ -26,6 +27,9 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // 소셜 로그인이 켜져 있으면 소셜 버튼을 먼저 크게 보이고, 이메일 로그인은 펼쳐서 쓰는 보조 수단으로 둔다
+  const [emailOpen, setEmailOpen] = useState(false);
+  const showEmail = emailOpen || social.length === 0;
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -55,9 +59,7 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
   return (
     <div className="auth">
       <div className="auth-panel">
-        <div className="brand brand-lg">
-          O4O <span>Retail</span>
-        </div>
+        <BrandLogo />
         <p className="auth-sub">
           전문매장·공급자·협동조합을 위한 업무 공간 · <a href="/about">서비스 소개</a>
         </p>
@@ -79,7 +81,13 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
         ) : (
         <>
         <SocialLoginButtons providers={social} mode={mode} next={nextPath()} />
-        <form className="form" onSubmit={submit}>
+        {social.length > 0 && (
+          <button type="button" className="btn btn-email-toggle" aria-expanded={showEmail} aria-controls="email-auth" onClick={() => setEmailOpen((v) => !v)}>
+            {mode === 'signin' ? '이메일로 로그인' : '이메일로 가입'} <span aria-hidden="true">{showEmail ? '▲' : '▼'}</span>
+          </button>
+        )}
+        {showEmail && (
+        <form className="form" id="email-auth" onSubmit={submit}>
           {mode === 'signup' && (
             <label>
               이름
@@ -132,6 +140,7 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
           )}
           {mode === 'signup' && mailOn && <small className="muted">가입하면 이메일 주소 확인 메일을 보내 드립니다.</small>}
         </form>
+        )}
         </>
         )}
       </div>
