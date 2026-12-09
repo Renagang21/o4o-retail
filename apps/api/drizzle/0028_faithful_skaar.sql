@@ -11,6 +11,7 @@ ALTER TABLE "coop_supply_proposal_items" ADD COLUMN "per_order_limit" integer;--
 ALTER TABLE "coop_supply_proposals" ADD COLUMN "kind" text DEFAULT 'regular' NOT NULL;--> statement-breakpoint
 ALTER TABLE "coop_supply_proposals" ADD COLUMN "event_starts_on" date;--> statement-breakpoint
 ALTER TABLE "coop_supply_proposals" ADD COLUMN "event_ends_on" date;--> statement-breakpoint
+ALTER TABLE "cooperative_profiles" ADD COLUMN "collab_type" text DEFAULT 'cooperative' NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "coop_supply_proposals_pending_uq" ON "coop_supply_proposals" USING btree ("supplier_org_id","cooperative_org_id") WHERE "coop_supply_proposals"."status" = 'pending' and "coop_supply_proposals"."kind" = 'regular';--> statement-breakpoint
 CREATE UNIQUE INDEX "coop_supply_proposals_approved_uq" ON "coop_supply_proposals" USING btree ("supplier_org_id","cooperative_org_id") WHERE "coop_supply_proposals"."status" = 'approved' and "coop_supply_proposals"."kind" = 'regular';--> statement-breakpoint
 ALTER TABLE "order_items" DROP COLUMN "requested_quantity";--> statement-breakpoint
@@ -21,4 +22,5 @@ DELETE FROM "order_items" WHERE "quantity" <= 0;--> statement-breakpoint
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_quantity_positive" CHECK ("order_items"."quantity" > 0);--> statement-breakpoint
 ALTER TABLE "coop_supply_proposal_items" ADD CONSTRAINT "coop_supply_items_limits_chk" CHECK (coalesce("coop_supply_proposal_items"."total_limit", 1) > 0 and coalesce("coop_supply_proposal_items"."per_store_limit", 1) > 0 and coalesce("coop_supply_proposal_items"."per_order_limit", 1) > 0);--> statement-breakpoint
 ALTER TABLE "coop_supply_proposals" ADD CONSTRAINT "coop_supply_proposals_kind_chk" CHECK ("coop_supply_proposals"."kind" in ('regular','event'));--> statement-breakpoint
-ALTER TABLE "coop_supply_proposals" ADD CONSTRAINT "coop_supply_proposals_event_chk" CHECK (("coop_supply_proposals"."kind" = 'regular' and "coop_supply_proposals"."event_starts_on" is null and "coop_supply_proposals"."event_ends_on" is null) or ("coop_supply_proposals"."kind" = 'event' and "coop_supply_proposals"."event_starts_on" is not null and "coop_supply_proposals"."event_ends_on" >= "coop_supply_proposals"."event_starts_on"));
+ALTER TABLE "coop_supply_proposals" ADD CONSTRAINT "coop_supply_proposals_event_chk" CHECK (("coop_supply_proposals"."kind" = 'regular' and "coop_supply_proposals"."event_starts_on" is null and "coop_supply_proposals"."event_ends_on" is null) or ("coop_supply_proposals"."kind" = 'event' and "coop_supply_proposals"."event_starts_on" is not null and "coop_supply_proposals"."event_ends_on" >= "coop_supply_proposals"."event_starts_on"));--> statement-breakpoint
+ALTER TABLE "cooperative_profiles" ADD CONSTRAINT "cooperative_profiles_collab_type_chk" CHECK ("cooperative_profiles"."collab_type" in ('cooperative','merchant_association','semi_franchise','other'));

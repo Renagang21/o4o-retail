@@ -16,6 +16,8 @@ export const cooperativeProfiles = pgTable(
       .primaryKey()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     slug: text('slug').notNull(),
+    /** 협업체 유형(협동조합·상인회·세미프랜차이즈·기타). 표시·검색용, 권한과 무관 */
+    collabType: text('collab_type').notNull().default('cooperative'),
     intro: text('intro').notNull().default(''),
     industry: text('industry').notNull(),
     region: text('region').notNull(),
@@ -33,6 +35,7 @@ export const cooperativeProfiles = pgTable(
   (t) => [
     uniqueIndex('cooperative_profiles_slug_uq').on(t.slug),
     index('cooperative_profiles_search_idx').on(t.published, t.industry, t.region),
+    check('cooperative_profiles_collab_type_chk', sql`${t.collabType} in ('cooperative','merchant_association','semi_franchise','other')`),
   ],
 );
 

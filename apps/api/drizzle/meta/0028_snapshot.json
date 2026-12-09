@@ -1,5 +1,5 @@
 {
-  "id": "0b79622d-1555-4a3c-bba6-32b786ff3d72",
+  "id": "75c6d0ba-26ea-4dc2-919a-c3cf01f8175c",
   "prevId": "2f9c9cba-69d6-4687-b012-5d8990e9c4ac",
   "version": "7",
   "dialect": "postgresql",
@@ -11892,6 +11892,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "collab_type": {
+          "name": "collab_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'cooperative'"
+        },
         "intro": {
           "name": "intro",
           "type": "text",
@@ -12048,7 +12055,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "cooperative_profiles_collab_type_chk": {
+          "name": "cooperative_profiles_collab_type_chk",
+          "value": "\"cooperative_profiles\".\"collab_type\" in ('cooperative','merchant_association','semi_franchise','other')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.community_articles": {

@@ -18,6 +18,19 @@ export const supplyProposalKinds = ['regular', 'event'] as const;
 export type SupplyProposalKind = (typeof supplyProposalKinds)[number];
 export const supplyProposalKindLabel: Record<SupplyProposalKind, string> = { regular: '상시 조합가', event: '이벤트 공급' };
 
+/**
+ * 협업체 유형: 협동조합·상인회·세미프랜차이즈 등은 모두 같은 '협업체(cooperative)' 사업체로 운영하고
+ * 유형은 표시·검색용 설정이다. 새 유형이 생겨도 권한·업무 도구(MCP)·OAuth 범위는 그대로다.
+ */
+export const collabTypes = ['cooperative', 'merchant_association', 'semi_franchise', 'other'] as const;
+export type CollabType = (typeof collabTypes)[number];
+export const collabTypeLabel: Record<CollabType, string> = {
+  cooperative: '협동조합',
+  merchant_association: '상인회',
+  semi_franchise: '세미프랜차이즈',
+  other: '기타 협업체',
+};
+
 export const coopIndustries = ['food', 'beauty', 'health', 'fashion', 'living', 'agri', 'local', 'pet', 'kids', 'etc'] as const;
 export type CoopIndustry = (typeof coopIndustries)[number];
 export const coopIndustryLabel: Record<CoopIndustry, string> = {
@@ -43,7 +56,7 @@ export type KoreanRegion = (typeof koreanRegions)[number];
 export const coopFeatureKeys = ['notices', 'activities', 'materials', 'community', 'recruitments', 'supply'] as const;
 export type CoopFeatureKey = (typeof coopFeatureKeys)[number];
 export const coopFeatureLabel: Record<CoopFeatureKey, string> = {
-  notices: '공지·확인',
+  notices: '공지',
   activities: '협력 활동',
   materials: '자료 공유',
   community: '조합 전용 커뮤니티',
@@ -58,6 +71,8 @@ export const coopSlug = z.string().regex(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/, '�
 export const coopProfileInput = z.object({
   /** 처음 한 번 정하고 바꾸지 않는다(공개 주소) */
   slug: coopSlug.optional(),
+  /** 협업체 유형(표시·검색용). 비우면 협동조합 */
+  collabType: z.enum(collabTypes).default('cooperative'),
   intro: text(2000).default(''),
   industry: z.enum(coopIndustries),
   region: z.enum(koreanRegions),
@@ -81,6 +96,7 @@ export const coopApplicationInput = z.object({
 export const coopDirectoryQuery = z.object({
   q: text(60).optional(),
   industry: z.enum(coopIndustries).optional(),
+  collabType: z.enum(collabTypes).optional(),
   region: z.enum(koreanRegions).optional(),
   page: z.coerce.number().int().min(1).max(1000).default(1),
   size: z.coerce.number().int().min(5).max(50).default(20),
@@ -154,3 +170,14 @@ export const supplyProposalBulkInput = z
 export type SupplyProposalBulkInput = z.infer<typeof supplyProposalBulkInput>;
 
 export const proposalDecisionInput = z.object({ note: text(500).optional() });
+
+// ── 협업체 자체 발주 집계(자기 조건으로 들어온 회원 매장 발주만. 다른 협업체·연합 집계 없음) ──
+
+export const coopOrderSummaryBy = ['product', 'store', 'supplier'] as const;
+export type CoopOrderSummaryBy = (typeof coopOrderSummaryBy)[number];
+export const coopOrderSummaryQuery = z.object({
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  by: z.enum(coopOrderSummaryBy).default('product'),
+});
+export type CoopOrderSummaryQuery = z.infer<typeof coopOrderSummaryQuery>;

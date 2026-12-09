@@ -5,9 +5,10 @@ import {
   supplyProposalStatusLabel,
   type CoopIndustry,
   type SupplyProposalStatus,
+  type CoopOrderSummaryBy,
 } from "@o4o-retail/shared";
 import { useRef, useState } from "react";
-import { api, type MembershipView } from "../api";
+import { api, downloadFile, type MembershipView } from "../api";
 import {
   Badge,
   Empty,
@@ -1003,6 +1004,89 @@ export function CoopProposals({ m }: { m: MembershipView }) {
           )
         }
       />
+    </Section>
+  );
+}
+
+interface CoopOrderSummary {
+  from: string;
+  to: string;
+  by: CoopOrderSummaryBy;
+  total: { orders: number; stores: number; amountWon: number };
+  rows: { id: string; name: string; orderCount: number; quantity: number; amountWon: number }[];
+}
+const byLabel: Record<CoopOrderSummaryBy, string> = { product: "상품별", store: "회원 매장별", supplier: "공급자별" };
+
+/** 협업체 운영진: 우리 협업체 조건으로 들어온 회원 매장 발주 집계(다른 협업체 자료·연합 합산 없음) */
+export function CoopOrders({ m }: { m: MembershipView }) {
+  const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+  const [range, setRange] = useState({ from: `${today.slice(0, 8)}01`, to: today });
+  const [by, setBy] = useState<CoopOrderSummaryBy>("product");
+  const qs = new URLSearchParams({ ...range, by }).toString();
+  const data = useLoad(
+    () => api<CoopOrderSummary>(`/api/org/coop-orders/summary?${qs}`, { org: m.orgId }),
+    [m.orgId, qs],
+  );
+  return (
+    <Section
+      title="조합 발주 집계"
+      aside={
+        <button
+          className="btn"
+          onClick={() => downloadFile(`/api/org/coop-orders/export?${qs}`, m.orgId, `조합발주-${byLabel[by]}-${range.from}-${range.to}.csv`)}
+        >
+          CSV 내려받기
+        </button>
+      }
+    >
+      <p className="muted small">
+        우리 조합 조건(상시 조합가·이벤트 공급)으로 회원 매장이 공급자에게 보낸 발주만 셉니다. 초안·거절·취소는 빼고, 금액은 품목 공급가×수량(배송비 제외)입니다. 발주 대금은 O4O 밖에서 매장과 공급자가 주고받습니다.
+      </p>
+      <div className="form-inline">
+        <input type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} aria-label="시작일" />
+        ~
+        <input type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} aria-label="끝일" />
+        <select value={by} onChange={(e) => setBy(e.target.value as CoopOrderSummaryBy)} aria-label="집계 기준">
+          {(Object.keys(byLabel) as CoopOrderSummaryBy[]).map((k) => (
+            <option key={k} value={k}>
+              {byLabel[k]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <ErrorNote error={data.error} loads={[data]} />
+      {data.data && (
+        <>
+          <p>
+            발주 <strong>{data.data.total.orders}</strong>건 · 참여 매장 <strong>{data.data.total.stores}</strong>곳 · 합계{" "}
+            <strong>{formatWon(data.data.total.amountWon)}</strong>
+          </p>
+          {data.data.rows.length === 0 ? (
+            <Empty>이 기간에 조합 조건으로 들어온 발주가 없습니다.</Empty>
+          ) : (
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>{byLabel[by].replace("별", "")}</th>
+                  <th className="num">발주 수</th>
+                  <th className="num">수량</th>
+                  <th className="num">금액</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.data.rows.map((r) => (
+                  <tr key={r.id}>
+                    <td>{r.name}</td>
+                    <td className="num">{r.orderCount}</td>
+                    <td className="num">{r.quantity}</td>
+                    <td className="num">{formatWon(r.amountWon)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      )}
     </Section>
   );
 }

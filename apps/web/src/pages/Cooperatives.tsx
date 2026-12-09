@@ -5,6 +5,9 @@ import {
   coopIndustryLabel,
   defaultCoopFeatures,
   koreanRegions,
+  collabTypeLabel,
+  collabTypes,
+  type CollabType,
   type CoopFeatures,
   type CoopIndustry,
   type CooperativeMembershipStatus,
@@ -153,6 +156,7 @@ export function StoreCooperatives({ m }: { m: MembershipView }) {
 
 const blankProfile = {
   slug: '',
+  collabType: 'cooperative' as CollabType,
   intro: '',
   industry: 'food' as CoopIndustry,
   region: '서울' as KoreanRegion,
@@ -206,6 +210,13 @@ export function CoopProfile({ m }: { m: MembershipView }) {
         </label>
         {!current && <p className="muted small">영문 소문자·숫자·하이픈 3~40자. 한 번 정하면 바꿀 수 없습니다.</p>}
         <div className="form-inline">
+          <select value={v.collabType} onChange={(e) => set({ collabType: e.target.value as CollabType })} aria-label="협업체 유형">
+            {collabTypes.map((c) => (
+              <option key={c} value={c}>
+                {collabTypeLabel[c]}
+              </option>
+            ))}
+          </select>
           <select value={v.industry} onChange={(e) => set({ industry: e.target.value as CoopIndustry })} aria-label="업종">
             {coopIndustries.map((i) => (
               <option key={i} value={i}>

@@ -325,6 +325,14 @@ describe('이벤트 공급', () => {
     // 남은 수량이 보인다
     const after = (await sup.owner.request('GET', '/api/org/supply-proposals', { org: sup.org })).body.find((p: { id: string }) => p.id === ev);
     expect(after.items[0]).toMatchObject({ totalLimit: 5, orderedQty: 4 });
+    // 조합 자체 발주 집계: 이 조합 조건 발주만(취소 제외), CSV 도 같은 기준
+    const sum = await c.owner.request('GET', '/api/org/coop-orders/summary?by=store', { org: c.org });
+    expect(sum.body.total).toMatchObject({ orders: 4, stores: 2 });
+    const csv = await t.app.inject({ method: 'GET', url: '/api/org/coop-orders/export?by=product', headers: { cookie: c.owner.cookies, 'x-org-id': c.org } });
+    expect(csv.statusCode).toBe(200);
+    expect(csv.body).toContain('상품,발주 수,수량,금액(원)');
+    // 매장은 조합 집계를 볼 수 없다
+    expect((await s1.owner.request('GET', '/api/org/coop-orders/summary', { org: s1.org })).status).toBe(403);
     // 다른 조합의 이벤트는 쓸 수 없다(조합 격리)
     const other = await coop('ev1o', { slug: 'ev1-o' });
     expect((await s1.owner.request('POST', '/api/org/orders', { org: s1.org, body: { requestId: randomUUID(), supplierOrgId: sup.org, items: [{ productId: sup.products[0], quantity: 1 }] } })).status).toBe(201);

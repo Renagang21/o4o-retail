@@ -6,6 +6,8 @@ import {
   supplyProposalStatuses,
   type CoopDirectoryQuery,
   type SupplyProposalBulkInput,
+  coopOrderSummaryQuery,
+  type CoopOrderSummaryQuery,
 } from '@o4o-retail/shared';
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -26,6 +28,7 @@ import {
   products,
   supplierOffers,
 } from '../db/schema/index.js';
+import { csvRows, sendCsv } from '../http/csv.js';
 import { requireActor, requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, fromDbError, notFound } from '../http/errors.js';
 import { notify } from '../notify.js';
@@ -59,6 +62,26 @@ export function coopRoutes(app: FastifyInstance, ctx: RequestContext) {
     const scope = await requireOrg(ctx, request, 'coop.profile');
     await saveProfile(db, scope, coopProfileInput.parse(request.body));
     return loadProfile(db, scope.org.id);
+  });
+
+  // ── 협업체 자체 발주 집계 (자기 조건으로 들어온 회원 매장 발주만) ──
+  app.get('/api/org/coop-orders/summary', async (request) => {
+    const scope = await requireOrg(ctx, request, 'coop_orders.read');
+    return coopOrderSummary(db, scope.org.id, coopOrderSummaryQuery.parse(request.query));
+  });
+  app.get('/api/org/coop-orders/export', async (request, reply) => {
+    const scope = await requireOrg(ctx, request, 'coop_orders.read');
+    const q = coopOrderSummaryQuery.parse(request.query);
+    const s = await coopOrderSummary(db, scope.org.id, q);
+    const head = { product: '상품', store: '회원 매장', supplier: '공급자' }[q.by];
+    return sendCsv(
+      reply,
+      `coop-orders-${q.by}.csv`,
+      csvRows(
+        [head, '발주 수', '수량', '금액(원)'],
+        s.rows.map((r) => [r.name, r.orderCount, r.quantity, r.amountWon]),
+      ),
+    );
   });
 
   // ── 조합 찾기 (로그인한 누구나: 매장 가입·공급자 제안) ──
@@ -133,6 +156,7 @@ async function saveProfile(db: Db, scope: OrgScope, input: z.infer<typeof coopPr
     const now = new Date();
     const body = {
       intro: input.intro,
+      collabType: input.collabType,
       industry: input.industry,
       region: input.region,
       contact: input.contact,
@@ -189,6 +213,7 @@ export async function coopDirectory(db: DbOrTx, q: CoopDirectoryQuery, supplierO
     eq(organizations.status, 'active'),
     eq(cooperativeProfiles.published, true),
     q.industry ? eq(cooperativeProfiles.industry, q.industry) : undefined,
+    q.collabType ? eq(cooperativeProfiles.collabType, q.collabType) : undefined,
     q.region ? eq(cooperativeProfiles.region, q.region) : undefined,
     q.q ? or(ilike(organizations.name, `%${escapeLike(q.q)}%`), ilike(cooperativeProfiles.intro, `%${escapeLike(q.q)}%`)) : undefined,
     q.purpose === 'supply' ? sql`(${cooperativeProfiles.features} ->> 'supply')::boolean` : undefined,
@@ -205,6 +230,7 @@ export async function coopDirectory(db: DbOrTx, q: CoopDirectoryQuery, supplierO
       name: organizations.name,
       slug: cooperativeProfiles.slug,
       intro: sql<string>`left(${cooperativeProfiles.intro}, 160)`,
+      collabType: cooperativeProfiles.collabType,
       industry: cooperativeProfiles.industry,
       region: cooperativeProfiles.region,
       version: cooperativeProfiles.version,
@@ -607,4 +633,41 @@ export async function checkEventLimits(tx: DbOrTx, proposalId: string, storeOrgI
       throw conflict('EVENT_SOLD_OUT', `「${line.name}」 이벤트 전체 수량이 ${left === 0 ? '모두 찼습니다' : `${left}개 남았습니다`}.`, '수량을 줄이거나 일반 공급가로 보내세요.');
     }
   }
+}
+
+/**
+ * 협업체 자체 발주 집계. 이 협업체 조건(상시·이벤트)으로 보낸 회원 매장 발주만 센다(초안·거절·취소 제외).
+ * 다른 협업체 발주, 협업체 사이 합산·연합 보고는 만들지 않는다(대표자 결정 2026-12-09).
+ * 날짜는 보낸 날(한국 날짜). 금액은 품목에 고정된 공급가 × 수량(배송비 제외).
+ */
+export async function coopOrderSummary(db: DbOrTx, cooperativeOrgId: string, q: CoopOrderSummaryQuery) {
+  const to = q.to ?? kstToday();
+  const from = q.from ?? `${to.slice(0, 8)}01`;
+  if (from > to) throw badRequest('BAD_RANGE', '시작일이 끝일보다 늦습니다.', '기간을 다시 고르세요.');
+  const key = { product: sql`oi.product_id`, store: sql`o.store_org_id`, supplier: sql`o.supplier_org_id` }[q.by];
+  const label = {
+    product: sql`(select p.name from ${products} p where p.id = oi.product_id)`,
+    store: sql`(select g.name from ${organizations} g where g.id = o.store_org_id)`,
+    supplier: sql`(select g.name from ${organizations} g where g.id = o.supplier_org_id)`,
+  }[q.by];
+  const r = await db.execute<{ id: string; name: string; order_count: number; quantity: number; amount_won: number }>(sql`
+    select ${key} as id, ${label} as name, count(distinct o.id)::int as order_count,
+      sum(oi.quantity)::int as quantity, coalesce(sum(oi.quantity * oi.unit_price_won), 0)::bigint as amount_won
+    from ${orders} o join ${orderItems} oi on oi.order_id = o.id
+    where o.cooperative_org_id = ${cooperativeOrgId}
+      and o.status not in ('draft', 'rejected', 'cancelled')
+      and (o.submitted_at at time zone 'Asia/Seoul')::date between ${from}::date and ${to}::date
+    group by 1, 2
+    order by amount_won desc, name
+    limit 500`);
+  const rows = r.rows.map((x) => ({ id: x.id, name: x.name, orderCount: x.order_count, quantity: x.quantity, amountWon: Number(x.amount_won) }));
+  const totals = await db.execute<{ orders: number; stores: number; amount_won: number }>(sql`
+    select count(distinct o.id)::int as orders, count(distinct o.store_org_id)::int as stores,
+      coalesce(sum(oi.quantity * oi.unit_price_won), 0)::bigint as amount_won
+    from ${orders} o join ${orderItems} oi on oi.order_id = o.id
+    where o.cooperative_org_id = ${cooperativeOrgId}
+      and o.status not in ('draft', 'rejected', 'cancelled')
+      and (o.submitted_at at time zone 'Asia/Seoul')::date between ${from}::date and ${to}::date`);
+  const t = totals.rows[0]!;
+  return { from, to, by: q.by, total: { orders: t.orders, stores: t.stores, amountWon: Number(t.amount_won) }, rows };
 }

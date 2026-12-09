@@ -719,6 +719,7 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | org_id 🔑 | uuid |  |  | organizations.id (삭제 시 cascade) |
 | slug | text |  |  |  |
+| collab_type | text |  | `cooperative` |  |
 | intro | text |  | `` |  |
 | industry | text |  |  |  |
 | region | text |  |  |  |
