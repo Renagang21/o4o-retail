@@ -73,7 +73,6 @@ export const permissions = {
   /** 협동조합 공지: 조합 운영진이 쓰고, 참여 매장 전원이 읽고, 경영자·관리자가 확인 표시 */
   'coop_notices.manage': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
   'coop_notices.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
-  'coop_notices.ack': { kinds: ['store'], roles: ['owner', 'manager'] },
   /** 경영자 넘기기는 현재 경영자만 */
   'org.transfer': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner'] },
   /** 내장 업무 AI(대화·음성). 매장 구독이 제한되면 쓰지 못한다 */

@@ -13,7 +13,6 @@ import {
   productGuides,
   products,
   qrCodes,
-  qrScanDaily,
   screens,
   storeListings,
   cooperativeProfiles,
@@ -507,15 +506,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext, publicO
     if (!row.q.active || row.q.blockedAt || row.orgStatus !== 'active') return gone(reply);
     if (await storeServiceLimited(db, row.q.orgId)) return paused(reply);
     const q = row.q;
-    // 익명 스캔 수 (하루 합계). 방문자 정보는 남기지 않는다. 세기가 실패해도 안내는 보인다.
-    try {
-      await db
-        .insert(qrScanDaily)
-        .values({ qrId: q.id, day: sql`(now() at time zone 'Asia/Seoul')::date`, count: 1 })
-        .onConflictDoUpdate({ target: [qrScanDaily.qrId, qrScanDaily.day], set: { count: sql`${qrScanDaily.count} + 1` } });
-    } catch (err) {
-      request.log.warn({ err }, 'qr scan count failed');
-    }
+    // QR 스캔 수는 세지 않는다(QR 통계 제외, 2026-12-09)
     const store = `<p class="store">${esc(row.storeName)}</p>`;
 
     if (q.targetType === 'link' && q.url) {

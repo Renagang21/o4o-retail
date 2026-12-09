@@ -145,18 +145,6 @@ export const qrCodes = pgTable(
   (t) => [index('qr_codes_org_idx').on(t.orgId), index('qr_codes_content_idx').on(t.contentId)],
 );
 
-/** 익명 스캔 수 (하루 단위 합계만, 방문자 정보는 남기지 않는다) */
-export const qrScanDaily = pgTable(
-  'qr_scan_daily',
-  {
-    qrId: uuid('qr_id')
-      .notNull()
-      .references(() => qrCodes.id, { onDelete: 'cascade' }),
-    day: date('day').notNull(),
-    count: integer('count').notNull().default(0),
-  },
-  (t) => [primaryKey({ columns: [t.qrId, t.day] })],
-);
 
 export interface ScreenItem {
   /** 콘텐츠 칸 */

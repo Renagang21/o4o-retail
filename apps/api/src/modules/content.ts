@@ -33,7 +33,6 @@ import {
   organizations,
   products,
   qrCodes,
-  qrScanDaily,
   screens,
   storeListings,
   storeSites,
@@ -476,17 +475,12 @@ async function assertQrTarget(db: DbOrTx, scope: OrgScope, v: SaveQrInput) {
 }
 
 async function listQr(db: Db, scope: OrgScope) {
-  const since = new Date(Date.now() + 9 * 3600_000 - 30 * 86400_000).toISOString().slice(0, 10); // 한국 날짜 기준 30일
   const rows = await db
-    .select({
-      q: qrCodes,
-      total: sql<number>`coalesce((select sum(${qrScanDaily.count}) from ${qrScanDaily} where ${qrScanDaily.qrId} = ${qrCodes.id}), 0)::int`,
-      recent: sql<number>`coalesce((select sum(${qrScanDaily.count}) from ${qrScanDaily} where ${qrScanDaily.qrId} = ${qrCodes.id} and ${qrScanDaily.day} >= ${since}), 0)::int`,
-    })
+    .select({ q: qrCodes })
     .from(qrCodes)
     .where(eq(qrCodes.orgId, scope.org.id))
     .orderBy(desc(qrCodes.createdAt));
-  return rows.map(({ q, total, recent }) => ({
+  return rows.map(({ q }) => ({
     id: q.id,
     code: q.code,
     path: `/pub/q/${q.code}`,
@@ -497,7 +491,6 @@ async function listQr(db: Db, scope: OrgScope) {
     url: q.url,
     active: q.active,
     blocked: q.blockedAt ? { at: q.blockedAt, reason: q.blockedReason } : null,
-    scans: { total, last30Days: recent },
     createdAt: q.createdAt,
   }));
 }

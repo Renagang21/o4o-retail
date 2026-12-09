@@ -220,7 +220,7 @@ describe('계약 종료 자료 반환 확대', () => {
     const coop = await activeOrg(admin, coopOwner, 'cooperative', 'ex 조합');
     const s = await store('exstore');
     expect((await s.owner.request('POST', '/api/org/cooperatives', { org: s.org, body: { cooperativeOrgId: coop } })).status).toBeLessThan(300);
-    expect((await coopOwner.request('POST', '/api/org/coop-notices', { org: coop, body: { title: '공지 ex', body: '내용입니다', requiresAck: true } })).status).toBe(201);
+    expect((await coopOwner.request('POST', '/api/org/coop-notices', { org: coop, body: { title: '공지 ex', body: '내용입니다' } })).status).toBe(201);
     const members = await csv(coopOwner, coop, '/api/org/cooperative-members/export');
     expect(members.status).toBe(200);
     expect(members.text).toContain('exstore 매장');

@@ -54,9 +54,8 @@ export interface OrderDetail extends OrderSummary {
   closeReason: string | null;
   /** 보낼 때 남긴 매장 배송지 */
   shipTo: { name: string; address: string | null; phone: string | null } | null;
-  items: { productId: string; name: string; barcode: string | null; quantity: number; requestedQuantity: number | null; unitPriceWon: number | null }[];
+  items: { productId: string; name: string; barcode: string | null; quantity: number; unitPriceWon: number | null }[];
   /** 공급자가 수량을 줄여 접수했을 때의 사유 */
-  adjustNote: string | null;
   /** 공급자 발주 조건(안내용) */
   supplierTerms: { minOrderWon: number | null; orderNote: string | null; supplyTotalWon: number | null; shortWon: number | null } | null;
   /** 보낸 발주에서만: 공급자 연락처 */
@@ -454,7 +453,6 @@ export function Orders({ m }: { m: MembershipView }) {
                     cooperativeName: detail.cooperativeName,
                     shippingFeeWon: detail.shippingFeeWon,
                     memo: detail.memo,
-                    adjustNote: detail.adjustNote,
                   })
                 }
               >
@@ -485,10 +483,6 @@ export function Orders({ m }: { m: MembershipView }) {
                           onChange={(e) => setEdit({ ...edit, [i.productId]: e.target.value })}
                           aria-label={`초안 ${i.name} 수량`}
                         />
-                      ) : i.requestedQuantity != null ? (
-                        <span title={`요청 ${i.requestedQuantity}개`}>
-                          <s className="muted">{i.requestedQuantity}</s> → {i.quantity === 0 ? <Badge tone="bad">품절</Badge> : i.quantity}
-                        </span>
                       ) : (
                         i.quantity
                       )}
@@ -511,11 +505,6 @@ export function Orders({ m }: { m: MembershipView }) {
               <p>
                 합계 {formatWon(detail.totalWon)} (보낼 때 공급가로 고정)
                 {detail.shippingFeeWon != null && ` + 배송비 ${formatWon(detail.shippingFeeWon)}`}
-              </p>
-            )}
-            {detail.adjustNote && (
-              <p className="note note-warn small" role="status">
-                공급자가 일부 수량을 바꿔 접수했습니다: {detail.adjustNote}
               </p>
             )}
             {detail.memo && <p className="muted">메모: {detail.memo}</p>}

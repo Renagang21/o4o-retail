@@ -318,20 +318,16 @@ interface StoreNotice {
   cooperativeName: string;
   title: string;
   body: string;
-  requiresAck: boolean;
   createdAt: string;
-  ackAt: string | null;
 }
 
-/** 매장: 참여 중인 협동조합의 공지. 확인이 필요한 공지는 경영자·관리자가 확인 표시 */
+/** 매장: 참여 중인 협동조합의 공지(전달만, 확인 여부는 추적하지 않는다) */
 function StoreCoopNotices({ m }: { m: MembershipView }) {
   const list = useLoad(() => api<StoreNotice[]>('/api/org/cooperative-notices', { org: m.orgId }), [m.orgId]);
-  const action = useAction();
-  const canAck = m.role !== 'staff';
   if (!list.data?.length && !list.error) return null;
   return (
-    <Section title="협동조합 공지" aside={<span className="muted">{list.data?.filter((n) => n.requiresAck && !n.ackAt).length ?? 0}건 확인 필요</span>}>
-      <ErrorNote error={action.error ?? list.error} loads={[list]} />
+    <Section title="협동조합 공지">
+      <ErrorNote error={list.error} loads={[list]} />
       <ul className="plain notice-list">
         {list.data?.map((n) => (
           <li key={n.id}>
@@ -340,23 +336,8 @@ function StoreCoopNotices({ m }: { m: MembershipView }) {
               <span className="muted small">
                 {n.cooperativeName} · {formatDate(n.createdAt)}
               </span>
-              {n.requiresAck && (n.ackAt ? <Badge tone="ok">확인함</Badge> : <Badge tone="warn">확인 필요</Badge>)}
             </div>
             <p className="pre">{n.body}</p>
-            {n.requiresAck && !n.ackAt && canAck && (
-              <button
-                className="btn btn-sm btn-primary"
-                disabled={action.busy}
-                onClick={() =>
-                  action.run(async () => {
-                    await api(`/api/org/cooperative-notices/${n.id}/ack`, { method: 'POST', org: m.orgId });
-                    await list.reload();
-                  })
-                }
-              >
-                확인했습니다
-              </button>
-            )}
           </li>
         ))}
       </ul>
@@ -368,27 +349,16 @@ interface CoopNotice {
   id: string;
   title: string;
   body: string;
-  requiresAck: boolean;
   createdAt: string;
   archivedAt: string | null;
-  acks: number;
 }
 
-/** 협동조합 운영진: 참여 매장에 공지를 보내고 확인 현황을 본다 */
+/** 협동조합 운영진: 참여 매장에 공지를 보내고 내린다 */
 export function CoopNotices({ m }: { m: MembershipView }) {
   const list = useLoad(() => api<{ members: number; notices: CoopNotice[] }>('/api/org/coop-notices', { org: m.orgId }), [m.orgId]);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
-  const [requiresAck, setRequiresAck] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
-  const [acks, setAcks] = useState<{ storeOrgId: string; name: string; ackAt: string | null }[]>([]);
   const action = useAction();
-
-  const showAcks = (id: string) =>
-    action.run(async () => {
-      setAcks(await api(`/api/org/coop-notices/${id}/acks`, { org: m.orgId }));
-      setOpen(id);
-    });
 
   return (
     <div className="stack">
@@ -397,19 +367,15 @@ export function CoopNotices({ m }: { m: MembershipView }) {
           className="stack-sm"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (await action.run(() => api('/api/org/coop-notices', { method: 'POST', org: m.orgId, body: { title, body, requiresAck } }))) {
+            if (await action.run(() => api('/api/org/coop-notices', { method: 'POST', org: m.orgId, body: { title, body } }))) {
               setTitle('');
               setBody('');
-              setRequiresAck(false);
               await list.reload();
             }
           }}
         >
           <input placeholder="제목" value={title} onChange={(e) => setTitle(e.target.value)} minLength={2} maxLength={120} required aria-label="공지 제목" />
           <textarea placeholder="내용" rows={4} value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} required aria-label="공지 내용" />
-          <label className="check">
-            <input type="checkbox" checked={requiresAck} onChange={(e) => setRequiresAck(e.target.checked)} /> 참여 매장의 확인 표시 받기
-          </label>
           <div>
             <button className="btn btn-primary" disabled={action.busy}>
               참여 매장에 보내기
@@ -427,11 +393,6 @@ export function CoopNotices({ m }: { m: MembershipView }) {
                 <strong>{n.title}</strong>
                 <span className="muted small">{formatDate(n.createdAt)}</span>
                 {n.archivedAt && <Badge>내림</Badge>}
-                {n.requiresAck && (
-                  <button className="link" onClick={() => showAcks(n.id)}>
-                    확인 {n.acks}/{list.data?.members ?? 0}
-                  </button>
-                )}
                 {!n.archivedAt && (
                   <button
                     className="link"
@@ -448,15 +409,6 @@ export function CoopNotices({ m }: { m: MembershipView }) {
                 )}
               </div>
               <p className="pre">{n.body}</p>
-              {open === n.id && (
-                <ul className="plain small">
-                  {acks.map((a) => (
-                    <li key={a.storeOrgId}>
-                      {a.name} — {a.ackAt ? <Badge tone="ok">{formatDate(a.ackAt)} 확인</Badge> : <Badge tone="warn">미확인</Badge>}
-                    </li>
-                  ))}
-                </ul>
-              )}
             </li>
           ))}
         </ul>

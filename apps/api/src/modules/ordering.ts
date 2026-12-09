@@ -444,7 +444,6 @@ const orderView = {
   deliveredAt: orders.deliveredAt,
   closedAt: orders.closedAt,
   closeReason: orders.closeReason,
-  adjustNote: orders.adjustNote,
   /** 조합 공급 조건으로 보낸 발주: 그 조합과 보낼 때의 배송비 */
   cooperativeOrgId: orders.cooperativeOrgId,
   cooperativeName: sql<string | null>`(select name from ${organizations} c where c.id = ${orders.cooperativeOrgId})`,
@@ -487,7 +486,6 @@ async function orderItemsView(db: DbOrTx, id: string, withSupplierCode?: string)
       name: products.name,
       barcode: products.barcode,
       quantity: orderItems.quantity,
-      requestedQuantity: orderItems.requestedQuantity,
       unitPriceWon: orderItems.unitPriceWon,
       ...(withSupplierCode ? { supplierCode: supplierOffers.supplierCode, stock: supplierOffers.stock } : {}),
     })
@@ -626,24 +624,6 @@ export async function supplierOrderAction(db: Db, scope: OrgScope, id: string, i
       .innerJoin(products, eq(products.id, orderItems.productId))
       .where(eq(orderItems.orderId, id));
 
-    // 부분 접수: 줄인 수량을 먼저 반영한다(늘릴 수는 없고, 모두 0 이면 거절로)
-    const adjusted: { name: string; from: number; to: number }[] = [];
-    if (input.action === 'accept' && input.adjust?.length) {
-      for (const a of input.adjust) {
-        const it = items.find((i) => i.productId === a.productId);
-        if (!it) throw badRequest('UNKNOWN_ITEM', '발주에 없는 상품입니다.');
-        if (a.quantity > it.quantity) throw badRequest('QUANTITY_INCREASE', `「${it.name}」 수량은 늘릴 수 없습니다.`, '매장에 새 발주를 요청하세요.');
-        if (a.quantity === it.quantity) continue;
-        adjusted.push({ name: it.name, from: it.quantity, to: a.quantity });
-        await tx
-          .update(orderItems)
-          .set({ quantity: a.quantity, requestedQuantity: it.quantity })
-          .where(and(eq(orderItems.orderId, id), eq(orderItems.productId, a.productId)));
-        it.quantity = a.quantity;
-      }
-      if (items.every((i) => i.quantity === 0)) throw badRequest('ALL_REMOVED', '모든 줄을 뺄 수는 없습니다.', '사유를 적어 거절하세요.');
-    }
-
     // 접수하면 재고를 표시한 상품의 재고를 줄이고, 접수 후 취소하면 되돌린다.
     if (input.action === 'accept') {
       const short: string[] = [];
@@ -661,7 +641,7 @@ export async function supplierOrderAction(db: Db, scope: OrgScope, id: string, i
       const takenBy: { productId: string; quantity: number }[] = [];
       for (const i of items) {
         const offer = byProduct.get(i.productId);
-        if (!offer || offer.stock === null || i.quantity === 0) continue;
+        if (!offer || offer.stock === null) continue;
         if (offer.stock < i.quantity) short.push(i.name);
         else {
           take.push({ id: offer.id, quantity: i.quantity });
@@ -703,19 +683,13 @@ export async function supplierOrderAction(db: Db, scope: OrgScope, id: string, i
     const now = new Date();
     const set: Partial<typeof orders.$inferInsert> = { status: t.to, updatedAt: now };
     if (input.action === 'accept') set.acceptedAt = now;
-    if (adjusted.length) {
-      set.totalWon = items.every((i) => i.unitPriceWon != null) ? items.reduce((a, i) => a + i.unitPriceWon! * i.quantity, 0) : row.totalWon;
-      set.adjustNote = input.action === 'accept' ? (input.note ?? null) : null;
-    }
     if (input.action === 'ship') Object.assign(set, { shippedAt: now, carrier: input.carrier, trackingNumber: input.trackingNumber ?? null });
     if (input.action === 'deliver') set.deliveredAt = now;
     if (input.action === 'reject' || input.action === 'cancel') Object.assign(set, { closedAt: now, closedBy: scope.actor.userId, closeReason: input.reason });
     await tx.update(orders).set(set).where(and(eq(orders.id, id), eq(orders.status, t.from)));
 
     const message = {
-      accept: adjusted.length
-        ? `${scope.org.name}이(가) 일부 수량을 바꿔 발주를 접수했습니다: ${adjusted.map((a) => `${a.name} ${a.from}→${a.to === 0 ? '품절' : a.to}`).join(', ')}${'note' in input && input.note ? ` (사유: ${input.note})` : ''}`
-        : `${scope.org.name}이(가) 발주를 접수했습니다.`,
+      accept: `${scope.org.name}이(가) 발주를 접수했습니다.`,
       reject: `${scope.org.name}이(가) 발주를 거절했습니다: ${'reason' in input ? input.reason : ''}`,
       ship: `${scope.org.name}이(가) 발주 물건을 보냈습니다 (${'carrier' in input ? input.carrier : ''}${'trackingNumber' in input && input.trackingNumber ? ` ${input.trackingNumber}` : ''}).`,
       deliver: `${scope.org.name}이(가) 배송 완료로 표시했습니다.`,
@@ -728,7 +702,7 @@ export async function supplierOrderAction(db: Db, scope: OrgScope, id: string, i
       action: `supplier_order.${input.action}`,
       targetType: 'order',
       targetId: id,
-      detail: { storeOrgId: row.storeOrgId, ...(adjusted.length ? { adjusted } : {}) },
+      detail: { storeOrgId: row.storeOrgId },
     });
   });
   return loadSupplierOrder(db, scope, id);

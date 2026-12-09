@@ -55,7 +55,6 @@ interface SupplierOrderDetail extends SupplierOrder {
   trackingNumber: string | null;
   closeReason: string | null;
   shipTo: { name: string; address: string | null; phone: string | null } | null;
-  adjustNote: string | null;
   items: {
     productId: string;
     name: string;
@@ -63,7 +62,6 @@ interface SupplierOrderDetail extends SupplierOrder {
     supplierCode: string | null;
     stock: number | null;
     quantity: number;
-    requestedQuantity: number | null;
     unitPriceWon: number | null;
   }[];
 }
@@ -118,9 +116,6 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
   }, [m.orgId, status]);
   const list = { ...first, data: first.data ? [...first.data, ...more] : null };
   const hasMore = first.data?.length === PAGE && morePageFull;
-  // 부분 접수: 줄마다 접수 수량(바꾼 줄만), 사유
-  const [acceptQty, setAcceptQty] = useState<Record<string, string>>({});
-  const [adjustNote, setAdjustNote] = useState('');
   const [detail, setDetail] = useState<SupplierOrderDetail | null>(null);
   const [carrier, setCarrier] = useState('');
   const [tracking, setTracking] = useState('');
@@ -175,26 +170,12 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
     action.run(async () => {
       setDetail(await api<SupplierOrderDetail>(`/api/org/supplier-orders/${id}`, { org: m.orgId }));
       setReason('');
-      setAcceptQty({});
-      setAdjustNote('');
     });
-  // 바꾼 줄만 보낸다. 늘리거나 숫자가 아니면 막는다
-  const adjust = Object.entries(acceptQty)
-    .map(([productId, v]) => ({ productId, quantity: Number(v), orig: detail?.items.find((i) => i.productId === productId)?.quantity ?? 0 }))
-    .filter((a) => a.quantity !== a.orig)
-    .map(({ productId, quantity }) => ({ productId, quantity }));
-  const adjustInvalid = Object.entries(acceptQty).some(([productId, v]) => {
-    const n = Number(v);
-    const orig = detail?.items.find((i) => i.productId === productId)?.quantity ?? 0;
-    return v === '' || !Number.isInteger(n) || n < 0 || n > orig;
-  });
   const act = (body: Record<string, unknown>) =>
     action.run(async () => {
       const next = await api<SupplierOrderDetail>(`/api/org/supplier-orders/${detail!.id}`, { method: 'POST', org: m.orgId, body });
       setDetail(next);
       setReason('');
-      setAcceptQty({});
-      setAdjustNote('');
       // 처리한 발주가 목록에서 사라지지 않도록 새 상태의 목록으로 옮긴다
       if (status && filters.some((f) => f.id === next.status)) setStatus(next.status);
       await Promise.all([list.reload(), summary.reload()]);
@@ -406,23 +387,7 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
                       </td>
                       <td>{i.supplierCode ?? '—'}</td>
                       <td className="num">
-                        {canManage && detail.status === 'submitted' ? (
-                          <input
-                            className="input-sm num input-qty"
-                            type="number"
-                            min={0}
-                            max={i.quantity}
-                            value={acceptQty[i.productId] ?? String(i.quantity)}
-                            onChange={(e) => setAcceptQty({ ...acceptQty, [i.productId]: e.target.value })}
-                            aria-label={`${i.name} 접수 수량`}
-                          />
-                        ) : i.requestedQuantity != null ? (
-                          <span title={`요청 ${i.requestedQuantity}개`}>
-                            <s className="muted">{i.requestedQuantity}</s> → {i.quantity === 0 ? '품절' : i.quantity}
-                          </span>
-                        ) : (
-                          i.quantity
-                        )}
+                        {i.quantity}
                       </td>
                       <td className="num">{formatWon(i.unitPriceWon)}</td>
                       <td className="num">{i.stock ?? '미표시'}</td>
@@ -442,7 +407,6 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
                 ? [detail.shipTo.address ?? '매장 주소 없음 — 매장에 확인하세요', detail.shipTo.phone && `전화 ${detail.shipTo.phone}`].filter(Boolean).join(' · ')
                 : '—'}
             </p>
-            {detail.adjustNote && <p className="muted">수량 바꾼 사유: {detail.adjustNote}</p>}
             <button
               className="btn btn-sm"
               onClick={() =>
@@ -457,7 +421,6 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
                   cooperativeName: detail.cooperativeName,
                   shippingFeeWon: detail.shippingFeeWon,
                   memo: detail.memo,
-                  adjustNote: detail.adjustNote,
                 })
               }
             >
@@ -472,22 +435,8 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
             {detail.closeReason && <p className="muted">사유: {detail.closeReason}</p>}
             {canManage && detail.status === 'submitted' && (
               <div className="form-inline">
-                {adjust.length > 0 && (
-                  <input
-                    placeholder="수량을 바꾼 사유(매장에 보냄)"
-                    value={adjustNote}
-                    maxLength={300}
-                    onChange={(e) => setAdjustNote(e.target.value)}
-                    aria-label="수량 바꾼 사유"
-                  />
-                )}
-                <button
-                  className="btn btn-primary"
-                  disabled={action.busy || adjustInvalid || (adjust.length > 0 && adjustNote.trim().length < 2)}
-                  title={adjust.length ? '줄인 수량으로 접수하고 매장에 알립니다. 0 은 품절로 뺍니다' : undefined}
-                  onClick={() => act(adjust.length ? { action: 'accept', adjust, note: adjustNote.trim() } : { action: 'accept' })}
-                >
-                  {adjust.length ? `일부 수량으로 접수(${adjust.length}줄 바꿈)` : '접수(재고 차감)'}
+                <button className="btn btn-primary" disabled={action.busy} onClick={() => act({ action: 'accept' })}>
+                  접수(재고 차감)
                 </button>
                 <input placeholder="거절 사유" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} aria-label="거절 사유" />
                 <button className="btn" disabled={action.busy || reason.trim().length < 2} onClick={() => act({ action: 'reject', reason: reason.trim() })}>

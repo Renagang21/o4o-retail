@@ -9,8 +9,6 @@ import { z } from 'zod';
 export const createCoopNoticeInput = z.object({
   title: z.string().trim().min(2).max(120),
   body: z.string().trim().min(1).max(5000),
-  /** 참여 매장의 확인 표시를 받을지 */
-  requiresAck: z.boolean().default(false),
 });
 export type CreateCoopNoticeInput = z.infer<typeof createCoopNoticeInput>;
 

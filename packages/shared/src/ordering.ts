@@ -103,16 +103,8 @@ export type SupplierOrderQuery = z.input<typeof supplierOrderQuery>;
 
 export const supplierOrderActions = ['accept', 'reject', 'ship', 'deliver', 'cancel'] as const;
 export const supplierOrderActionInput = z.discriminatedUnion('action', [
-  z.object({
-    action: z.literal('accept'),
-    /** 부분 접수: 줄마다 줄인 수량(0 = 품절로 뺌). 바꾼 줄만 보낸다 */
-    adjust: z
-      .array(z.object({ productId: z.uuid(), quantity: z.number().int().min(0).max(100_000) }))
-      .max(200)
-      .optional(),
-    /** 수량을 바꾸면 매장에 보낼 사유(필수) */
-    note: z.string().trim().min(2).max(300).optional(),
-  }).refine((v) => !v.adjust?.length || v.note, { message: '수량을 바꾸면 사유를 적어 주세요.', path: ['note'] }),
+  /** 접수는 발주 그대로만 받는다(일부 수량 접수는 2026-12-09 제거: 예전 화면이 보낸 adjust 는 400 으로 거절) */
+  z.strictObject({ action: z.literal('accept') }),
   z.object({ action: z.literal('reject'), reason }),
   z.object({
     action: z.literal('ship'),

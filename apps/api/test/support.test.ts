@@ -45,42 +45,32 @@ describe('협동조합 공지', () => {
 
     // 매장은 공지를 쓸 수 없다
     expect((await aOwner.request('POST', '/api/org/coop-notices', { org: a, body: { title: '안됨', body: '안됨' } })).status).toBe(403);
-    const n = await coopOwner.request('POST', '/api/org/coop-notices', { org: coop, body: { title: '12월 공동구매 안내', body: '이번 달 공동 발주 품목입니다.', requiresAck: true } });
+    const n = await coopOwner.request('POST', '/api/org/coop-notices', { org: coop, body: { title: '12월 공동구매 안내', body: '이번 달 공동 발주 품목입니다.' } });
     expect(n.status).toBe(201);
     expect(n.body.notifiedStores).toBe(1);
 
     const seenA = await staffA.client.request('GET', '/api/org/cooperative-notices', { org: a });
     expect(seenA.body).toHaveLength(1);
-    expect(seenA.body[0]).toMatchObject({ title: '12월 공동구매 안내', cooperativeName: '공지 시험 조합', ackAt: null });
+    expect(seenA.body[0]).toMatchObject({ title: '12월 공동구매 안내', cooperativeName: '공지 시험 조합' });
+    expect(seenA.body[0]).not.toHaveProperty('ackAt');
     expect((await bOwner.request('GET', '/api/org/cooperative-notices', { org: b })).body).toHaveLength(0);
     // 알림: A 에만
     const notifA = await staffA.client.request('GET', '/api/org/notifications', { org: a });
     expect(notifA.body.items.some((i: { kind: string }) => i.kind === 'cooperative.notice')).toBe(true);
     expect((await bOwner.request('GET', '/api/org/notifications', { org: b })).body.items.some((i: { kind: string }) => i.kind === 'cooperative.notice')).toBe(false);
 
-    // 직원은 확인 표시를 못 한다, B 는 공지를 못 찾는다, 경영자는 두 번 눌러도 한 번
-    expect((await staffA.client.request('POST', `/api/org/cooperative-notices/${n.body.id}/ack`, { org: a })).status).toBe(403);
-    expect((await bOwner.request('POST', `/api/org/cooperative-notices/${n.body.id}/ack`, { org: b })).status).toBe(404);
-    const ack1 = await aOwner.request('POST', `/api/org/cooperative-notices/${n.body.id}/ack`, { org: a });
-    const ack2 = await aOwner.request('POST', `/api/org/cooperative-notices/${n.body.id}/ack`, { org: a });
-    expect(ack1.status).toBe(200);
-    expect(ack2.body.ackAt).toBe(ack1.body.ackAt);
-
+    // 공지 확인 여부는 추적하지 않는다(2026-12-09): 확인 표시·확인 현황 API 가 없다
+    expect((await aOwner.request('POST', `/api/org/cooperative-notices/${n.body.id}/ack`, { org: a })).status).toBe(404);
+    expect((await coopOwner.request('GET', `/api/org/coop-notices/${n.body.id}/acks`, { org: coop })).status).toBe(404);
     const list = await coopOwner.request('GET', '/api/org/coop-notices', { org: coop });
-    expect(list.body).toMatchObject({ members: 1, notices: [{ id: n.body.id, acks: 1 }] });
-    const acks = await coopOwner.request('GET', `/api/org/coop-notices/${n.body.id}/acks`, { org: coop });
-    expect(acks.body).toEqual([expect.objectContaining({ storeOrgId: a, name: '공지 매장 A' })]);
-    expect(acks.body[0].ackAt).not.toBeNull();
-
-    // 확인이 필요 없는 공지에는 확인 표시를 받지 않는다
+    expect(list.body).toMatchObject({ members: 1, notices: [{ id: n.body.id }] });
+    expect(list.body.notices[0]).not.toHaveProperty('acks');
     const plain = await coopOwner.request('POST', '/api/org/coop-notices', { org: coop, body: { title: '휴무 안내', body: '25일 휴무' } });
-    expect((await aOwner.request('POST', `/api/org/cooperative-notices/${plain.body.id}/ack`, { org: a })).status).toBe(400);
 
     // 다른 조합은 이 공지를 내리거나 볼 수 없다
     const otherCoopOwner = await signUp(t, 'coop2');
     const otherCoop = await activeOrg(admin, otherCoopOwner, 'cooperative', '다른 조합');
     expect((await otherCoopOwner.request('POST', `/api/org/coop-notices/${n.body.id}/archive`, { org: otherCoop })).status).toBe(404);
-    expect((await otherCoopOwner.request('GET', `/api/org/coop-notices/${n.body.id}/acks`, { org: otherCoop })).status).toBe(404);
 
     expect((await coopOwner.request('POST', `/api/org/coop-notices/${n.body.id}/archive`, { org: coop })).status).toBe(200);
     expect((await coopOwner.request('POST', `/api/org/coop-notices/${n.body.id}/archive`, { org: coop })).status).toBe(409);

@@ -14,8 +14,7 @@ import { storeOrderQuery, supplierOrderQuery, supplyOfferQuery, updateOffersInpu
 import { eq } from 'drizzle-orm';
 import { organizations } from '../db/schema/index.js';
 import { createInquiry, listStoreCoopNotices } from '../modules/support.js';
-import { getProductGuide, listConsultRequests, qrStats } from '../modules/store-channels.js';
-import { qrStatsQuery } from '@o4o-retail/shared';
+import { getProductGuide, listConsultRequests } from '../modules/store-channels.js';
 import { workGuides, workGuideTopics } from './knowledge.js';
 import { storeDataRecommendations, storeDataSummary } from '../modules/store-data.js';
 import type { MCP_SCOPES } from '../auth.js';
@@ -248,16 +247,6 @@ export const bizTools: BizTool[] = [
     input: improvementRequestInput,
     summarize: (i) => `운영자 문의 남기기: ${String(i.title ?? '')}`,
     run: (db, scope, input: z.infer<typeof improvementRequestInput>) => createInquiry(db, scope.actor, { ...input, orgId: scope.org.id }),
-  },
-  {
-    name: 'get_qr_stats',
-    description: '매장: 최근 7·30·90일 QR 스캔 수(날짜별 합계)와 많이 찍힌 QR 10개. 방문자 정보는 없고 하루 합계만 있습니다.',
-    permission: 'channels.read',
-    mcpScope: 'retail:read',
-    write: false,
-    mcp: true,
-    input: qrStatsQuery,
-    run: (db, scope, input: z.infer<typeof qrStatsQuery>) => qrStats(db, scope, input),
   },
   {
     name: 'list_consult_requests',

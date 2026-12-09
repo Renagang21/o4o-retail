@@ -92,29 +92,15 @@ describe('언어별 상품 안내·영상', () => {
 });
 
 describe('QR 스캔 통계', () => {
-  it('최근 기간 날짜별 합계와 많이 찍힌 QR, 다른 매장 스캔은 섞이지 않는다', async () => {
+  it('QR 통계는 운영하지 않는다: 스캔해도 수를 남기지 않고 통계 API 는 없다', async () => {
     const s = await storeWithProduct('qrstat');
     const a = await s.owner.request('POST', '/api/org/qr-codes', { org: s.org, body: { label: '계산대', targetType: 'link', url: 'https://example.com/a' } });
-    const b = await s.owner.request('POST', '/api/org/qr-codes', { org: s.org, body: { label: '진열대', targetType: 'product', productId: s.productId } });
-    for (let i = 0; i < 3; i++) await pub(a.body.path);
-    await pub(b.body.path);
-    const other = await storeWithProduct('qrstat-other');
-    const o = await other.owner.request('POST', '/api/org/qr-codes', { org: other.org, body: { label: '남의 QR', targetType: 'link', url: 'https://example.com/o' } });
-    await pub(o.body.path);
-
-    const st = await s.owner.request('GET', '/api/org/qr-stats?days=7', { org: s.org });
-    expect(st.status).toBe(200);
-    expect(st.body.days).toBe(7);
-    expect(st.body.daily).toHaveLength(7);
-    expect(st.body.total).toBe(4);
-    expect(st.body.daily.at(-1).count).toBe(4);
-    expect(st.body.top.map((x: { label: string; count: number }) => [x.label, x.count])).toEqual([
-      ['계산대', 3],
-      ['진열대', 1],
-    ]);
-    expect((await s.owner.request('GET', '/api/org/qr-stats?days=5', { org: s.org })).status).toBe(400);
-    expect((await s.owner.request('GET', '/api/org/qr-stats', { org: s.org })).body.daily).toHaveLength(30);
+    expect((await pub(a.body.path)).status).toBe(302);
+    expect((await s.owner.request('GET', '/api/org/qr-stats?days=7', { org: s.org })).status).toBe(404);
+    const tables = await t.db.execute<{ n: number }>(sql`select count(*)::int as n from information_schema.tables where table_name = 'qr_scan_daily'`);
+    expect(tables.rows[0]!.n).toBe(0);
   });
+
 });
 
 describe('태블릿 직원 호출', () => {

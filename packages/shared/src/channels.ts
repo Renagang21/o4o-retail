@@ -37,5 +37,3 @@ export const CONSULT_COOLDOWN_SECONDS = 60;
 /** 매장당 처리 대기 호출 상한(장난 누르기 방지) */
 export const CONSULT_OPEN_MAX = 30;
 
-export const qrStatsQuery = z.object({ days: z.coerce.number().int().refine((d) => [7, 30, 90].includes(d), '7·30·90일 중 하나').default(30) });
-export type QrStatsQuery = z.infer<typeof qrStatsQuery>;

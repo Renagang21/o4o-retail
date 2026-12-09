@@ -15,7 +15,6 @@ import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import {
   cooperativeMemberships,
-  cooperativeNoticeAcks,
   cooperativeNotices,
   contentItems,
   fundingAccounts,
@@ -57,16 +56,8 @@ export function supportRoutes(app: FastifyInstance, ctx: RequestContext) {
     const scope = await requireOrg(ctx, request, 'coop_notices.manage');
     return archiveCoopNotice(db, scope, idParam.parse(request.params).id);
   });
-  app.get('/api/org/coop-notices/:id/acks', async (request) => {
-    const scope = await requireOrg(ctx, request, 'coop_notices.manage');
-    return coopNoticeAcks(db, scope, idParam.parse(request.params).id);
-  });
   /** 매장: 참여 중인 협동조합의 공지 */
   app.get('/api/org/cooperative-notices', async (request) => listStoreCoopNotices(db, await requireOrg(ctx, request, 'coop_notices.read')));
-  app.post('/api/org/cooperative-notices/:id/ack', async (request) => {
-    const scope = await requireOrg(ctx, request, 'coop_notices.ack');
-    return ackCoopNotice(db, scope, idParam.parse(request.params).id);
-  });
 
   // ── 문의함 ──
   app.get('/api/inquiries', async (request) => listMyInquiries(db, await requireActor(ctx, request)));
@@ -213,18 +204,16 @@ export async function coopNoticesCsv(db: DbOrTx, scope: OrgScope) {
     .select({
       title: cooperativeNotices.title,
       body: cooperativeNotices.body,
-      requiresAck: cooperativeNotices.requiresAck,
       createdAt: cooperativeNotices.createdAt,
       archivedAt: cooperativeNotices.archivedAt,
-      acks: sql<number>`(select count(*)::int from ${cooperativeNoticeAcks} where ${cooperativeNoticeAcks.noticeId} = ${cooperativeNotices.id})`,
     })
     .from(cooperativeNotices)
     .where(eq(cooperativeNotices.cooperativeOrgId, scope.org.id))
     .orderBy(desc(cooperativeNotices.createdAt))
     .limit(10_000);
   return csvRows(
-    ['제목', '내용', '확인 요청', '확인한 매장 수', '보낸 시각', '보관 시각'],
-    rows.map((r) => [r.title, r.body, r.requiresAck ? '예' : '아니오', r.acks, kstText(r.createdAt), r.archivedAt ? kstText(r.archivedAt) : '']),
+    ['제목', '내용', '보낸 시각', '보관 시각'],
+    rows.map((r) => [r.title, r.body, kstText(r.createdAt), r.archivedAt ? kstText(r.archivedAt) : '']),
   );
 }
 
@@ -234,7 +223,7 @@ export async function createCoopNotice(db: Db, scope: OrgScope, input: z.infer<t
   return db.transaction(async (tx) => {
     const [notice] = await tx
       .insert(cooperativeNotices)
-      .values({ cooperativeOrgId: scope.org.id, title: input.title, body: input.body, requiresAck: input.requiresAck, createdBy: scope.actor.userId })
+      .values({ cooperativeOrgId: scope.org.id, title: input.title, body: input.body, createdBy: scope.actor.userId })
       .returning();
     const stores = await tx
       .select({ storeOrgId: cooperativeMemberships.storeOrgId })
@@ -244,7 +233,7 @@ export async function createCoopNotice(db: Db, scope: OrgScope, input: z.infer<t
       await notify(tx, {
         orgId: s.storeOrgId,
         kind: 'cooperative.notice',
-        message: `${scope.org.name} 공지: ${input.title}${input.requiresAck ? ' (확인 필요)' : ''}`,
+        message: `${scope.org.name} 공지: ${input.title}`,
         targetType: 'cooperative_notice',
         targetId: notice!.id,
       });
@@ -264,10 +253,8 @@ export async function listCoopNotices(db: DbOrTx, scope: OrgScope) {
       id: cooperativeNotices.id,
       title: cooperativeNotices.title,
       body: cooperativeNotices.body,
-      requiresAck: cooperativeNotices.requiresAck,
       createdAt: cooperativeNotices.createdAt,
       archivedAt: cooperativeNotices.archivedAt,
-      acks: sql<number>`(select count(*)::int from ${cooperativeNoticeAcks} a where a.notice_id = ${cooperativeNotices.id})`,
     })
     .from(cooperativeNotices)
     .where(eq(cooperativeNotices.cooperativeOrgId, scope.org.id))
@@ -296,19 +283,7 @@ export async function archiveCoopNotice(db: Db, scope: OrgScope, id: string) {
   });
 }
 
-/** 공지별 참여 매장 확인 현황 */
-export async function coopNoticeAcks(db: DbOrTx, scope: OrgScope, id: string) {
-  await ownNotice(db, scope, id);
-  return db
-    .select({ storeOrgId: organizations.id, name: organizations.name, ackAt: cooperativeNoticeAcks.ackAt })
-    .from(cooperativeMemberships)
-    .innerJoin(organizations, eq(organizations.id, cooperativeMemberships.storeOrgId))
-    .leftJoin(cooperativeNoticeAcks, and(eq(cooperativeNoticeAcks.noticeId, id), eq(cooperativeNoticeAcks.storeOrgId, cooperativeMemberships.storeOrgId)))
-    .where(and(eq(cooperativeMemberships.cooperativeOrgId, scope.org.id), eq(cooperativeMemberships.status, 'approved')))
-    .orderBy(organizations.name);
-}
-
-/** 매장: 참여 승인된 협동조합의 게시 중 공지. 확인 여부를 함께 */
+/** 매장: 참여 승인된 협동조합의 게시 중 공지(공지 전달만, 확인 여부는 추적하지 않는다 2026-12-09) */
 export async function listStoreCoopNotices(db: DbOrTx, scope: OrgScope) {
   return db
     .select({
@@ -317,9 +292,7 @@ export async function listStoreCoopNotices(db: DbOrTx, scope: OrgScope) {
       cooperativeName: organizations.name,
       title: cooperativeNotices.title,
       body: cooperativeNotices.body,
-      requiresAck: cooperativeNotices.requiresAck,
       createdAt: cooperativeNotices.createdAt,
-      ackAt: cooperativeNoticeAcks.ackAt,
     })
     .from(cooperativeNotices)
     .innerJoin(
@@ -331,26 +304,9 @@ export async function listStoreCoopNotices(db: DbOrTx, scope: OrgScope) {
       ),
     )
     .innerJoin(organizations, eq(organizations.id, cooperativeNotices.cooperativeOrgId))
-    .leftJoin(cooperativeNoticeAcks, and(eq(cooperativeNoticeAcks.noticeId, cooperativeNotices.id), eq(cooperativeNoticeAcks.storeOrgId, scope.org.id)))
     .where(isNull(cooperativeNotices.archivedAt))
     .orderBy(desc(cooperativeNotices.createdAt))
     .limit(100);
-}
-
-export async function ackCoopNotice(db: Db, scope: OrgScope, id: string) {
-  const visible = (await listStoreCoopNotices(db, scope)).find((n) => n.id === id);
-  if (!visible) throw notFound('공지');
-  if (!visible.requiresAck) throw badRequest('ACK_NOT_REQUIRED', '확인 표시를 받지 않는 공지입니다.');
-  return db.transaction(async (tx) => {
-    const [row] = await tx
-      .insert(cooperativeNoticeAcks)
-      .values({ noticeId: id, storeOrgId: scope.org.id, ackBy: scope.actor.userId })
-      .onConflictDoNothing()
-      .returning();
-    if (row) await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'coop_notice.ack', targetType: 'cooperative_notice', targetId: id });
-    const ack = row ?? (await tx.query.cooperativeNoticeAcks.findFirst({ where: and(eq(cooperativeNoticeAcks.noticeId, id), eq(cooperativeNoticeAcks.storeOrgId, scope.org.id)) }));
-    return { noticeId: id, ackAt: ack!.ackAt };
-  });
 }
 
 // ── 문의함 ──
