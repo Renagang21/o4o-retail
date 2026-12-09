@@ -55,7 +55,7 @@ export const originLabel: Record<ContentOrigin, string> = { own: '매장 제작'
 export const statusLabel: Record<ContentStatus, [string, 'neutral' | 'ok' | 'warn']> = {
   draft: ['초안(비공개)', 'warn'],
   ready: ['사용 중', 'ok'],
-  archived: ['보관', 'neutral'],
+  archived: ['공개 중단', 'neutral'],
 };
 
 /**
@@ -322,7 +322,13 @@ function ContentEditor({
     });
   const remove = () =>
     action.run(async () => {
-      if (!(await confirmDialog('이 콘텐츠를 지울까요?'))) return;
+      if (
+        !(await confirmDialog(
+          `이 콘텐츠를 완전히 지울까요? 되돌릴 수 없습니다. 공개만 멈추려면 '공개 중단'을 쓰세요.${m.kind === 'store' ? '' : ' 이미 매장이 가져간 사본은 그 매장의 자료라 지워지지 않습니다.'}`,
+          { confirmLabel: '완전히 지우기', danger: true },
+        ))
+      )
+        return;
       await api(`/api/org/contents/${d!.id}/delete`, { method: 'POST', org: m.orgId, body: { expectedVersion: d!.version } });
       onClose();
     });
@@ -422,8 +428,13 @@ function ContentEditor({
                   </button>
                 )}
                 {d && d.status !== 'archived' && (
-                  <button className="btn" disabled={action.busy} onClick={() => void setStatus('archived')}>
-                    보관
+                  <button
+                    className="btn"
+                    disabled={action.busy}
+                    title="공개 화면·홈페이지·공유 목록에서 내리고 자료는 남깁니다. 다시 사용하기로 되돌릴 수 있습니다."
+                    onClick={() => void setStatus('archived')}
+                  >
+                    공개 중단
                   </button>
                 )}
                 {d && d.status !== 'ready' && (

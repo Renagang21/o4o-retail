@@ -18,6 +18,7 @@ export interface ProductInfoData {
     referenceUrls: string[];
   }[];
   evidence: { url: string; publisher?: string; checkedOn: string }[];
+  basis?: "evidence" | "supplier";
 }
 
 export const infoKindLabel: Record<ProductInfoKind, string> = {
@@ -44,39 +45,46 @@ export function ProductInfoView({ info }: { info: ProductInfoData }) {
             {s.title} <Badge>{infoKindLabel[s.kind]}</Badge>
           </h4>
           <p className="pre">{s.text}</p>
-          <p className="small muted">
-            근거:{" "}
-            {s.referenceUrls.map((u, j) => (
-              <a
-                key={j}
-                href={u}
-                target="_blank"
-                rel="noopener noreferrer nofollow"
-              >
-                {hostOf(u)}
-                {j < s.referenceUrls.length - 1 ? ", " : ""}
-              </a>
-            ))}
-          </p>
+          {s.referenceUrls.length > 0 && (
+            <p className="small muted">
+              근거:{" "}
+              {s.referenceUrls.map((u, j) => (
+                <a
+                  key={j}
+                  href={u}
+                  target="_blank"
+                  rel="noopener noreferrer nofollow"
+                >
+                  {hostOf(u)}
+                  {j < s.referenceUrls.length - 1 ? ", " : ""}
+                </a>
+              ))}
+            </p>
+          )}
         </div>
       ))}
-      <details className="small">
-        <summary>출처 {info.evidence.length}건</summary>
-        <ul>
-          {info.evidence.map((e, i) => (
-            <li key={i}>
-              <a
-                href={e.url}
-                target="_blank"
-                rel="noopener noreferrer nofollow"
-              >
-                {e.publisher ?? hostOf(e.url)}
-              </a>{" "}
-              <span className="muted">· {e.checkedOn} 확인</span>
-            </li>
-          ))}
-        </ul>
-      </details>
+      {info.basis === "supplier" && (
+        <p className="small muted">공급자가 직접 제공한 상품 정보입니다.</p>
+      )}
+      {info.evidence.length > 0 && (
+        <details className="small">
+          <summary>출처 {info.evidence.length}건</summary>
+          <ul>
+            {info.evidence.map((e, i) => (
+              <li key={i}>
+                <a
+                  href={e.url}
+                  target="_blank"
+                  rel="noopener noreferrer nofollow"
+                >
+                  {e.publisher ?? hostOf(e.url)}
+                </a>{" "}
+                <span className="muted">· {e.checkedOn} 확인</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }

@@ -589,7 +589,7 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
     await db.transaction(async (tx) => {
       const row = await load(tx, scope.org.id, id, true);
       assertVersion(row, expectedVersion);
-      if (row.status === 'ready') throw conflict('CONTENT_IN_USE', '사용 중인 콘텐츠는 지울 수 없습니다.', '먼저 보관(archived)하거나 초안으로 되돌리세요.');
+      if (row.status === 'ready') throw conflict('CONTENT_IN_USE', '사용 중인 콘텐츠는 지울 수 없습니다.', '공개만 멈추려면 공개 중단(archived)으로 바꾸세요. 지우려면 먼저 공개 중단하거나 초안으로 되돌리세요.');
       await tx.delete(contentItems).where(eq(contentItems.id, id));
       await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'content.delete', targetType: 'content', targetId: id });
     });

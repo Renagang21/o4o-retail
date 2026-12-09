@@ -25,9 +25,11 @@ import {
 } from 'drizzle-orm/pg-core';
 import { user } from './auth.js';
 
-/** 승인된 상품 AI 자료. 근거 없는 항목은 저장하지 않는다. */
+/** 승인된 상품 AI 자료. 매장·외부 AI 조사 자료는 근거 없는 항목을 저장하지 않는다. 공급자 자기 상품 정보는 근거 주소 없이 basis 'supplier' 로 둔다. */
 export interface ProductInfo {
   summary?: string;
+  /** 'evidence': 근거 주소로 확인한 조사 자료, 'supplier': 공급자가 직접 제공한 자기 상품 정보 */
+  basis?: 'evidence' | 'supplier';
   sections: { title: string; kind: string; text: string; referenceUrls: string[] }[];
   evidence: { url: string; publisher?: string; checkedOn: string }[];
   /** 승인한 제출 건 */

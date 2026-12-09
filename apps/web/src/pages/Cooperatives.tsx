@@ -94,7 +94,7 @@ export function StoreCooperatives({ m }: { m: MembershipView }) {
                   onClick={() =>
                     action.run(async () => {
                       const word = c.status === 'approved' ? '탈퇴' : '신청 철회';
-                      if (!(await confirmDialog(`${c.name} 협동조합 ${word}할까요? 매장 자료와 Retail 이용은 그대로입니다. 다시 참여하려면 새로 신청합니다.`))) return;
+                      if (!(await confirmDialog(`${c.name} 협업체에서 ${word}할까요? 이 협업체 회원만 그만둡니다. 매장 계정·자료·Retail 이용과 다른 협업체 참여는 그대로이고, 이 협업체 전용 공급 조건·공유 자료는 더 쓸 수 없습니다. 다시 참여하려면 새로 신청합니다.`))) return;
                       await api(`/api/org/cooperatives/${c.cooperativeOrgId}/leave`, { method: 'POST', org: m.orgId });
                       await mine.reload();
                     })

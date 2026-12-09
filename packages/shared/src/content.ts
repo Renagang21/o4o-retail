@@ -21,7 +21,7 @@ export const SCREEN_ITEMS_MAX = 50;
 
 export const contentOrigins = ['own', 'copy', 'original'] as const;
 export type ContentOrigin = (typeof contentOrigins)[number];
-/** draft: 비공개 초안 · ready: 사용 가능(공급자는 매장에 공유) · archived: 보관 */
+/** draft: 비공개 초안 · ready: 사용 가능(공급자는 매장에 공유) · archived: 공개 중단(자료는 남고 공개 화면·공유 목록에서 내려감, 되돌릴 수 있음). 실제 삭제는 별도(delete) */
 export const contentStatuses = ['draft', 'ready', 'archived'] as const;
 export type ContentStatus = (typeof contentStatuses)[number];
 

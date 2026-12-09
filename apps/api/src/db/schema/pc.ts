@@ -31,7 +31,7 @@ export const pcDevices = pgTable(
     credentialHash: text('credential_hash').notNull(),
     status: pcDeviceStatus('status').notNull().default('active'),
     /** PC 쪽에서 사용자가 등록한 폴더·프로그램 별칭 (heartbeat 로 알려 온다, 경로는 받지 않는다) */
-    capabilities: jsonb('capabilities').$type<{ folders: string[]; programs: string[]; tasks: string[] }>(),
+    capabilities: jsonb('capabilities').$type<{ folders: string[]; programs: string[]; tasks: string[]; updateError?: { version: string; message: string; rolledBack: boolean | null; at: string } | null }>(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     revokedBy: text('revoked_by').references(() => user.id),

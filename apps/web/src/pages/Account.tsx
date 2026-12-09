@@ -151,6 +151,22 @@ function WithdrawSection() {
   const action = useAction();
   return (
     <Section title="회원 탈퇴">
+      <div className="note small">
+        <p>
+          <strong>그만두는 방법은 세 가지이고 서로 다릅니다.</strong>
+        </p>
+        <ul>
+          <li>
+            <strong>회원 탈퇴(이 화면)</strong>: 내 로그인 계정만 없앱니다. 사업체와 사업체 자료는 남고 다른 구성원은 계속 씁니다.
+          </li>
+          <li>
+            <strong>사업체 이용 종료(이용계약 해지)</strong>: 경영자가 사업체 ‘계약·해지’에서 신청합니다. 자료 반환 기간이 지나면 사업체가 종료되고 파일을 지웁니다.
+          </li>
+          <li>
+            <strong>협업체 탈퇴</strong>: 매장이 한 협업체의 회원만 그만둡니다. 사업체 ‘협업체’ 화면에서 합니다. 매장 이용과 다른 협업체는 그대로입니다.
+          </li>
+        </ul>
+      </div>
       {!open ? (
         <div>
           <button className="btn btn-sm" onClick={() => setOpen(true)}>

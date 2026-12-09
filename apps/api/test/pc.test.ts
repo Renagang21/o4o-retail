@@ -68,7 +68,15 @@ describe('매장 PC 연결과 업무', () => {
     // 첫 heartbeat 로 별칭·온라인 상태가 보인다
     expect((await agent.pollOnce(config, credential)).job).toBeNull();
     const ov = await s.owner.request('GET', '/api/org/pc', { org: s.id });
-    expect(ov.body.designated).toMatchObject({ id: paired.deviceId, online: true, folders: ['거래처'] });
+    expect(ov.body.designated).toMatchObject({ id: paired.deviceId, online: true, folders: ['거래처'], updateError: null });
+
+    // 업데이트 실패(되돌림)는 PC 화면에 보이고, 성공한 다음 heartbeat 에서 지워진다
+    agent.updateState.failed = { version: '9.0.0', message: '설치하지 못했습니다. 이전 판으로 되돌렸습니다.', rolledBack: true, at: new Date().toISOString() };
+    await agent.pollOnce(config, credential);
+    expect((await s.owner.request('GET', '/api/org/pc', { org: s.id })).body.designated.updateError).toMatchObject({ version: '9.0.0', rolledBack: true });
+    agent.updateState.failed = null;
+    await agent.pollOnce(config, credential);
+    expect((await s.owner.request('GET', '/api/org/pc', { org: s.id })).body.designated.updateError).toBeNull();
 
     // 읽기 업무: 바로 대기열
     const requestId = randomUUID();
