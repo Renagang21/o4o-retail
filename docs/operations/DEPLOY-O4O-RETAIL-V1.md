@@ -231,7 +231,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 ### 5-2. 배포·마이그레이션 규칙
 - 마이그레이션은 서비스 배포 **전에** 실행된다.
   - 그래서 새 마이그레이션은 이전 버전 코드와 함께 동작하도록 만든다. 열·표는 추가만 하고, 삭제·이름 변경은 다음 배포로 미룬다.
-- 표·칸 삭제는 두 번에 나눈다. 먼저 코드에서 쓰지 않게 배포하고(schema 에 `@deprecated` 로 남김), 그다음 배포의 마이그레이션에서 지운다. 지우기 계획은 `DB-CLEANUP-PLAN-V1.md` 4장.
+- 표·칸 삭제는 두 번에 나눈다. 1차 배포에서 **schema 선언까지** 코드에서 지운다(DB 의 표·칸만 남김). drizzle 은 선언된 칸을 이름으로 골라 조회하므로, 선언이 남아 있으면 다음 배포의 DROP 직후부터 새 서비스로 바뀌기 전까지 조회가 실패한다(0029 배포 때 겪음, 2026-12-09). 2차 배포의 마이그레이션에서 DROP 한다. 1차에서 schema 선언만 지우면 drizzle-kit 이 DROP 마이그레이션을 만들려 하므로, 그 생성물은 2차 PR 로 미룬다. 지우기 계획은 `DB-CLEANUP-PLAN-V1.md` 4장.
 - **마이그레이션 직전 수동 백업**: `deploy.yml` 이 `gcloud sql backups create` 로 만든다. 실패하면 배포가 멈춘다. 배포 서비스 계정 `o4o-retail-deploy` 에 사용자 지정 역할 `o4oRetailPreMigrateBackup` 이 필요하다(6-4). **건너뛰는 설정은 두지 않는다**(대표자 결정 2026-12-09, 예전 `SKIP_PRE_MIGRATE_BACKUP` 변수는 없앴다).
 - 되돌리기: Cloud Run 이전 리비전으로 트래픽을 돌린다(`gcloud run services update-traffic`).
   - DB 는 되돌리지 않는다. 필요하면 PITR 로 새 인스턴스에 복원해 비교한다.

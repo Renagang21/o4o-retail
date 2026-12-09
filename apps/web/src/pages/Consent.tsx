@@ -1,4 +1,5 @@
 import { authClient } from '../api';
+import { BrandLogo } from '../brand';
 import { ErrorNote, useAction, useLoad } from '../ui';
 
 /** 외부 AI가 요청할 수 있는 범위. 서버 MCP_SCOPES 와 같다. */
@@ -60,9 +61,7 @@ export function ConsentPage() {
   return (
     <div className="auth">
       <div className="auth-panel">
-        <div className="brand brand-lg">
-          O4O <span>Retail</span>
-        </div>
+        <BrandLogo />
         <h1 className="consent-title">‘{name}’ 연결 요청</h1>
         <div className={`consent-target ${known ? '' : 'is-unknown'}`}>
           <span className="muted">허용하면 연결 정보가 전달될 곳</span>

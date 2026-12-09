@@ -128,9 +128,6 @@ export function SocialLoginButtons({ providers, mode, next }: { providers: Socia
         </div>
       )}
       <small className="muted">처음이면 회원으로 등록되고, 약관을 확인·동의한 뒤 이용할 수 있습니다. 사업 참여(매장·공급자 등)는 따로 신청합니다.</small>
-      <div className="divider">
-        <span>또는 이메일로</span>
-      </div>
     </div>
   );
 }
