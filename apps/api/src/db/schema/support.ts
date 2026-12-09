@@ -91,7 +91,7 @@ export const publicInquiries = pgTable(
   },
   (t) => [
     index('public_inquiries_status_created_idx').on(t.status, t.createdAt),
-    check('public_inquiries_kind_ck', sql`${t.kind} in ('store', 'supplier', 'cooperative', 'partnership', 'other')`),
+    check('public_inquiries_kind_ck', sql`${t.kind} in ('store', 'supplier', 'cooperative', 'collaborator', 'homepage', 'partnership', 'other')`),
     check('public_inquiries_status_ck', sql`${t.status} in ('open', 'answered', 'closed')`),
   ],
 );

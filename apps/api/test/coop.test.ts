@@ -269,3 +269,16 @@ describe('조합 공급 조건', () => {
     expect((await so.request('GET', '/api/org/coop-supply-terms', { org: store.org })).body).toEqual([]);
   });
 });
+
+describe('협업체 사업 안내', () => {
+  it('공개 문의에 협업체 사업·홈페이지 비표준 작업 유형을 받는다', async () => {
+    for (const kind of ['collaborator', 'homepage']) {
+      const res = await t.app.inject({
+        method: 'POST',
+        url: '/api/public/inquiries',
+        payload: { kind, companyName: '가상 상인회', contactName: '홍길동', email: `${kind}@example.test`, message: '사업 상담을 원합니다.', agreePrivacy: true },
+      });
+      expect(res.statusCode).toBeLessThan(300);
+    }
+  });
+});

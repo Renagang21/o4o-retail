@@ -4,7 +4,7 @@ import { spaceLabel, type OrgKind, type SpaceKey } from '@o4o-retail/shared';
 import { AdminApp } from './pages/AdminApp';
 import { WorkFooter } from './public/PublicSite';
 import { apexHref, currentSpace, loginHref, orgHref, spaceHref } from './site';
-import { AiGuidePage, HomePage, PolicyPage, PricingPage, RoleStartPage, SupportPage } from './public/PublicSite';
+import { AiGuidePage, HomePage, PartnersPage, PolicyPage, PricingPage, RoleStartPage, SupportPage } from './public/PublicSite';
 import type { RoleKey } from './public/content';
 import { api, authClient, kindLabel, orgStatusLabel, policyHref, roleLabel, type Me, type MembershipView } from './api';
 import { PolicyChangeBanner } from './pages/Policies';
@@ -41,7 +41,7 @@ function usePath() {
 
 /** 대표 주소에서만 내는 화면 경로 */
 const isApexPath = (path: string) =>
-  ['/about', '/ai', '/pricing', '/support', '/login', '/signup', '/reset-password', '/consent'].includes(path) ||
+  ['/about', '/ai', '/pricing', '/support', '/partners', '/login', '/signup', '/reset-password', '/consent'].includes(path) ||
   path.startsWith('/start/') ||
   (Object.values(policyPath) as string[]).includes(path);
 
@@ -74,6 +74,7 @@ function MainApp({ space }: { space: ReturnType<typeof currentSpace> }) {
   if (policy) return <PolicyPage key={policy} kind={policy} signedIn={signedIn} />;
   if (path === '/pricing') return <PricingPage signedIn={signedIn} />;
   if (path === '/support') return <SupportPage signedIn={signedIn} />;
+  if (path === '/partners') return <PartnersPage signedIn={signedIn} />;
   const start = path.match(/^\/start\/([a-z]+)$/)?.[1] as RoleKey | undefined;
   if (start && roleKeys.includes(start)) return <RoleStartPage role={start} signedIn={signedIn} />;
 

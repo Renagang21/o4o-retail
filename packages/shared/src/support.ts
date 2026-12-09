@@ -59,12 +59,14 @@ export const adminUserQuery = z.object({ q: z.string().trim().max(120).default('
 
 // ── 로그인 전 공개 문의(도입·제휴) ──
 
-export const publicInquiryKinds = ['store', 'supplier', 'cooperative', 'partnership', 'other'] as const;
+export const publicInquiryKinds = ['store', 'supplier', 'cooperative', 'collaborator', 'homepage', 'partnership', 'other'] as const;
 export type PublicInquiryKind = (typeof publicInquiryKinds)[number];
 export const publicInquiryKindLabel: Record<PublicInquiryKind, string> = {
   store: '매장 도입',
   supplier: '공급자 입점',
   cooperative: '협동조합 도입',
+  collaborator: '협업체 사업 문의',
+  homepage: '홈페이지 비표준 작업(독자 도메인 직접 연결·맞춤 제작)',
   partnership: '제휴',
   other: '기타',
 };
@@ -95,3 +97,15 @@ export const handlePublicInquiryInput = z.object({
   status: z.enum(['answered', 'closed']),
   note: z.string().trim().max(2000).optional(),
 });
+
+// ── 협업체 사업 안내(협동조합 외: 소개·문의만, 대표자 결정 2026-12-09 C1) ──
+export const collaboratorTypes = [
+  { key: 'merchants', label: '상인회', body: '회원 상점 공지·자료 공유, 공동 홍보 콘텐츠, 상점별 홈페이지·QR 안내.' },
+  { key: 'franchise', label: '프랜차이즈 희망 사업자', body: '가맹 희망 매장 모집, 표준 상품·콘텐츠 배포, 공급 조건 운영.' },
+  { key: 'federation', label: '연합회·협회', body: '소속 사업자 공지·확인, 교육 자료 공유, 커뮤니티 공간.' },
+  { key: 'street', label: '상점가·골목상권', body: '상점가 공동 안내 페이지, 행사 콘텐츠, 매장별 QR·TV 안내.' },
+  { key: 'brand', label: '공동 브랜드', body: '참여 매장의 공동 상품 소개, 공급자 공급 조건, 판매 매장 모집.' },
+  { key: 'specialty', label: '지역 특산품', body: '특산품 상품 정보·사진 공유, 판매 매장 모집, 다국어 상품 안내.' },
+  { key: 'partner', label: '협력 매장 네트워크', body: '협력 매장 간 자료·콘텐츠 공유, 공동 공급 조건, 커뮤니티.' },
+  { key: 'tourism', label: '관광 매장', body: '외국어 상품 안내, QR·태블릿 안내, 관광객용 홈페이지.' },
+] as const;
