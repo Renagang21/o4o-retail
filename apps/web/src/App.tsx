@@ -13,7 +13,7 @@ import { PolicyChangeBanner, PolicyGate } from './pages/Policies';
 import type { RoleKey } from './public/content';
 import { AiGuidePage, HomePage, PartnersPage, PolicyPage, PricingPage, RoleStartPage, SupportPage, WorkFooter } from './public/PublicSite';
 import { recordVisit } from './shell/places';
-import { Dropdown, TopBar } from './shell/TopBar';
+import { Dropdown, TopBar, signOutToHome } from './shell/TopBar';
 import { apexHref, currentSpace, loginHref, orgHref, spaceHref } from './site';
 import { Badge, ConfirmHost, ErrorNote, useLoad } from './ui';
 
@@ -182,6 +182,14 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
   const memberships = all.filter((m) => kinds.includes(m.kind) && m.memberStatus !== 'revoked');
   const current = memberships.find((m) => m.orgId === active) ?? null;
   const personal = (id: string | null) => id === COMMUNITY || id === CREATOR;
+  // 주소로 받은 사업체(?org=). 이 계정·이 공간의 사업체가 아니면 조용히 다른 곳을 열지 않고 알린다.
+  const [requested, setRequested] = useState(() => new URLSearchParams(window.location.search).get('org'));
+  const missingOrg = me.data && requested && !personal(requested) && !memberships.some((m) => m.orgId === requested) ? requested : null;
+  // 다른 종류의 사업체(예: 공급자 주소로 매장을 연 경우)면 그 공간으로 보낸다. 권한은 그대로 서버가 판단한다.
+  const elsewhere = missingOrg && !single ? all.find((m) => m.orgId === missingOrg && m.memberStatus !== 'revoked') : undefined;
+  useEffect(() => {
+    if (elsewhere) window.location.replace(orgHref(elsewhere.kind, elsewhere.orgId));
+  }, [elsewhere?.orgId]);
 
   useEffect(() => {
     if (!me.data || personal(active) || current) return;
@@ -196,6 +204,7 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
   // 사업체를 바꾸면 그 사업체의 홈부터 연다. 승인·정지 같은 상태 변화가 바로 보이도록 소속 정보를 다시 읽는다.
   const choose = (id: string) => {
     if (id === active) return;
+    setRequested(null);
     const q = new URLSearchParams();
     if (!personal(id)) q.set('org', id);
     window.history.replaceState(null, '', `${window.location.pathname}${q.size ? `?${q.toString()}` : ''}`);
@@ -222,6 +231,7 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
       <TopBar me={me.data} spaceName={spaceName} />
       <main className="main work-main">
         <ConfirmHost />
+        {missingOrg && !elsewhere && me.data && <OrgNotMine email={me.data.user.email} />}
         <ErrorNote error={me.error} loads={[me]} />
         {me.data && <PolicyChangeBanner changes={me.data.policyChanges ?? []} onDone={me.reload} />}
         {active === COMMUNITY ? (
@@ -234,7 +244,7 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
         ) : current ? (
           <OrgView key={current.orgId} m={current} space={space} picker={picker} />
         ) : me.data ? (
-          <EmptySpace name={spaceName} />
+          elsewhere ? null : <EmptySpace name={spaceName} email={me.data.user.email} />
         ) : null}
         <WorkFooter />
       </main>
@@ -269,13 +279,26 @@ function OrgPicker({ label, choices, active, onChoose, canApply }: { label: stri
   );
 }
 
-function EmptySpace({ name }: { name: string }) {
+/** 주소의 사업체가 이 계정의 것이 아닐 때. 다른 계정으로 신청·승인받은 경우가 많아 로그인한 계정을 함께 보인다 */
+function OrgNotMine({ email }: { email: string }) {
+  return (
+    <div className="notice-band warn" role="alert">
+      요청한 사업체는 지금 로그인한 계정(<b>{email}</b>)으로 이용할 수 있는 사업체가 아닙니다. 다른 계정으로 신청·승인받았다면 로그아웃한 뒤 그 계정으로 다시 로그인하세요.{' '}
+      <button type="button" className="btn btn-sm" onClick={() => void signOutToHome()}>
+        로그아웃
+      </button>
+    </div>
+  );
+}
+
+function EmptySpace({ name, email }: { name: string; email: string }) {
   return (
     <div className="page">
       <header className="page-head">
         <h1>{name}</h1>
       </header>
       <p className="lead">이 공간에서 이용할 사업체가 아직 없습니다. My Home 의 ‘서비스 이용·신청’에서 사업 참여를 신청하거나, 경영자의 초대를 받아 시작하세요.</p>
+      <p className="muted">로그인한 계정: {email}</p>
       <div>
         <a className="btn btn-primary" href={apexHref('/my/services#apply')}>
           사업 참여 신청

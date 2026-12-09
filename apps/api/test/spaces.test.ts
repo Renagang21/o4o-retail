@@ -201,3 +201,41 @@ describe('관리자(admin.): Google 전용·12시간', () => {
     expect(denied.statusCode).toBe(403);
   });
 });
+
+describe('대표 주소 전용 옛 로그인 쿠키(BUG-O4O-RETAIL-STORE-ENTRY-AFTER-APPROVAL-V1)', () => {
+  const me = (space: string | undefined, cookie: string) => t.app.inject({ method: 'GET', url: '/api/me', headers: { host: host(space), cookie } });
+
+  it('같은 이름의 로그인 쿠키가 둘이면 대표 주소·store. 모두 공용(마지막) 쿠키의 계정을 읽고, 호스트 전용 쿠키는 지운다', async () => {
+    const old = await signUpAtApex('old-hostonly');
+    const cur = await signUpAtApex('cur-shared');
+    // 브라우저는 먼저 만든 호스트 전용 쿠키를 앞에 보낸다
+    const both = `${old.cookies}; ${cur.cookies}`;
+    const apex = await me(undefined, both);
+    expect(apex.statusCode).toBe(200);
+    expect(JSON.parse(apex.body).user.email).toBe(cur.email);
+    const store = await me('store', cur.cookies);
+    expect(JSON.parse(store.body).user.email).toBe(cur.email);
+    const sc = ([] as string[]).concat(apex.headers['set-cookie'] as string | string[]);
+    const name = cur.cookies.split('=')[0]!;
+    const clear = sc.find((c) => c.startsWith(`${name}=;`));
+    expect(clear).toBeDefined();
+    expect(clear).toContain('Max-Age=0');
+    expect(clear).not.toMatch(/Domain=/i);
+  });
+
+  it('공용 쿠키 하나만 오면 계정은 그대로이고, 지우기는 호스트 전용 쿠키에만 해당한다(공용 쿠키는 남는다)', async () => {
+    const u = await signUpAtApex('single-shared');
+    const apex = await me(undefined, u.cookies);
+    expect(JSON.parse(apex.body).user.email).toBe(u.email);
+    const sc = ([] as string[]).concat(apex.headers['set-cookie'] as string | string[]);
+    expect(sc.every((c) => !/Domain=/i.test(c) || !/Max-Age=0/.test(c))).toBe(true);
+    // 로그인 때 받은 공용 쿠키는 Domain 이 붙어 있다
+    expect(([] as string[]).concat(u.setCookie as string | string[]).some((c) => /Domain=retail\.test/i.test(c))).toBe(true);
+  });
+
+  it('관리자 로그인 쿠키(o4o-admin.*)는 건드리지 않는다', async () => {
+    const res = await t.app.inject({ method: 'GET', url: '/api/site', headers: { host: host('admin'), cookie: 'o4o-admin.session_token=a; o4o-admin.session_token=b' } });
+    const sc = res.headers['set-cookie'];
+    expect(sc === undefined || ([] as string[]).concat(sc as string | string[]).every((c) => !c.startsWith('o4o-admin'))).toBe(true);
+  });
+});

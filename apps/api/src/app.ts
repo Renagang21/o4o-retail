@@ -15,6 +15,7 @@ import cors from '@fastify/cors';
 import Fastify from 'fastify';
 import { createAuth, mcpResource, webOrigin } from './auth.js';
 import { hostRouting } from './http/hosts.js';
+import { sessionCookieHygiene } from './http/session-cookies.js';
 import { originCheck } from './http/origin.js';
 import { appOrigins, siteInfo } from './http/spaces.js';
 import { configureServiceGate } from './http/service-gate.js';
@@ -100,6 +101,8 @@ export async function buildApp(
   // 요청 중 쌓인 알림 메일을 응답 뒤 한 번 보낸다(못 보낸 것은 정기 작업 o4o-retail-mail 이 보낸다)
   if (mailer) app.addHook('onResponse', async () => kickDispatch(db, mailer, (err) => app.log.error({ err }, 'mail dispatch failed')));
   hostRouting(app, site);
+  // 주소 공간: 대표 주소 전용 옛 로그인 쿠키가 공용 쿠키와 다른 계정을 가리키지 않게 정리한다
+  if (site.spaces) sessionCookieHygiene(app);
   originCheck(app, appOrigins(env));
   app.get('/api/site', async () => site);
   // 살아 있음(DB 와 무관) / 요청 받을 준비(DB 연결 확인)
