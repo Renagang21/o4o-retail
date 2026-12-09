@@ -10,7 +10,7 @@ import type { VoiceClient } from '../src/ai/voice.js';
 import type { Mailer } from '../src/mail/mailer.js';
 
 export async function createTestApp(
-  opts: { toss?: TossClient; now?: () => Date; files?: FileStore | null; gemini?: GeminiClient | null; voice?: VoiceClient | null; mailer?: Mailer | null; env?: Record<string, string> } = {},
+  opts: { toss?: TossClient; now?: () => Date; files?: FileStore | null; gemini?: GeminiClient | null; voice?: VoiceClient | null; mailer?: Mailer | null; env?: Record<string, string>; adminGoogle?: import('../src/admin-auth.js').GoogleOverride } = {},
 ) {
   const { env: extraEnv, ...appOpts } = opts;
   const env = loadEnv({

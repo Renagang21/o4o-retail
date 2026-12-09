@@ -1,5 +1,9 @@
 import { policyKindLabel, policyPath, type PolicyKind } from '@o4o-retail/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { spaceLabel, type OrgKind, type SpaceKey } from '@o4o-retail/shared';
+import { AdminApp } from './pages/AdminApp';
+import { WorkFooter } from './public/PublicSite';
+import { apexHref, currentSpace, loginHref, orgHref, spaceHref } from './site';
 import { AiGuidePage, HomePage, PolicyPage, PricingPage, RoleStartPage, SupportPage } from './public/PublicSite';
 import type { RoleKey } from './public/content';
 import { api, authClient, kindLabel, orgStatusLabel, policyHref, roleLabel, type Me, type MembershipView } from './api';
@@ -35,10 +39,32 @@ function usePath() {
   return path;
 }
 
+/** 대표 주소에서만 내는 화면 경로 */
+const isApexPath = (path: string) =>
+  ['/about', '/ai', '/pricing', '/support', '/login', '/signup', '/reset-password', '/consent'].includes(path) ||
+  path.startsWith('/start/') ||
+  (Object.values(policyPath) as string[]).includes(path);
+
 export function App() {
+  const space = currentSpace();
+  if (space === 'admin') return <AdminApp />;
+  return <MainApp space={space} />;
+}
+
+function MainApp({ space }: { space: ReturnType<typeof currentSpace> }) {
   const session = authClient.useSession();
   const path = usePath();
-  if (session.isPending) return <div className="boot">불러오는 중…</div>;
+  const workSpace = space !== 'apex' && space !== 'single';
+  // 업무 공간 주소로 온 안내·로그인 화면은 대표 주소로 보낸다
+  const toApex = workSpace && isApexPath(path);
+  useEffect(() => {
+    if (toApex) window.location.replace(apexHref(path + window.location.search));
+  }, [toApex, path]);
+  const needLogin = workSpace && !session.isPending && !session.data;
+  useEffect(() => {
+    if (needLogin) window.location.replace(loginHref());
+  }, [needLogin]);
+  if (session.isPending || toApex || needLogin) return <div className="boot">불러오는 중…</div>;
   const signedIn = !!session.data;
 
   // 대표 서비스 공개 화면: 로그인 여부와 관계없이 볼 수 있다
@@ -54,10 +80,10 @@ export function App() {
   // 외부 AI 연결: 로그인 → 동의 화면. 로그인 후에는 서버가 동의 화면으로 이어 보낸다.
   if (path === '/login') return <AuthPage />;
   if (path === '/reset-password') return <ResetPasswordPage />;
-  if (path === '/signup') return signedIn ? <Signed /> : <AuthPage initial="signup" />;
+  if (path === '/signup') return signedIn ? <Signed space={space} /> : <AuthPage initial="signup" />;
   if (!signedIn) return <HomePage signedIn={false} />;
   if (path === '/consent') return <ConsentGate />;
-  return <Signed />;
+  return <Signed space={space} />;
 }
 
 /** 외부 AI 연결 동의 전에도, 소셜로 막 가입한 회원처럼 약관 동의가 없는 회원은 먼저 동의를 받는다 */
@@ -114,35 +140,65 @@ function PolicyGate({ pending, onDone }: { pending: Me['pendingPolicies']; onDon
   );
 }
 
-function Signed() {
+/** 공간별로 다루는 사업체 종류 */
+const spaceKinds: Record<string, OrgKind[]> = {
+  single: ['store', 'supplier', 'cooperative'],
+  apex: [],
+  store: ['store'],
+  supplier: ['supplier'],
+  coop: ['cooperative'],
+  community: [],
+  funding: ['store', 'supplier'],
+  campaign: ['supplier'],
+};
+/** 공간별로 보이는 업무 탭(없으면 전체). 펀딩·캠페인은 자기 공간에서 다룬다 */
+const spaceTabs: Record<string, { only?: string[]; exclude?: string[] }> = {
+  store: { exclude: ['fundings'] },
+  supplier: { exclude: ['supplier-fundings', 'campaigns'] },
+  funding: { only: ['fundings', 'supplier-fundings'] },
+  campaign: { only: ['campaigns'] },
+};
+
+function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
   const me = useLoad(() => api<Me>('/api/me'), []);
+  const single = space === 'single';
+  const apex = space === 'apex';
   // 결제창 등에서 돌아올 때는 주소의 org 를 우선한다.
   const [active, setActive] = useState<string | null>(() => {
     const q = new URLSearchParams(window.location.search);
-    // 공개 화면에서 넘어온 진입: 크리에이터·AI 연결·사업 참여 신청
-    if (q.get('go') === 'creator') return CREATOR;
+    // 공개 화면에서 넘어온 진입: 크리에이터·AI 연결·계정·사업 참여 신청
+    if (q.get('go') === 'creator') return single ? CREATOR : null;
     if (q.get('go') === 'ai') return AI;
+    if (q.get('go') === 'account') return ACCOUNT;
     if (q.has('apply')) return null;
+    if (space === 'campaign' && !q.get('org')) return CREATOR;
     return q.get('org') ?? localStorage.getItem(ORG_KEY);
   });
+  // 크리에이터 화면은 캠페인 공간에서 연다
+  useEffect(() => {
+    if (apex && new URLSearchParams(window.location.search).get('go') === 'creator') window.location.replace(spaceHref('campaign', '/'));
+  }, [apex]);
   const inviteToken = new URLSearchParams(window.location.search).get('invite');
 
-  const memberships = me.data?.memberships ?? [];
+  const all = me.data?.memberships ?? [];
+  const kinds = spaceKinds[space] ?? [];
+  const memberships = all.filter((m) => kinds.includes(m.kind));
+  const elsewhere = all.filter((m) => !kinds.includes(m.kind));
   const current = memberships.find((m) => m.orgId === active) ?? null;
+  const personal = (id: string | null) => id === AI || id === CREATOR || id === ACCOUNT || (id === ADMIN && me.data?.isPlatformAdmin);
 
   useEffect(() => {
     if (!me.data) return;
     if (active === null && new URLSearchParams(window.location.search).has('apply')) return;
-    if (active === AI || active === CREATOR || active === ACCOUNT || (active === ADMIN && me.data.isPlatformAdmin)) return;
+    if (personal(active)) return;
     if (!current) {
       const first = memberships.find((m) => m.memberStatus === 'active') ?? memberships[0] ?? null;
-      setActive(first?.orgId ?? null);
+      setActive(first?.orgId ?? (apex ? ACCOUNT : null));
     }
   }, [me.data]);
 
   useEffect(() => {
-    if (active) localStorage.setItem(ORG_KEY, active);
-    else localStorage.removeItem(ORG_KEY);
+    if (active && active !== ADMIN) localStorage.setItem(ORG_KEY, active);
   }, [active]);
 
   // 승인·정지 같은 상태 변화가 바로 보이도록 사업체를 고를 때마다 소속 정보를 다시 읽는다.
@@ -154,53 +210,81 @@ function Signed() {
   const signOut = async () => {
     await authClient.signOut();
     localStorage.removeItem(ORG_KEY);
-    window.location.href = '/about';
+    window.location.href = apexHref('/about');
   };
 
   if (me.data?.pendingPolicies?.length) return <PolicyGate pending={me.data.pendingPolicies} onDone={me.reload} />;
 
+  // 업무 공간에서는 계정·AI 연결·사업체 신청을 대표 주소(내 홈)로 보낸다
+  const personalLink = (id: string, label: string, meta: ReactNode, go: string) =>
+    single || apex ? (
+      <button className={`org-btn ${active === id ? 'is-active' : ''}`} onClick={() => choose(id)}>
+        <span className="org-name">{label}</span>
+        <span className="org-meta">{meta}</span>
+      </button>
+    ) : (
+      <a className="org-btn" href={apexHref(go)}>
+        <span className="org-name">{label}</span>
+        <span className="org-meta">{meta}</span>
+      </a>
+    );
+  const tabsFor = spaceTabs[space] ?? {};
+
   return (
     <div className="shell">
       <aside className="side">
-        <div className="brand">
+        <a className="brand" href={apexHref('/')}>
           O4O <span>Retail</span>
-        </div>
+          {!single && !apex && <small className="space-name">{spaceLabel[space as SpaceKey]}</small>}
+        </a>
         <nav className="org-list" aria-label="사업체">
           {memberships.map((m) => (
             <OrgButton key={m.orgId} m={m} active={m.orgId === active} onClick={() => choose(m.orgId)} />
           ))}
-          {me.data?.isPlatformAdmin && (
+          {space === 'campaign' && (
+            <button className={`org-btn ${active === CREATOR ? 'is-active' : ''}`} onClick={() => choose(CREATOR)}>
+              <span className="org-name">크리에이터</span>
+              <span className="org-meta">캠페인 지원·납품</span>
+            </button>
+          )}
+          {single && me.data?.isPlatformAdmin && (
             <button className={`org-btn ${active === ADMIN ? 'is-active' : ''}`} onClick={() => choose(ADMIN)}>
               <span className="org-name">운영 관리</span>
               <span className="org-meta">플랫폼 운영자</span>
             </button>
           )}
-          <button className={`org-btn ${active === AI ? 'is-active' : ''}`} onClick={() => choose(AI)}>
-            <span className="org-name">AI 연결</span>
-            <span className="org-meta">Claude·ChatGPT 등</span>
-          </button>
-          <button className={`org-btn ${active === CREATOR ? 'is-active' : ''}`} onClick={() => choose(CREATOR)}>
-            <span className="org-name">크리에이터</span>
-            <span className="org-meta">캠페인 지원·납품</span>
-          </button>
-          <button className={`org-btn ${active === ACCOUNT ? 'is-active' : ''}`} onClick={() => choose(ACCOUNT)}>
-            <span className="org-name">내 계정 · 문의</span>
-            <span className="org-meta">
-              {me.data?.noticesUnread ? `새 알림 ${me.data.noticesUnread} · ` : ''}문의·개선 요청·탈퇴
-            </span>
-          </button>
-          <button className={`org-btn org-new ${active === null ? 'is-active' : ''}`} onClick={() => choose(null)}>
-            + 사업체 신청
-          </button>
+          {personalLink(AI, 'AI 연결', 'Claude·ChatGPT 등', '/?go=ai')}
+          {single && (
+            <button className={`org-btn ${active === CREATOR ? 'is-active' : ''}`} onClick={() => choose(CREATOR)}>
+              <span className="org-name">크리에이터</span>
+              <span className="org-meta">캠페인 지원·납품</span>
+            </button>
+          )}
+          {personalLink(
+            ACCOUNT,
+            '내 계정 · 문의',
+            <>{me.data?.noticesUnread ? `새 알림 ${me.data.noticesUnread} · ` : ''}문의·개선 요청·탈퇴</>,
+            '/?go=account',
+          )}
+          {single || apex ? (
+            <button className={`org-btn org-new ${active === null ? 'is-active' : ''}`} onClick={() => choose(null)}>
+              + 사업체 신청
+            </button>
+          ) : (
+            <a className="org-btn org-new" href={apexHref('/?apply=1')}>
+              + 사업체 신청
+            </a>
+          )}
         </nav>
+        {!single && <SpaceLinks space={space} elsewhere={elsewhere} admin={!!me.data?.isPlatformAdmin} />}
         <nav className="side-links">
-          <a href="/about">서비스 안내</a>
-          <a href="/pricing">이용요금</a>
-          <a href="/terms">이용약관</a>
-          <a href="/privacy">개인정보처리방침</a>
-          <a href="/refund">해지·환불 정책</a>
-          <a href="/participation">사업 참여 약관</a>
-          <a href="/support">고객센터</a>
+          <a href={apexHref('/about')}>서비스 안내</a>
+          <a href={apexHref('/pricing')}>이용요금</a>
+          <a href={apexHref('/terms')}>이용약관</a>
+          <a href={apexHref('/privacy')}>개인정보처리방침</a>
+          <a href={apexHref('/refund')}>해지·환불 정책</a>
+          <a href={apexHref('/participation')}>사업 참여 약관</a>
+          <a href={apexHref('/support')}>고객센터</a>
         </nav>
         <div className="side-foot">
           <span title={me.data?.user.email}>{me.data?.user.name}</span>
@@ -217,27 +301,80 @@ function Signed() {
         {active === CREATOR ? (
           <CreatorPage />
         ) : active === ACCOUNT && me.data ? (
-          <AccountPage memberships={memberships} user={me.data.user} onChanged={me.reload} />
+          <AccountPage memberships={all} user={me.data.user} onChanged={me.reload} />
         ) : active === AI && me.data ? (
           <AiConnections mcpUrl={me.data.mcpUrl} />
         ) : active === ADMIN && me.data?.isPlatformAdmin ? (
           <AdminPage />
         ) : current ? (
-          <OrgView m={current} />
-        ) : (
+          <OrgView m={current} tabs={tabsFor} />
+        ) : single || apex ? (
           <NewOrgForm
             onCreated={async (id) => {
               await me.reload();
               setActive(id);
             }}
           />
-        )}
+        ) : me.data ? (
+          <EmptySpace space={space as SpaceKey} />
+        ) : null}
+        <WorkFooter />
       </main>
     </div>
   );
 }
 
+/** 다른 공간으로 가는 길(내 홈·다른 사업체·커뮤니티·펀딩·캠페인·운영 관리) */
+function SpaceLinks({ space, elsewhere, admin }: { space: string; elsewhere: MembershipView[]; admin: boolean }) {
+  const shared: SpaceKey[] = ['community', 'funding', 'campaign'];
+  return (
+    <nav className="side-links space-links" aria-label="다른 공간">
+      {space !== 'apex' && <a href={apexHref('/')}>내 홈</a>}
+      {elsewhere.map((m) => (
+        <a key={m.orgId} href={orgHref(m.kind, m.orgId)}>
+          {m.name} <small className="muted">{kindLabel[m.kind]}</small>
+        </a>
+      ))}
+      {shared
+        .filter((k) => k !== space)
+        .map((k) => (
+          <a key={k} href={spaceHref(k, '/')}>
+            {spaceLabel[k]}
+          </a>
+        ))}
+      {admin && <a href={spaceHref('admin', '/')}>운영 관리</a>}
+    </nav>
+  );
+}
+
+function EmptySpace({ space }: { space: SpaceKey }) {
+  return (
+    <div className="page">
+      <header className="page-head">
+        <h1>{spaceLabel[space]}</h1>
+      </header>
+      <p className="lead">이 공간에서 이용할 사업체가 아직 없습니다. 내 홈에서 사업 참여를 신청하거나 초대를 받아 시작하세요.</p>
+      <a className="btn btn-primary" href={apexHref('/?apply=1')}>
+        사업 참여 신청
+      </a>
+    </div>
+  );
+}
+
 function OrgButton({ m, active, onClick }: { m: MembershipView; active: boolean; onClick: () => void }) {
+  // 내 홈(대표 주소)에서는 사업체를 고르면 그 업무 공간으로 간다
+  if (currentSpace() === 'apex') {
+    return (
+      <a className="org-btn" href={orgHref(m.kind, m.orgId)}>
+        <span className="org-name">{m.name}</span>
+        <span className="org-meta">
+          {kindLabel[m.kind]} · {roleLabel[m.role]}
+          {m.orgStatus !== 'active' && ` · ${orgStatusLabel[m.orgStatus]}`}
+          {m.memberStatus === 'pending_approval' && ' · 승인 대기'}
+        </span>
+      </a>
+    );
+  }
   return (
     <button className={`org-btn ${active ? 'is-active' : ''}`} onClick={onClick}>
       <span className="org-name">{m.name}</span>
@@ -250,7 +387,7 @@ function OrgButton({ m, active, onClick }: { m: MembershipView; active: boolean;
   );
 }
 
-function OrgView({ m }: { m: MembershipView }) {
+function OrgView({ m, tabs }: { m: MembershipView; tabs: { only?: string[]; exclude?: string[] } }) {
   if (m.memberStatus !== 'active') {
     return (
       <Blocked title={m.name} tone="warn" label="최종 승인 대기">
@@ -267,7 +404,7 @@ function OrgView({ m }: { m: MembershipView }) {
       </Blocked>
     );
   }
-  return <OrgWorkspace key={m.orgId} m={m} />;
+  return <OrgWorkspace key={m.orgId} m={m} only={tabs.only} exclude={tabs.exclude} />;
 }
 
 function Blocked({

@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 261개
+전체 263개
 
 ## /api/admin/ai
 
@@ -160,6 +160,12 @@
 | --- | --- | --- | --- |
 | POST | `/api/admin/qr-codes/:code/:decision` | 플랫폼 운영자 | modules/content.ts |
 
+## /api/admin/session
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/admin/session` | 플랫폼 운영자 | app.ts |
+
 ## /api/admin/subsidies
 
 | 방식 | 주소 | 접근 | 코드 |
@@ -253,10 +259,10 @@
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | GET | `/api/org/ai` | 사업체 권한 `org.read` | modules/ai.ts |
-| POST | `/api/org/ai/actions` | 사업체 권한 `org.read` | modules/ai.ts |
-| POST | `/api/org/ai/chat` | 사업체 권한 `org.read` | modules/ai.ts |
-| POST | `/api/org/ai/voice/speak` | 사업체 권한 `org.read` | modules/ai.ts |
-| POST | `/api/org/ai/voice/transcribe` | 사업체 권한 `org.read` | modules/ai.ts |
+| POST | `/api/org/ai/actions` | 사업체 권한 `ai.use` | modules/ai.ts |
+| POST | `/api/org/ai/chat` | 사업체 권한 `ai.use` | modules/ai.ts |
+| POST | `/api/org/ai/voice/speak` | 사업체 권한 `ai.use` | modules/ai.ts |
+| POST | `/api/org/ai/voice/transcribe` | 사업체 권한 `ai.use` | modules/ai.ts |
 
 ## /api/org/billing
 
@@ -654,6 +660,12 @@
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | GET | `/api/public/pricing` | 공개 | modules/billing.ts |
+
+## /api/site
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/site` | 처리 코드에서 확인 | app.ts |
 
 ## /health
 

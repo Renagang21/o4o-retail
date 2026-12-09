@@ -418,3 +418,13 @@ fieldset.plain {
   min-width: 0;
   display: contents;
 }
+
+/* 서비스별 주소 공간 */
+.space-name { display: block; font-size: 0.72rem; font-weight: 600; color: var(--side-text); opacity: 0.85; margin-top: 2px; }
+.space-links { margin-top: 12px; flex-direction: column; gap: 4px; }
+.work-foot { margin-top: 48px; padding: 16px 0 8px; border-top: 1px solid var(--line, #e5e7eb); font-size: 0.75rem; color: var(--muted, #6b7280); }
+.work-foot nav { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 6px; }
+.work-foot a { color: inherit; }
+.work-foot p { margin: 0; line-height: 1.6; }
+.notice-band { border-radius: 8px; padding: 10px 14px; margin: 0 0 14px; font-size: 0.9rem; line-height: 1.55; }
+.notice-band.warn { background: #fff7ed; border: 1px solid #fdba74; color: #7c2d12; }

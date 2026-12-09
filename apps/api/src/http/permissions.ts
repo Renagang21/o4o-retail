@@ -65,6 +65,8 @@ export const permissions = {
   'coop_notices.ack': { kinds: ['store'], roles: ['owner', 'manager'] },
   /** 경영자 넘기기는 현재 경영자만 */
   'org.transfer': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner'] },
+  /** 내장 업무 AI(대화·음성). 매장 구독이 제한되면 쓰지 못한다 */
+  'ai.use': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager', 'staff'] },
   /** 사업체 활동 기록(누가 무엇을 했는지) — 경영자만 */
   'activity.read': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner'] },
 } as const satisfies Record<string, { kinds: readonly OrgKind[]; roles: readonly MemberRole[] }>;

@@ -64,7 +64,7 @@ describe('공개 이용요금', () => {
     expect((await admin.request('POST', '/api/admin/billing/price', { body: { amountWon: 33000 } })).status).toBe(201);
     const now = await pub('/api/public/pricing');
     expect(now.status).toBe(200);
-    expect(now.body).toMatchObject({ priceWon: 33000, period: 'month', unit: 'store', vatIncluded: true, maxFailedAttempts: 3 });
+    expect(now.body).toMatchObject({ priceWon: 33000, period: 'month', unit: 'store', vatIncluded: true, retryDays: 7 });
 
     await admin.request('POST', '/api/admin/billing/price', { body: { amountWon: 44000, effectiveFrom: '2031-01-01T00:00:00+09:00' } });
     const later = await pub('/api/public/pricing');

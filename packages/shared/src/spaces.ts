@@ -1,0 +1,39 @@
+import type { OrgKind } from './index.js';
+
+/**
+ * 서비스별 주소 공간(서브도메인). 약국과 같은 정책: 하나의 서버·하나의 앱이 호스트로 공간을 나눈다.
+ * - 대표 주소(apex): 서비스 소개·가입·로그인·내 홈(/mypage)·계정·외부 AI 연결(OAuth·MCP)
+ * - admin.: 플랫폼 운영(Google 전용 로그인, 12시간 세션)
+ * - store. · supplier. · coop.: 사업체 종류별 업무
+ * - community.: 커뮤니티, funding.: 유통참여형 펀딩, campaign.: 크리에이터 캠페인
+ * 공개 콘텐츠(pub.)는 별도 출처라 여기에 넣지 않는다.
+ */
+export const spaceKeys = ['admin', 'store', 'supplier', 'coop', 'community', 'funding', 'campaign'] as const;
+export type SpaceKey = (typeof spaceKeys)[number];
+
+export const spaceLabel: Record<SpaceKey, string> = {
+  admin: '운영 관리',
+  store: '매장',
+  supplier: '공급자',
+  coop: '협동조합',
+  community: '커뮤니티',
+  funding: '펀딩',
+  campaign: '크리에이터 캠페인',
+};
+
+/** 사업체 종류별 업무 공간 */
+export const kindSpace: Record<OrgKind, SpaceKey> = { store: 'store', supplier: 'supplier', cooperative: 'coop' };
+
+/** 대표 주소에서 공간 주소를 만든다: https://o4o-retail.co.kr → https://store.o4o-retail.co.kr */
+export function spaceOrigin(apexOrigin: string, space: SpaceKey): string {
+  const u = new URL(apexOrigin);
+  u.hostname = `${space}.${u.hostname}`;
+  return u.origin;
+}
+
+/** 화면이 처음 읽는 주소 체계. spaces 가 null 이면 한 주소에서 모든 화면을 낸다(개발·되돌리기) */
+export interface SiteInfo {
+  apex: string;
+  publicOrigin: string;
+  spaces: Record<SpaceKey, string> | null;
+}

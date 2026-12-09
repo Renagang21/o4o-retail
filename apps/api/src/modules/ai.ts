@@ -190,8 +190,8 @@ export function aiRoutes(app: FastifyInstance, ctx: RequestContext, deps: { gemi
     };
   });
 
-  app.post('/api/org/ai/chat', async (request) => aiChat(db, deps.gemini, await requireOrg(ctx, request, 'org.read'), request.body));
-  app.post('/api/org/ai/actions', async (request) => aiExecute(db, await requireOrg(ctx, request, 'org.read'), request.body));
+  app.post('/api/org/ai/chat', async (request) => aiChat(db, deps.gemini, await requireOrg(ctx, request, 'ai.use'), request.body));
+  app.post('/api/org/ai/actions', async (request) => aiExecute(db, await requireOrg(ctx, request, 'ai.use'), request.body));
 
   // 외부 AI 가 요청한 위험 업무: 내가 확인하고 실행·거절한다
   app.get('/api/me/ai-pending', async (request) => listPendingActions(db, await requireActor(ctx, request)));
@@ -208,7 +208,7 @@ export function aiRoutes(app: FastifyInstance, ctx: RequestContext, deps: { gemi
     return s;
   };
   app.post('/api/org/ai/voice/transcribe', { bodyLimit: 3 * 1024 * 1024 }, async (request) => {
-    const scope = await requireOrg(ctx, request, 'org.read');
+    const scope = await requireOrg(ctx, request, 'ai.use');
     const s = await voiceReady();
     await assertQuota(db, s, scope);
     const { audioBase64, mimeType } = z.object({ audioBase64: z.string().max(2_800_000), mimeType: z.string().max(60) }).parse(request.body);
@@ -217,7 +217,7 @@ export function aiRoutes(app: FastifyInstance, ctx: RequestContext, deps: { gemi
     return { text: r.text };
   });
   app.post('/api/org/ai/voice/speak', async (request) => {
-    const scope = await requireOrg(ctx, request, 'org.read');
+    const scope = await requireOrg(ctx, request, 'ai.use');
     const s = await voiceReady();
     await assertQuota(db, s, scope);
     const { text } = z.object({ text: z.string().trim().min(1).max(1000) }).parse(request.body);

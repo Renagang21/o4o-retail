@@ -1,3 +1,4 @@
+import { safeNext } from '../site';
 import { policyKindLabel, type PolicyKind } from '@o4o-retail/shared';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, authClient } from '../api';
@@ -12,10 +13,7 @@ interface PublishedPolicy {
 }
 
 /** 로그인·가입 뒤 갈 곳: 같은 사이트 안의 경로만 받는다 */
-const nextPath = () => {
-  const n = new URLSearchParams(window.location.search).get('next');
-  return n && n.startsWith('/') && !n.startsWith('//') ? n : '/';
-};
+const nextPath = () => safeNext(new URLSearchParams(window.location.search).get('next'));
 
 export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup' }) {
   const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>(initial);

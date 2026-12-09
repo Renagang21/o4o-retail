@@ -58,8 +58,10 @@ const tabs: Tab[] = [
   { id: 'activity', label: '활동 기록', kinds: ['store', 'supplier', 'cooperative'], roles: ['owner'], render: (m) => <Activity m={m} /> },
 ];
 
-export function OrgWorkspace({ m }: { m: MembershipView }) {
-  const visible = tabs.filter((t) => t.kinds.includes(m.kind) && t.roles.includes(m.role));
+export function OrgWorkspace({ m, only, exclude }: { m: MembershipView; only?: string[] | undefined; exclude?: string[] | undefined }) {
+  const visible = tabs.filter(
+    (t) => t.kinds.includes(m.kind) && t.roles.includes(m.role) && (!only || only.includes(t.id)) && !exclude?.includes(t.id),
+  );
   // 카드 등록창에서 돌아오면 구독·결제 화면을 연다.
   const [tab, setTab] = useState(() => {
     const q = new URLSearchParams(window.location.search);
@@ -81,6 +83,17 @@ export function OrgWorkspace({ m }: { m: MembershipView }) {
         <Badge tone="ok">{roleLabel[m.role]}</Badge>
         <Notifications m={m} />
       </header>
+      {m.serviceLimited && (
+        <div className="notice-band warn" role="status">
+          <strong>구독이 없거나 끝나 업무 이용이 제한되었습니다.</strong> 기존 자료 조회·내보내기, 재구독·결제수단 변경, 해지·양도는 할 수 있습니다.
+          홈페이지·QR·TV·태블릿 공개 화면도 멈춰 있으며, 자료와 공개 주소는 그대로 보관됩니다.{' '}
+          {visible.some((t) => t.id === 'billing') && (
+            <button className="link" onClick={() => setTab('billing')}>
+              구독·결제로 가기
+            </button>
+          )}
+        </div>
+      )}
       <HomeSignals key={current?.id} m={m} tabs={visible.map((t) => t.id)} onOpen={setTab} />
       {visible.length > 1 && (
         <div className="tabs" role="tablist">

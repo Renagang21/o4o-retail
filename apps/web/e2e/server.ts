@@ -3,12 +3,12 @@
  * 외부 서비스(결제·메일·AI·파일 저장)는 끈다. 모든 값은 시험용 가짜 값이다.
  * 실행: playwright.config.ts 의 webServer 가 api 패키지의 tsx 로 띄운다.
  */
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '../../api/src/app.js';
 import { createDb } from '../../api/src/db/client.js';
 import { runMigrations } from '../../api/src/db/migrate.js';
-import { platformAdmins } from '../../api/src/db/schema/index.js';
+import { account, platformAdmins } from '../../api/src/db/schema/index.js';
 import { loadEnv } from '../../api/src/env.js';
 import { createMemoryStore } from '../../api/src/storage.js';
 
@@ -40,4 +40,41 @@ const res = await app.inject({ method: 'POST', url: '/api/auth/sign-up/email', h
 if (res.statusCode !== 200) throw new Error(`admin sign-up failed ${res.body}`);
 const adminId = (JSON.parse(res.body) as { user: { id: string } }).user.id;
 await db.insert(platformAdmins).values({ userId: adminId }).onConflictDoNothing();
+
+/*
+ * 서비스별 주소 공간(서브도메인) 시험용 두 번째 서버: 같은 DB, 대표 주소 http://retail.test:{port+1}.
+ * 브라우저는 *.retail.test 를 127.0.0.1 로 보낸다(playwright.config.ts 의 spaces 프로젝트).
+ * 관리자 Google 로그인은 시험용 확인 함수로 대신한다(ID 토큰 문자열 = 'e2e-google-admin').
+ */
+const spacesPort = port + 1;
+const apex = `http://retail.test:${spacesPort}`;
+const spacesEnv = loadEnv({
+  NODE_ENV: 'test',
+  PORT: String(spacesPort),
+  DATABASE_URL: dbUrl,
+  BETTER_AUTH_SECRET: env.BETTER_AUTH_SECRET,
+  BETTER_AUTH_URL: apex,
+  WEB_ORIGINS: apex,
+  PUBLIC_ORIGIN: `http://pub.retail.test:${spacesPort}`,
+  SPACES_ENABLED: 'true',
+  GOOGLE_CLIENT_ID: 'e2e-google-client-id',
+  GOOGLE_CLIENT_SECRET: 'e2e-google-client-secret',
+  WEB_DIST_DIR: env.WEB_DIST_DIR!,
+});
+const spaces = await buildApp(spacesEnv, {
+  files: createMemoryStore(),
+  gemini: null,
+  voice: null,
+  mailer: null,
+  adminGoogle: {
+    verifyIdToken: async (token) => token === 'e2e-google-admin',
+    getUserInfo: async (t) =>
+      t.idToken === 'e2e-google-admin'
+        ? { user: { id: 'e2e-google-admin', email: ADMIN.email, name: ADMIN.name, emailVerified: true }, data: { sub: 'e2e-google-admin' } }
+        : null,
+  },
+});
+await spaces.app.listen({ port: spacesPort, host: '127.0.0.1' });
+// 시험 운영자 계정에 Google 연결(가짜 계정 번호)
+await db.insert(account).values({ id: randomUUID(), accountId: 'e2e-google-admin', providerId: 'google', userId: adminId, createdAt: new Date(), updatedAt: new Date() });
 console.log(`e2e server ready ${origin}`);

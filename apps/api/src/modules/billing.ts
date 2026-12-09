@@ -3,7 +3,7 @@ import { desc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
-import { MAX_FAILED_ATTEMPTS, type Billing } from '../billing/service.js';
+import { RETRY_DAYS, type Billing } from '../billing/service.js';
 import { organizations, subscriptionPrices, subscriptions, subsidyRecords } from '../db/schema/index.js';
 import { requireOrg, requirePlatformAdmin, type RequestContext } from '../http/context.js';
 import { csvRows, kstText, sendCsv } from '../http/csv.js';
@@ -59,7 +59,7 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
       priceWon: price?.amountWon ?? null,
       nextPrice: next ? { amountWon: next.amountWon, effectiveFrom: next.effectiveFrom } : null,
       vatIncluded: true,
-      maxFailedAttempts: MAX_FAILED_ATTEMPTS,
+      retryDays: RETRY_DAYS,
     };
   });
 

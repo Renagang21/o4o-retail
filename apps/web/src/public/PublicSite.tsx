@@ -15,6 +15,7 @@ import {
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiFailure, api, policyApi, type PolicyBrief } from '../api';
 import { useLoad } from '../ui';
+import { apexHref } from '../site';
 import { roles, workAreas, type RoleKey } from './content';
 
 /*
@@ -182,6 +183,37 @@ export function PublicFooter() {
         O4O Retail 이 받는 결제는 매장 이용료(월 구독)뿐입니다. B2B 발주 대금·펀딩 입금·캠페인 보상은 매장·공급자 등 당사자 사이에서 직접 주고받으며, O4O Retail 은 이를 받거나 정산하지 않습니다.
       </p>
       <p className="pub-foot-copy">COPYRIGHT © {data.companyName ?? 'O4O Retail'} ALL RIGHTS RESERVED.</p>
+    </footer>
+  );
+}
+
+/**
+ * 업무 공간(매장·공급자·협동조합·커뮤니티·펀딩·캠페인·운영 관리) 하단의 작은 사업자 표기.
+ * 관리자 화면에 등록한 사업자 정보를 그대로 쓴다(따로 입력·하드코딩하지 않는다). 약관은 대표 주소로 연결한다.
+ */
+export function WorkFooter() {
+  const profile = useLegalProfile();
+  const d = profile.data ?? {};
+  const parts = [
+    d.companyName,
+    d.representative && `대표 ${d.representative}`,
+    d.bizNo && `사업자등록번호 ${d.bizNo}`,
+    d.mailOrderNo && `통신판매업 ${d.mailOrderNo}`,
+    d.address,
+    d.phone && `고객센터 ${d.phone}`,
+    d.email,
+  ].filter(Boolean);
+  return (
+    <footer className="work-foot">
+      <nav aria-label="약관">
+        <a href={apexHref(policyPath.terms)}>이용약관</a>
+        <a href={apexHref(policyPath.privacy)}>
+          <strong>개인정보처리방침</strong>
+        </a>
+        <a href={apexHref(policyPath.refund)}>해지·환불 정책</a>
+        <a href={apexHref('/support')}>고객센터</a>
+      </nav>
+      {parts.length > 0 && <p>{parts.join(' · ')}</p>}
     </footer>
   );
 }
@@ -390,7 +422,7 @@ interface PricingView {
   priceWon: number | null;
   nextPrice: { amountWon: number; effectiveFrom: string } | null;
   vatIncluded: boolean;
-  maxFailedAttempts: number;
+  retryDays: number;
 }
 
 const won = (n: number) => `${n.toLocaleString('ko-KR')}원`;
@@ -438,8 +470,13 @@ export function PricingPage({ signedIn }: { signedIn: boolean }) {
           <li>첫 결제: 카드를 등록하면 그날부터 1개월 이용료가 바로 결제됩니다.</li>
           <li>다음 결제: 이용기간이 끝나는 날 다음 1개월 이용료가 같은 카드로 자동결제됩니다. 결제 내역은 ‘구독·결제’ 메뉴에서 봅니다.</li>
           <li>
-            결제 실패: 다음 날부터 다시 시도하고, {p?.maxFailedAttempts ?? 3}번 실패하면 이용기간이 끝나 업무 화면 이용이 멈춥니다. 카드를 바꾸면 바로 다시 결제됩니다.
+            결제 실패: {p?.retryDays ?? 7}일 동안 매일 다시 시도하고 알려 드립니다. 그래도 결제되지 않으면 구독이 만료되어 업무 이용이 제한됩니다. 카드를 바꾸면 바로 다시 결제됩니다.
           </li>
+          <li>
+            구독이 없거나 만료되면: 로그인, 기존 자료 조회·내보내기, 재구독·결제수단 변경, 해지·양도·탈퇴 신청은 할 수 있고, 발주·상품·콘텐츠 등록, 업무 AI, 매장 PC 작업과 홈페이지·QR·TV·태블릿 공개 화면은 멈춥니다.
+            자료와 공개 주소는 지우지 않고 보관하며, 다시 구독하면 이전 환경 그대로 이어서 씁니다.
+          </li>
+          <li>공급자·협동조합은 현재 무료로 이용합니다. 유료 구독은 매장에만 적용합니다.</li>
           <li>O4O Retail 은 매장 이용료 외의 대금(B2B 발주 대금·펀딩 입금·캠페인 보상)을 받거나 정산하지 않습니다.</li>
         </ul>
       </section>

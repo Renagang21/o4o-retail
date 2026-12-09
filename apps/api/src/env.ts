@@ -79,6 +79,17 @@ const schema = z.object({
   /** 요청 제한(DB 공용 계수). 비우면 운영(production)에서만 켠다. 시험에서 확인할 때 on */
   RATE_LIMITS: z.enum(['on', 'off']).optional(),
   ALIMTALK_PROVIDER: z.enum(['none']).default('none'),
+  /**
+   * 서비스별 주소 공간(admin.·store.·supplier.·coop.·community.·funding.·campaign.).
+   * true 면 대표 주소(WEB_ORIGINS 첫 값) 아래 서브도메인으로 화면을 나누고, 관리자는 admin. 에서 Google 로만 로그인한다.
+   * DNS·인증서가 준비된 뒤 켠다. 문제가 생기면 false 로 되돌리면 한 주소 체계로 돌아간다.
+   */
+  SPACES_ENABLED: z.enum(['true', 'false']).default('false'),
+  /**
+   * 매장 구독 상태에 따른 업무 제한(미구독·만료 시 조회·내보내기·재구독 등만 허용).
+   * 비우면 결제(토스)가 설정된 경우에만 켠다. 결제를 받을 수 없을 때 매장 업무가 막히지 않게 하기 위함이다.
+   */
+  SUBSCRIPTION_ENFORCEMENT: z.enum(['on', 'off']).optional(),
 });
 
 export type Env = z.infer<typeof schema>;
@@ -119,6 +130,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (d.NODE_ENV === 'production') {
     const insecure = [d.BETTER_AUTH_URL, ...d.WEB_ORIGINS.split(','), d.PUBLIC_ORIGIN ?? 'https://x'].some((u) => !u.trim().startsWith('https://'));
     if (insecure) throw new Error('환경변수 설정 오류: 운영(production)에서는 BETTER_AUTH_URL·WEB_ORIGINS·PUBLIC_ORIGIN 을 https 로 둡니다.');
+  }
+  if (d.SPACES_ENABLED === 'true' && !(d.GOOGLE_CLIENT_ID && d.GOOGLE_CLIENT_SECRET)) {
+    throw new Error('환경변수 설정 오류: SPACES_ENABLED 를 켜려면 관리자 Google 로그인(GOOGLE_CLIENT_ID·GOOGLE_CLIENT_SECRET)이 필요합니다.');
   }
   return d;
 }
