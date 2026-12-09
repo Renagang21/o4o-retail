@@ -50,6 +50,7 @@ jobs:
       # 소셜로그인 클라이언트 ID(공개 값). 있으면 켜고 비밀키는 Secret Manager 의 retail-google-client-secret·retail-kakao-client-secret 를 붙인다
       GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
       KAKAO_CLIENT_ID: ${{ vars.KAKAO_CLIENT_ID }}
+      KAKAO_APP_ID: ${{ vars.KAKAO_APP_ID }}
       # 운영자 카카오 알림(Retail 전용 PlayMCP 클라이언트, 비밀값 아님). 둘 다 있고 BILLING_ENCRYPTION_KEY 비밀이 있을 때 켜진다
       PLAYMCP_KAKAO_CLIENT_ID: ${{ vars.PLAYMCP_KAKAO_CLIENT_ID }}
       PLAYMCP_KAKAO_MEMO_TOOL: ${{ vars.PLAYMCP_KAKAO_MEMO_TOOL }}
@@ -128,6 +129,12 @@ jobs:
           if [ -n "$KAKAO_CLIENT_ID" ]; then
             ENV_VARS="${ENV_VARS},KAKAO_CLIENT_ID=${KAKAO_CLIENT_ID}"
             SECRETS="${SECRETS},KAKAO_CLIENT_SECRET=retail-kakao-client-secret:latest"
+          fi
+          # 카카오 연결 해제 웹훅: 앱 ID(공개 값)가 있으면 대표 어드민 키 비밀을 붙인다(비밀을 먼저 만들어야 한다)
+          if [ -n "$KAKAO_APP_ID" ]; then
+            case "$KAKAO_APP_ID" in *[!0-9]*) echo "KAKAO_APP_ID 는 숫자만 됩니다" >&2; exit 1 ;; esac
+            ENV_VARS="${ENV_VARS},KAKAO_APP_ID=${KAKAO_APP_ID}"
+            SECRETS="${SECRETS},KAKAO_ADMIN_KEY=retail-kakao-admin-key:latest"
           fi
           {
             echo "RUN_SA=$RUN_SA"

@@ -45,6 +45,7 @@ import { communityRoutes } from './modules/community.js';
 import { workspaceRoutes } from './modules/workspace.js';
 import { organizationRoutes } from './modules/organizations.js';
 import { mailRoutes } from './modules/mail.js';
+import { kakaoUnlinkRoutes } from './modules/kakao-unlink.js';
 import { opsRoutes } from './modules/ops.js';
 import { createGrantBox, kakaoFromEnv, type KakaoGateway } from './ops-kakao.js';
 import { createSmtpMailer, type Mailer } from './mail/mailer.js';
@@ -168,6 +169,7 @@ export async function buildApp(
   legalRoutes(app, ctx);
   contractRoutes(app, ctx);
   accountRoutes(app, ctx);
+  kakaoUnlinkRoutes(app, ctx, { adminKey: env.KAKAO_ADMIN_KEY ?? null, appId: env.KAKAO_APP_ID ?? null });
   pcRoutes(app, ctx, {
     latestVersion: env.PC_AGENT_LATEST_VERSION ?? null,
     downloadUrl: env.PC_AGENT_DOWNLOAD_URL ?? null,
