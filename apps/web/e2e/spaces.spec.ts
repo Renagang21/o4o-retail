@@ -56,6 +56,12 @@ test('로그인하지 않고 업무 공간에 오면 대표 주소 로그인으�
   await expect(page).toHaveURL(new RegExp(`^${at()}/login\\?next=`));
 });
 
+test('대표 주소의 /admin 은 운영 관리 주소(admin.)로 보낸다', async ({ page }) => {
+  await page.goto(`${at()}/admin`);
+  await expect(page).toHaveURL(new RegExp(`^${at('admin')}/`));
+  await expect(page.getByRole('button', { name: 'Google 계정으로 로그인' })).toBeVisible();
+});
+
 test('운영 관리(admin.)는 Google 로그인만 있고, 들어오면 운영 화면이 열린다', async ({ page }) => {
   await page.goto(`${at('admin')}/`);
   await expect(page.getByRole('button', { name: 'Google 계정으로 로그인' })).toBeVisible();

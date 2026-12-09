@@ -113,7 +113,8 @@ test('운영자: 정기 작업 표와 도입 문의 목록이 보인다', async 
   const ctx = await browser.newContext({ baseURL: BASE });
   await signIn(ctx.request, ADMIN.email, ADMIN.password);
   const page = await ctx.newPage();
-  await page.goto('/?org=admin');
+  // 한 주소 방식(시험)에서는 운영 관리가 /admin 경로의 관리자 전용 화면이다
+  await page.goto('/admin');
   await expect(page.getByRole('heading', { name: '도입·제휴 문의(로그인 전)' })).toBeVisible();
   await expect(page.getByRole('cell', { name: /자동결제·계약 처리\(하루 1번\)/ })).toBeVisible();
   await ctx.close();

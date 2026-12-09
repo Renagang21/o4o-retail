@@ -30,7 +30,6 @@ import {
   cooperativeProfiles,
   memberships,
   organizations,
-  platformAdmins,
   user,
 } from '../db/schema/index.js';
 import { requireActor, requirePlatformAdmin, type Actor, type RequestContext } from '../http/context.js';
@@ -42,7 +41,9 @@ import { badRequest, conflict, forbidden, notFound } from '../http/errors.js';
  *  - open: 로그인한 회원 누구나
  *  - private: 개설자와 개설자가 넣은 회원
  *  - coop: 그 조합 사업체 구성원 + 그 조합의 승인된 회원 매장 구성원(조합이 커뮤니티 기능을 켰을 때만)
- * 관리: 플랫폼 운영자는 모든 포럼, 조합 경영자·관리자는 자기 조합 포럼, 개설자는 자기 회원 전용 포럼을 관리한다(숨김·고정).
+ * 관리: 조합 경영자·관리자는 자기 조합 포럼, 개설자는 자기 회원 전용 포럼을 관리한다(숨김·고정).
+ *   플랫폼 운영자도 여기서는 일반 회원과 같다. 운영 관리(신고 처리·숨김·고정)는 admin. 의 /api/admin/community/* 로만 한다
+ *   (관리자 Google 로그인을 거치지 않는 운영자 특권을 두지 않는다).
  * 탈퇴 회원의 글은 남고 작성자 이름은 익명화된 값으로 보인다.
  */
 
@@ -50,10 +51,6 @@ type Forum = typeof communityForums.$inferSelect;
 const idParam = (p: unknown) => z.object({ id: z.uuid() }).parse(p).id;
 const slugParam = (p: unknown) => z.object({ slug: z.string().max(60) }).parse(p).slug;
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
-
-async function isPlatformAdmin(db: DbOrTx, userId: string) {
-  return !!(await db.query.platformAdmins.findFirst({ where: eq(platformAdmins.userId, userId) }));
-}
 
 /** 이 회원이 쓸 수 있는 조합 포럼의 조합 id(조합 구성원·승인된 회원 매장 구성원) */
 async function coopIdsOf(db: DbOrTx, userId: string) {
@@ -83,8 +80,6 @@ interface Access {
 }
 
 async function forumAccess(db: DbOrTx, actor: Actor, forum: Forum): Promise<Access> {
-  const admin = await isPlatformAdmin(db, actor.userId);
-  if (admin) return { read: true, manage: true };
   if (forum.archived) return { read: false, manage: false };
   if (forum.kind === 'open') return { read: true, manage: false };
   if (forum.kind === 'private') {
@@ -133,7 +128,6 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
   // ── 포럼 ──
   app.get('/api/community/forums', async (request) => {
     const actor = await requireActor(ctx, request);
-    const admin = await isPlatformAdmin(db, actor.userId);
     const coopIds = [...(await coopIdsOf(db, actor.userId))];
     const rows = await db
       .select({
@@ -152,16 +146,14 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
       .where(
         and(
           eq(communityForums.archived, false),
-          admin
-            ? undefined
-            : or(
-                eq(communityForums.kind, 'open'),
-                eq(communityForums.ownerUserId, actor.userId),
-                sql`exists (select 1 from ${communityForumMembers} fm where fm.forum_id = ${communityForums.id} and fm.user_id = ${actor.userId})`,
-                coopIds.length
-                  ? and(inArray(communityForums.cooperativeOrgId, coopIds), sql`(${cooperativeProfiles.features} ->> 'community')::boolean`)
-                  : sql`false`,
-              ),
+          or(
+            eq(communityForums.kind, 'open'),
+            eq(communityForums.ownerUserId, actor.userId),
+            sql`exists (select 1 from ${communityForumMembers} fm where fm.forum_id = ${communityForums.id} and fm.user_id = ${actor.userId})`,
+            coopIds.length
+              ? and(inArray(communityForums.cooperativeOrgId, coopIds), sql`(${cooperativeProfiles.features} ->> 'community')::boolean`)
+              : sql`false`,
+          ),
         ),
       )
       .orderBy(sql`case ${communityForums.kind} when 'open' then 0 when 'coop' then 1 else 2 end`, communityForums.name);
@@ -439,6 +431,63 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
       .set({ status: 'resolved', resolution: action, resolvedBy: actor.userId, resolvedAt: new Date() })
       .where(and(eq(communityReports.targetType, r.targetType), eq(communityReports.targetId, r.targetId), eq(communityReports.status, 'open')));
     await audit(db, { actorUserId: actor.userId, action: `community.report_${action}`, targetType: `community_${r.targetType}`, targetId: r.targetId, detail: { note } });
+    return { ok: true };
+  });
+
+  /** 운영자: 최근 글(숨긴 글 포함) — 고정·숨김을 admin. 에서 처리한다 */
+  app.get('/api/admin/community/posts', async (request) => {
+    await requirePlatformAdmin(ctx, request);
+    const { status } = z.object({ status: z.enum(['all', 'hidden']).default('all') }).parse(request.query);
+    return db
+      .select({
+        id: communityPosts.id,
+        title: communityPosts.title,
+        status: communityPosts.status,
+        pinned: communityPosts.pinned,
+        createdAt: communityPosts.createdAt,
+        forumName: communityForums.name,
+        forumKind: communityForums.kind,
+        authorName: user.name,
+      })
+      .from(communityPosts)
+      .innerJoin(communityForums, eq(communityForums.id, communityPosts.forumId))
+      .innerJoin(user, eq(user.id, communityPosts.authorId))
+      .where(status === 'hidden' ? eq(communityPosts.status, 'hidden') : inArray(communityPosts.status, ['published', 'hidden']))
+      .orderBy(desc(communityPosts.createdAt))
+      .limit(100);
+  });
+  /** 운영자: 가린 댓글 */
+  app.get('/api/admin/community/comments', async (request) => {
+    await requirePlatformAdmin(ctx, request);
+    return db
+      .select({ id: communityComments.id, body: sql<string>`left(${communityComments.body}, 120)`, postId: communityComments.postId, postTitle: communityPosts.title, authorName: user.name, createdAt: communityComments.createdAt })
+      .from(communityComments)
+      .innerJoin(communityPosts, eq(communityPosts.id, communityComments.postId))
+      .innerJoin(user, eq(user.id, communityComments.authorId))
+      .where(eq(communityComments.status, 'hidden'))
+      .orderBy(desc(communityComments.createdAt))
+      .limit(100);
+  });
+  app.post('/api/admin/community/posts/:id/moderate', async (request) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    const id = idParam(request.params);
+    const { action, reason } = moderateInput.parse(request.body);
+    const [post] = await db.select().from(communityPosts).where(eq(communityPosts.id, id));
+    if (!post || post.status === 'deleted') throw notFound('글');
+    const patch = action === 'hide' ? { status: 'hidden' } : action === 'unhide' ? { status: 'published' } : { pinned: action === 'pin' };
+    const [row] = await db.update(communityPosts).set(patch).where(eq(communityPosts.id, id)).returning();
+    await audit(db, { actorUserId: actor.userId, action: `community.post_${action}`, targetType: 'community_post', targetId: id, detail: { reason, by: 'platform_admin' } });
+    return row;
+  });
+  app.post('/api/admin/community/comments/:id/moderate', async (request) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    const id = idParam(request.params);
+    const { action, reason } = moderateInput.parse(request.body);
+    if (action !== 'hide' && action !== 'unhide') throw badRequest('ACTION', '댓글은 가리기·되돌리기만 할 수 있습니다.');
+    const [c] = await db.select().from(communityComments).where(eq(communityComments.id, id));
+    if (!c || c.status === 'deleted') throw notFound('댓글');
+    await hideComment(db, id, action === 'hide');
+    await audit(db, { actorUserId: actor.userId, action: `community.comment_${action}`, targetType: 'community_comment', targetId: id, detail: { reason, by: 'platform_admin' } });
     return { ok: true };
   });
 

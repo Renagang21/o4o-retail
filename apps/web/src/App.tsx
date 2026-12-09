@@ -10,7 +10,6 @@ import type { RoleKey } from './public/content';
 import { api, authClient, kindLabel, orgStatusLabel, policyHref, roleLabel, type Me, type MembershipView } from './api';
 import { PolicyChangeBanner } from './pages/Policies';
 import { AccountPage } from './pages/Account';
-import { AdminPage } from './pages/AdminPage';
 import { AiConnections } from './pages/AiConnections';
 import { AuthPage } from './pages/AuthPage';
 import { ResetPasswordPage } from './pages/MailPages';
@@ -22,7 +21,6 @@ import { OrgWorkspace } from './pages/OrgWorkspace';
 import { Badge, ErrorNote, useLoad, ConfirmHost } from './ui';
 
 const ORG_KEY = 'o4o-retail.activeOrg';
-const ADMIN = 'admin';
 const AI = 'ai';
 const CREATOR = 'creator';
 const ACCOUNT = 'account';
@@ -47,9 +45,14 @@ const isApexPath = (path: string) =>
   path.startsWith('/start/') ||
   (Object.values(policyPath) as string[]).includes(path);
 
+/**
+ * 운영 관리 화면은 admin. 의 AdminApp 하나뿐이다(관리자 전용 Google 로그인).
+ * 대표 주소·업무 공간에는 운영 관리 화면이 없고, 대표 주소의 /admin 은 admin. 으로 보낸다.
+ * 한 주소 방식(SPACES_ENABLED 끔)은 개발·시험용이며, 그때만 같은 화면을 /admin 경로로 낸다(운영 배포는 이 방식을 거부한다).
+ */
 export function App() {
   const space = currentSpace();
-  if (space === 'admin') return <AdminApp />;
+  if (space === 'admin' || (space === 'single' && window.location.pathname === '/admin')) return <AdminApp />;
   return <MainApp space={space} />;
 }
 
@@ -66,7 +69,12 @@ function MainApp({ space }: { space: ReturnType<typeof currentSpace> }) {
   useEffect(() => {
     if (needLogin) window.location.replace(loginHref());
   }, [needLogin]);
-  if (session.isPending || toApex || needLogin) return <div className="boot">불러오는 중…</div>;
+  // 운영 관리는 admin. 에서만: 대표 주소의 /admin(운영자 알림 메일 링크 등)은 admin. 으로 보낸다
+  const toAdmin = space === 'apex' && path === '/admin';
+  useEffect(() => {
+    if (toAdmin) window.location.replace(spaceHref('admin', `/${window.location.hash}`));
+  }, [toAdmin]);
+  if (session.isPending || toApex || needLogin || toAdmin) return <div className="boot">불러오는 중…</div>;
   const signedIn = !!session.data;
 
   // 대표 서비스 공개 화면: 로그인 여부와 관계없이 볼 수 있다
@@ -175,12 +183,14 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
     if (q.get('go') === 'account') return ACCOUNT;
     if (q.has('apply')) return null;
     if (space === 'campaign' && !q.get('org')) return CREATOR;
-    if (space === 'community' || q.get('go') === 'community') return COMMUNITY;
+    if (space === 'community' || (single && q.get('go') === 'community')) return COMMUNITY;
     return q.get('org') ?? localStorage.getItem(ORG_KEY);
   });
-  // 크리에이터 화면은 캠페인 공간에서 연다
+  // 크리에이터 화면은 캠페인 공간, 커뮤니티는 커뮤니티 공간에서 연다
   useEffect(() => {
-    if (apex && new URLSearchParams(window.location.search).get('go') === 'creator') window.location.replace(spaceHref('campaign', '/'));
+    const go = new URLSearchParams(window.location.search).get('go');
+    if (apex && go === 'creator') window.location.replace(spaceHref('campaign', '/'));
+    if (apex && go === 'community') window.location.replace(spaceHref('community', '/'));
   }, [apex]);
   const inviteToken = new URLSearchParams(window.location.search).get('invite');
 
@@ -189,10 +199,17 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
   const memberships = all.filter((m) => kinds.includes(m.kind));
   const elsewhere = all.filter((m) => !kinds.includes(m.kind));
   const current = memberships.find((m) => m.orgId === active) ?? null;
-  const personal = (id: string | null) => id === COMMUNITY || id === AI || id === CREATOR || id === ACCOUNT || (id === ADMIN && me.data?.isPlatformAdmin);
+  const personal = (id: string | null) => id === COMMUNITY || id === AI || id === CREATOR || id === ACCOUNT;
 
   useEffect(() => {
     if (!me.data) return;
+    // 내 홈(대표 주소)으로 온 사업체 주소(알림 메일 ?org=)는 그 사업체의 업무 공간으로 보낸다
+    const orgParam = new URLSearchParams(window.location.search).get('org');
+    const target = apex && orgParam ? all.find((m) => m.orgId === orgParam) : undefined;
+    if (target) {
+      window.location.replace(orgHref(target.kind, target.orgId));
+      return;
+    }
     if (active === null && new URLSearchParams(window.location.search).has('apply')) return;
     if (personal(active)) return;
     if (!current) {
@@ -202,7 +219,7 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
   }, [me.data]);
 
   useEffect(() => {
-    if (active && active !== ADMIN) localStorage.setItem(ORG_KEY, active);
+    if (active) localStorage.setItem(ORG_KEY, active);
   }, [active]);
 
   // 승인·정지 같은 상태 변화가 바로 보이도록 사업체를 고를 때마다 소속 정보를 다시 읽는다.
@@ -252,10 +269,10 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
             </button>
           )}
           {single && me.data?.isPlatformAdmin && (
-            <button className={`org-btn ${active === ADMIN ? 'is-active' : ''}`} onClick={() => choose(ADMIN)}>
+            <a className="org-btn" href="/admin">
               <span className="org-name">운영 관리</span>
-              <span className="org-meta">플랫폼 운영자</span>
-            </button>
+              <span className="org-meta">플랫폼 운영자 · 개발용 한 주소 방식</span>
+            </a>
           )}
           {(single || space === 'community') && (
             <button className={`org-btn ${active === COMMUNITY ? 'is-active' : ''}`} onClick={() => choose(COMMUNITY)}>
@@ -316,8 +333,6 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
           <AccountPage memberships={all} user={me.data.user} onChanged={me.reload} />
         ) : active === AI && me.data ? (
           <AiConnections mcpUrl={me.data.mcpUrl} />
-        ) : active === ADMIN && me.data?.isPlatformAdmin ? (
-          <AdminPage />
         ) : current ? (
           <OrgView m={current} tabs={tabsFor} />
         ) : single || apex ? (

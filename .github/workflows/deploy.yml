@@ -95,7 +95,9 @@ jobs:
           ENV_VARS="${ENV_VARS},GCS_PRIVATE_BUCKET=${GCS_PRIVATE_BUCKET},GCS_PUBLIC_BUCKET=${GCS_PUBLIC_BUCKET}"
           if [ -n "$TOSS_CLIENT_KEY" ]; then ENV_VARS="${ENV_VARS},TOSS_CLIENT_KEY=${TOSS_CLIENT_KEY}"; fi
           if [ "$RETENTION_PURGE_ENABLED" = "true" ]; then ENV_VARS="${ENV_VARS},RETENTION_PURGE_ENABLED=true"; fi
-          case "$SPACES_ENABLED" in true|false) ENV_VARS="${ENV_VARS},SPACES_ENABLED=${SPACES_ENABLED}" ;; "") ;; *) echo "SPACES_ENABLED 는 true 또는 false 만 됩니다" >&2; exit 1 ;; esac
+          # 운영은 서비스별 주소 방식만: 한 주소 방식(false)은 대표 주소에서 운영 관리를 일반 로그인으로 열게 되므로 거부한다(개발·시험 전용)
+          if [ "$SPACES_ENABLED" != "true" ]; then echo "운영 배포는 SPACES_ENABLED=true 만 됩니다(운영 관리는 admin. 의 Google 로그인으로만). 되돌리기는 직전 배포본으로 하세요" >&2; exit 1; fi
+          ENV_VARS="${ENV_VARS},SPACES_ENABLED=true"
           if [ "$SPACES_ENABLED" = "true" ] && [ -z "$GOOGLE_CLIENT_ID" ]; then echo "SPACES_ENABLED=true 에는 GOOGLE_CLIENT_ID 가 필요합니다" >&2; exit 1; fi
           case "$SUBSCRIPTION_ENFORCEMENT" in on|off) ENV_VARS="${ENV_VARS},SUBSCRIPTION_ENFORCEMENT=${SUBSCRIPTION_ENFORCEMENT}" ;; "") ;; *) echo "SUBSCRIPTION_ENFORCEMENT 는 on 또는 off 만 됩니다" >&2; exit 1 ;; esac
           case "$RATE_LIMITS" in on|off) ENV_VARS="${ENV_VARS},RATE_LIMITS=${RATE_LIMITS}" ;; "") ;; *) echo "RATE_LIMITS 는 on 또는 off 만 됩니다" >&2; exit 1 ;; esac
