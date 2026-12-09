@@ -14,6 +14,7 @@ export * from './support.js';
 export * from './channels.js';
 export * from './activity.js';
 export * from './spaces.js';
+export * from './coop.js';
 
 /**
  * API 계약: 서버(apps/api)와 화면(apps/web)이 함께 쓰는 입력 스키마와 상태 값.
@@ -101,10 +102,6 @@ export const acceptInvitationInput = z.object({
 });
 export type AcceptInvitationInput = z.infer<typeof acceptInvitationInput>;
 
-export const applyCooperativeInput = z.object({
-  cooperativeOrgId: z.uuid(),
-});
-export type ApplyCooperativeInput = z.infer<typeof applyCooperativeInput>;
 
 export const createProductInput = z.object({
   name,

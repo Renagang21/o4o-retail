@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 263개
+전체 274개
 
 ## /api/admin/ai
 
@@ -198,6 +198,13 @@
 | --- | --- | --- | --- |
 | POST | `/api/billing/toss/webhook` | 처리 코드에서 확인 | modules/billing.ts |
 
+## /api/coop-directory
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/coop-directory` | 로그인 | modules/coop.ts |
+| GET | `/api/coop-directory/:id` | 로그인 | modules/coop.ts |
+
 ## /api/cooperatives
 
 | 방식 | 주소 | 접근 | 코드 |
@@ -337,6 +344,26 @@
 | POST | `/api/org/coop-notices` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
 | GET | `/api/org/coop-notices/:id/acks` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
 | POST | `/api/org/coop-notices/:id/archive` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
+
+## /api/org/coop-profile
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/coop-profile` | 사업체 권한 `coop_proposals.read` | modules/coop.ts |
+| PUT | `/api/org/coop-profile` | 사업체 권한 `coop.profile` | modules/coop.ts |
+
+## /api/org/coop-proposals
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/coop-proposals` | 사업체 권한 `coop_proposals.read` | modules/coop.ts |
+| POST | `/api/org/coop-proposals/:id/:decision` | 사업체 권한 `coop_proposals.decide` | modules/coop.ts |
+
+## /api/org/coop-supply-terms
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/coop-supply-terms` | 사업체 권한 `orders.read` | modules/coop.ts |
 
 ## /api/org/cooperative-members
 
@@ -578,6 +605,15 @@
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | GET | `/api/org/supply-offers` | 사업체 권한 `orders.read` | modules/ordering.ts |
+
+## /api/org/supply-proposals
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/supply-proposals` | 사업체 권한 `supply_proposals.read` | modules/coop.ts |
+| POST | `/api/org/supply-proposals` | 사업체 권한 `supply_proposals.manage` | modules/coop.ts |
+| POST | `/api/org/supply-proposals/:id/:action` | 사업체 권한 `supply_proposals.manage` | modules/coop.ts |
+| GET | `/api/org/supply-proposals/cooperatives` | 사업체 권한 `supply_proposals.read` | modules/coop.ts |
 
 ## /api/org/trade-documents
 

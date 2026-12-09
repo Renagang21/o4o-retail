@@ -67,6 +67,8 @@ export type UpdateOrderDraftInput = z.infer<typeof updateOrderDraftInput>;
  */
 export const submitOrderInput = z.object({
   supplierOrgId: z.uuid().optional(),
+  /** 조합 공급 조건으로 보낼 때 그 협동조합(회원 매장만). 비우면 일반 공급가 */
+  cooperativeOrgId: z.uuid().nullable().optional(),
   expected: z
     .array(z.object({ productId: z.uuid(), quantity: z.number().int().min(1).max(100000) }))
     .max(200)
@@ -192,6 +194,8 @@ export const notificationKinds = [
   'funding.reviewed',
   'funding.joined',
   'product.reviewed',
+  'supply.proposed',
+  'supply.decided',
 ] as const;
 export type NotificationKind = (typeof notificationKinds)[number];
 
@@ -220,6 +224,8 @@ export const notificationKindLabel: Record<NotificationKind, string> = {
   'funding.reviewed': '펀딩 검토 결과',
   'funding.joined': '펀딩 참여',
   'product.reviewed': '상품 검수 결과',
+  'supply.proposed': '조합 공급 조건 제안',
+  'supply.decided': '조합 공급 조건 결과',
   'billing.renewal': '자동결제 예정',
   'billing.price_change': '이용료 변경',
   'billing.refund': '이용료 환불',

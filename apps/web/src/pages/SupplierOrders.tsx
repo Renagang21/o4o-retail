@@ -43,6 +43,9 @@ interface SupplierOrder {
   status: OrderStatus;
   storeName: string;
   totalWon: number | null;
+  /** 조합 공급 조건으로 온 발주 */
+  cooperativeName: string | null;
+  shippingFeeWon: number | null;
   itemCount: number;
   memo: string | null;
   submittedAt: string;
@@ -428,7 +431,11 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
                 </tbody>
               </table>
             </div>
-            <p>합계 {formatWon(detail.totalWon)} · 대금은 매장과 직접 주고받습니다.</p>
+            <p>
+              합계 {formatWon(detail.totalWon)}
+              {detail.shippingFeeWon != null && ` + 배송비 ${formatWon(detail.shippingFeeWon)}`} · 대금은 매장과 직접 주고받습니다.
+            </p>
+            {detail.cooperativeName && <p className="small muted">{detail.cooperativeName} 조합 공급 조건(승인된 조건의 가격·배송비)으로 온 발주입니다.</p>}
             <p>
               배송지:{' '}
               {detail.shipTo
@@ -447,6 +454,8 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
                   to: { name: m.name },
                   items: detail.items.map((i) => ({ ...i, code: i.supplierCode })),
                   totalWon: detail.totalWon,
+                  cooperativeName: detail.cooperativeName,
+                  shippingFeeWon: detail.shippingFeeWon,
                   memo: detail.memo,
                   adjustNote: detail.adjustNote,
                 })

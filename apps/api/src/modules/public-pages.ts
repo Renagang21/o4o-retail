@@ -1,5 +1,5 @@
 import { storeServiceLimited } from '../http/service-gate.js';
-import { consultTopicLabel, consultTopics, guideLangLabel, guideLangs, type ConsultTopic, type GuideLang } from '@o4o-retail/shared';
+import { coopIndustryLabel, type CoopIndustry, consultTopicLabel, consultTopics, guideLangLabel, guideLangs, type ConsultTopic, type GuideLang } from '@o4o-retail/shared';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
@@ -15,6 +15,7 @@ import {
   qrScanDaily,
   screens,
   storeListings,
+  cooperativeProfiles,
   storeSites,
 } from '../db/schema/index.js';
 import { readAssetBytes, type PreviewPage } from './content.js';
@@ -33,6 +34,10 @@ import type { RequestContext } from '../http/context.js';
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+/** Schema.org JSON-LD (검색엔진·AI 가 읽는 구조화 정보). 실행되지 않는 자료 블록이라 CSP 에 막히지 않는다 */
+export const jsonLd = (data: Record<string, unknown>) =>
+  `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...data }).replace(/</g, '\\u003c')}</script>`;
 
 const BASE_CSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 const SANDBOX = 'sandbox allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation';
@@ -400,6 +405,27 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext) {
       title: row.site.title,
       index: true,
       html: `<p class="store">${esc(row.storeName)}</p><h1>${esc(row.site.title)}</h1>${row.site.intro ? `<p class="summary">${esc(row.site.intro)}</p>` : ''}${list}${visitBlock}<footer>O4O Retail</footer>`,
+    });
+  });
+
+  /** 협동조합 공개 소개: 공개로 둔 조합만. 가입은 로그인한 매장 경영자가 업무 화면에서 신청한다 */
+  app.get('/pub/coop/:slug', async (request, reply) => {
+    const parsed = z.object({ slug: z.string().regex(/^[a-z0-9-]{3,40}$/) }).safeParse(request.params);
+    if (!parsed.success) return missing(reply);
+    const [row] = await db
+      .select({ p: cooperativeProfiles, name: organizations.name, status: organizations.status })
+      .from(cooperativeProfiles)
+      .innerJoin(organizations, eq(organizations.id, cooperativeProfiles.orgId))
+      .where(eq(cooperativeProfiles.slug, parsed.data.slug));
+    if (!row) return missing(reply);
+    if (!row.p.published || row.status !== 'active') return gone(reply);
+    const industry = coopIndustryLabel[row.p.industry as CoopIndustry] ?? row.p.industry;
+    const section = (title: string, body: string) => (body ? `<h2>${esc(title)}</h2><p class="guide">${esc(body)}</p>` : '');
+    return page(reply, 'public', {
+      title: `${row.name} — 협동조합`,
+      index: true,
+      head: jsonLd({ '@type': 'Organization', name: row.name, description: row.p.intro || undefined, areaServed: row.p.region, knowsAbout: industry }),
+      html: `<p class="store">협동조합 · ${esc(industry)} · ${esc(row.p.region)}</p><h1>${esc(row.name)}</h1>${row.p.intro ? `<p class="summary guide">${esc(row.p.intro)}</p>` : ''}${section(`가입기준 (${row.p.version}판)`, row.p.eligibility)}${section('운영 규칙', row.p.policyText)}${row.p.contact ? `<dl class="visit"><dt>연락</dt><dd>${esc(row.p.contact)}</dd></dl>` : ''}<p class="summary">가입 신청은 O4O Retail 매장 업무 화면의 ‘협동조합’에서 할 수 있습니다. 회비는 조합에 직접 냅니다.</p><footer>O4O Retail</footer>`,
     });
   });
 }

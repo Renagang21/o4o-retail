@@ -59,6 +59,13 @@ export const permissions = {
   /** 다른 구성원이 연결한 PC 보기·해제 */
   'pc.manage': { kinds: ['store', 'supplier'], roles: ['owner', 'manager'] },
   'cooperatives.decide': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
+  /** 조합 소개·가입기준·운영 규칙·제공 기능 */
+  'coop.profile': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
+  /** 조합 공급 조건: 공급자가 조합을 찾아 제안하고, 조합 운영진이 승인·반려한다 */
+  'supply_proposals.read': { kinds: ['supplier'], roles: ['owner', 'manager', 'staff'] },
+  'supply_proposals.manage': { kinds: ['supplier'], roles: ['owner', 'manager'] },
+  'coop_proposals.read': { kinds: ['cooperative'], roles: ['owner', 'manager', 'staff'] },
+  'coop_proposals.decide': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
   /** 협동조합 공지: 조합 운영진이 쓰고, 참여 매장 전원이 읽고, 경영자·관리자가 확인 표시 */
   'coop_notices.manage': { kinds: ['cooperative'], roles: ['owner', 'manager'] },
   'coop_notices.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
