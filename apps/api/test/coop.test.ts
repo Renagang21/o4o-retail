@@ -283,6 +283,9 @@ describe('이벤트 공급', () => {
     expect((await propose({ items: [{ offerId: sup.offers[0], unitPriceWon: 500 }], event: { startsOn: '2020-01-01', endsOn: '2020-01-31' } })).body.error.code).toBe('EVENT_PAST');
     const regular = (await propose({ items: [{ offerId: sup.offers[0], unitPriceWon: 900 }] })).body.results[0].proposalId as string;
     const ev = (await propose({ items: [{ offerId: sup.offers[0], unitPriceWon: 500, totalLimit: 5, perStoreLimit: 3, perOrderLimit: 2 }], event: { startsOn: today, endsOn: later } })).body.results[0].proposalId as string;
+    // 하루 점검 신호: 공급 제안 결정 대기 2건
+    const home = await c.owner.request('GET', '/api/org/home', { org: c.org });
+    expect(home.body.signals).toContainEqual({ key: 'coop.proposals', label: '공급 제안 결정 대기', count: 2, tab: 'coop-proposals' });
     // 이벤트와 상시 조건을 함께 승인할 수 있다(이벤트 승인이 상시 조건을 끝내지 않는다)
     expect((await c.owner.request('POST', `/api/org/coop-proposals/${regular}/approve`, { org: c.org })).status).toBe(200);
     expect((await c.owner.request('POST', `/api/org/coop-proposals/${ev}/approve`, { org: c.org })).status).toBe(200);

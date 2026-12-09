@@ -1,4 +1,4 @@
-import { activityLabel, activityQuery } from '@o4o-retail/shared';
+import { activityLabel, activityQuery, storePurposesInput, type StorePurpose } from '@o4o-retail/shared';
 import { and, desc, eq, inArray, isNotNull, lt, ne, or, sql } from 'drizzle-orm';
 import { USABLE_STATUSES } from '../http/service-gate.js';
 import type { FastifyInstance } from 'fastify';
@@ -15,6 +15,9 @@ import {
   organizations,
   orders,
   pcDevices,
+  pcJobs,
+  storeSalesDaily,
+  tradeDocuments,
   qrCodes,
   storeDataSettings,
   storeListings,
@@ -27,6 +30,7 @@ import {
 } from '../db/schema/index.js';
 import { hasPermission, type Permission } from '../http/permissions.js';
 import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
+import { audit } from '../audit.js';
 import { supplierSummary } from './ordering.js';
 
 /**
@@ -41,7 +45,16 @@ export function workspaceRoutes(app: FastifyInstance, ctx: RequestContext) {
   });
   app.get('/api/org/onboarding', async (request) => {
     const scope = await requireOrg(ctx, request, 'org.read');
-    return { steps: await onboardingSteps(db, scope) };
+    return onboardingSteps(db, scope);
+  });
+  /** 매장 이용 목적 고르기(첫 사용 안내를 목적별로). 경영자·관리자 */
+  app.post('/api/org/onboarding/purposes', async (request) => {
+    const scope = await requireOrg(ctx, request, 'org.profile');
+    if (scope.org.kind !== 'store') return onboardingSteps(db, scope);
+    const { purposes } = storePurposesInput.parse(request.body);
+    await db.update(organizations).set({ storePurposes: [...new Set(purposes)], updatedAt: new Date() }).where(eq(organizations.id, scope.org.id));
+    await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'org.purposes', targetType: 'organization', targetId: scope.org.id, detail: { purposes } });
+    return onboardingSteps(db, scope);
   });
   app.get('/api/org/activity', async (request) => {
     const scope = await requireOrg(ctx, request, 'activity.read');
@@ -83,6 +96,19 @@ export async function homeSignals(db: Db, scope: OrgScope): Promise<HomeSignal[]
     if (can('orders.read')) {
       push('orders.shipped', '출고되어 받음 확인할 발주', await count(db.select({ n }).from(orders).where(and(eq(orders.storeOrgId, org.id), eq(orders.status, 'shipped')))), 'orders');
     }
+    if (can('ledger.read')) {
+      push('ledger.draft', '확정하지 않은 거래명세서', await count(db.select({ n }).from(tradeDocuments).where(and(eq(tradeDocuments.orgId, org.id), eq(tradeDocuments.state, 'draft')))), 'ledger');
+    }
+    if (can('sales.read')) {
+      // 판매 수집을 켰는데 3일 넘게 판매 자료가 들어오지 않았으면(POS 내보내기·PC 연결 확인)
+      const [st] = await db
+        .select({ enabled: storeDataSettings.enabled, last: sql<string | null>`(select max(${storeSalesDaily.day})::text from ${storeSalesDaily} where ${storeSalesDaily.orgId} = ${org.id})` })
+        .from(storeDataSettings)
+        .where(eq(storeDataSettings.orgId, org.id));
+      const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+      const staleDays = st?.enabled && st.last ? Math.floor((Date.parse(today) - Date.parse(st.last)) / 86_400_000) : 0;
+      if (staleDays > 3) out.push({ key: 'sales.stale', label: `판매 자료가 ${staleDays}일째 들어오지 않음`, count: staleDays, tab: 'sales' });
+    }
     if (can('consult.handle')) {
       push('consult.open', '처리하지 않은 매장 상담 요청', await count(db.select({ n }).from(consultRequests).where(and(eq(consultRequests.orgId, org.id), eq(consultRequests.status, 'open')))), 'channels');
     }
@@ -108,6 +134,22 @@ export async function homeSignals(db: Db, scope: OrgScope): Promise<HomeSignal[]
         'supplier-recruitments',
       );
     }
+  }
+  if ((org.kind === 'store' || org.kind === 'supplier') && can('pc.use')) {
+    push(
+      'pc.review',
+      'PC 에서 실제 실행 여부를 확인할 작업',
+      await count(db.select({ n }).from(pcJobs).where(and(eq(pcJobs.orgId, org.id), eq(pcJobs.status, 'needs_review'), sql`${pcJobs.reviewedAt} is null`))),
+      'pc',
+    );
+  }
+  if (org.kind === 'cooperative' && can('coop_proposals.decide')) {
+    push(
+      'coop.proposals',
+      '공급 제안 결정 대기',
+      await count(db.select({ n }).from(coopSupplyProposals).where(and(eq(coopSupplyProposals.cooperativeOrgId, org.id), eq(coopSupplyProposals.status, 'pending')))),
+      'coop-proposals',
+    );
   }
   if (org.kind === 'cooperative' && can('cooperatives.decide')) {
     push(
@@ -154,8 +196,12 @@ export interface OnboardingStep {
  * 첫 사용 안내: 사업체 종류·역할별로 처음 해 둘 일과 해 두었는지. 지금 역할이 할 수 있는 일만 보인다.
  * 상태는 실제 자료로 판단하므로 따로 저장하지 않는다.
  */
-export async function onboardingSteps(db: Db, scope: OrgScope): Promise<OnboardingStep[]> {
+export async function onboardingSteps(db: Db, scope: OrgScope): Promise<{ purposes: StorePurpose[] | null; steps: OnboardingStep[] }> {
   const { org, role } = scope;
+  const [orgRow] = await db.select({ p: organizations.storePurposes }).from(organizations).where(eq(organizations.id, org.id));
+  const purposes = org.kind === 'store' ? ((orgRow?.p ?? null) as StorePurpose[] | null) : null;
+  /** 고른 목적의 단계만 필수. 목적을 아직 고르지 않았으면 기본 단계(사업체 정보·구독)만 필수 */
+  const needs = (p: StorePurpose) => !!purposes?.includes(p);
   const can = (p: Permission) => hasPermission(org.kind, role, p);
   const exists = async (q: Promise<unknown[]>) => (await q).length > 0;
   const out: OnboardingStep[] = [];
@@ -175,23 +221,26 @@ export async function onboardingSteps(db: Db, scope: OrgScope): Promise<Onboardi
     await step('billing.read', { key: 'billing', label: '구독 시작', hint: '매장은 구독 후 업무 기능을 씁니다.', tab: 'billing', optional: false }, () =>
       exists(db.select({ s: subscriptions.status }).from(subscriptions).where(and(eq(subscriptions.orgId, org.id), inArray(subscriptions.status, [...USABLE_STATUSES]))).limit(1)),
     );
-    await step('listings.write', { key: 'listings', label: '취급상품 등록', hint: "POS·거래처 엑셀이 있으면 '엑셀로 추가'로 한 번에 등록합니다.", tab: 'excel', optional: false }, () =>
+    await step('listings.write', { key: 'listings', label: '취급상품 등록', hint: "POS·거래처 엑셀이 있으면 '엑셀로 추가'로 한 번에 등록합니다.", tab: 'excel', optional: !(needs('ordering') || needs('promotion') || needs('sales')) }, () =>
       exists(db.select({ id: storeListings.id }).from(storeListings).where(eq(storeListings.storeOrgId, org.id)).limit(1)),
     );
-    await step('orders.write', { key: 'order', label: '첫 발주 보내기', hint: '공급 상품을 골라 발주합니다. 종이 주문전표는 사진을 외부 AI 에 보여 주고 발주 초안을 만들게 할 수 있습니다.', tab: 'orders', optional: false }, () =>
+    await step('orders.write', { key: 'order', label: '첫 발주 보내기', hint: '공급 상품을 골라 발주합니다. 종이 주문전표는 사진을 외부 AI 에 보여 주고 발주 초안을 만들게 할 수 있습니다.', tab: 'orders', optional: !needs('ordering') }, () =>
       exists(db.select({ id: orders.id }).from(orders).where(and(eq(orders.storeOrgId, org.id), ne(orders.status, 'draft'))).limit(1)),
     );
-    await step('sales.read', { key: 'sales', label: '판매·재고 수집 켜기', hint: 'POS 내보내기 파일로 판매 분석·발주 추천을 봅니다. 수집은 경영자가 켭니다.', tab: 'sales', optional: true }, () =>
+    await step('sales.read', { key: 'sales', label: '판매·재고 수집 켜기', hint: 'POS 내보내기 파일로 판매 분석·발주 추천을 봅니다. 수집은 경영자가 켭니다.', tab: 'sales', optional: !needs('sales') }, () =>
       exists(db.select({ e: storeDataSettings.enabled }).from(storeDataSettings).where(and(eq(storeDataSettings.orgId, org.id), eq(storeDataSettings.enabled, true)))),
     );
-    await step('channels.manage', { key: 'channels', label: 'QR 안내·홈페이지 만들기', hint: '상품 QR·매장 홈페이지·TV 화면으로 손님에게 상품을 알립니다.', tab: 'channels', optional: true }, async () =>
+    await step('ledger.write', { key: 'ledger', label: '거래명세서 사진으로 매입 정리', hint: '받은 거래명세서 사진을 외부 AI 로 읽어 초안을 만들고, 사진과 대조해 확정합니다.', tab: 'ledger', optional: !needs('ledger') }, () =>
+      exists(db.select({ id: tradeDocuments.id }).from(tradeDocuments).where(eq(tradeDocuments.orgId, org.id)).limit(1)),
+    );
+    await step('channels.manage', { key: 'channels', label: 'QR 안내·홈페이지 만들기', hint: '상품 QR·매장 홈페이지·TV 화면으로 손님에게 상품을 알립니다.', tab: 'channels', optional: !needs('promotion') }, async () =>
       (await exists(db.select({ id: qrCodes.id }).from(qrCodes).where(eq(qrCodes.orgId, org.id)).limit(1))) ||
       exists(db.select({ o: storeSites.orgId }).from(storeSites).where(and(eq(storeSites.orgId, org.id), or(isNotNull(storeSites.publishedAt), eq(storeSites.enabled, true))))),
     );
-    await step('cooperatives.apply', { key: 'coops', label: '협동조합 찾아보기', hint: '참여한 조합의 공지와 조합 공급 조건을 봅니다.', tab: 'coops', optional: true }, () =>
+    await step('cooperatives.apply', { key: 'coops', label: '협업체 찾아 참여하기', hint: '협동조합·상인회 등에 참여하면 공지와 협업체 공급 조건(이벤트 공급 포함)을 봅니다.', tab: 'coops', optional: !needs('coop') }, () =>
       exists(db.select({ s: cooperativeMemberships.status }).from(cooperativeMemberships).where(eq(cooperativeMemberships.storeOrgId, org.id)).limit(1)),
     );
-    await step('pc.use', { key: 'pc', label: '매장 PC 연결', hint: 'POS 가 내보낸 엑셀을 PC 에서 바로 읽어 오고, 반복 작업을 맡깁니다.', tab: 'pc', optional: true }, () =>
+    await step('pc.use', { key: 'pc', label: '매장 PC 연결', hint: 'POS 가 내보낸 엑셀을 PC 에서 바로 읽어 오고, 반복 작업을 맡깁니다.', tab: 'pc', optional: !needs('automation') }, () =>
       exists(db.select({ id: pcDevices.id }).from(pcDevices).where(and(eq(pcDevices.orgId, org.id), eq(pcDevices.status, 'active'))).limit(1)),
     );
     await step('members.invite', members, hasMembers);
@@ -220,5 +269,5 @@ export async function onboardingSteps(db: Db, scope: OrgScope): Promise<Onboardi
     );
     await step('members.invite', members, hasMembers);
   }
-  return out;
+  return { purposes, steps: out };
 }

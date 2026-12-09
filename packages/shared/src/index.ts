@@ -205,3 +205,19 @@ export interface ApiError {
 /** 활성 사업체를 지정하는 요청 헤더 */
 export const ORG_HEADER = 'x-org-id';
 export * from './sales.js';
+
+/**
+ * 매장 이용 목적: 첫 사용 안내를 첫 발주 위주가 아니라 매장이 고른 목적별로 보인다(WO-O4O-RETAIL-FINAL-IMPROVEMENT-V1).
+ * 고른 목적의 단계는 필수, 나머지는 선택으로 보인다.
+ */
+export const storePurposes = ['ordering', 'promotion', 'ledger', 'sales', 'coop', 'automation'] as const;
+export type StorePurpose = (typeof storePurposes)[number];
+export const storePurposeLabel: Record<StorePurpose, string> = {
+  ordering: '공급자에게 발주',
+  promotion: '손님 안내·홍보(QR·홈페이지·TV)',
+  ledger: '매입 거래명세서 정리',
+  sales: '판매·재고 분석',
+  coop: '협업체(협동조합·상인회 등) 참여',
+  automation: '매장 PC 반복 작업 맡기기',
+};
+export const storePurposesInput = z.object({ purposes: z.array(z.enum(storePurposes)).max(storePurposes.length) });

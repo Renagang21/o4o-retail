@@ -83,6 +83,8 @@ export const organizations = pgTable(
     /** 공급자 발주 조건(안내용): 최소 주문 금액·안내 문구 */
     minOrderWon: integer('min_order_won'),
     orderNote: text('order_note'),
+    /** 매장이 고른 이용 목적(첫 사용 안내를 목적별로). 비어 있으면 아직 고르지 않음 */
+    storePurposes: text('store_purposes').array(),
     /** 사업체 정보(운영자 승인 검토·발주 배송지·매장 홈페이지). 개인사업자는 개인정보일 수 있다 */
     bizNo: text('biz_no'),
     ceoName: text('ceo_name'),
