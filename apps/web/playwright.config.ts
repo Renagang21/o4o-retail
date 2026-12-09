@@ -20,7 +20,17 @@ export default defineConfig({
     trace: 'off',
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'] }, testIgnore: /mobile\.spec\.ts/ },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'] }, testIgnore: /(mobile|spaces)\.spec\.ts/ },
+    // 서비스별 주소 공간: *.retail.test 를 시험 서버로 보낸다(두 번째 서버, port+1)
+    {
+      name: 'spaces',
+      testMatch: /spaces\.spec\.ts/,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: `http://retail.test:${port + 1}`,
+        launchOptions: { args: ['--host-resolver-rules=MAP retail.test 127.0.0.1, MAP *.retail.test 127.0.0.1'] },
+      },
+    },
     { name: 'mobile', use: { ...devices['Pixel 7'] }, testMatch: /mobile\.spec\.ts/ },
   ],
   webServer: {

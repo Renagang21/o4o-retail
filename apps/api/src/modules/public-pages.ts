@@ -1,3 +1,4 @@
+import { storeServiceLimited } from '../http/service-gate.js';
 import { consultTopicLabel, consultTopics, guideLangLabel, guideLangs, type ConsultTopic, type GuideLang } from '@o4o-retail/shared';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
@@ -87,6 +88,18 @@ const gone = (reply: FastifyReply, mode: Mode = 'public') =>
     status: 410,
     head: mode === 'screen' ? '<meta http-equiv="refresh" content="300">' : undefined,
     html: '<p class="notice">이 안내는 더 이상 제공하지 않습니다.</p>',
+  });
+
+/**
+ * 매장 구독이 없거나 끝나 공개 화면을 멈춘 상태. 주소와 자료는 보관하며, 다시 구독하면 그대로 열린다.
+ * 검색에 남지 않게 noindex, 화면(TV)은 5분마다 다시 확인한다.
+ */
+const paused = (reply: FastifyReply, mode: Mode = 'public') =>
+  page(reply, mode, {
+    title: '안내 일시 중지',
+    status: 403,
+    head: mode === 'screen' ? '<meta http-equiv="refresh" content="300">' : undefined,
+    html: '<p class="notice">이 매장의 온라인 안내가 지금은 중지되어 있습니다. 매장에 직접 문의해 주세요.</p>',
   });
 
 /** 일시 오류(서버·DB). 화면은 30초 뒤 스스로 다시 열고, 휴대폰은 다시 시도 링크를 보인다 */
@@ -184,6 +197,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext) {
       .innerJoin(organizations, eq(organizations.id, contentItems.orgId))
       .where(and(eq(contentItems.publicKey, parsed.data.key), publicContent));
     if (!row || !(await isPublished(db, row.c))) return gone(reply);
+    if (await storeServiceLimited(db, row.c.orgId)) return paused(reply);
     return page(reply, 'public', {
       title: row.c.title,
       index: row.c.onHomepage,
@@ -201,6 +215,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext) {
       .where(eq(qrCodes.code, parsed.data.code));
     if (!row) return missing(reply);
     if (!row.q.active || row.q.blockedAt || row.orgStatus !== 'active') return gone(reply);
+    if (await storeServiceLimited(db, row.q.orgId)) return paused(reply);
     const q = row.q;
     // 익명 스캔 수 (하루 합계). 방문자 정보는 남기지 않는다. 세기가 실패해도 안내는 보인다.
     try {
@@ -295,6 +310,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext) {
       .where(eq(screens.key, parsed.data.key));
     if (!row) return missing(reply);
     if (!row.s.enabled || row.orgStatus !== 'active') return gone(reply, 'screen');
+    if (await storeServiceLimited(db, row.s.orgId)) return paused(reply, 'screen');
     const ids = row.s.items.map((x) => x.contentId);
     const ready = ids.length
       ? await db
@@ -360,6 +376,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext) {
       .where(eq(storeSites.slug, parsed.data.slug));
     if (!row) return missing(reply);
     if (!row.site.enabled || row.orgStatus !== 'active') return gone(reply);
+    if (await storeServiceLimited(db, row.site.orgId)) return paused(reply);
     const items = await db
       .select({ title: contentItems.title, summary: contentItems.summary, publicKey: contentItems.publicKey })
       .from(contentItems)

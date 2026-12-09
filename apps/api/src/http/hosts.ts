@@ -1,36 +1,60 @@
+import type { SiteInfo } from '@o4o-retail/shared';
 import type { FastifyInstance } from 'fastify';
+import { spaceOfHost } from './spaces.js';
 
 /*
- * 앱 출처와 공개 출처 분리 (ADR-0003 4장).
- * - 공개 HTML(/pub/q·c·s·h)과 직원 호출 POST 는 공개 호스트에서만 낸다.
+ * 호스트별 요청 나누기 (ADR-0003 4장 + 서비스별 주소 공간).
+ * - 공개 HTML(/pub/q·c·s·h·…)과 직원 호출 POST 는 공개 호스트에서만 낸다.
  *   앱 호스트로 온 GET 은 공개 호스트로 301 이동, 그 밖의 방법은 404.
- * - 이미지 /pub/m/* 는 두 호스트 모두에서 낸다(본문이 상대경로로 저장되어 있다).
+ * - 이미지 /pub/m/* 와 검색 안내(/robots.txt, /sitemap*.xml)는 공개 호스트에서도 낸다.
  * - 공개 호스트에서는 공개 페이지·이미지·상태 확인 외에는 404.
- * - 두 출처가 같으면(개발·시험) 아무것도 하지 않는다.
+ * - 주소 공간이 켜져 있으면
+ *   · 운영 API(/api/admin/*)·관리자 로그인(/api/admin-auth/*)은 admin. 에서만, admin. 에서는 그 밖의 업무 API 가 404.
+ *   · 회원가입은 대표 주소에서만 받는다.
+ *   · 외부 AI(OAuth·/mcp)·결제 웹훅은 대표 주소에서만 받는다.
+ * - 대표·공간·공개 주소가 아닌 호스트(Cloud Run 기본 주소 등)는 상태 확인만 받는다.
  * 호스트는 Host 헤더만 본다(X-Forwarded-Host 는 접속자가 꾸밀 수 있다).
  */
-const PUBLIC_HTML = /^\/pub\/(q|c|s|h)\//;
+const PUBLIC_HTML = /^\/pub\/(?!m\/)[a-z]+\//;
 const BOTH = /^\/(pub\/m\/|health(\/|$))/;
+const ADMIN_API = /^\/api\/(admin|admin-auth)(\/|$)/;
+/** admin. 에서도 받는 공용 API: 주소 체계 안내 */
+const ADMIN_SHARED = /^\/api\/site$/;
+const SIGN_UP = /^\/api\/auth\/sign-up(\/|$)/;
+/** 대표 주소 전용: 외부 AI 연결·결제 웹훅·PC 연결 프로그램 */
+const APEX_ONLY = /^\/(mcp|\.well-known|api\/auth\/oauth2|api\/billing\/toss\/webhook)(\/|$)/;
 
-export function hostRouting(app: FastifyInstance, opts: { appOrigin: string; publicOrigin: string }) {
-  const appHost = new URL(opts.appOrigin).host.toLowerCase();
-  const pubHost = new URL(opts.publicOrigin).host.toLowerCase();
-  if (appHost === pubHost) return;
-  const pubBase = opts.publicOrigin.replace(/\/$/, '');
+export function hostRouting(app: FastifyInstance, site: SiteInfo) {
+  const pubHost = new URL(site.publicOrigin).host.toLowerCase();
+  const apexHost = new URL(site.apex).host.toLowerCase();
+  const separatePublic = pubHost !== apexHost;
+  const notFound = (reply: import('fastify').FastifyReply) => reply.code(404).type('text/plain; charset=utf-8').send('Not Found');
 
   app.addHook('onRequest', async (request, reply) => {
     const host = (request.headers.host ?? '').toLowerCase();
     const path = request.url.split('?')[0]!;
     if (BOTH.test(path)) return;
-    if (host === pubHost) {
-      if (PUBLIC_HTML.test(path)) return;
-      return reply.code(404).type('text/plain; charset=utf-8').send('Not Found');
+    if (separatePublic && host === pubHost) {
+      if (PUBLIC_HTML.test(path) || path === '/robots.txt' || /^\/sitemap[a-z0-9-]*\.xml$/.test(path)) return;
+      return notFound(reply);
     }
-    if (PUBLIC_HTML.test(path)) {
-      if (request.method === 'GET' || request.method === 'HEAD') return reply.redirect(`${pubBase}${request.url}`, 301);
-      return reply.code(404).type('text/plain; charset=utf-8').send('Not Found');
+    if (separatePublic && PUBLIC_HTML.test(path)) {
+      if (request.method === 'GET' || request.method === 'HEAD') return reply.redirect(`${site.publicOrigin}${request.url}`, 301);
+      return notFound(reply);
     }
-    // 앱 호스트가 아닌 주소(Cloud Run 기본 주소 등)는 상태 확인만 받는다.
-    if (host !== appHost) return reply.code(404).type('text/plain; charset=utf-8').send('Not Found');
+    if (!site.spaces) {
+      // 한 주소 체계: 앱 호스트가 아닌 주소는 상태 확인만 받는다(공개 출처를 따로 두지 않으면 검사하지 않는다)
+      if (separatePublic && host !== apexHost) return notFound(reply);
+      return;
+    }
+    const space = spaceOfHost(site, host);
+    if (!space) return notFound(reply);
+    if (space === 'admin') {
+      if (path.startsWith('/api/') && !ADMIN_API.test(path) && !ADMIN_SHARED.test(path)) return notFound(reply);
+      if (/^\/(mcp|\.well-known)(\/|$)/.test(path)) return notFound(reply);
+      return;
+    }
+    if (ADMIN_API.test(path)) return notFound(reply);
+    if (space !== 'apex' && (SIGN_UP.test(path) || APEX_ONLY.test(path))) return notFound(reply);
   });
 }

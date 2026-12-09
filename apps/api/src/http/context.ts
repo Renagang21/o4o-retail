@@ -10,6 +10,8 @@ import type { FileStore } from '../storage.js';
 import { memberships, organizations, platformAdmins } from '../db/schema/index.js';
 import { forbidden, unauthorized } from './errors.js';
 import { permissions, type Permission } from './permissions.js';
+import { allowedWhenLimited, storeServiceLimited, subscriptionRequired } from './service-gate.js';
+import type { AdminAuth } from '../admin-auth.js';
 
 export interface Actor {
   userId: string;
@@ -21,6 +23,8 @@ export interface OrgScope {
   actor: Actor;
   org: { id: string; kind: OrgKind; name: string };
   role: MemberRole;
+  /** 매장 구독이 없거나 끝나 업무가 제한된 상태(조회·내보내기·재구독·해지·양도만 된다) */
+  serviceLimited?: boolean;
 }
 
 export interface RequestContext {
@@ -32,6 +36,8 @@ export interface RequestContext {
   mailer: Mailer | null;
   /** 시험용 시계(없으면 실제 시각). 날짜 계산(약관 시행일·계약 종료일)에 쓴다 */
   now?: () => Date;
+  /** 관리자 전용 인증(admin. 주소). 주소 공간이 꺼져 있으면 없고, 일반 로그인 + platform_admins 로 확인한다 */
+  adminAuth?: AdminAuth | null;
 }
 
 const actorCache = new WeakMap<FastifyRequest, Actor | null>();
@@ -52,9 +58,23 @@ export async function requireActor(ctx: RequestContext, request: FastifyRequest)
 }
 
 export async function requirePlatformAdmin(ctx: RequestContext, request: FastifyRequest): Promise<Actor> {
-  const actor = await requireActor(ctx, request);
+  const actor = ctx.adminAuth ? await adminActor(ctx, request) : await requireActor(ctx, request);
   const row = await ctx.db.query.platformAdmins.findFirst({ where: eq(platformAdmins.userId, actor.userId) });
   if (!row) throw forbidden('플랫폼 운영자만 할 수 있는 작업입니다.');
+  return actor;
+}
+
+/** admin. 주소의 관리자 세션(12시간). 일반 회원 세션은 받지 않는다 */
+export async function adminActor(ctx: RequestContext, request: FastifyRequest): Promise<Actor> {
+  if (actorCache.has(request)) {
+    const cached = actorCache.get(request);
+    if (!cached) throw unauthorized();
+    return cached;
+  }
+  const session = await ctx.adminAuth!.api.getSession({ headers: fromNodeHeaders(request.headers) });
+  const actor = session ? { userId: session.user.id, email: session.user.email, name: session.user.name } : null;
+  actorCache.set(request, actor);
+  if (!actor) throw unauthorized();
   return actor;
 }
 
@@ -125,5 +145,10 @@ export async function resolveOrgScope(
     throw forbidden('현재 역할로는 할 수 없는 작업입니다.');
   }
 
-  return { actor, org: { id: row.orgId, kind: row.kind, name: row.name }, role: row.role };
+  const scope: OrgScope = { actor, org: { id: row.orgId, kind: row.kind, name: row.name }, role: row.role };
+  if (row.kind === 'store' && (await storeServiceLimited(db, row.orgId))) {
+    scope.serviceLimited = true;
+    if (!allowedWhenLimited(permission)) throw subscriptionRequired();
+  }
+  return scope;
 }

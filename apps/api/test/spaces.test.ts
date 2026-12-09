@@ -1,0 +1,203 @@
+import { eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { account, platformAdmins, session } from '../src/db/schema/index.js';
+import { createTestApp } from './helpers.js';
+
+/*
+ * 서비스별 주소 공간(대표자 결정: 약국과 같은 서브도메인 정책)과 관리자 Google 전용 로그인.
+ * 대표 주소 retail.test, 공간 store.retail.test 등, 공개 주소 pub.retail.test
+ */
+const APEX = 'http://retail.test';
+const host = (space?: string) => (space ? `${space}.retail.test` : 'retail.test');
+const origin = (space?: string) => `http://${host(space)}`;
+
+/** 시험용 Google: ID 토큰 문자열 = Google 계정 번호 */
+const googleUsers = new Map<string, { email: string; name: string }>();
+const adminGoogle = {
+  verifyIdToken: async (token: string) => googleUsers.has(token),
+  getUserInfo: async (t: { idToken?: string }) => {
+    const u = googleUsers.get(t.idToken ?? '');
+    return u ? { user: { id: t.idToken!, email: u.email, name: u.name, emailVerified: true }, data: { sub: t.idToken! } } : null;
+  },
+};
+
+let t: Awaited<ReturnType<typeof createTestApp>>;
+
+beforeAll(async () => {
+  t = await createTestApp({
+    env: {
+      WEB_ORIGINS: APEX,
+      BETTER_AUTH_URL: APEX,
+      PUBLIC_ORIGIN: 'http://pub.retail.test',
+      SPACES_ENABLED: 'true',
+      GOOGLE_CLIENT_ID: 'test-google-client-id',
+      GOOGLE_CLIENT_SECRET: 'test-google-client-secret',
+    },
+    adminGoogle,
+  });
+});
+afterAll(async () => {
+  await t?.app.close();
+});
+
+const cookiesOf = (res: { headers: Record<string, unknown> }) => {
+  const sc = res.headers['set-cookie'];
+  return (Array.isArray(sc) ? sc : [sc ?? '']).map((c) => String(c).split(';')[0]).filter(Boolean).join('; ');
+};
+
+async function signUpAtApex(label: string) {
+  const email = `${label}-${randomUUID().slice(0, 8)}@example.test`;
+  const res = await t.app.inject({
+    method: 'POST',
+    url: '/api/auth/sign-up/email',
+    headers: { host: host(), origin: APEX },
+    payload: { email, password: 'correct-horse-battery', name: label },
+  });
+  expect(res.statusCode).toBe(200);
+  return { email, userId: JSON.parse(res.body).user.id as string, cookies: cookiesOf(res), setCookie: res.headers['set-cookie'] };
+}
+
+const get = (space: string | undefined, url: string, cookie = '') =>
+  t.app.inject({ method: 'GET', url, headers: { host: host(space), ...(cookie ? { cookie } : {}) } });
+
+describe('주소 공간', () => {
+  it('주소 체계를 알려 준다', async () => {
+    const res = await get(undefined, '/api/site');
+    expect(JSON.parse(res.body)).toEqual({
+      apex: APEX,
+      publicOrigin: 'http://pub.retail.test',
+      spaces: {
+        admin: origin('admin'),
+        store: origin('store'),
+        supplier: origin('supplier'),
+        coop: origin('coop'),
+        community: origin('community'),
+        funding: origin('funding'),
+        campaign: origin('campaign'),
+      },
+    });
+  });
+
+  it('대표 주소에서 한 번 로그인하면 모든 업무 공간에서 쓴다(쿠키는 대표 도메인 전체)', async () => {
+    const u = await signUpAtApex('space');
+    expect(String(u.setCookie)).toMatch(/Domain=retail\.test/i);
+    for (const s of ['store', 'supplier', 'coop', 'community', 'funding', 'campaign']) {
+      const me = await get(s, '/api/me', u.cookies);
+      expect(me.statusCode, s).toBe(200);
+    }
+  });
+
+  it('가입·외부 AI 연결·결제 웹훅은 대표 주소에서만 받는다', async () => {
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/api/auth/sign-up/email',
+      headers: { host: host('store'), origin: origin('store') },
+      payload: { email: `x-${randomUUID()}@example.test`, password: 'correct-horse-battery', name: 'x' },
+    });
+    expect(res.statusCode).toBe(404);
+    expect((await get('store', '/.well-known/oauth-authorization-server')).statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'POST', url: '/api/billing/toss/webhook', headers: { host: host('coop') }, payload: {} })).statusCode).toBe(404);
+  });
+
+  it('알 수 없는 호스트는 상태 확인만 받고, 공개 주소는 공개 페이지만 낸다', async () => {
+    expect((await t.app.inject({ method: 'GET', url: '/api/site', headers: { host: 'o4o-retail-xyz.a.run.app' } })).statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'GET', url: '/health', headers: { host: 'o4o-retail-xyz.a.run.app' } })).statusCode).toBe(200);
+    expect((await t.app.inject({ method: 'GET', url: '/api/me', headers: { host: 'pub.retail.test' } })).statusCode).toBe(404);
+    const moved = await get('store', '/pub/h/some-store');
+    expect(moved.statusCode).toBe(301);
+    expect(moved.headers.location).toBe('http://pub.retail.test/pub/h/some-store');
+  });
+
+  it('상태를 바꾸는 요청은 대표·공간 주소에서 온 것만 받는다', async () => {
+    const u = await signUpAtApex('origin');
+    const bad = await t.app.inject({
+      method: 'POST',
+      url: '/api/organizations',
+      headers: { host: host('store'), origin: 'http://evil.test', cookie: u.cookies },
+      payload: { kind: 'store', name: '악성 요청 매장' },
+    });
+    expect(bad.statusCode).toBe(403);
+    const ok = await t.app.inject({
+      method: 'POST',
+      url: '/api/organizations',
+      headers: { host: host('store'), origin: origin('store'), cookie: u.cookies },
+      payload: { kind: 'store', name: '정상 요청 매장' },
+    });
+    expect(ok.statusCode).toBe(201);
+  });
+});
+
+describe('관리자(admin.): Google 전용·12시간', () => {
+  it('운영 API 는 admin. 에서만, admin. 에서는 업무 API 가 없다', async () => {
+    const u = await signUpAtApex('notadmin');
+    await t.db.insert(platformAdmins).values({ userId: u.userId });
+    // 일반 회원 세션으로는 운영 API 를 쓸 수 없다(대표 주소: 404, admin.: 로그인 필요)
+    expect((await get(undefined, '/api/admin/overview', u.cookies)).statusCode).toBe(404);
+    expect((await get('store', '/api/admin/overview', u.cookies)).statusCode).toBe(404);
+    expect((await get('admin', '/api/admin/overview', u.cookies)).statusCode).toBe(401);
+    expect((await get('admin', '/api/me', u.cookies)).statusCode).toBe(404);
+  });
+
+  it('이메일·비밀번호·카카오·비밀번호 재설정·가입 경로가 없다', async () => {
+    for (const url of ['/api/admin-auth/sign-in/email', '/api/admin-auth/sign-up/email', '/api/admin-auth/request-password-reset']) {
+      const res = await t.app.inject({ method: 'POST', url, headers: { host: host('admin'), origin: origin('admin') }, payload: { email: 'a@example.test', password: 'correct-horse-battery', name: 'a' } });
+      expect(res.statusCode, url).toBeGreaterThanOrEqual(400);
+      expect(res.headers['set-cookie']).toBeUndefined();
+    }
+    const kakao = await t.app.inject({ method: 'POST', url: '/api/admin-auth/sign-in/social', headers: { host: host('admin'), origin: origin('admin') }, payload: { provider: 'kakao' } });
+    expect(kakao.statusCode).toBeGreaterThanOrEqual(400);
+    // 일반 로그인 경로(/api/auth)는 admin. 에 없다
+    expect((await t.app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { host: host('admin'), origin: origin('admin') }, payload: {} })).statusCode).toBe(404);
+  });
+
+  const googleSignIn = (token: string) =>
+    t.app.inject({
+      method: 'POST',
+      url: '/api/admin-auth/sign-in/social',
+      headers: { host: host('admin'), origin: origin('admin') },
+      payload: { provider: 'google', idToken: { token } },
+    });
+
+  it('Google 을 연결한 플랫폼 운영자만 들어오고, 세션은 12시간이며 admin. 에만 붙는다', async () => {
+    const u = await signUpAtApex('admin');
+    await t.db.insert(platformAdmins).values({ userId: u.userId });
+    const gid = `g-${randomUUID()}`;
+    googleUsers.set(gid, { email: u.email, name: '운영자' });
+    await t.db.insert(account).values({ id: randomUUID(), accountId: gid, providerId: 'google', userId: u.userId, createdAt: new Date(), updatedAt: new Date() });
+
+    const res = await googleSignIn(gid);
+    expect(res.statusCode, res.body).toBe(200);
+    const setCookie = String(res.headers['set-cookie']);
+    expect(setCookie).toMatch(/o4o-admin\.session_token=/);
+    expect(setCookie).not.toMatch(/Domain=/i);
+    const cookie = cookiesOf(res);
+    const me = await get('admin', '/api/admin/session', cookie);
+    expect(me.statusCode).toBe(200);
+    expect(JSON.parse(me.body)).toMatchObject({ user: { id: u.userId }, sessionHours: 12 });
+    expect((await get('admin', '/api/admin/overview', cookie)).statusCode).toBe(200);
+    // 관리자 세션 쿠키로 업무 공간을 쓸 수 없다
+    expect((await get('store', '/api/me', cookie)).statusCode).toBe(401);
+
+    const [row] = await t.db.select().from(session).where(eq(session.userId, u.userId)).orderBy(session.createdAt);
+    const sessions = await t.db.select().from(session).where(eq(session.userId, u.userId));
+    const adminSession = sessions.find((s) => s.expiresAt.getTime() - s.createdAt.getTime() < 13 * 3600_000)!;
+    expect(row).toBeTruthy();
+    expect(Math.round((adminSession.expiresAt.getTime() - adminSession.createdAt.getTime()) / 3600_000)).toBe(12);
+  });
+
+  it('Google 을 연결하지 않았거나 운영자가 아니면 들어오지 못하고 새 계정도 만들지 않는다', async () => {
+    const stranger = `g-${randomUUID()}`;
+    googleUsers.set(stranger, { email: `new-${randomUUID().slice(0, 6)}@example.test`, name: '처음 온 사람' });
+    const unknown = await googleSignIn(stranger);
+    expect(unknown.statusCode).toBeGreaterThanOrEqual(400);
+    expect(unknown.headers['set-cookie'] ?? '').not.toMatch(/session_token=[^;]/);
+
+    const member = await signUpAtApex('member');
+    const gid = `g-${randomUUID()}`;
+    googleUsers.set(gid, { email: member.email, name: '회원' });
+    await t.db.insert(account).values({ id: randomUUID(), accountId: gid, providerId: 'google', userId: member.userId, createdAt: new Date(), updatedAt: new Date() });
+    const denied = await googleSignIn(gid);
+    expect(denied.statusCode).toBe(403);
+  });
+});

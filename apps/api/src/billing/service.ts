@@ -20,7 +20,8 @@ type Subscription = typeof subscriptions.$inferSelect;
 type Payment = typeof payments.$inferSelect;
 
 /** 갱신 결제 실패를 몇 번까지 다시 시도할지. 넘으면 이용기간 종료(expired). 계약 종료·자료 파기와는 다르다. */
-export const MAX_FAILED_ATTEMPTS = 3;
+/** 자동결제가 실패하면 7일 동안 매일 다시 시도하고 안내한다. 그래도 안 되면 구독이 만료된다(대표자 결정 2026-12-09) */
+export const RETRY_DAYS = 7;
 const ORDER_NAME = 'O4O Retail 기본 이용료';
 
 export const notConfigured = () =>
@@ -207,14 +208,26 @@ export function createBilling(deps: BillingDeps) {
         .where(eq(payments.id, p.id))
         .returning()) as [Payment];
       const attempts = sub.failedAttempts + 1;
-      await db
-        .update(subscriptions)
-        .set({
-          status: sub.status === 'active' || sub.status === 'past_due' ? (attempts >= MAX_FAILED_ATTEMPTS ? 'expired' : 'past_due') : sub.status,
-          failedAttempts: attempts,
-          updatedAt: now(),
-        })
-        .where(eq(subscriptions.id, sub.id));
+      const renewing = sub.status === 'active' || sub.status === 'past_due';
+      // 기간이 시작된 지 7일이 지나도록 결제가 안 되면 만료한다(첫 결제 실패는 구독 전이라 상태를 바꾸지 않는다)
+      const overdue = renewing && now().getTime() - periodStart.getTime() >= RETRY_DAYS * 86_400_000;
+      const next = renewing ? (overdue ? 'expired' : 'past_due') : sub.status;
+      await db.transaction(async (tx) => {
+        await tx.update(subscriptions).set({ status: next, failedAttempts: attempts, updatedAt: now() }).where(eq(subscriptions.id, sub.id));
+        if (!renewing) return;
+        const until = kstDate(new Date(periodStart.getTime() + RETRY_DAYS * 86_400_000));
+        await notify(tx, {
+          orgId: sub.orgId,
+          kind: next === 'expired' ? 'billing.expired' : 'billing.failed',
+          audience: 'managers',
+          message:
+            next === 'expired'
+              ? '자동결제가 7일 동안 되지 않아 구독이 만료되었습니다. 업무 이용이 제한되며 자료는 그대로 보관됩니다. ‘구독·결제’에서 결제수단을 등록하면 다시 이용할 수 있습니다.'
+              : `자동결제가 되지 않았습니다(${err.message.slice(0, 80)}). ${until}까지 매일 다시 시도합니다. 카드를 확인하거나 ‘구독·결제’에서 결제수단을 바꿔 주세요.`,
+          targetType: 'subscription',
+          targetId: sub.id,
+        });
+      });
       return p;
     }
   }
@@ -564,6 +577,7 @@ export function createBilling(deps: BillingDeps) {
       const result = { renewed: 0, failed: 0, expired: 0, pending: 0 };
       for (const sub of due) {
         if (sub.cancelAtPeriodEnd || sub.status === 'canceled') {
+          // 해지 예약한 구독은 기간이 끝나면 만료(자료는 지우지 않는다)
           await db.update(subscriptions).set({ status: 'expired', updatedAt: now() }).where(eq(subscriptions.id, sub.id));
           result.expired++;
           continue;

@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TossError, type TossClient, type TossPayment } from '../src/billing/toss.js';
-import { payments, subscriptions } from '../src/db/schema/index.js';
+import { notifications, payments, subscriptions } from '../src/db/schema/index.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
@@ -190,20 +190,60 @@ describe('결제·갱신·멱등성', () => {
     expect(toss.chargesFor('net')).toBe(charged + 1);
   });
 
-  it('3회 연속 실패하면 이용기간이 종료되지만 매장·구성원 관계는 그대로다', async () => {
+  it('결제가 실패하면 7일 동안 매일 다시 시도·안내하고, 그래도 안 되면 만료되어 업무가 제한된다(자료·구성원은 그대로)', async () => {
     advance('2027-07-01T00:00:00Z');
     const { owner, org } = await storeWithOwner('expire');
+    // 구독 전(미구독)에는 조회만 되고 업무는 제한된다
+    expect((await owner.request('GET', '/api/org/listings', { org })).status).toBe(200);
+    const before = await owner.request('POST', '/api/org/listings', { org, body: { productId: '00000000-0000-4000-8000-000000000000' } });
+    expect(before.status).toBe(403);
+    expect(before.body.error.code).toBe('SUBSCRIPTION_REQUIRED');
+
     const key = (await owner.request('GET', '/api/org/billing', { org })).body.subscription.customerKey;
     await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'exp', customerKey: key, agreeRecurring: true } });
+    // 구독 중에는 업무 요청이 권한 검사를 지나 업무 규칙까지 간다(없는 상품 → 404)
+    expect((await owner.request('POST', '/api/org/listings', { org, body: { productId: '00000000-0000-4000-8000-000000000000' } })).status).not.toBe(403);
+    const slug = `exp-${org.slice(0, 8)}`;
+    expect((await owner.request('POST', '/api/org/site', { org, body: { slug, title: '만료 시험 매장', enabled: true } })).status).toBe(200);
+    expect((await t.app.inject({ method: 'GET', url: `/pub/h/${slug}` })).statusCode).toBe(200);
+
     advance('2027-08-01T01:00:00Z');
-    for (let i = 0; i < 3; i++) {
+    for (let day = 0; day < 6; day++) {
+      advance(`2027-08-0${day + 1}T01:00:00Z`);
       toss.failNext.set('bk_exp', new TossError(400, 'REJECT_CARD_PAYMENT', '잔액부족'));
       await t.billing.runRenewals();
     }
-    const sub = (await t.db.query.subscriptions.findFirst({ where: eq(subscriptions.orgId, org) }))!;
+    let sub = (await t.db.query.subscriptions.findFirst({ where: eq(subscriptions.orgId, org) }))!;
+    expect(sub.status).toBe('past_due'); // 7일 안에는 업무를 계속 쓴다
+    expect((await owner.request('POST', '/api/org/listings', { org, body: { productId: '00000000-0000-4000-8000-000000000000' } })).status).not.toBe(403);
+    const notes = await t.db.query.notifications.findMany({ where: eq(notifications.orgId, org) });
+    expect(notes.filter((n) => n.kind === 'billing.failed').length).toBe(6);
+
+    advance('2027-08-08T01:00:00Z');
+    toss.failNext.set('bk_exp', new TossError(400, 'REJECT_CARD_PAYMENT', '잔액부족'));
+    await t.billing.runRenewals();
+    sub = (await t.db.query.subscriptions.findFirst({ where: eq(subscriptions.orgId, org) }))!;
     expect(sub.status).toBe('expired');
-    // 구독 만료는 사업 참여 종료가 아니다: 업무 접근 정책은 대표자 결정 전까지 바꾸지 않는다
+    expect((await t.db.query.notifications.findMany({ where: eq(notifications.orgId, org) })).some((n) => n.kind === 'billing.expired')).toBe(true);
+
+    // 만료: 조회·구독 화면은 되고 업무는 막힌다. 매장·구성원 관계는 그대로다
     expect((await owner.request('GET', '/api/org/listings', { org })).status).toBe(200);
+    expect((await owner.request('GET', '/api/org/billing', { org })).status).toBe(200);
+    expect((await owner.request('POST', '/api/org/listings', { org, body: { productId: '00000000-0000-4000-8000-000000000000' } })).body.error.code).toBe('SUBSCRIPTION_REQUIRED');
+    expect((await owner.request('POST', '/api/org/ai/chat', { org, body: { messages: [{ role: 'user', text: '안녕' }] } })).body.error.code).toBe('SUBSCRIPTION_REQUIRED');
+    const me = await owner.request('GET', '/api/me');
+    expect(me.body.memberships.find((m: { orgId: string }) => m.orgId === org).serviceLimited).toBe(true);
+    // 공개 홈페이지도 멈춘다(주소와 자료는 보관)
+    const pausedPage = await t.app.inject({ method: 'GET', url: `/pub/h/${slug}` });
+    expect(pausedPage.statusCode).toBe(403);
+    expect(pausedPage.body).toContain('중지');
+
+    // 결제수단을 다시 등록하면 밀린 기간을 결제하고 이전 환경 그대로 다시 쓴다
+    await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'exp', customerKey: key, agreeRecurring: true } });
+    sub = (await t.db.query.subscriptions.findFirst({ where: eq(subscriptions.orgId, org) }))!;
+    expect(sub.status).toBe('active');
+    expect((await owner.request('POST', '/api/org/listings', { org, body: { productId: '00000000-0000-4000-8000-000000000000' } })).status).not.toBe(403);
+    expect((await t.app.inject({ method: 'GET', url: `/pub/h/${slug}` })).statusCode).toBe(200);
   });
 
   it('해지 예약하면 기간 종료 시 청구 없이 종료되고, 종료 전에는 되돌릴 수 있다', async () => {

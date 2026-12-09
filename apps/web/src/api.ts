@@ -47,6 +47,8 @@ export interface MembershipView {
   orgStatus: OrgStatus;
   role: MemberRole;
   memberStatus: MemberStatus;
+  /** 매장 구독이 없거나 끝나 업무가 제한됨(조회·내보내기·재구독은 된다) */
+  serviceLimited?: boolean;
 }
 
 export interface Me {

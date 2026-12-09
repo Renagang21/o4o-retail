@@ -8,6 +8,7 @@ import type { Db } from './db/client.js';
 import * as schema from './db/schema/index.js';
 import type { Env } from './env.js';
 import { CLIENT_IP_HEADER } from './http/web.js';
+import { appOrigins } from './http/spaces.js';
 import type { Mailer } from './mail/mailer.js';
 import { sendDirect } from './mail/outbox.js';
 import { resetPasswordMail, verifyEmailMail } from './mail/templates.js';
@@ -22,7 +23,7 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     basePath: '/api/auth',
-    trustedOrigins: env.WEB_ORIGINS.split(',').map((s) => s.trim()),
+    trustedOrigins: appOrigins(env),
     database: drizzleAdapter(db, {
       provider: 'pg',
       schema: {
@@ -176,6 +177,11 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
       database: { generateId: () => crypto.randomUUID() },
       // 로그인 시도 제한·세션 기록용 접속자 IP (toWebRequest 가 신뢰할 수 있는 값만 넣는다)
       ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
+      // 주소 공간이 켜져 있으면 한 번 로그인으로 대표 주소와 store.·supplier.·coop. 등 모든 공간을 쓴다.
+      // 관리자(admin.)는 따로 로그인한다(admin-auth.ts, 이 쿠키를 읽지 않는다).
+      ...(env.SPACES_ENABLED === 'true'
+        ? { crossSubDomainCookies: { enabled: true, domain: new URL(webOrigin(env)).hostname } }
+        : {}),
     },
   });
 }

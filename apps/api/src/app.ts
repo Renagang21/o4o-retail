@@ -13,6 +13,11 @@ import cors from '@fastify/cors';
 import Fastify from 'fastify';
 import { createAuth, mcpResource, webOrigin } from './auth.js';
 import { hostRouting } from './http/hosts.js';
+import { originCheck } from './http/origin.js';
+import { appOrigins, siteInfo } from './http/spaces.js';
+import { configureServiceGate } from './http/service-gate.js';
+import { ADMIN_AUTH_BASE_PATH, ADMIN_SESSION_SECONDS, createAdminAuth, type GoogleOverride } from './admin-auth.js';
+import { requirePlatformAdmin } from './http/context.js';
 import { serveWebApp } from './http/static.js';
 import { sql } from 'drizzle-orm';
 import { createSecretBox } from './billing/crypto.js';
@@ -23,7 +28,7 @@ import { createGcsStore, type FileStore } from './storage.js';
 import { createGeminiClient, type GeminiClient } from './ai/gemini.js';
 import { createGoogleVoice, type VoiceClient } from './ai/voice.js';
 import { aiRoutes } from './modules/ai.js';
-import { publicOrigin, type Env } from './env.js';
+import { type Env } from './env.js';
 import type { RequestContext } from './http/context.js';
 import { registerErrorHandler } from './http/errors.js';
 import { registerRateLimits } from './http/rate-limit.js';
@@ -42,7 +47,7 @@ import { configureMail, kickDispatch, mailIdle } from './mail/outbox.js';
 
 export async function buildApp(
   env: Env,
-  opts: { logger?: boolean; toss?: TossClient; now?: () => Date; files?: FileStore | null; gemini?: GeminiClient | null; voice?: VoiceClient | null; mailer?: Mailer | null } = {},
+  opts: { logger?: boolean; toss?: TossClient; now?: () => Date; files?: FileStore | null; gemini?: GeminiClient | null; voice?: VoiceClient | null; mailer?: Mailer | null; adminGoogle?: GoogleOverride } = {},
 ) {
   const { db, pool } = createDb(env.DATABASE_URL, { max: env.DB_POOL_MAX });
   const mailer = opts.mailer !== undefined ? opts.mailer : createSmtpMailer(env);
@@ -50,8 +55,12 @@ export async function buildApp(
   const auth = createAuth(db, env, mailer);
   const files =
     opts.files !== undefined ? opts.files : env.GCS_PRIVATE_BUCKET && env.GCS_PUBLIC_BUCKET ? createGcsStore({ private: env.GCS_PRIVATE_BUCKET, public: env.GCS_PUBLIC_BUCKET }) : null;
-  const ctx: RequestContext = { db, auth, files, mailer, ...(opts.now ? { now: opts.now } : {}) };
+  const site = siteInfo(env);
+  const adminAuth = site.spaces ? createAdminAuth(db, env, site.spaces.admin, opts.adminGoogle) : null;
+  const ctx: RequestContext = { db, auth, files, mailer, adminAuth, ...(opts.now ? { now: opts.now } : {}) };
   const toss = opts.toss ?? (env.TOSS_SECRET_KEY ? createTossClient(env.TOSS_SECRET_KEY) : null);
+  // 매장 구독 제한: 비우면 결제를 받을 수 있을 때만 켠다
+  configureServiceGate(db, (env.SUBSCRIPTION_ENFORCEMENT ?? (toss ? 'on' : 'off')) === 'on');
   const box = env.BILLING_ENCRYPTION_KEY ? createSecretBox(env.BILLING_ENCRYPTION_KEY) : null;
   const billing = createBilling({ db, toss, box, ...(opts.now ? { now: opts.now } : {}) });
 
@@ -69,7 +78,7 @@ export async function buildApp(
   });
 
   await app.register(cors, {
-    origin: env.WEB_ORIGINS.split(',').map((s) => s.trim()),
+    origin: appOrigins(env),
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
   });
@@ -77,7 +86,9 @@ export async function buildApp(
   if ((env.RATE_LIMITS ?? (env.NODE_ENV === 'production' ? 'on' : 'off')) === 'on') registerRateLimits(app, db);
   // 요청 중 쌓인 알림 메일을 응답 뒤 한 번 보낸다(못 보낸 것은 정기 작업 o4o-retail-mail 이 보낸다)
   if (mailer) app.addHook('onResponse', async () => kickDispatch(db, mailer, (err) => app.log.error({ err }, 'mail dispatch failed')));
-  hostRouting(app, { appOrigin: webOrigin(env), publicOrigin: publicOrigin(env) });
+  hostRouting(app, site);
+  originCheck(app, appOrigins(env));
+  app.get('/api/site', async () => site);
   // 살아 있음(DB 와 무관) / 요청 받을 준비(DB 연결 확인)
   app.get('/health', async () => ({ ok: true }));
   app.get('/health/ready', async (_request, reply) => {
@@ -103,6 +114,21 @@ export async function buildApp(
     });
   });
 
+  if (adminAuth) {
+    await app.register(async (scope) => {
+      scope.route({
+        method: ['GET', 'POST'],
+        url: `${ADMIN_AUTH_BASE_PATH}/*`,
+        handler: (request, reply) => sendWeb(reply, adminAuth.handler(toWebRequest(request, site.spaces!.admin))),
+      });
+    });
+  }
+  // 관리자 화면이 로그인 상태를 확인한다(주소 공간이 꺼져 있으면 일반 로그인 + 운영자 확인)
+  app.get('/api/admin/session', async (request) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    return { user: { id: actor.userId, email: actor.email, name: actor.name }, sessionHours: adminAuth ? ADMIN_SESSION_SECONDS / 3600 : null };
+  });
+
   organizationRoutes(app, ctx, { mcpUrl: mcpResource(env) });
   cooperativeRoutes(app, ctx);
   workspaceRoutes(app, ctx);
@@ -114,7 +140,7 @@ export async function buildApp(
   billingRoutes(app, ctx, billing, env.TOSS_CLIENT_KEY ?? null);
   productDataRoutes(app, ctx);
   ledgerRoutes(app, ctx);
-  contentRoutes(app, ctx, { publicOrigin: publicOrigin(env), renderPreview });
+  contentRoutes(app, ctx, { publicOrigin: site.publicOrigin, renderPreview });
   publicRoutes(app, ctx);
   cooperationRoutes(app, ctx);
   legalRoutes(app, ctx);
@@ -132,7 +158,7 @@ export async function buildApp(
   });
   mcpRoutes(app, { db, auth, env });
 
-  return { app, db, auth, billing, files, mailer };
+  return { app, db, auth, adminAuth, billing, files, mailer };
 }
 
 /**

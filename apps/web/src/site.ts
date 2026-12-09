@@ -1,0 +1,60 @@
+import { kindSpace, spaceKeys, type OrgKind, type SiteInfo, type SpaceKey } from '@o4o-retail/shared';
+
+/*
+ * 주소 체계(서비스별 서브도메인). 시작할 때 서버(/api/site)에서 한 번 읽는다.
+ * spaces 가 null 이면 한 주소에서 모든 화면을 낸다(개발·되돌리기).
+ */
+let site: SiteInfo | null = null;
+
+export async function loadSite() {
+  try {
+    const res = await fetch('/api/site', { credentials: 'include' });
+    if (res.ok) site = (await res.json()) as SiteInfo;
+  } catch {
+    site = null;
+  }
+}
+
+export const spacesOn = () => !!site?.spaces;
+
+/** 지금 화면의 공간. 주소 공간을 쓰지 않으면 'single' */
+export function currentSpace(): SpaceKey | 'apex' | 'single' {
+  if (!site?.spaces) return 'single';
+  const origin = window.location.origin;
+  for (const k of spaceKeys) if (site.spaces[k] === origin) return k;
+  return 'apex';
+}
+
+/** 공간 주소의 화면 경로. 주소 공간을 쓰지 않으면 같은 주소의 경로 */
+export function spaceHref(space: SpaceKey, path = '/') {
+  return site?.spaces ? `${site.spaces[space]}${path}` : path;
+}
+
+/** 대표 주소의 화면 경로(약관·로그인·계정 등) */
+export function apexHref(path = '/') {
+  return site?.spaces && currentSpace() !== 'apex' ? `${site.apex}${path}` : path;
+}
+
+/** 사업체 업무 화면 주소 */
+export function orgHref(kind: OrgKind, orgId: string) {
+  return spaceHref(kindSpace[kind], `/?org=${encodeURIComponent(orgId)}`);
+}
+
+/** 로그인 뒤 돌아갈 곳으로 받을 수 있는 주소인지: 같은 사이트 경로이거나 공간 주소 */
+export function safeNext(n: string | null): string {
+  if (!n) return '/';
+  if (n.startsWith('/') && !n.startsWith('//')) return n;
+  try {
+    const u = new URL(n);
+    if (site?.spaces && (Object.values(site.spaces).includes(u.origin) || u.origin === site.apex)) return u.href;
+  } catch {
+    /* 잘못된 주소 */
+  }
+  return '/';
+}
+
+/** 로그인 화면 주소(지금 화면으로 돌아오게) */
+export function loginHref() {
+  if (currentSpace() === 'apex' || currentSpace() === 'single') return '/login';
+  return `${site!.apex}/login?next=${encodeURIComponent(window.location.href)}`;
+}
