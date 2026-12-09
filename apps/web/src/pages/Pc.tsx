@@ -723,6 +723,17 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
                 취급상품 정리로 보내기
               </button>
             )}
+            {m.kind === 'store' && m.role !== 'staff' && (
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  handOffPcSheet(result.file ?? 'PC 엑셀', result.header!, result.rows ?? [], !!result.truncated, 'sales', job.id);
+                  window.dispatchEvent(new CustomEvent('o4o:tab', { detail: 'sales' }));
+                }}
+              >
+                판매·재고 수집으로 보내기
+              </button>
+            )}
             <button
               className="btn btn-sm"
               onClick={() => {

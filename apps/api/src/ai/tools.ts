@@ -17,6 +17,7 @@ import { createInquiry, listStoreCoopNotices } from '../modules/support.js';
 import { getProductGuide, listConsultRequests, qrStats } from '../modules/store-channels.js';
 import { qrStatsQuery } from '@o4o-retail/shared';
 import { workGuides, workGuideTopics } from './knowledge.js';
+import { storeDataRecommendations, storeDataSummary } from '../modules/store-data.js';
 import type { MCP_SCOPES } from '../auth.js';
 import { AppError, notFound } from '../http/errors.js';
 
@@ -73,6 +74,10 @@ export async function workSummary(db: Db, scope: OrgScope) {
     const s = await tradeStats(db, scope, { from: monthStart, to: today });
     const drafts = (await listTradeDocuments(db, scope, { state: 'draft' })).length;
     out.tradeThisMonth = { confirmed: s.count, net: s.net, unknownAmount: s.unknownAmount, topSellers: s.bySeller.slice(0, 5), drafts };
+  }
+  if (can(scope, 'sales.read')) {
+    const s = await storeDataSummary(db, scope.org.id, 7);
+    if (s.latestSalesDay || s.latestStockDay) out.storeSales7d = { total: s.total, daysWithData: s.daysWithData, latestSalesDay: s.latestSalesDay, latestStockDay: s.latestStockDay };
   }
   if (can(scope, 'offers.read')) {
     const offers = await listOffers(db, scope);
@@ -303,6 +308,23 @@ export const bizTools: BizTool[] = [
     mcp: true,
     input: z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() }),
     run: (db, scope, input: { from?: string; to?: string }) => tradeStats(db, scope, input),
+  },
+  {
+    name: 'get_store_sales',
+    description:
+      '매장 판매·재고 분석(POS 가 내보낸 자료를 가져온 기록 기준): 최근 days(7·30·90)일 날짜별 판매 합계·많이 팔린 상품, 그리고 발주 추천(평균 판매량 × coverDays − 최근 재고). 추천은 계산값이며 발주는 사람이 발주 화면에서 합니다. POS 자료를 가져오지 않았으면 비어 있습니다.',
+    permission: 'sales.read',
+    mcpScope: 'ledger:read',
+    write: false,
+    mcp: true,
+    input: z.object({ days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), coverDays: z.number().int().min(1).max(60).default(14) }),
+    run: async (db, scope, input: { days: 7 | 30 | 90; coverDays: number }) => {
+      const [summary, recommendations] = await Promise.all([
+        storeDataSummary(db, scope.org.id, input.days),
+        storeDataRecommendations(db, scope.org.id, { days: Math.max(7, Math.min(input.days, 90)), coverDays: input.coverDays }),
+      ]);
+      return { summary, recommendations };
+    },
   },
   {
     name: 'list_supplier_offers',

@@ -7,6 +7,7 @@ import { pcRoutes } from './modules/pc.js';
 import { ledgerRoutes } from './modules/ledger.js';
 import { configureMediaSigning, publicRoutes, renderPreview } from './modules/public-pages.js';
 import { siteRoutes } from './modules/site.js';
+import { storeDataRoutes } from './modules/store-data.js';
 import { productDataRoutes } from './modules/product-data.js';
 import { mcpRoutes } from './mcp.js';
 import { sendWeb, toWebRequest } from './http/web.js';
@@ -145,6 +146,7 @@ export async function buildApp(
   billingRoutes(app, ctx, billing, env.TOSS_CLIENT_KEY ?? null);
   productDataRoutes(app, ctx);
   ledgerRoutes(app, ctx);
+  storeDataRoutes(app, ctx);
   contentRoutes(app, ctx, { publicOrigin: site.publicOrigin, renderPreview });
   configureMediaSigning(env.BETTER_AUTH_SECRET);
   siteRoutes(app, ctx, { publicOrigin: site.publicOrigin });

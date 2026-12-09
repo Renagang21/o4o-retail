@@ -39,6 +39,8 @@ interface Asset {
   name: string;
   size: number;
   path: string;
+  rightsTermsVersion: string | null;
+  copiedFrom: string | null;
 }
 
 export const originLabel: Record<ContentOrigin, string> = { own: '매장 제작', copy: '공급자 자료 사본', original: '공급자 원본' };
@@ -517,11 +519,26 @@ function ProductPicker({
 }
 
 function Assets({ m, onInsert }: { m: MembershipView; onInsert: (a: Asset) => void }) {
-  const list = useLoad(() => api<{ items: Asset[]; usedBytes: number; quotaBytes: number }>('/api/org/content-assets', { org: m.orgId }), [m.orgId]);
+  const list = useLoad(
+    () => api<{ items: Asset[]; usedBytes: number; quotaBytes: number; rightsTerms: { version: string; text: string } }>('/api/org/content-assets', { org: m.orgId }),
+    [m.orgId],
+  );
   const action = useAction();
+  // 공급자는 이미지마다 사용 권리 확인·동의가 필요하다(동의한 문안 판을 기록)
+  const needRights = m.kind === 'supplier';
+  const [rights, setRights] = useState(false);
+  const terms = list.data?.rightsTerms;
   const upload = (file: File) =>
     action.run(async () => {
-      await api('/api/org/content-assets', { method: 'POST', org: m.orgId, body: { name: file.name.slice(0, 120), dataBase64: await toUploadBase64(file) } });
+      await api('/api/org/content-assets', {
+        method: 'POST',
+        org: m.orgId,
+        body: {
+          name: file.name.slice(0, 120),
+          dataBase64: await toUploadBase64(file),
+          ...(rights && terms ? { rightsConfirmed: true, rightsTermsVersion: terms.version } : {}),
+        },
+      });
       await list.reload();
     });
   const remove = (a: Asset) =>
@@ -533,12 +550,20 @@ function Assets({ m, onInsert }: { m: MembershipView; onInsert: (a: Asset) => vo
   const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)}MB`;
   return (
     <Section title="이미지" aside={list.data && <span className="small muted">{mb(list.data.usedBytes)} / {mb(list.data.quotaBytes)}</span>}>
+      {needRights && terms && (
+        <label className="check">
+          <input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} />
+          <span>
+            <strong>사용 권리 확인·동의</strong> ({terms.version} 판) <span className="small">{terms.text}</span>
+          </span>
+        </label>
+      )}
       <label className="field">
         이미지 올리기 <small className="muted">JPEG·PNG·WebP. 2MB 넘는 사진은 줄여서 올립니다.</small>
         <input
           type="file"
           accept="image/jpeg,image/png,image/webp"
-          disabled={action.busy}
+          disabled={action.busy || (needRights && !rights)}
           onChange={(e) => {
             const f = e.target.files?.[0];
             e.target.value = '';
@@ -552,6 +577,9 @@ function Assets({ m, onInsert }: { m: MembershipView; onInsert: (a: Asset) => vo
           {list.data.items.map((a) => (
             <figure key={a.id}>
               <img src={a.path} alt={a.name} />
+              {a.rightsTermsVersion && (
+                <div className="small muted">{a.copiedFrom ? '공급자 권리 확인' : '권리 확인'} {a.rightsTermsVersion} 판</div>
+              )}
               <figcaption className="small row-actions">
                 <button className="link" onClick={() => onInsert(a)}>
                   본문에 넣기

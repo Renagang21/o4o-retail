@@ -8,6 +8,7 @@ import { Contents } from './Content';
 import { StoreFundings, StoreRecruitments, SupplierCampaigns, SupplierFundings, SupplierRecruitments } from './Cooperation';
 import { ExcelImport } from './ExcelImport';
 import { Ledger } from './Ledger';
+import { StoreData } from './StoreData';
 import { CoopApplications, CoopNotices, CoopProfile, StoreCooperatives } from './Cooperatives';
 import { CoopProposals, SupplierCoopProposals } from './CoopSupply';
 import { Members } from './Members';
@@ -17,7 +18,7 @@ import { Orders } from './Orders';
 import { Notifications } from './Notifications';
 import { SupplierOrders } from './SupplierOrders';
 import { Assistant } from './Assistant';
-import { Activity, HomeSignals } from './Activity';
+import { Activity, HomeSignals, Onboarding } from './Activity';
 import { PcWork } from './Pc';
 import { Products } from './Products';
 import { SupplierImport } from './SupplierImport';
@@ -35,6 +36,7 @@ const tabs: Tab[] = [
   { id: 'products', label: '취급상품', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Products m={m} /> },
   { id: 'excel', label: '엑셀로 추가', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <ExcelImport m={m} /> },
   { id: 'ledger', label: '거래장', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <Ledger m={m} /> },
+  { id: 'sales', label: '판매·재고', kinds: ['store'], roles: ['owner', 'manager'], render: (m) => <StoreData m={m} /> },
   { id: 'contents', label: '콘텐츠', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Contents m={m} /> },
   { id: 'channels', label: '공개 채널', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Channels m={m} /> },
   { id: 'orders', label: '발주', kinds: ['store'], roles: ['owner', 'manager', 'staff'], render: (m) => <Orders m={m} /> },
@@ -98,6 +100,7 @@ export function OrgWorkspace({ m, only, exclude }: { m: MembershipView; only?: s
           )}
         </div>
       )}
+      <Onboarding key={`onb-${current?.id}`} m={m} tabs={visible.map((t) => t.id)} onOpen={setTab} />
       <HomeSignals key={current?.id} m={m} tabs={visible.map((t) => t.id)} onOpen={setTab} />
       {visible.length > 1 && (
         <div className="tabs" role="tablist">

@@ -100,6 +100,12 @@ export const contentAssets = pgTable(
     bytes: bytea('bytes'),
     /** 공개 콘텐츠 버킷의 저장 키 */
     storageKey: text('storage_key'),
+    /** 사용 권리 확인·동의(공급자 필수): 누가·언제·어느 문안 판에 동의했는지. 매장 사본은 원본의 기록을 이어받는다 */
+    rightsConfirmedBy: text('rights_confirmed_by').references(() => user.id),
+    rightsConfirmedAt: timestamp('rights_confirmed_at', { withTimezone: true }),
+    rightsTermsVersion: text('rights_terms_version'),
+    /** 매장 사본이면 원본 이미지 ID(원본이 지워져도 남기는 기록이라 참조키를 두지 않는다) */
+    copiedFromAssetId: uuid('copied_from_asset_id'),
     createdBy: text('created_by')
       .notNull()
       .references(() => user.id),

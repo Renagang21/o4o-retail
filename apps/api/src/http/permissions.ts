@@ -36,6 +36,10 @@ export const permissions = {
   /** 사진 거래장(거래명세서): 매장 경영자료라 직원은 제외 */
   'ledger.read': { kinds: ['store'], roles: ['owner', 'manager'] },
   'ledger.write': { kinds: ['store'], roles: ['owner', 'manager'] },
+  /** 매장 판매·재고 수집(POS 내보내기 자료): 경영자료라 직원 제외. 수집 켜기·받을 항목은 경영자만 */
+  'sales.read': { kinds: ['store'], roles: ['owner', 'manager'] },
+  'sales.write': { kinds: ['store'], roles: ['owner', 'manager'] },
+  'sales.settings': { kinds: ['store'], roles: ['owner'] },
   /** 콘텐츠 자료함: 공급자는 원본, 매장은 사본·제작물 */
   'content.read': { kinds: ['store', 'supplier'], roles: ['owner', 'manager', 'staff'] },
   'content.write': { kinds: ['store', 'supplier'], roles: ['owner', 'manager'] },

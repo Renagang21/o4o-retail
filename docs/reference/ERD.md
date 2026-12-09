@@ -3,7 +3,7 @@
 > 이 문서는 `apps/api/src/reference.ts` 가 drizzle 스키마(`apps/api/src/db/schema`)를 읽어 만든다. 손으로 고치지 않는다.
 > 다시 만들기: `pnpm --filter @o4o-retail/api docs:reference`.
 
-테이블 95개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
+테이블 99개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
 
 ```mermaid
 erDiagram
@@ -32,6 +32,7 @@ erDiagram
   auth_user ||--o{ community_reports : "resolved_by"
   auth_user ||--o{ consult_requests : "done_by"
   auth_user ||--o{ content_assets : "created_by"
+  auth_user ||--o{ content_assets : "rights_confirmed_by"
   auth_user ||--o{ content_items : "created_by"
   auth_user ||--o{ content_items : "updated_by"
   auth_user ||--o{ coop_supply_proposals : "created_by"
@@ -95,6 +96,8 @@ erDiagram
   auth_user ||--o{ recruitment_applications : "decided_by"
   auth_user ||--o{ recruitments : "created_by"
   auth_user ||--o{ screens : "created_by"
+  auth_user ||--o{ store_data_imports : "created_by"
+  auth_user ||--o{ store_data_settings : "updated_by"
   auth_user ||--o{ store_listings : "created_by"
   auth_user ||--o{ store_sites : "published_by"
   auth_user ||--o{ store_sites : "updated_by"
@@ -180,8 +183,12 @@ erDiagram
   organizations ||--o{ recruitment_applications : "store_org_id"
   organizations ||--o{ recruitments : "supplier_org_id"
   organizations ||--o{ screens : "org_id"
+  organizations ||--o{ store_data_imports : "org_id"
+  organizations ||--o{ store_data_settings : "org_id"
   organizations ||--o{ store_listings : "store_org_id"
+  organizations ||--o{ store_sales_daily : "org_id"
   organizations ||--o{ store_sites : "org_id"
+  organizations ||--o{ store_stock_snapshots : "org_id"
   organizations ||--o{ subscriptions : "org_id"
   organizations ||--o{ subsidy_records : "org_id"
   organizations ||--o{ supplier_offers : "supplier_org_id"
@@ -193,6 +200,7 @@ erDiagram
   pc_devices ||--o{ pc_jobs : "device_id"
   pc_devices ||--o{ pc_pairing_codes : "device_id"
   pc_devices ||--o{ pc_procedure_runs : "device_id"
+  pc_jobs ||--o{ store_data_imports : "pc_job_id"
   pc_procedure_runs ||--o{ pc_jobs : "run_id"
   pc_procedures ||--o{ pc_jobs : "procedure_id"
   pc_procedures ||--o{ pc_procedure_runs : "procedure_id"
@@ -207,10 +215,14 @@ erDiagram
   products ||--o{ qr_codes : "product_id"
   products ||--o{ recruitments : "product_id"
   products ||--o{ store_listings : "product_id"
+  products ||--o{ store_sales_daily : "product_id"
+  products ||--o{ store_stock_snapshots : "product_id"
   products ||--o{ supplier_offers : "product_id"
   qr_codes ||--o{ qr_scan_daily : "qr_id"
   recruitments ||--o{ recruitment_applications : "recruitment_id"
   screens ||--o{ consult_requests : "screen_id"
+  store_data_imports ||--o{ store_sales_daily : "import_id"
+  store_data_imports ||--o{ store_stock_snapshots : "import_id"
   subscriptions ||--o{ payments : "subscription_id"
   subsidy_records ||--o{ payments : "subsidy_record_id"
   supplier_offers ||--o{ coop_supply_proposal_items : "offer_id"
@@ -580,6 +592,10 @@ erDiagram
 | sha256 | text |  |  |  |
 | bytes | bytea | 예 |  |  |
 | storage_key | text | 예 |  |  |
+| rights_confirmed_by | text | 예 |  | auth_user.id (삭제 시 no action) |
+| rights_confirmed_at | timestamp with time zone | 예 |  |  |
+| rights_terms_version | text | 예 |  |  |
+| copied_from_asset_id | uuid | 예 |  |  |
 | created_by | text |  |  | auth_user.id (삭제 시 no action) |
 | created_at | timestamp with time zone |  | `sql` |  |
 
@@ -1633,6 +1649,37 @@ erDiagram
 
 색인: `screens_org_idx`
 
+## store_data_imports
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| id 🔑 | uuid |  | `sql` |  |
+| org_id | uuid |  |  | organizations.id (삭제 시 cascade) |
+| kind | text |  |  |  |
+| source | text |  |  |  |
+| file_name | text |  |  |  |
+| pc_job_id | uuid | 예 |  | pc_jobs.id (삭제 시 set null) |
+| from_day | date |  |  |  |
+| to_day | date |  |  |  |
+| row_count | integer |  |  |  |
+| item_count | integer |  |  |  |
+| matched_count | integer |  |  |  |
+| replaced_count | integer |  |  |  |
+| created_by | text |  |  | auth_user.id (삭제 시 no action) |
+| created_at | timestamp with time zone |  | `sql` |  |
+
+색인: `store_data_imports_org_idx`
+
+## store_data_settings
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| org_id 🔑 | uuid |  |  | organizations.id (삭제 시 cascade) |
+| enabled | boolean |  | `false` |  |
+| collect_amount | boolean |  | `false` |  |
+| updated_by | text |  |  | auth_user.id (삭제 시 no action) |
+| updated_at | timestamp with time zone |  | `sql` |  |
+
 ## store_listings
 
 | 열 | 형식 | 비움 | 기본값 | 참조 |
@@ -1647,6 +1694,22 @@ erDiagram
 | updated_at | timestamp with time zone |  | `sql` |  |
 
 색인: 고유 `store_listings_store_product_uq`, `store_listings_product_idx`
+
+## store_sales_daily
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| org_id | uuid |  |  | organizations.id (삭제 시 cascade) |
+| day | date |  |  |  |
+| item_key | text |  |  |  |
+| product_id | uuid | 예 |  | products.id (삭제 시 set null) |
+| barcode | text | 예 |  |  |
+| name | text | 예 |  |  |
+| qty | numeric(14, 3) |  |  |  |
+| import_id | uuid |  |  | store_data_imports.id (삭제 시 cascade) |
+| amount_won | bigint | 예 |  |  |
+
+색인: `store_sales_daily_product_idx`
 
 ## store_sites
 
@@ -1669,6 +1732,19 @@ erDiagram
 | updated_at | timestamp with time zone |  | `sql` |  |
 
 색인: 고유 `store_sites_slug_uq`
+
+## store_stock_snapshots
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| org_id | uuid |  |  | organizations.id (삭제 시 cascade) |
+| day | date |  |  |  |
+| item_key | text |  |  |  |
+| product_id | uuid | 예 |  | products.id (삭제 시 set null) |
+| barcode | text | 예 |  |  |
+| name | text | 예 |  |  |
+| qty | numeric(14, 3) |  |  |  |
+| import_id | uuid |  |  | store_data_imports.id (삭제 시 cascade) |
 
 ## subscription_prices
 

@@ -215,6 +215,9 @@ export function Orders({ m }: { m: MembershipView }) {
   return (
     <div className="stack">
       <Section title="공급 상품" aside={<span className="muted">대금은 공급자와 직접 주고받습니다</span>}>
+        <p className="small muted">
+          종이 주문전표·발주 메모는 연결한 외부 AI(ChatGPT·Claude 등)에 사진을 보여 주고 “O4O 발주 초안으로 만들어 줘”라고 하면 공급 상품을 찾아 초안을 만듭니다. 보내기 전에 아래 초안을 사진과 대조하세요.
+        </p>
         <form
           className="form-inline"
           onSubmit={(e) => {

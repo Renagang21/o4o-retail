@@ -1,3 +1,4 @@
+import { PHOTO_RIGHTS_TERMS } from '@o4o-retail/shared';
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
@@ -95,7 +96,7 @@ describe('콘텐츠 이미지: 공개 콘텐츠 버킷', () => {
   it('공개 버킷에 두고 /pub/m 으로만 보이며, 사본은 별도 파일이라 원본을 지워도 남는다', async () => {
     const sup = await org('supplier', 'gsup');
     const s = await org('store', 'gstore');
-    const img = await sup.owner.request('POST', '/api/org/content-assets', { org: sup.id, body: { name: 'a.png', dataBase64: PNG.toString('base64') } });
+    const img = await sup.owner.request('POST', '/api/org/content-assets', { org: sup.id, body: { name: 'a.png', dataBase64: PNG.toString('base64'), rightsConfirmed: true, rightsTermsVersion: PHOTO_RIGHTS_TERMS.version } });
     expect(img.status).toBe(200);
     const [a] = await t.db.select().from(contentAssets).where(eq(contentAssets.id, img.body.id));
     expect(a!.bytes).toBeNull();
