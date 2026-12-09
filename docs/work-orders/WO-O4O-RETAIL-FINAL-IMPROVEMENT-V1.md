@@ -125,10 +125,10 @@ PC 연결 프로그램은 매장 업무 자동화를 위한 독립 실행 환경
 
 | 대상 | 현재 구현 | 정리 내용 |
 |---|---|---|
-| 일부 수량 접수 | `supplierOrderActionInput.adjust/note`<br>`ordering.ts` 부분 접수 분기<br>`orders.adjust_note`, `order_items.requested_quantity`, 수량 0 허용 check(0025)<br>화면: `SupplierOrders`·`Orders`·`print.ts`<br>시험: `round4.test.ts` | 입력·분기·화면·인쇄·시험을 제거한다.<br>마이그레이션 0028에서 열과 0수량 줄을 정리하고 check를 `quantity > 0`으로 되돌린다.<br>접수·거절·출고·배송·취소, 송장 일괄 출고, 재고 차감·되돌림(`stock_taken`)은 유지한다. |
-| QR 통계 | `qr_scan_daily`(0005)<br>`/pub/q` 스캔 집계<br>`GET /api/org/qr-stats`, MCP·업무 AI `get_qr_stats`<br>QR 목록 `scans`, 운영자 이용실적 `qr_scans`<br>화면: `Channels` 통계 | 수집을 중단하고 API·도구·화면·열을 제거한다.<br>0028에서 표를 삭제한다.<br>QR 생성·인쇄·조회는 유지한다. 서버 요청 로그는 유지한다. |
+| 일부 수량 접수 | `supplierOrderActionInput.adjust/note`<br>`ordering.ts` 부분 접수 분기<br>`orders.adjust_note`, `order_items.requested_quantity`, 수량 0 허용 check(0025)<br>화면: `SupplierOrders`·`Orders`·`print.ts`<br>시험: `round4.test.ts` | 입력·분기·화면·인쇄·시험을 제거한다.<br>표·열 삭제는 **다음 배포 0029** 로 미룬다(3-3 참고).<br>접수·거절·출고·배송·취소, 송장 일괄 출고, 재고 차감·되돌림(`stock_taken`)은 유지한다. |
+| QR 통계 | `qr_scan_daily`(0005)<br>`/pub/q` 스캔 집계<br>`GET /api/org/qr-stats`, MCP·업무 AI `get_qr_stats`<br>QR 목록 `scans`, 운영자 이용실적 `qr_scans`<br>화면: `Channels` 통계 | 수집을 중단하고 API·도구·화면·열을 제거한다.<br>표 삭제는 다음 배포 0029.<br>QR 생성·인쇄·조회는 유지한다. 서버 요청 로그는 유지한다. |
 | 홈페이지·콘텐츠 방문 합계 | `public_views_daily`, `/api/org/public-stats` | QR 통계가 아니고 홈페이지 기능에 속하므로 이번 제거 범위가 아니다. 유지한다. |
-| 조합 공지 확인 현황 | `cooperative_notices.requires_ack`, `cooperative_notice_acks`<br>`/api/org/coop-notices/:id/acks`, `/api/org/cooperative-notices/:id/ack`<br>CSV `acks` 열, 화면 확인 표시 | 모두 제거한다. 0028에서 표와 열을 삭제한다.<br>공지 등록·전달·보관(내리기)·매장 알림은 유지한다. |
+| 조합 공지 확인 현황 | `cooperative_notices.requires_ack`, `cooperative_notice_acks`<br>`/api/org/coop-notices/:id/acks`, `/api/org/cooperative-notices/:id/ack`<br>CSV `acks` 열, 화면 확인 표시 | 모두 제거한다. 표·열 삭제는 다음 배포 0029.<br>공지 등록·전달·보관(내리기)·매장 알림은 유지한다. |
 | 펀딩 공지 확인 | `funding_notice_acks` | 조합 공지가 아니라 펀딩 참여 확인이므로 범위가 아니다. 유지한다. |
 | 내부 다국어 신규 제작 | 없음 | 상품 안내(ko·en·zh·ja·vi)는 매장이 직접 입력하거나 외부 AI(`save_product_guide`)가 등록한다. 내부 AI(업무 AI) 도구에는 안내를 쓰거나 번역하는 도구가 없다. **변경하지 않고 추가 개발도 하지 않는다.** |
 
@@ -152,3 +152,47 @@ PC 연결 프로그램은 매장 업무 자동화를 위한 독립 실행 환경
 ### 2-4. 외부 준비 (대표자 보고 대상)
 
 - **운영자 카카오톡:** Retail 전용 카카오 PlayMCP 클라이언트 등록(`PLAYMCP_KAKAO_CLIENT_ID`). 키가 없으면 발송 기능은 꺼진 상태로 둔다.
+- **운영자 카카오톡 변수:** `PLAYMCP_KAKAO_MEMO_TOOL`(PlayMCP 나에게 보내기 도구 이름)과 `OPS_KAKAO_DAILY_LIMIT`(선택, 기본 20). 암호화 키는 기존 `BILLING_ENCRYPTION_KEY` 를 쓴다.
+- **배포 전 백업 권한:** 배포 서비스 계정에 `cloudsql.backupRuns.create` 권한을 준다. 병합·배포 세션이 한다.
+- **ChatGPT 앱 심사:** OpenAI 개발자 계정, 앱 등록, 시험 사업체·계정 준비([CHATGPT-APP-SUBMISSION-V1](../operations/CHATGPT-APP-SUBMISSION-V1.md) 4장).
+- **PC 연결 프로그램 배포판 서명 키:** 이미 기록된 외부 준비(DEPLOY 6-2)다. 공개키를 넣기 전에는 자동 업데이트를 하지 않는다(서명 없는 업데이트 차단).
+
+## Part 3. 결과 (개발 세션, 2026-12-09)
+
+PR: [Renagang21/o4o-retail#32](https://github.com/Renagang21/o4o-retail/pull/32) 하나에 묶었다. 커밋은 `af9fff2` ~ 마지막 "통합 개선" 커밋이다.
+
+### 3-1. 개발·제거한 것
+
+| 단계 | 결과 |
+|---|---|
+| S2 제거 | 일부 수량 접수: 입력·분기·화면·인쇄·알림·시험을 제거했다.<br>QR 통계: 수집·API·업무 AI·MCP 도구·화면·운영자 이용실적을 제거했다.<br>조합 공지 확인 추적: 확인 요청·확인 기록·CSV 열·화면을 제거했다.<br>내부 다국어는 처음부터 없었다. |
+| S3 업무환경 | 업무 그룹 메뉴(업무·자료·채널·협력·도구·관리).<br>운영자 알림: 관리자 화면 + 이메일 + 카카오 PlayMCP 나에게 보내기. 급한 알림(정기 작업 실패·지연)과 하루 1번 처리 대기 요약을 보낸다.<br>협업체 이벤트 공급: 기간이 있고 전체·매장당·1회 한도가 있다. 상시 조합가와 따로 둔다.<br>협업체 자체 발주 집계·CSV(상품·매장·공급자별).<br>협업체 자료를 승인된 회원 매장에만 공유하고 사본으로 가져가게 했다.<br>콘텐츠 이용 권리: 상업 이용 허용 여부와 출처 표시.<br>하루 점검 신호 4종.<br>매장 목적별 첫 사용 안내. |
+| 다중 협업체(추가 지시) | 협업체 유형(`collabType`)은 설정값이다.<br>협업체 공통 MCP 도구 5종을 추가해 51개가 됐다(workspace 포함).<br>`workspace` 가 사업체마다 쓸 수 있는 도구와 다음 할 일을 알려 준다.<br>도구별 권한 표가 실제 권한 확인과 같은지 시험한다.<br>시험: 한 연결로 여러 사업체 사용, 다른 협업체 차단, 새 유형 협업체에서 같은 도구 사용.<br>심사 제출 자료: [CHATGPT-APP-SUBMISSION-V1](../operations/CHATGPT-APP-SUBMISSION-V1.md). |
+| S4 운영 안정성 | 구독: 무료·유료 등급이 없다. 구독이 끝나면 업무·업무 AI·외부 AI 를 막고, 자료 반환·계정·계약 절차는 계속 열어 둔다.<br>PC 업데이트: 실패하면 이전 판으로 되돌린다. 실패 상태를 서버에 보고해 PC 화면에 보이고, 같은 판은 6시간 동안 다시 시도하지 않는다.<br>공급자가 직접 등록하는 자기 상품 정보에는 근거 주소를 강제하지 않는다. 매장·외부 AI 조사 자료에는 계속 필요하다.<br>공개 중단과 완전 삭제를 구분했다.<br>회원 탈퇴, 이용계약 해지, 협업체 탈퇴 안내를 구분했다.<br>배포 전 DB 수동 백업을 넣었다.<br>DB 정리 계획을 쓰고, 미리 보기가 기본인 정리 스크립트를 만들었다. |
+
+### 3-2. 이미 구현되어 개발하지 않은 것 (확인만)
+
+- 송장 일괄 출고.
+- PC 업데이트 서명 검증: 고정 공개키(Ed25519), 버전과 sha256 을 묶어 서명, https, 내려받은 파일 sha256 확인. 서명이 없으면 업데이트하지 않는다.
+- PC 연결·버전 상태 표시, 위험 업무 사람 확인, 사업체별 PC 인증.
+- 거래장 검산·미확정 값·중복 판단.
+- 공개 화면 보안 구조.
+
+### 3-3. DB 변경
+
+- **0028 (이번 배포)**: 추가만 한다. 이전 판 코드와 함께 동작한다.
+  - 표 추가: `operator_kakao_connections`, `ops_alert_state`.
+  - 칸 추가:
+    - 협업체 공급 제안: 종류·기간, 한도 3개
+    - `cooperative_profiles.collab_type`
+    - `organizations.store_purposes`
+    - 콘텐츠 이용 권리 3칸
+  - 공급 제안 유일 색인을 상시 제안에만 걸리게 바꿨다.
+- **0029 (다음 배포)**: 제거 기능의 표·칸을 지운다. 대상은 `qr_scan_daily`, `cooperative_notice_acks`, `cooperative_notices.requires_ack`, `order_items.requested_quantity`, `orders.adjust_note` 다. 수량 0 줄도 정리한다. 순서는 [DB-CLEANUP-PLAN-V1](../operations/DB-CLEANUP-PLAN-V1.md) 4장에 있다.
+  - 이번 판 schema 에는 `@deprecated` 로 남아 있고 코드는 쓰지 않는다.
+- 시험 자료 정리는 [DB-CLEANUP-PLAN-V1](../operations/DB-CLEANUP-PLAN-V1.md) 순서대로 병합·배포 세션이 한다. 백업 정책은 DEPLOY 6장에 있다.
+
+### 3-4. 제거 기능 잔여 코드 확인
+
+`qr_scan`·`requiresAck`·`adjustNote`·`requestedQuantity`·`qr-stats` 를 검색했다. 남은 곳은 schema 의 `@deprecated` 정의와, 기능이 없음을 확인하는 시험뿐이다. `funding_notice_acks` 는 범위 밖(펀딩)이라 유지한다.
+

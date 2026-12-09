@@ -15,7 +15,7 @@
 
 | 원칙 | 구현 | 코드·시험 |
 | --- | --- | --- |
-| 1. O4O-Retail 전체에 플러그인 하나·공통 MCP 서버 하나 | MCP 서버 `https://<API 주소>/mcp` 하나. 도구 52개(workspace 포함) | `apps/api/src/mcp.ts`, `mcp.test.ts` 도구 목록 |
+| 1. O4O-Retail 전체에 플러그인 하나·공통 MCP 서버 하나 | MCP 서버 `https://<API 주소>/mcp` 하나. 도구 51개(workspace 포함) | `apps/api/src/mcp.ts`, `mcp.test.ts` 도구 목록 |
 | 2. 새 협업체에 새 플러그인·새 심사 없음 | 협업체는 사업체 종류 `cooperative` 하나로 표현한다. 협동조합·상인회·세미프랜차이즈·기타는 `collabType` 설정값(화면 표시·검색용)이다 | `packages/shared/src/coop.ts` `collabTypes` |
 | 3. 새 협업체 = 조직 + 운영 설정 | 운영자가 사업체를 승인하고 협업체 소개(`collabType` 포함)를 저장하면 끝난다. 코드 배포가 없다 | 관리자 화면 승인, `/api/org/coop-profile` |
 | 4. 협업체별 도구 없음 | 도구 이름·설명·입력에 특정 협업체가 없다. 모든 도구가 `orgId` 를 받는다 | `mcp.ts` |
