@@ -2,7 +2,9 @@ import { and, eq } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { normalizeGtin } from '@o4o-retail/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { auditLogs } from '../src/db/schema/index.js';
+import { mcpToolPermissions } from '../src/mcp.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
@@ -193,6 +195,19 @@ describe('MCP 도구', () => {
     expect(list.body.result.tools.map((x: { name: string }) => x.name).sort()).toEqual(
       ['add_listing', 'update_listing_price', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace', 'get_pc_connection', 'request_pc_task', 'get_pc_task', 'get_trade_stats', 'get_work_guide', 'get_work_summary', 'list_supplier_offers', 'get_pc_run', 'run_pc_procedure', 'search_supply_offers', 'list_supplier_orders', 'get_supplier_order', 'update_supplier_offers', 'list_cooperative_notices', 'submit_improvement_request', 'list_consult_requests', 'get_product_guide', 'save_product_guide', 'list_improvement_requests', 'get_org_profile', 'get_site_kit', 'save_site_draft', 'get_store_sales', 'list_my_cooperatives', 'list_coop_members', 'list_coop_notices', 'list_coop_supply_proposals', 'get_coop_order_summary'].sort(),
     );
+  });
+
+  it('도구별 권한 표가 실제 도구 목록·mcp.ts 의 권한 확인과 같다', async () => {
+    const list = await rpc(rw, 'tools/list');
+    const names = list.body.result.tools.map((x: { name: string }) => x.name).filter((n: string) => n !== 'workspace').sort();
+    expect(Object.keys(mcpToolPermissions).sort()).toEqual(names);
+    const src = readFileSync(new URL('../src/mcp.ts', import.meta.url), 'utf8');
+    const parts = src.split(/server\.registerTool\(\s*'([a-z_]+)'/);
+    for (let i = 1; i < parts.length; i += 2) {
+      const used = [...new Set([...parts[i + 1]!.matchAll(/scope\([^,]+,\s*'([a-z_.]+)'/g)].map((m) => m[1]))];
+      if (parts[i] === 'workspace') continue;
+      expect(used, parts[i]).toEqual([mcpToolPermissions[parts[i]!]]);
+    }
   });
 
   it('사용자 본인의 사업체만 보이고 그 범위에서 업무를 한다', async () => {
@@ -659,6 +674,13 @@ describe('외부 AI: 다중 협업체 공통 도구와 격리', () => {
     // 한 연결: workspace 에 매장·협업체가 함께 보이고 orgId 로 골라 쓴다
     const ws = await tool(multi, 'workspace');
     expect(ws.ok && ws.data.memberships.map((m: { orgId: string }) => m.orgId).sort()).toEqual([store.org, own].sort());
+    // 사업체마다 그 역할로 쓸 수 있는 도구를 알려 준다(도구 목록 자체는 같다)
+    const wsStore = ws.ok && ws.data.memberships.find((m: { orgId: string }) => m.orgId === store.org);
+    const wsCoop = ws.ok && ws.data.memberships.find((m: { orgId: string }) => m.orgId === own);
+    expect(wsStore.tools).toContain('list_my_cooperatives');
+    expect(wsStore.tools).not.toContain('list_coop_members');
+    expect(wsCoop.tools).toContain('list_coop_members');
+    expect(wsCoop.tools).not.toContain('create_order_draft');
     const mine = await tool(multi, 'list_my_cooperatives', { orgId: store.org });
     expect(mine.ok && mine.data.memberships.map((m: { cooperativeOrgId: string }) => m.cooperativeOrgId).sort()).toEqual([a.org, b.org].sort());
     expect(mine.ok && mine.data.memberships.find((m: { cooperativeOrgId: string }) => m.cooperativeOrgId === b.org).collabType).toBe('merchant_association');

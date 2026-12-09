@@ -32,7 +32,7 @@ import type { Env } from './env.js';
 import { resolveOrgScope, type Actor } from './http/context.js';
 import { subscriptionRequired } from './http/service-gate.js';
 import { AppError, fromDbError } from './http/errors.js';
-import type { Permission } from './http/permissions.js';
+import { permissions, type Permission } from './http/permissions.js';
 import { sendWeb, toWebRequest } from './http/web.js';
 import {
   createListing,
@@ -84,6 +84,53 @@ const INSTRUCTIONS = `O4O Retail 업무 도구입니다. 연결한 사용자 본
  * - 도구는 화면 API와 같은 업무 함수와 같은 사업체 범위 검증(resolveOrgScope)을 거친다.
  *   토큰은 사용자를 증명할 뿐이고, 구성원 해제·사업체 정지는 다음 호출에 바로 반영된다.
  */
+/**
+ * 도구별 필요 권한(사업체 종류·역할). 실제 확인은 매 호출 때 서버가 한다(resolveOrgScope).
+ * 이 표는 workspace 가 사업체마다 "지금 쓸 수 있는 도구"를 알려 주는 데만 쓴다. 도구 목록 자체는 모두에게 같다
+ * (협업체·사업체가 늘어도 도구·범위·설정이 바뀌지 않게). 시험이 mcp.ts 와 맞는지 확인한다.
+ */
+export const mcpToolPermissions: Record<string, Permission> = {
+  search_products: 'org.read',
+  list_listings: 'listings.read',
+  list_orders: 'orders.read',
+  get_order: 'orders.read',
+  add_listing: 'listings.write',
+  update_listing_price: 'listings.write',
+  create_order_draft: 'orders.write',
+  match_products: 'listings.read',
+  submit_product_info: 'products.info.submit',
+  check_supplier_products: 'offers.write',
+  submit_supplier_products: 'offers.write',
+  prepare_trade_document: 'ledger.write',
+  get_trade_document: 'ledger.read',
+  list_trade_documents: 'ledger.read',
+  list_contents: 'content.read',
+  get_content: 'content.read',
+  list_supplier_contents: 'content.read',
+  save_content_draft: 'content.write',
+  get_site_kit: 'channels.read',
+  save_site_draft: 'channels.manage',
+  list_recruitments: 'recruitments.read',
+  apply_recruitment: 'recruitments.apply',
+  list_recruitment_applications: 'recruitments.manage',
+  decide_recruitment_application: 'recruitments.manage',
+  get_pc_connection: 'pc.use',
+  request_pc_task: 'pc.use',
+  get_pc_task: 'pc.use',
+  update_supplier_offers: 'offers.write',
+  submit_improvement_request: 'org.read',
+  list_improvement_requests: 'org.read',
+  save_product_guide: 'channels.manage',
+  run_pc_procedure: 'pc.use',
+  ...Object.fromEntries(bizTools.filter((x) => x.mcp && !x.write).map((x) => [x.name, x.permission])),
+};
+
+const allowedTools = (kind: string, role: string) =>
+  Object.entries(mcpToolPermissions)
+    .filter(([, p]) => (permissions[p].kinds as readonly string[]).includes(kind) && (permissions[p].roles as readonly string[]).includes(role))
+    .map(([name]) => name)
+    .sort();
+
 export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env: Env }) {
   const { db, auth, env } = deps;
   const resource = mcpResource(env);
@@ -238,11 +285,26 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
       annotations: readOnly,
     },
     () =>
-      run('retail:read', async () => ({
-        user: actor,
-        memberships: await listMemberships(db, actor.userId),
-        note: 'memberStatus=active 이고 orgStatus=active 인 사업체만 업무 도구를 쓸 수 있습니다.',
-      })),
+      run('retail:read', async () => {
+        const rows = await listMemberships(db, actor.userId);
+        const memberships = await Promise.all(
+          rows.map(async (m) => {
+            if (m.memberStatus !== 'active') return { ...m, tools: [], nextAction: '사업체 경영자의 승인을 기다리세요.' };
+            if (m.orgStatus !== 'active') return { ...m, tools: [], nextAction: m.orgStatus === 'pending' ? '운영자 승인 뒤에 쓸 수 있습니다.' : '이 사업체는 지금 쓸 수 없습니다.' };
+            const sc = await resolveOrgScope(db, actor, m.orgId, 'org.read').catch(() => null);
+            if (!sc) return { ...m, tools: [], nextAction: '이 사업체에 접근할 수 없습니다.' };
+            if (sc.serviceLimited) {
+              return { ...m, serviceLimited: true, tools: [], nextAction: '매장 구독이 없거나 끝나 외부 AI 도구를 쓸 수 없습니다. 웹 화면에서 구독하면 다시 쓸 수 있습니다.' };
+            }
+            return { ...m, serviceLimited: false, tools: allowedTools(m.kind, m.role) };
+          }),
+        );
+        return {
+          user: actor,
+          memberships,
+          note: 'tools 는 그 사업체에서 이 사용자 역할로 쓸 수 있는 도구입니다. 다른 도구를 부르면 권한 오류가 납니다. 사업체마다 orgId 를 바꿔 같은 도구를 씁니다.',
+        };
+      }),
   );
 
   server.registerTool(
