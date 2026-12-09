@@ -40,6 +40,7 @@ jobs:
       RETENTION_PURGE_ENABLED: ${{ vars.RETENTION_PURGE_ENABLED }}
       # 요청 제한 비상 해제: 저장소 변수 RATE_LIMITS=off (비우면 운영 기본 켜짐)
       RATE_LIMITS: ${{ vars.RATE_LIMITS }}
+      RATE_LIMIT_OVERRIDES: ${{ vars.RATE_LIMIT_OVERRIDES }}
       # 매장 PC 연결 프로그램 최신 배포판(버전·https 주소·sha256·서명). 넷 다 있을 때만 붙인다
       PC_AGENT_LATEST_VERSION: ${{ vars.PC_AGENT_LATEST_VERSION }}
       PC_AGENT_DOWNLOAD_URL: ${{ vars.PC_AGENT_DOWNLOAD_URL }}
@@ -96,6 +97,11 @@ jobs:
           if [ "$SPACES_ENABLED" = "true" ] && [ -z "$GOOGLE_CLIENT_ID" ]; then echo "SPACES_ENABLED=true 에는 GOOGLE_CLIENT_ID 가 필요합니다" >&2; exit 1; fi
           case "$SUBSCRIPTION_ENFORCEMENT" in on|off) ENV_VARS="${ENV_VARS},SUBSCRIPTION_ENFORCEMENT=${SUBSCRIPTION_ENFORCEMENT}" ;; "") ;; *) echo "SUBSCRIPTION_ENFORCEMENT 는 on 또는 off 만 됩니다" >&2; exit 1 ;; esac
           case "$RATE_LIMITS" in on|off) ENV_VARS="${ENV_VARS},RATE_LIMITS=${RATE_LIMITS}" ;; "") ;; *) echo "RATE_LIMITS 는 on 또는 off 만 됩니다" >&2; exit 1 ;; esac
+          # 요청 제한 한도 조정(예: mcp-connection=200;mcp-user=500). 쉼표는 환경변수 구분자라 세미콜론으로 잇는다
+          if [ -n "$RATE_LIMIT_OVERRIDES" ]; then
+            if ! printf '%s' "$RATE_LIMIT_OVERRIDES" | grep -Eq '^[a-z0-9=/;-]+$'; then echo "RATE_LIMIT_OVERRIDES 는 이름=숫자[/초] 를 세미콜론으로 이어 적습니다" >&2; exit 1; fi
+            ENV_VARS="${ENV_VARS},RATE_LIMIT_OVERRIDES=${RATE_LIMIT_OVERRIDES}"
+          fi
           if [ -n "$PC_AGENT_LATEST_VERSION" ] && [ -n "$PC_AGENT_DOWNLOAD_URL" ] && [ -n "$PC_AGENT_DOWNLOAD_SHA256" ] && [ -n "$PC_AGENT_DOWNLOAD_SIGNATURE" ]; then
             ENV_VARS="${ENV_VARS},PC_AGENT_LATEST_VERSION=${PC_AGENT_LATEST_VERSION},PC_AGENT_DOWNLOAD_URL=${PC_AGENT_DOWNLOAD_URL},PC_AGENT_DOWNLOAD_SHA256=${PC_AGENT_DOWNLOAD_SHA256},PC_AGENT_DOWNLOAD_SIGNATURE=${PC_AGENT_DOWNLOAD_SIGNATURE}"
           fi
@@ -125,10 +131,9 @@ jobs:
           } >> "$GITHUB_ENV"
 
       # 마이그레이션 직전 수동(on-demand) 백업. 실패하면 배포를 멈춘다(백업 없이 스키마를 바꾸지 않는다).
-      # 배포 서비스 계정에 cloudsql.backupRuns.create 권한이 있어야 한다(DEPLOY 문서 6장).
-      # 대표자·병합 세션이 정한 예외 때만 저장소 변수 SKIP_PRE_MIGRATE_BACKUP=true 로 건너뛴다.
+      # 배포 서비스 계정에 사용자 지정 역할 o4oRetailDeployBackup(백업 생성·조회, 인스턴스 조회)이 있어야 한다(DEPLOY 문서 6-4).
+      # 건너뛰는 설정은 두지 않는다(대표자 결정 2026-12-09).
       - name: Back up database before migrations
-        if: vars.SKIP_PRE_MIGRATE_BACKUP != 'true'
         run: |
           gcloud sql backups create --quiet \
             --project "$PROJECT" --instance "$SQL_INSTANCE" \

@@ -86,6 +86,8 @@ const schema = z.object({
   OPS_KAKAO_DAILY_LIMIT: z.coerce.number().int().min(1).max(200).default(20),
   /** 요청 제한(DB 공용 계수). 비우면 운영(production)에서만 켠다. 시험에서 확인할 때 on */
   RATE_LIMITS: z.enum(['on', 'off']).optional(),
+  /** 요청 제한 한도 바꾸기(운영 설정): "mcp-connection=200,oauth-register=500/3600" — 이름=최대[/창 초] */
+  RATE_LIMIT_OVERRIDES: z.string().max(1000).optional(),
   ALIMTALK_PROVIDER: z.enum(['none']).default('none'),
   /**
    * 서비스별 주소 공간(admin.·store.·supplier.·coop.·community.·funding.·campaign.).

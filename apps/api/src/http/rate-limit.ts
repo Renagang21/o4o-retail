@@ -12,9 +12,15 @@ import { temporaryErrorPage } from '../modules/public-pages.js';
  */
 export interface LimitRule {
   name: string;
-  methods: readonly string[];
+  /**
+   * 무엇으로 셀지. ip: 접속 IP(기본, DB) · subject: 코드가 넘기는 값(외부 AI 사용자·연결·토큰, DB)
+   * · instance: 이 서버 인스턴스 전체(메모리, 서버 보호용).
+   * path 가 있는 ip·instance 규칙은 요청 훅이 자동으로 센다. subject 규칙은 인증 뒤 코드에서 센다(limiter.hit).
+   */
+  by?: 'ip' | 'subject' | 'instance';
+  methods?: readonly string[];
   /** 주소(쿼리 제외)가 맞으면 적용 */
-  path: RegExp;
+  path?: RegExp;
   max: number;
   windowSeconds: number;
   message: string;
@@ -29,9 +35,24 @@ export const LIMIT_RULES: readonly LimitRule[] = [
     windowSeconds: 600,
     message: '로그인·가입 시도가 너무 많습니다.',
   },
-  { name: 'oauth-register', methods: ['POST'], path: /^\/api\/auth\/oauth2\/register$/, max: 20, windowSeconds: 3600, message: '외부 AI 연결 등록 요청이 너무 많습니다.' },
+  // ChatGPT 등은 여러 사용자의 연결 등록이 같은 서버 IP 에서 온다. 등록만으로는 아무 권한이 없고(동의는 로그인 필요) 가볍다
+  { name: 'oauth-register', methods: ['POST'], path: /^\/api\/auth\/oauth2\/register$/, max: 300, windowSeconds: 3600, message: '외부 AI 연결 등록 요청이 너무 많습니다.' },
   { name: 'social-start', methods: ['POST'], path: /^\/api\/auth\/(sign-in\/social|link-social)$/, max: 30, windowSeconds: 600, message: '소셜 로그인 요청이 너무 많습니다.' },
-  { name: 'mcp', methods: ['GET', 'POST', 'DELETE'], path: /^\/mcp(\/|$)/, max: 120, windowSeconds: 60, message: '외부 AI 요청이 너무 많습니다.' },
+  /*
+   * 외부 AI(MCP). 사용자가 아주 많고, ChatGPT 등은 수많은 사용자의 요청을 소수의 같은 서버 IP 로 보낸다.
+   * 그래서 인증된 요청에는 IP 한도를 걸지 않는다(걸면 한 IP 뒤의 모든 사용자가 함께 막힌다).
+   * - mcp-connection: 인증된 요청은 사용자 + 연결(OAuth 클라이언트)마다. 토큰을 갱신해도 같은 연결이라 이어서 센다
+   * - mcp-user: 한 사용자의 모든 연결 합계(연결을 여러 개 만들어 한도를 늘리는 것 방지)
+   * - mcp-bad-token: 같은 틀린 토큰을 반복하면 그 토큰만 빨리 막는다
+   * - mcp-unauth: 토큰이 없거나 틀린 요청을 IP 로 센다. 공용 IP 에서 만료 토큰·연결 확인 요청이 많이 섞이므로 넉넉히 둔다
+   * - mcp-instance: 서버 보호 상한. 서버 인스턴스마다 메모리로 센다(DB 한 행에 모든 요청이 몰리는 병목을 만들지 않는다).
+   *   인스턴스가 늘면 전체 처리량도 함께 는다
+   */
+  { name: 'mcp-connection', by: 'subject', max: 120, windowSeconds: 60, message: '이 AI 연결의 요청이 너무 많습니다.' },
+  { name: 'mcp-user', by: 'subject', max: 300, windowSeconds: 60, message: '이 계정의 외부 AI 요청이 너무 많습니다.' },
+  { name: 'mcp-bad-token', by: 'subject', max: 10, windowSeconds: 60, message: '잘못된 인증 정보로 요청이 반복되었습니다. 다시 연결하세요.' },
+  { name: 'mcp-unauth', by: 'ip', max: 600, windowSeconds: 60, message: '인증되지 않은 외부 AI 요청이 너무 많습니다.' },
+  { name: 'mcp-instance', by: 'instance', methods: ['GET', 'POST', 'DELETE'], path: /^\/mcp(\/|$)/, max: 6000, windowSeconds: 60, message: '지금 외부 AI 요청이 많아 잠시 처리할 수 없습니다.' },
   { name: 'ai', methods: ['POST'], path: /^\/api\/org\/ai\/(chat|actions|voice\/transcribe|voice\/speak)$/, max: 60, windowSeconds: 60, message: '업무 AI 요청이 너무 많습니다.' },
   { name: 'pc-pair', methods: ['POST'], path: /^\/api\/pc-agent\/pair$/, max: 10, windowSeconds: 600, message: 'PC 연결 시도가 너무 많습니다.' },
   { name: 'invite-accept', methods: ['POST'], path: /^\/api\/invitations\/accept$/, max: 30, windowSeconds: 600, message: '초대 수락 시도가 너무 많습니다.' },
@@ -41,7 +62,8 @@ export const LIMIT_RULES: readonly LimitRule[] = [
   { name: 'public-pages', methods: ['GET'], path: /^\/pub\/(?!m\/)/, max: 600, windowSeconds: 60, message: '요청이 너무 많습니다.' },
 ];
 
-const ipHash = (ip: string) => createHash('sha256').update(ip).digest('hex').slice(0, 32);
+/** IP·사용자 ID 등 대상 값은 해시로만 저장한다 */
+const subjectHash = (v: string) => createHash('sha256').update(v).digest('hex').slice(0, 32);
 
 /** 창 안에서 몇 번째 요청인지 센다(창이 지났으면 1부터 다시). 반환: 현재 횟수와 창 시작 */
 export async function hitLimit(db: Db, key: string, windowSeconds: number) {
@@ -55,27 +77,88 @@ export async function hitLimit(db: Db, key: string, windowSeconds: number) {
   return { count: Number(row.count), windowStart: new Date(row.window_start) };
 }
 
-export function registerRateLimits(app: FastifyInstance, db: Db, rules: readonly LimitRule[] = LIMIT_RULES) {
+/**
+ * 운영 설정으로 한도 바꾸기: RATE_LIMIT_OVERRIDES="mcp-connection=200;oauth-register=500/3600"
+ * (이름=최대 횟수[/창 초], 쉼표 또는 세미콜론으로 구분 — 배포는 환경변수를 쉼표로 잇기 때문에 세미콜론을 쓴다).
+ * 모르는 이름·잘못된 값은 시작 때 오류로 알린다.
+ */
+export function applyOverrides(rules: readonly LimitRule[], spec: string | undefined): LimitRule[] {
+  const out = rules.map((r) => ({ ...r }));
+  if (!spec?.trim()) return out;
+  for (const part of spec.split(/[,;]/).map((x) => x.trim()).filter(Boolean)) {
+    const m = /^([a-z0-9-]+)=(\d{1,7})(?:\/(\d{1,6}))?$/.exec(part);
+    if (!m) throw new Error(`RATE_LIMIT_OVERRIDES 형식 오류: ${part} (예: mcp-connection=200 또는 oauth-register=500/3600)`);
+    const rule = out.find((r) => r.name === m[1]);
+    if (!rule) throw new Error(`RATE_LIMIT_OVERRIDES: 모르는 규칙 이름 ${m[1]} (있는 이름: ${out.map((r) => r.name).join(', ')})`);
+    rule.max = Number(m[2]);
+    if (m[3]) rule.windowSeconds = Number(m[3]);
+    if (rule.max < 1 || rule.windowSeconds < 1) throw new Error(`RATE_LIMIT_OVERRIDES: ${m[1]} 값은 1 이상이어야 합니다.`);
+  }
+  return out;
+}
+
+export interface LimitResult {
+  limited: boolean;
+  retryAfter: number;
+  message: string;
+  rule: string;
+}
+
+export type Limiter = ReturnType<typeof createLimiter>;
+
+/** 규칙 이름과 대상(IP·사용자·연결)으로 센다. 여러 서버 인스턴스가 같은 DB 행을 함께 센다 */
+export function createLimiter(db: Db, rules: readonly LimitRule[]) {
+  const byName = new Map(rules.map((r) => [r.name, r]));
+  // 서버 보호(instance) 규칙은 이 프로세스 메모리에서 센다: DB 쓰기·잠금 없이 아주 많은 요청을 견딘다
+  const local = new Map<string, { windowStart: Date; count: number }>();
+  const hitLocal = (rule: LimitRule) => {
+    const now = new Date();
+    let c = local.get(rule.name);
+    if (!c || now.getTime() - c.windowStart.getTime() >= rule.windowSeconds * 1000) local.set(rule.name, (c = { windowStart: now, count: 0 }));
+    c.count += 1;
+    return c;
+  };
+  return {
+    rules,
+    async hit(name: string, subject: string, log?: { warn: (o: object, m: string) => void }): Promise<LimitResult | null> {
+      const rule = byName.get(name);
+      if (!rule) throw new Error(`요청 제한 규칙이 없습니다: ${name}`);
+      let hit: { count: number; windowStart: Date };
+      try {
+        hit = rule.by === 'instance' ? hitLocal(rule) : await hitLimit(db, `${rule.name}:${subjectHash(subject)}`, rule.windowSeconds);
+      } catch (err) {
+        // 계수 저장이 실패해도 서비스는 막지 않는다(로그만)
+        log?.warn({ err, rule: rule.name }, 'rate limit check failed');
+        return null;
+      }
+      if (hit.count <= rule.max) return null;
+      const retryAfter = Math.max(1, Math.ceil((hit.windowStart.getTime() + rule.windowSeconds * 1000 - Date.now()) / 1000));
+      log?.warn({ rule: rule.name }, 'rate limited');
+      return { limited: true, retryAfter, message: rule.message, rule: rule.name };
+    },
+  };
+}
+
+/** 제한 초과 응답: 429 + Retry-After + 다음 할 일 */
+export function sendLimited(reply: FastifyReply, r: LimitResult) {
+  const wait = r.retryAfter < 60 ? `${r.retryAfter}초` : `${Math.ceil(r.retryAfter / 60)}분`;
+  return reply
+    .code(429)
+    .header('retry-after', String(r.retryAfter))
+    .send({ error: { code: 'RATE_LIMITED', message: r.message, nextAction: `${wait} 뒤에 다시 시도하세요.`, details: { rule: r.rule, retryAfterSeconds: r.retryAfter } } });
+}
+
+export function registerRateLimits(app: FastifyInstance, limiter: Limiter) {
+  const auto = limiter.rules.filter((r) => r.path && r.by !== 'subject');
   app.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) => {
     const path = request.url.split('?')[0]!;
-    const rule = rules.find((r) => r.methods.includes(request.method) && r.path.test(path));
-    if (!rule) return;
-    let hit: { count: number; windowStart: Date };
-    try {
-      hit = await hitLimit(db, `${rule.name}:${ipHash(request.ip)}`, rule.windowSeconds);
-    } catch (err) {
-      // 계수 저장이 실패해도 서비스는 막지 않는다(로그만)
-      request.log.warn({ err, rule: rule.name }, 'rate limit check failed');
-      return;
+    // 한 요청에 여러 규칙이 맞을 수 있다
+    for (const rule of auto.filter((r) => (r.methods ?? []).includes(request.method) && r.path!.test(path))) {
+      const r = await limiter.hit(rule.name, request.ip, request.log);
+      if (!r) continue;
+      // 공개 화면(손님 휴대폰·매장 TV)은 JSON 대신 안내 화면으로, TV 는 스스로 다시 연다
+      if (path.startsWith('/pub/')) return temporaryErrorPage(reply, path, 429, Math.min(r.retryAfter, 300));
+      return sendLimited(reply, r);
     }
-    if (hit.count <= rule.max) return;
-    const retryAfter = Math.max(1, Math.ceil((hit.windowStart.getTime() + rule.windowSeconds * 1000 - Date.now()) / 1000));
-    request.log.warn({ rule: rule.name }, 'rate limited');
-    // 공개 화면(손님 휴대폰·매장 TV)은 JSON 대신 안내 화면으로, TV 는 스스로 다시 연다
-    if (path.startsWith('/pub/')) return temporaryErrorPage(reply, path, 429, Math.min(retryAfter, 300));
-    return reply
-      .code(429)
-      .header('retry-after', String(retryAfter))
-      .send({ error: { code: 'RATE_LIMITED', message: rule.message, nextAction: `${Math.ceil(retryAfter / 60)}분 뒤에 다시 시도하세요.` } });
   });
 }
