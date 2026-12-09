@@ -289,7 +289,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 
 - **마이그레이션**: 0026(조합·커뮤니티·홈페이지·방문 수)과 0027(사진 권리 열·판매·재고 표)이 한 배포에서 이어서 적용된다. 둘 다 새 표·**값 없는(null 허용) 열 추가**와 외래키·색인뿐이고, 기존 자료를 채우는(백필) 작업이나 NOT NULL 추가가 없어 잠금이 짧다. 0027 의 `content_assets` 외래키 추가는 그 표를 짧게 검사한다(행 수만큼).
 - **저장소 변수**(deploy.yml 이 넘김, 허용 값 외에는 배포가 멈춘다)
-  - `SPACES_ENABLED`: `true`|`false`. 비우면 꺼짐(한 주소 체계). `true` 는 `GOOGLE_CLIENT_ID` 가 있어야 배포된다. 비상 복귀는 `false` 로 두고 재배포.
+  - `SPACES_ENABLED`: 운영은 **`true` 만**(2026-12-09 대표자 결정). `deploy.yml` 이 `true` 가 아니면 배포를 거부한다. 한 주소 체계(`false`)는 대표 주소에서 운영 관리를 일반 로그인으로 열게 되므로 개발·시험 전용이다. `true` 는 `GOOGLE_CLIENT_ID` 가 있어야 배포된다. 비상 복귀는 이 변수가 아니라 **직전 배포본(Cloud Run 리비전)으로 트래픽을 되돌린다**.
   - `SUBSCRIPTION_ENFORCEMENT`: `on`|`off`. 비우면 토스 키(`TOSS_CLIENT_KEY`)가 있을 때 켜진다.
 - **`SPACES_ENABLED=true` 로 바꾸기 전 확인 목록**
   1. DNS A 7개(admin·store·supplier·coop·community·funding·campaign)와 인증서·URL 맵 호스트 규칙.

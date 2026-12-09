@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { BrandLogo } from '../brand';
 import { SocialButton } from './SocialLogin';
-import { api, ApiFailure } from '../api';
+import { api, ApiFailure, authClient } from '../api';
 import { WorkFooter } from '../public/PublicSite';
-import { apexHref } from '../site';
+import { apexHref, spacesOn } from '../site';
 import { ConfirmHost } from '../ui';
 import { AdminPage } from './AdminPage';
 
@@ -31,7 +31,13 @@ export function AdminApp() {
       .catch((e) => setState({ loading: false, session: null, error: code ? (ERRORS[code] ?? '로그인하지 못했습니다. 다시 시도하세요.') : e instanceof ApiFailure && e.status !== 401 ? e.message : null }));
   }, []);
 
+  // 한 주소 방식(개발·시험)에는 관리자 전용 로그인이 없어 일반 로그인 뒤 /admin 으로 돌아온다
+  const devSingle = !spacesOn();
   const signIn = async () => {
+    if (devSingle) {
+      window.location.href = `/login?next=${encodeURIComponent('/admin')}`;
+      return;
+    }
     const res = await fetch('/api/admin-auth/sign-in/social', {
       method: 'POST',
       credentials: 'include',
@@ -43,9 +49,22 @@ export function AdminApp() {
     else setState((s) => ({ ...s, error: data?.message ?? 'Google 로그인을 시작하지 못했습니다.' }));
   };
   const signOut = async () => {
+    if (devSingle) {
+      await authClient.signOut();
+      window.location.href = '/';
+      return;
+    }
     await fetch('/api/admin-auth/sign-out', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: '{}' });
     window.location.href = '/';
   };
+
+  // 운영자 알림 링크(#admin-approvals 등)로 왔으면 그 구역으로 내린다
+  const signedIn = !!state.session;
+  useEffect(() => {
+    if (!signedIn || !window.location.hash) return;
+    const t = window.setTimeout(() => document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'start' }), 400);
+    return () => window.clearTimeout(t);
+  }, [signedIn]);
 
   if (state.loading) return <div className="boot">불러오는 중…</div>;
   if (!state.session) {

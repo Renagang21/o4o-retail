@@ -60,7 +60,12 @@ describe('커뮤니티', () => {
     expect((await b.request('GET', `/api/community/posts/${post.body.id}`)).status).toBe(404);
     expect((await a.request('GET', `/api/community/posts/${post.body.id}`)).body.status).toBe('hidden');
     // 댓글 지우기: 자리만 남는다
-    expect((await admin.request('POST', `/api/community/posts/${post.body.id}/moderate`, { body: { action: 'unhide' } })).status).toBe(200);
+    // 운영자도 일반 회원 경로로는 관리하지 못한다. 되돌리기·고정은 운영 관리(/api/admin) 로만
+    expect((await admin.request('POST', `/api/community/posts/${post.body.id}/moderate`, { body: { action: 'unhide' } })).status).toBe(404); // 숨긴 글은 일반 회원 경로에서 보이지도 않는다
+    expect((await admin.request('GET', '/api/admin/community/posts?status=hidden')).body.some((r: { id: string }) => r.id === post.body.id)).toBe(true);
+    expect((await b.request('POST', `/api/admin/community/posts/${post.body.id}/moderate`, { body: { action: 'unhide' } })).status).toBe(403);
+    expect((await admin.request('POST', `/api/admin/community/posts/${post.body.id}/moderate`, { body: { action: 'unhide' } })).status).toBe(200);
+    expect((await admin.request('POST', `/api/admin/community/posts/${post.body.id}/moderate`, { body: { action: 'pin' } })).body.pinned).toBe(true);
     expect((await b.request('POST', `/api/community/comments/${c1.body.id}/delete`)).status).toBe(200);
     const after = await b.request('GET', `/api/community/posts/${post.body.id}`);
     expect(after.body.comments.find((c: { id: string }) => c.id === c1.body.id).body).toBe('(지운 댓글입니다)');
@@ -87,6 +92,10 @@ describe('커뮤니티', () => {
     expect(members.body).toHaveLength(1);
     expect((await owner.request('POST', `/api/community/forums/gangnam-shops/members/${members.body[0].userId}/remove`)).status).toBe(200);
     expect((await friend.request('GET', `/api/community/posts/${p.body.id}`)).status).toBe(404);
+    // 플랫폼 운영자도 일반 회원 로그인으로는 회원 전용 포럼을 보지 못한다(운영 관리는 admin. 에서만)
+    expect((await admin.request('GET', '/api/community/forums')).body.some((f: { slug: string }) => f.slug === 'gangnam-shops')).toBe(false);
+    expect((await admin.request('GET', `/api/community/posts/${p.body.id}`)).status).toBe(404);
+    expect((await admin.request('GET', '/api/admin/community/posts')).body.some((r: { id: string }) => r.id === p.body.id)).toBe(true);
   });
 
   it('조합 전용 포럼: 조합 구성원과 승인된 회원 매장 구성원만, 기능을 끄면 닫힌다', async () => {

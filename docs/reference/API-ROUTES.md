@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 330개
+전체 334개
 
 ## /.well-known
 
@@ -57,10 +57,14 @@
 | GET | `/api/admin/community/articles` | 플랫폼 운영자 | modules/community.ts |
 | POST | `/api/admin/community/articles` | 플랫폼 운영자 | modules/community.ts |
 | POST | `/api/admin/community/articles/:id` | 플랫폼 운영자 | modules/community.ts |
+| GET | `/api/admin/community/comments` | 플랫폼 운영자 | modules/community.ts |
+| POST | `/api/admin/community/comments/:id/moderate` | 플랫폼 운영자 | modules/community.ts |
 | GET | `/api/admin/community/forum-requests` | 플랫폼 운영자 | modules/community.ts |
 | POST | `/api/admin/community/forum-requests/:id/:decision` | 플랫폼 운영자 | modules/community.ts |
 | POST | `/api/admin/community/forums` | 플랫폼 운영자 | modules/community.ts |
 | POST | `/api/admin/community/forums/:id/archive` | 플랫폼 운영자 | modules/community.ts |
+| GET | `/api/admin/community/posts` | 플랫폼 운영자 | modules/community.ts |
+| POST | `/api/admin/community/posts/:id/moderate` | 플랫폼 운영자 | modules/community.ts |
 | GET | `/api/admin/community/reports` | 플랫폼 운영자 | modules/community.ts |
 | POST | `/api/admin/community/reports/:id/resolve` | 플랫폼 운영자 | modules/community.ts |
 

@@ -36,6 +36,23 @@ interface Article {
   updatedAt: string;
 }
 
+interface AdminPost {
+  id: string;
+  title: string;
+  status: 'published' | 'hidden';
+  pinned: boolean;
+  createdAt: string;
+  forumName: string;
+  authorName: string;
+}
+interface HiddenComment {
+  id: string;
+  body: string;
+  postTitle: string;
+  authorName: string;
+  createdAt: string;
+}
+
 const blank = { kind: 'notice' as ArticleKind, title: '', summary: '', body: '', linkUrl: '', published: false };
 
 /** 플랫폼 운영자: 커뮤니티 신고·포럼 개설 요청·운영 글 */
@@ -43,6 +60,8 @@ export function AdminCommunity() {
   const reports = useLoad(() => api<Report[]>('/api/admin/community/reports'), []);
   const requests = useLoad(() => api<ForumRequest[]>('/api/admin/community/forum-requests'), []);
   const articles = useLoad(() => api<Article[]>('/api/admin/community/articles'), []);
+  const posts = useLoad(() => api<AdminPost[]>('/api/admin/community/posts'), []);
+  const hiddenComments = useLoad(() => api<HiddenComment[]>('/api/admin/community/comments'), []);
   const [form, setForm] = useState(blank);
   const [editing, setEditing] = useState<string | null>(null);
   const action = useAction();
@@ -177,6 +196,58 @@ export function AdminCommunity() {
             </li>
           ))}
         </ul>
+      </Section>
+      <Section title="커뮤니티 글 관리" aside={<span className="muted">최근 100건 · 고정·숨김은 여기서만</span>}>
+        <ErrorNote error={posts.error} loads={[posts]} />
+        {posts.data?.length === 0 && <Empty>글이 없습니다.</Empty>}
+        {!!posts.data?.length && (
+          <table className="table">
+            <tbody>
+              {posts.data.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    {p.title} {p.pinned && <Badge tone="ok">고정</Badge>} {p.status === 'hidden' && <Badge tone="warn">숨김</Badge>}
+                    <div className="muted small">
+                      {p.forumName} · {p.authorName} · {formatDate(p.createdAt)}
+                    </div>
+                  </td>
+                  <td className="actions">
+                    <button className="btn btn-sm" disabled={action.busy} onClick={() => run(() => api(`/api/admin/community/posts/${p.id}/moderate`, { method: 'POST', body: { action: p.pinned ? 'unpin' : 'pin' } }), posts)}>
+                      {p.pinned ? '고정 해제' : '고정'}
+                    </button>
+                    <button className="btn btn-sm" disabled={action.busy} onClick={() => run(() => api(`/api/admin/community/posts/${p.id}/moderate`, { method: 'POST', body: { action: p.status === 'hidden' ? 'unhide' : 'hide' } }), posts)}>
+                      {p.status === 'hidden' ? '다시 보이기' : '숨기기'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {!!hiddenComments.data?.length && (
+          <>
+            <h3>가린 댓글</h3>
+            <table className="table">
+              <tbody>
+                {hiddenComments.data.map((c) => (
+                  <tr key={c.id}>
+                    <td>
+                      {c.body}
+                      <div className="muted small">
+                        {c.postTitle} · {c.authorName} · {formatDate(c.createdAt)}
+                      </div>
+                    </td>
+                    <td className="actions">
+                      <button className="btn btn-sm" disabled={action.busy} onClick={() => run(() => api(`/api/admin/community/comments/${c.id}/moderate`, { method: 'POST', body: { action: 'unhide' } }), hiddenComments)}>
+                        다시 보이기
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
       </Section>
     </>
   );
