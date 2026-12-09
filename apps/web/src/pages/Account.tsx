@@ -21,19 +21,40 @@ export interface Inquiry {
 
 export const inquiryTone = (s: InquiryStatus) => (s === 'open' ? 'warn' : 'ok');
 
+/** 내 정보: 이름·이메일, 이름·비밀번호 바꾸기, 연결된 로그인(Google·카카오) */
+export function AccountInfo({ user, onChanged }: { user: { name: string; email: string }; onChanged?: () => void | Promise<void> }) {
+  return (
+    <div className="stack">
+      <Section title="내 계정">
+        <p>
+          {user.name} <span className="muted">· {user.email}</span>
+        </p>
+        <p className="muted small">
+          사업체별 자료 내려받기: 취급상품(취급상품 화면), 확정 거래기록(거래장 화면), 발주 내역(발주 화면)에서 CSV 로 받을 수 있습니다.
+        </p>
+      </Section>
+      <ProfileForms name={user.name} onChanged={onChanged} />
+      <LinkedAccounts />
+    </div>
+  );
+}
+
+/** 계정 설정: 메일 수신, 동의한 약관, 회원 탈퇴 */
+export function AccountSettings({ email }: { email: string }) {
+  return (
+    <div className="stack">
+      <MailSettingsSection email={email} />
+      <MyPolicies />
+      <WithdrawSection />
+    </div>
+  );
+}
+
 /**
- * 내 계정 · 문의함: 이용 문의·개선 요청·오류 신고·회원 탈퇴 요청을 운영자에게 남기고 답변을 본다.
- * 회원 탈퇴는 본인이 바로 하거나(확인 문구 입력) 문의로 요청한다. 경영자로 혼자 있는 사업체가 있으면 먼저 경영자를 넘기거나 계약을 해지해야 한다.
+ * 문의·개선 요청: 이용 문의·개선 요청·오류 신고·회원 탈퇴 요청을 운영자에게 남기고 답변을 본다.
+ * 회원 탈퇴는 본인이 바로 하거나(계정 설정) 문의로 요청한다.
  */
-export function AccountPage({
-  memberships,
-  user,
-  onChanged,
-}: {
-  memberships: MembershipView[];
-  user: { name: string; email: string };
-  onChanged?: () => void | Promise<void>;
-}) {
+export function InquiriesSection({ memberships }: { memberships: MembershipView[] }) {
   const list = useLoad(() => api<Inquiry[]>('/api/inquiries'), []);
   const [category, setCategory] = useState<InquiryCategory>('question');
   const [orgId, setOrgId] = useState('');
@@ -43,102 +64,83 @@ export function AccountPage({
   const orgs = memberships.filter((m) => m.memberStatus !== 'revoked');
 
   return (
-    <div className="page">
-      <header className="page-head">
-        <h1>내 계정 · 문의</h1>
-      </header>
-      <div className="stack">
-        <MyNotices onRead={onChanged} />
-        <Section title="내 계정">
-          <p>
-            {user.name} <span className="muted">· {user.email}</span>
-          </p>
-          <p className="muted small">
-            사업체별 자료 내려받기: 취급상품(취급상품 화면), 확정 거래기록(거래장 화면), 발주 내역(발주 화면)에서 CSV 로 받을 수 있습니다.
-          </p>
-        </Section>
-        <ProfileForms name={user.name} onChanged={onChanged} />
-        <LinkedAccounts />
-        <MailSettingsSection email={user.email} />
-        <MyPolicies />
-        <Section title="운영자에게 문의하기">
-          <form
-            className="stack-sm"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const ok = await action.run(() =>
-                api('/api/inquiries', { method: 'POST', body: { category, title, body, ...(orgId && category !== 'withdrawal' ? { orgId } : {}) } }),
-              );
-              if (ok) {
-                setTitle('');
-                setBody('');
-                await list.reload();
-              }
-            }}
-          >
-            <div className="form-inline">
-              <select value={category} onChange={(e) => setCategory(e.target.value as InquiryCategory)} aria-label="문의 종류">
-                {inquiryCategories.map((c) => (
-                  <option key={c} value={c}>
-                    {inquiryCategoryLabel[c]}
+    <div className="stack">
+      <Section title="운영자에게 문의하기">
+        <form
+          className="stack-sm"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const ok = await action.run(() =>
+              api('/api/inquiries', { method: 'POST', body: { category, title, body, ...(orgId && category !== 'withdrawal' ? { orgId } : {}) } }),
+            );
+            if (ok) {
+              setTitle('');
+              setBody('');
+              await list.reload();
+            }
+          }}
+        >
+          <div className="form-inline">
+            <select value={category} onChange={(e) => setCategory(e.target.value as InquiryCategory)} aria-label="문의 종류">
+              {inquiryCategories.map((c) => (
+                <option key={c} value={c}>
+                  {inquiryCategoryLabel[c]}
+                </option>
+              ))}
+            </select>
+            {category !== 'withdrawal' && orgs.length > 0 && (
+              <select value={orgId} onChange={(e) => setOrgId(e.target.value)} aria-label="관련 사업체">
+                <option value="">관련 사업체(선택)</option>
+                {orgs.map((m) => (
+                  <option key={m.orgId} value={m.orgId}>
+                    {m.name}
                   </option>
                 ))}
               </select>
-              {category !== 'withdrawal' && orgs.length > 0 && (
-                <select value={orgId} onChange={(e) => setOrgId(e.target.value)} aria-label="관련 사업체">
-                  <option value="">관련 사업체(선택)</option>
-                  {orgs.map((m) => (
-                    <option key={m.orgId} value={m.orgId}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-            {category === 'withdrawal' && (
-              <div className="note note-info">
-                회원 탈퇴는 아래 ‘회원 탈퇴’에서 바로 할 수 있습니다. 직접 하기 어려우면 여기에 남기면 운영자가 확인해 처리합니다. 경영자로 있는 사업체가
-                있으면 먼저 구성원 화면에서 경영자를 넘기거나, ‘계약·해지’에서 이용계약 해지를 신청하세요.
-              </div>
             )}
-            <input placeholder="제목" value={title} onChange={(e) => setTitle(e.target.value)} minLength={2} maxLength={120} required aria-label="문의 제목" />
-            <textarea placeholder="내용 (개인정보·비밀번호는 적지 마세요)" rows={4} value={body} onChange={(e) => setBody(e.target.value)} minLength={5} maxLength={5000} required aria-label="문의 내용" />
-            <div>
-              <button className="btn btn-primary" disabled={action.busy}>
-                남기기
-              </button>
+          </div>
+          {category === 'withdrawal' && (
+            <div className="note note-info">
+              회원 탈퇴는 My Home ‘계정 설정’의 ‘회원 탈퇴’에서 바로 할 수 있습니다. 직접 하기 어려우면 여기에 남기면 운영자가 확인해 처리합니다. 경영자로 있는 사업체가
+              있으면 먼저 구성원 화면에서 경영자를 넘기거나, ‘계약·해지’에서 이용계약 해지를 신청하세요.
             </div>
-          </form>
-          <ErrorNote error={action.error} />
-        </Section>
-        <Section title="내 문의">
-          <ErrorNote error={list.error} loads={[list]} />
-          {list.data?.length === 0 && <Empty>남긴 문의가 없습니다.</Empty>}
-          <ul className="plain notice-list">
-            {list.data?.map((q) => (
-              <li key={q.id}>
-                <div className="notice-head">
-                  <Badge>{inquiryCategoryLabel[q.category]}</Badge>
-                  <strong>{q.title}</strong>
-                  <Badge tone={inquiryTone(q.status)}>{inquiryStatusLabel[q.status]}</Badge>
-                  <span className="muted small">
-                    {formatDate(q.createdAt)}
-                    {q.orgName && ` · ${q.orgName}`}
-                  </span>
+          )}
+          <input placeholder="제목" value={title} onChange={(e) => setTitle(e.target.value)} minLength={2} maxLength={120} required aria-label="문의 제목" />
+          <textarea placeholder="내용 (개인정보·비밀번호는 적지 마세요)" rows={4} value={body} onChange={(e) => setBody(e.target.value)} minLength={5} maxLength={5000} required aria-label="문의 내용" />
+          <div>
+            <button className="btn btn-primary" disabled={action.busy}>
+              남기기
+            </button>
+          </div>
+        </form>
+        <ErrorNote error={action.error} />
+      </Section>
+      <Section title="내 문의">
+        <ErrorNote error={list.error} loads={[list]} />
+        {list.data?.length === 0 && <Empty>남긴 문의가 없습니다.</Empty>}
+        <ul className="plain notice-list">
+          {list.data?.map((q) => (
+            <li key={q.id}>
+              <div className="notice-head">
+                <Badge>{inquiryCategoryLabel[q.category]}</Badge>
+                <strong>{q.title}</strong>
+                <Badge tone={inquiryTone(q.status)}>{inquiryStatusLabel[q.status]}</Badge>
+                <span className="muted small">
+                  {formatDate(q.createdAt)}
+                  {q.orgName && ` · ${q.orgName}`}
+                </span>
+              </div>
+              <p className="pre">{q.body}</p>
+              {q.answer && (
+                <div className="note note-info">
+                  <strong>운영자 답변</strong> <span className="muted small">{q.answeredAt && formatDate(q.answeredAt)}</span>
+                  <p className="pre">{q.answer}</p>
                 </div>
-                <p className="pre">{q.body}</p>
-                {q.answer && (
-                  <div className="note note-info">
-                    <strong>운영자 답변</strong> <span className="muted small">{q.answeredAt && formatDate(q.answeredAt)}</span>
-                    <p className="pre">{q.answer}</p>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Section>
-        <WithdrawSection />
-      </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Section>
     </div>
   );
 }
@@ -217,7 +219,7 @@ interface UserNotice {
 }
 
 /** 내 알림: 승인 대기·해제된 사람도 볼 수 있도록 사업체가 아니라 사람에게 오는 소식(구성원 승인·해제·역할 변경) */
-function MyNotices({ onRead }: { onRead?: () => void | Promise<void> }) {
+export function MyNotices({ onRead }: { onRead?: () => void | Promise<void> }) {
   const notices = useLoad(() => api<{ items: UserNotice[]; unread: number }>('/api/me/notices'), []);
   const items = notices.data?.items ?? [];
   // 화면에 보인 안 읽은 알림만 읽음 처리

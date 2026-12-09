@@ -14,3 +14,4 @@ export * from './ops.js';
 export * from './coop.js';
 export * from './community.js';
 export * from './sales.js';
+export * from './prefs.js';

@@ -14,9 +14,11 @@ import {
   collaboratorTypes,
 } from '@o4o-retail/shared';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ApiFailure, api, policyApi, type PolicyBrief } from '../api';
+import { ApiFailure, api, policyApi, type Me, type PolicyBrief } from '../api';
 import { useLoad } from '../ui';
 import { apexHref } from '../site';
+import { PlaceLink, UserMenus } from '../shell/TopBar';
+import { placesOf, sharedHref } from '../shell/places';
 import { roles, workAreas, type RoleKey } from './content';
 
 /*
@@ -38,6 +40,38 @@ export function Link({ href, className, children }: { href: string; className?: 
     <a href={href} className={className} onClick={go(href)}>
       {children}
     </a>
+  );
+}
+
+/** 로그인 후 대표 홈 상단: 서비스 전환 · My Home · 계정 메뉴(관리자 링크 없음) */
+function SignedMenus() {
+  const me = useLoad(() => api<Me>('/api/me'), []);
+  if (!me.data) return <span className="pub-nav-wait" aria-hidden="true" />;
+  return <UserMenus me={me.data} />;
+}
+
+/** 로그인 후 대표 홈 본문: 내 업무 공간 바로 가기(가입한 사업체 먼저). 개인 기능은 My Home 에서 */
+function MyEntryPanel() {
+  const me = useLoad(() => api<Me>('/api/me'), []);
+  if (!me.data) return null;
+  const places = placesOf(me.data);
+  const orgs = places.filter((p) => p.group === '내 사업체');
+  return (
+    <section className="pub-section my-entry" aria-label="내 업무 공간">
+      <h2>내 업무 공간</h2>
+      <div className="place-grid">
+        {(orgs.length ? places : places.filter((p) => p.group === '함께 쓰는 공간')).map((p) => (
+          <div key={p.key} className="place-card">
+            <PlaceLink p={p} className="place-link" />
+          </div>
+        ))}
+      </div>
+      {!orgs.length && (
+        <p className="muted">
+          참여 중인 사업체가 없습니다. <a href="/my/services#apply">사업 참여 신청</a>을 하거나 경영자의 초대를 받아 시작하세요.
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -69,9 +103,7 @@ export function PublicLayout({ signedIn, children }: { signedIn: boolean; childr
           ))}
           <span className="pub-nav-gap" />
           {signedIn ? (
-            <a className="btn btn-primary btn-sm" href="/">
-              내 작업공간
-            </a>
+            <SignedMenus />
           ) : (
             <>
               <a className="btn btn-sm" href="/login">
@@ -247,8 +279,8 @@ export function HomePage({ signedIn }: { signedIn: boolean }) {
         </p>
         <div className="row-actions">
           {signedIn ? (
-            <a className="btn btn-primary" href="/">
-              내 작업공간으로
+            <a className="btn btn-primary" href="/my">
+              My Home
             </a>
           ) : (
             <>
@@ -262,6 +294,8 @@ export function HomePage({ signedIn }: { signedIn: boolean }) {
           )}
         </div>
       </section>
+
+      {signedIn && <MyEntryPanel />}
 
       <section className="pub-section">
         <h2>어떤 일로 오셨나요?</h2>
@@ -321,7 +355,7 @@ export function HomePage({ signedIn }: { signedIn: boolean }) {
 
 export function RoleStartPage({ role, signedIn }: { role: RoleKey; signedIn: boolean }) {
   const r = roles.find((x) => x.key === role) ?? roles[0]!;
-  const target = role === 'creator' ? '/?go=creator' : `/?apply=${role}`;
+  const target = role === 'creator' ? sharedHref('campaign') : `/my/services?apply=${role}#apply`;
   return (
     <PublicLayout signedIn={signedIn}>
       <section className="pub-hero pub-hero-sm">
@@ -410,7 +444,7 @@ export function AiGuidePage({ signedIn }: { signedIn: boolean }) {
       </section>
       <section className="pub-section pub-band">
         <p>콘텐츠·이미지·영상·홈페이지 제작은 이용자가 쓰는 외부 AI 에서 하고, O4O Retail 은 그 결과를 안전하게 정리해 등록·공개합니다.</p>
-        <a className="btn btn-primary" href={signedIn ? '/?go=ai' : '/signup'}>
+        <a className="btn btn-primary" href={signedIn ? '/my/ai' : '/signup'}>
           {signedIn ? 'AI 연결하러 가기' : '회원가입하고 연결하기'}
         </a>
       </section>
@@ -490,8 +524,8 @@ export function PricingPage({ signedIn }: { signedIn: boolean }) {
             환불: 결제 취소·환불 기준과 절차는 <Link href={policyPath.refund}>해지·환불 정책</Link>을 따릅니다. 문의는 <Link href="/support">고객센터</Link>로 해 주세요.
           </li>
         </ul>
-        <a className="btn btn-primary" href={signedIn ? '/' : '/signup'}>
-          {signedIn ? '내 작업공간으로' : '회원가입하고 시작하기'}
+        <a className="btn btn-primary" href={signedIn ? '/my' : '/signup'}>
+          {signedIn ? 'My Home 으로' : '회원가입하고 시작하기'}
         </a>
       </section>
     </PublicLayout>

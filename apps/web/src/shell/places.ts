@@ -1,0 +1,88 @@
+import { spaceLabel } from '@o4o-retail/shared';
+import { api, kindLabel, orgStatusLabel, roleLabel, type Me, type MembershipView } from '../api';
+import { orgHref, spaceHref, spacesOn } from '../site';
+
+/*
+ * My Home 과 상단 서비스 전환이 함께 쓰는 '갈 수 있는 업무 공간' 목록.
+ * - 내 사업체: 소속(해제되지 않은) 사업체마다 하나. 실제 업무 권한은 각 공간의 API 가 다시 확인한다.
+ * - 함께 쓰는 공간: 커뮤니티(로그인 회원 누구나), 크리에이터 캠페인(사업체 없이 개인도), 펀딩(매장·공급자 소속이 있을 때).
+ * 운영 관리(admin.)는 여기에 넣지 않는다(대표 홈·My Home 에 관리자 링크 없음).
+ */
+
+export type PlaceGroup = '내 사업체' | '함께 쓰는 공간';
+export interface Place {
+  /** 즐겨찾기·최근 이동 저장 키: org:<id> · space:<공간> */
+  key: string;
+  label: string;
+  meta: string;
+  href: string;
+  group: PlaceGroup;
+  /** 승인 대기·정지 등 바로 일할 수 없는 상태 */
+  status?: { label: string; tone: 'warn' | 'bad' };
+}
+
+export const SHARED_SPACES = ['community', 'funding', 'campaign'] as const;
+export type SharedSpace = (typeof SHARED_SPACES)[number];
+
+export const sharedHelp: Record<SharedSpace, string> = {
+  community: '포럼·공지·자료. 사업체 없이도 참여합니다.',
+  funding: '유통참여형 펀딩. 매장·공급자 사업체로 참여합니다.',
+  campaign: '크리에이터 캠페인 지원·납품. 개인도 프로필만 만들면 참여합니다.',
+};
+
+/** 공동 공간 주소(한 주소 방식에서는 같은 주소의 진입 값) */
+export function sharedHref(s: SharedSpace) {
+  if (spacesOn()) return spaceHref(s, '/');
+  return s === 'community' ? '/?go=community' : s === 'campaign' ? '/?go=creator' : '/';
+}
+
+export const liveMemberships = (me: Me) => me.memberships.filter((m) => m.memberStatus !== 'revoked');
+
+export function membershipStatus(m: MembershipView): Place['status'] {
+  if (m.memberStatus === 'pending_approval') return { label: '구성원 승인 대기', tone: 'warn' };
+  if (m.orgStatus !== 'active') return { label: orgStatusLabel[m.orgStatus], tone: m.orgStatus === 'pending' ? 'warn' : 'bad' };
+  if (m.serviceLimited) return { label: '이용 제한', tone: 'warn' };
+  return undefined;
+}
+
+export function placesOf(me: Me): Place[] {
+  const orgs = liveMemberships(me);
+  const places: Place[] = orgs.map((m) => ({
+    key: `org:${m.orgId}`,
+    label: m.name,
+    meta: `${kindLabel[m.kind]} · ${roleLabel[m.role]}`,
+    href: orgHref(m.kind, m.orgId),
+    group: '내 사업체',
+    status: membershipStatus(m),
+  }));
+  const canFund = orgs.some((m) => m.kind === 'store' || m.kind === 'supplier');
+  for (const s of SHARED_SPACES) {
+    if (s === 'funding' && !canFund) continue;
+    places.push({ key: `space:${s}`, label: spaceLabel[s], meta: sharedHelp[s], href: sharedHref(s), group: '함께 쓰는 공간' });
+  }
+  return places;
+}
+
+export interface HomePrefs {
+  pinned: string[];
+  recent: string[];
+}
+
+/** 이동 한 번을 서버의 '최근 이동'에 남긴다. 페이지를 떠나도 보내지도록 keepalive 로 보낸다(실패해도 이동은 막지 않는다) */
+export function recordVisit(key: string) {
+  try {
+    void fetch('/api/me/preferences', {
+      method: 'POST',
+      credentials: 'include',
+      keepalive: true,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ visit: key }),
+    }).catch(() => undefined);
+  } catch {
+    /* 최근 이동 기록은 선택 사항 */
+  }
+}
+
+export const loadPrefs = () => api<HomePrefs>('/api/me/preferences');
+/** 한 곳씩만 켜고 끈다 — 다른 기기에서 바꾼 즐겨찾기를 덮어쓰지 않는다. */
+export const setPinned = (key: string, on: boolean) => api<HomePrefs>('/api/me/preferences', { method: 'POST', body: on ? { pin: key } : { unpin: key } });

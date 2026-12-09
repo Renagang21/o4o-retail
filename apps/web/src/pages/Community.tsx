@@ -75,7 +75,13 @@ interface Article {
 type View = { at: 'home' } | { at: 'forum'; slug: string } | { at: 'post'; id: string; slug: string } | { at: 'article'; id: string } | { at: 'request' };
 
 export function CommunityPage() {
-  const [view, setView] = useState<View>({ at: 'home' });
+  // My Home ‘커뮤니티 활동’에서 글로 바로 온 경우(?post=&forum=)
+  const [view, setView] = useState<View>(() => {
+    const q = new URLSearchParams(window.location.search);
+    const post = q.get('post');
+    const forum = q.get('forum');
+    return post && forum ? { at: 'post', id: post, slug: forum } : { at: 'home' };
+  });
   return (
     <div className="stack">
       <nav className="form-inline" aria-label="커뮤니티">

@@ -260,7 +260,7 @@ test('공급자: 발주를 그대로 접수하고, 송장 파일로 출고를 �
   await st.dispose();
 });
 
-test('구성원: 승인되면 내 알림에 뜨고, 내 계정에서 보면 읽음이 된다', async ({ page }) => {
+test('구성원: 승인되면 내 알림에 뜨고, My Home 알림에서 보면 읽음이 된다', async ({ page }) => {
   const ow = await request.newContext({ baseURL: BASE });
   await signUp(ow, 'e2eown5');
   const store = await activeOrg(ow, admin, 'store', '알림 매장');
@@ -269,11 +269,13 @@ test('구성원: 승인되면 내 알림에 뜨고, 내 계정에서 보면 읽�
   const acc = await call<{ membershipId: string }>(page.request, 'POST', '/api/invitations/accept', { body: { token: inv.token } });
   await call(ow, 'POST', `/api/org/members/${acc.membershipId}/approve`, { org: store, body: {} });
 
-  await page.goto('/');
-  await expect(page.getByRole('button', { name: /내 계정 · 문의.*새 알림 1/ })).toBeVisible();
-  await page.getByRole('button', { name: /내 계정 · 문의/ }).click();
+  await page.goto('/my');
+  await expect(page.getByRole('link', { name: /^알림\s*1$/ })).toBeVisible();
+  await page.getByRole('navigation', { name: 'My Home 메뉴' }).getByRole('link', { name: /^알림/ }).click();
+  await expect(page).toHaveURL(/\/my\/notifications$/);
   await expect(page.getByText('알림 매장의 구성원으로 최종 승인되었습니다.')).toBeVisible();
-  await expect(page.getByRole('button', { name: /새 알림/ })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('link', { name: /^알림\s*1$/ })).toHaveCount(0);
   await ow.dispose();
 });
 

@@ -16,6 +16,7 @@ import {
   session,
   user,
   userMailPrefs,
+  userPreferences,
   userNotices,
   verification,
   withdrawnAccounts,
@@ -92,6 +93,7 @@ export async function withdrawAccount(
       .set({ displayName: '탈퇴 회원', bio: '', channels: [], workLinks: [], selfMetrics: '', hiddenAt: now, updatedAt: now })
       .where(eq(creatorProfiles.userId, userId));
     await tx.delete(userMailPrefs).where(eq(userMailPrefs.userId, userId));
+    await tx.delete(userPreferences).where(eq(userPreferences.userId, userId));
     await tx.delete(creatorNotices).where(eq(creatorNotices.userId, userId));
     await tx.delete(userNotices).where(eq(userNotices.userId, userId));
     // 커뮤니티: 쓴 글은 남기되(작성자 이름은 익명화) 회원 전용 포럼 자격과 대기 중 개설 요청은 정리한다
