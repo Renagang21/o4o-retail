@@ -69,6 +69,8 @@ export const submitOrderInput = z.object({
   supplierOrgId: z.uuid().optional(),
   /** 조합 공급 조건으로 보낼 때 그 협동조합(회원 매장만). 비우면 일반 공급가 */
   cooperativeOrgId: z.uuid().nullable().optional(),
+  /** 그 조합의 어느 조건인지(상시 조합가 또는 이벤트). 비우면 상시 조합가 */
+  supplyProposalId: z.uuid().nullable().optional(),
   expected: z
     .array(z.object({ productId: z.uuid(), quantity: z.number().int().min(1).max(100000) }))
     .max(200)

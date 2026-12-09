@@ -3,7 +3,7 @@
 > 이 문서는 `apps/api/src/reference.ts` 가 drizzle 스키마(`apps/api/src/db/schema`)를 읽어 만든다. 손으로 고치지 않는다.
 > 다시 만들기: `pnpm --filter @o4o-retail/api docs:reference`.
 
-테이블 99개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
+테이블 97개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
 
 ```mermaid
 erDiagram
@@ -38,7 +38,6 @@ erDiagram
   auth_user ||--o{ coop_supply_proposals : "created_by"
   auth_user ||--o{ coop_supply_proposals : "decided_by"
   auth_user ||--o{ cooperative_memberships : "decided_by"
-  auth_user ||--o{ cooperative_notice_acks : "ack_by"
   auth_user ||--o{ cooperative_notices : "created_by"
   auth_user ||--o{ cooperative_profile_versions : "created_by"
   auth_user ||--o{ cooperative_profiles : "updated_by"
@@ -123,7 +122,6 @@ erDiagram
   content_items ||--o{ content_products : "content_id"
   content_items ||--o{ qr_codes : "content_id"
   coop_supply_proposals ||--o{ coop_supply_proposal_items : "proposal_id"
-  cooperative_notices ||--o{ cooperative_notice_acks : "notice_id"
   funding_accounts ||--o{ funding_notices : "account_id"
   funding_notices ||--o{ funding_notice_acks : "notice_id"
   funding_participants ||--o{ funding_entries : "participant_id"
@@ -150,7 +148,6 @@ erDiagram
   organizations ||--o{ coop_supply_proposals : "supplier_org_id"
   organizations ||--o{ cooperative_memberships : "cooperative_org_id"
   organizations ||--o{ cooperative_memberships : "store_org_id"
-  organizations ||--o{ cooperative_notice_acks : "store_org_id"
   organizations ||--o{ cooperative_notices : "cooperative_org_id"
   organizations ||--o{ cooperative_profile_versions : "org_id"
   organizations ||--o{ cooperative_profiles : "org_id"
@@ -218,7 +215,6 @@ erDiagram
   products ||--o{ store_sales_daily : "product_id"
   products ||--o{ store_stock_snapshots : "product_id"
   products ||--o{ supplier_offers : "product_id"
-  qr_codes ||--o{ qr_scan_daily : "qr_id"
   recruitments ||--o{ recruitment_applications : "recruitment_id"
   screens ||--o{ consult_requests : "screen_id"
   store_data_imports ||--o{ store_sales_daily : "import_id"
@@ -643,6 +639,9 @@ erDiagram
 | proposal_id | uuid |  |  | coop_supply_proposals.id (삭제 시 cascade) |
 | offer_id | uuid |  |  | supplier_offers.id (삭제 시 cascade) |
 | unit_price_won | integer |  |  |  |
+| total_limit | integer | 예 |  |  |
+| per_store_limit | integer | 예 |  |  |
+| per_order_limit | integer | 예 |  |  |
 
 색인: `coop_supply_items_offer_idx`
 
@@ -656,6 +655,9 @@ erDiagram
 | batch_id | uuid |  |  |  |
 | request_key | uuid |  |  |  |
 | status | text |  | `pending` |  |
+| kind | text |  | `regular` |  |
+| event_starts_on | date | 예 |  |  |
+| event_ends_on | date | 예 |  |  |
 | min_order_won | integer |  | `0` |  |
 | shipping_fee_won | integer |  | `0` |  |
 | free_shipping_over_won | integer | 예 |  |  |
@@ -686,15 +688,6 @@ erDiagram
 
 색인: `coop_memberships_store_idx`
 
-## cooperative_notice_acks
-
-| 열 | 형식 | 비움 | 기본값 | 참조 |
-| --- | --- | --- | --- | --- |
-| notice_id | uuid |  |  | cooperative_notices.id (삭제 시 cascade) |
-| store_org_id | uuid |  |  | organizations.id (삭제 시 cascade) |
-| ack_by | text |  |  | auth_user.id (삭제 시 no action) |
-| ack_at | timestamp with time zone |  | `sql` |  |
-
 ## cooperative_notices
 
 | 열 | 형식 | 비움 | 기본값 | 참조 |
@@ -703,7 +696,6 @@ erDiagram
 | cooperative_org_id | uuid |  |  | organizations.id (삭제 시 cascade) |
 | title | text |  |  |  |
 | body | text |  |  |  |
-| requires_ack | boolean |  | `false` |  |
 | created_by | text |  |  | auth_user.id (삭제 시 no action) |
 | created_at | timestamp with time zone |  | `sql` |  |
 | archived_at | timestamp with time zone | 예 |  |  |
@@ -1159,7 +1151,6 @@ erDiagram
 | product_id | uuid |  |  | products.id (삭제 시 no action) |
 | quantity | integer |  |  |  |
 | unit_price_won | integer | 예 |  |  |
-| requested_quantity | integer | 예 |  |  |
 | stock_taken | integer | 예 |  |  |
 
 색인: `order_items_product_idx`
@@ -1187,7 +1178,6 @@ erDiagram
 | closed_at | timestamp with time zone | 예 |  |  |
 | closed_by | text | 예 |  | auth_user.id (삭제 시 no action) |
 | close_reason | text | 예 |  |  |
-| adjust_note | text | 예 |  |  |
 | cooperative_org_id | uuid | 예 |  | organizations.id (삭제 시 no action) |
 | supply_proposal_id | uuid | 예 |  |  |
 | shipping_fee_won | integer | 예 |  |  |
@@ -1567,14 +1557,6 @@ erDiagram
 | updated_at | timestamp with time zone |  | `sql` |  |
 
 색인: `qr_codes_org_idx`, `qr_codes_content_idx`
-
-## qr_scan_daily
-
-| 열 | 형식 | 비움 | 기본값 | 참조 |
-| --- | --- | --- | --- | --- |
-| qr_id | uuid |  |  | qr_codes.id (삭제 시 cascade) |
-| day | date |  |  |  |
-| count | integer |  | `0` |  |
 
 ## recruitment_applications
 

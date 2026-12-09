@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 323개
+전체 320개
 
 ## /api/admin/ai
 
@@ -380,7 +380,6 @@
 | --- | --- | --- | --- |
 | GET | `/api/org/coop-notices` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
 | POST | `/api/org/coop-notices` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
-| GET | `/api/org/coop-notices/:id/acks` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
 | POST | `/api/org/coop-notices/:id/archive` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
 
 ## /api/org/coop-profile
@@ -416,7 +415,6 @@
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | GET | `/api/org/cooperative-notices` | 사업체 권한 `coop_notices.read` | modules/support.ts |
-| POST | `/api/org/cooperative-notices/:id/ack` | 사업체 권한 `coop_notices.ack` | modules/support.ts |
 | GET | `/api/org/cooperative-notices/export` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
 
 ## /api/org/cooperatives
@@ -577,12 +575,6 @@
 | POST | `/api/org/qr-codes` | 사업체 권한 `channels.manage` | modules/content.ts |
 | POST | `/api/org/qr-codes/:id` | 사업체 권한 `channels.manage` | modules/content.ts |
 | GET | `/api/org/qr-codes/:id/svg` | 사업체 권한 `channels.read` | modules/content.ts |
-
-## /api/org/qr-stats
-
-| 방식 | 주소 | 접근 | 코드 |
-| --- | --- | --- | --- |
-| GET | `/api/org/qr-stats` | 사업체 권한 `channels.read` | modules/store-channels.ts |
 
 ## /api/org/recruitment-applications
 

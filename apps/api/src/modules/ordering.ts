@@ -45,7 +45,7 @@ import {
 import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { listNotifications, markNotificationsSeen, notify } from '../notify.js';
-import { activeCoopTerms } from './coop.js';
+import { activeCoopTerms, checkEventLimits } from './coop.js';
 
 /*
  * 매장 → 공급자 발주 (약국 O4O 공급 상품·발주 작업대·주문·공급자 처리 계승).
@@ -169,10 +169,14 @@ export async function searchSupplyOffers(db: DbOrTx, scope: OrgScope, q: SupplyO
       product: { id: products.id, name: products.name, barcode: products.barcode, brand: products.brand, category: products.category, spec: products.spec, taxType: products.taxType },
       listed: sql<boolean>`exists (select 1 from ${storeListings} where ${storeListings.storeOrgId} = ${scope.org.id} and ${storeListings.productId} = ${products.id})`,
       /** 내가 회원인 조합의 적용 중 공급가(가입하지 않은 조합의 조건은 보이지 않는다) */
-      coopPrices: sql<{ cooperativeOrgId: string; name: string; unitPriceWon: number }[]>`coalesce((
-        select json_agg(json_build_object('cooperativeOrgId', p.cooperative_org_id, 'name', co.name, 'unitPriceWon', pi.unit_price_won) order by co.name)
+      coopPrices: sql<
+        { cooperativeOrgId: string; name: string; unitPriceWon: number; proposalId: string; kind: 'regular' | 'event'; eventEndsOn: string | null }[]
+      >`coalesce((
+        select json_agg(json_build_object('cooperativeOrgId', p.cooperative_org_id, 'name', co.name, 'unitPriceWon', pi.unit_price_won,
+          'proposalId', p.id, 'kind', p.kind, 'eventEndsOn', p.event_ends_on) order by co.name, p.kind desc)
         from ${coopSupplyProposalItems} pi
         join ${coopSupplyProposals} p on p.id = pi.proposal_id and p.status = 'approved'
+          and (p.kind = 'regular' or (now() at time zone 'Asia/Seoul')::date between p.event_starts_on and p.event_ends_on)
         join ${cooperativeMemberships} m on m.cooperative_org_id = p.cooperative_org_id and m.store_org_id = ${scope.org.id} and m.status = 'approved'
         join ${organizations} co on co.id = p.cooperative_org_id and co.status = 'active'
         where pi.offer_id = ${supplierOffers.id}), '[]'::json)`,
@@ -281,7 +285,10 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
       .where(and(eq(organizations.id, supplierOrgId), eq(organizations.kind, 'supplier'), eq(organizations.status, 'active')));
     if (!supplier) throw notFound('공급자');
     // 조합 공급 조건: 회원 자격과 적용 중 조건을 지금 다시 확인한다
-    const coop = input.cooperativeOrgId ? await activeCoopTerms(tx, scope.org.id, input.cooperativeOrgId, supplierOrgId) : null;
+    // supplyProposalId 를 주면 그 조건(이벤트 공급 포함), 없으면 상시 조합가
+    const coop = input.cooperativeOrgId
+      ? await activeCoopTerms(tx, scope.org.id, input.cooperativeOrgId, supplierOrgId, input.supplyProposalId)
+      : null;
     const coopPrice = new Map((coop?.items ?? []).map((i) => [i.productId, i.unitPriceWon]));
 
     if (input.expected) {
@@ -328,6 +335,14 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
         `재고보다 많이 담은 상품이 있습니다: ${short.map((s) => s.name).join(', ')}`,
         '수량을 줄이거나 공급자에게 재고를 문의하세요.',
       );
+    }
+    // 이벤트 공급: 기간(위 activeCoopTerms)과 수량 한도를 확인한다
+    if (coop?.kind === 'event') {
+      const inEvent = items.filter((i) => coopPrice.has(i.productId));
+      if (!inEvent.length) {
+        throw conflict('EVENT_NO_ITEMS', '이 이벤트 공급 상품이 발주에 없습니다.', '이벤트 상품을 담거나 상시 조합가·일반 공급가로 보내세요.');
+      }
+      await checkEventLimits(tx, coop.proposalId, scope.org.id, id, inEvent);
     }
     // 조합 조건에 있는 상품은 조합 공급가, 나머지는 일반 공급가
     const total = items.reduce((sum, i) => sum + (coopPrice.get(i.productId) ?? i.offerPrice!) * i.quantity, 0);

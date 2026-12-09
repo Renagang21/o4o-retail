@@ -11,6 +11,12 @@ import { z } from 'zod';
 
 const text = (max: number) => z.string().trim().max(max);
 const won = z.number().int().min(0).max(100_000_000);
+const limitQty = z.number().int().min(1).max(1_000_000);
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
+
+export const supplyProposalKinds = ['regular', 'event'] as const;
+export type SupplyProposalKind = (typeof supplyProposalKinds)[number];
+export const supplyProposalKindLabel: Record<SupplyProposalKind, string> = { regular: '상시 조합가', event: '이벤트 공급' };
 
 export const coopIndustries = ['food', 'beauty', 'health', 'fashion', 'living', 'agri', 'local', 'pet', 'kids', 'etc'] as const;
 export type CoopIndustry = (typeof coopIndustries)[number];
@@ -109,8 +115,21 @@ export const supplyProposalBulkInput = z
   .object({
     /** 재시도해도 한 번만 등록되도록 화면이 만든 값 */
     requestKey: z.uuid(),
-    /** 상품별 공급가(모든 조합 공통) */
-    items: z.array(z.object({ offerId: z.uuid(), unitPriceWon: won.min(1) })).min(1).max(200),
+    /** 상품별 공급가(모든 조합 공통). 이벤트면 수량 한도(발주 접수 기준, 비우면 한도 없음)를 줄 수 있다 */
+    items: z
+      .array(
+        z.object({
+          offerId: z.uuid(),
+          unitPriceWon: won.min(1),
+          totalLimit: limitQty.nullable().optional(),
+          perStoreLimit: limitQty.nullable().optional(),
+          perOrderLimit: limitQty.nullable().optional(),
+        }),
+      )
+      .min(1)
+      .max(200),
+    /** 기간 한정 이벤트 공급(약국 이벤트 공급 설계 참조). 없으면 상시 조합 공급가 */
+    event: z.object({ startsOn: isoDate, endsOn: isoDate }).refine((e) => e.endsOn >= e.startsOn, { message: '끝나는 날이 시작일보다 빠릅니다.', path: ['endsOn'] }).optional(),
     /** 공통 공급 조건 */
     terms: supplyTerms,
     note: text(1000).default(''),
@@ -127,6 +146,10 @@ export const supplyProposalBulkInput = z
       .max(200),
   })
   .refine((v) => new Set(v.items.map((i) => i.offerId)).size === v.items.length, { message: '같은 상품이 두 번 있습니다.' })
+  .refine((v) => v.event || v.items.every((i) => i.totalLimit == null && i.perStoreLimit == null && i.perOrderLimit == null), {
+    message: '수량 한도는 이벤트 공급에서만 정할 수 있습니다.',
+    path: ['items'],
+  })
   .refine((v) => new Set(v.cooperatives.map((c) => c.cooperativeOrgId)).size === v.cooperatives.length, { message: '같은 조합이 두 번 있습니다.' });
 export type SupplyProposalBulkInput = z.infer<typeof supplyProposalBulkInput>;
 

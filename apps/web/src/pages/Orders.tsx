@@ -21,7 +21,7 @@ interface SupplyOffer {
   stockState: StockState;
   listed: boolean;
   /** 내가 회원인 조합의 적용 중 공급가 */
-  coopPrices: { cooperativeOrgId: string; name: string; unitPriceWon: number }[];
+  coopPrices: { cooperativeOrgId: string; name: string; unitPriceWon: number; proposalId: string; kind: 'regular' | 'event'; eventEndsOn: string | null }[];
   supplier: { id: string; name: string; minOrderWon: number | null; orderNote: string | null };
   product: {
     id: string;
@@ -68,6 +68,9 @@ export interface OrderDetail extends OrderSummary {
 /** 매장이 회원인 조합의 적용 중 공급 조건 */
 export interface CoopTerms {
   proposalId: string;
+  kind: 'regular' | 'event';
+  eventStartsOn: string | null;
+  eventEndsOn: string | null;
   cooperative: { id: string; name: string };
   supplier: { id: string; name: string };
   minOrderWon: number;
@@ -182,7 +185,7 @@ export function Orders({ m }: { m: MembershipView }) {
     });
 
   const [edit, setEdit] = useState<Record<string, string>>({});
-  // 초안을 보낼 때 고르는 공급 조건(일반 공급가 또는 회원 조합 조건)
+  // 초안을 보낼 때 고르는 공급 조건(일반 공급가 또는 회원 조합 조건의 proposalId: 상시·이벤트)
   const [coopChoice, setCoopChoice] = useState('');
   const coopTerms = useLoad(
     () =>
@@ -267,8 +270,9 @@ export function Orders({ m }: { m: MembershipView }) {
                     <td className="num">
                       {formatWon(o.supplyPriceWon)}
                       {o.coopPrices.map((c) => (
-                        <div key={c.cooperativeOrgId} className="small muted" title="조합 공급 조건으로 보낼 때의 공급가">
-                          {c.name} {formatWon(c.unitPriceWon)}
+                        <div key={c.proposalId} className="small muted" title="조합 공급 조건으로 보낼 때의 공급가">
+                          {c.name} {c.kind === 'event' && `이벤트(~${c.eventEndsOn}) `}
+                          {formatWon(c.unitPriceWon)}
                         </div>
                       ))}
                       <div>
@@ -530,8 +534,8 @@ export function Orders({ m }: { m: MembershipView }) {
                   const est = coopEstimate(t, detail.items, general);
                   return (
                     <label key={t.proposalId} className="check">
-                      <input type="radio" name="coop-terms" checked={coopChoice === t.cooperative.id} onChange={() => setCoopChoice(t.cooperative.id)} />{' '}
-                      <strong>{t.cooperative.name}</strong> 조합 조건 — 예상 {formatWon(est.total)} + 배송비 {formatWon(est.shipping)}
+                      <input type="radio" name="coop-terms" checked={coopChoice === t.proposalId} onChange={() => setCoopChoice(t.proposalId)} />{' '}
+                      <strong>{t.cooperative.name}</strong> {t.kind === 'event' ? `이벤트 공급(${t.eventStartsOn}~${t.eventEndsOn})` : '조합 조건'} — 예상 {formatWon(est.total)} + 배송비 {formatWon(est.shipping)}
                       <span className="muted small">
                         {' '}
                         (조합가 적용 {est.applied}/{detail.items.length}개 · 최소 주문 {formatWon(t.minOrderWon)}
@@ -542,7 +546,9 @@ export function Orders({ m }: { m: MembershipView }) {
                     </label>
                   );
                 })}
-                <p className="muted small">보낼 때 서버가 조합 회원 자격과 조건을 다시 확인합니다. 조건에 없는 상품은 일반 공급가로 계산됩니다.</p>
+                <p className="muted small">
+                  보낼 때 서버가 조합 회원 자격과 조건을 다시 확인합니다. 조건에 없는 상품은 일반 공급가로 계산됩니다. 이벤트 공급은 기간과 수량 한도(전체·매장당·1회)를 넘으면 보내지 않습니다.
+                </p>
               </fieldset>
             )}
             {detail.status === 'draft' && !canSubmit && <p className="muted">경영자·관리자가 확인하고 공급자에게 보냅니다.</p>}
@@ -555,7 +561,10 @@ export function Orders({ m }: { m: MembershipView }) {
                     title={Object.keys(edit).length > 0 ? '바꾼 수량을 먼저 저장하세요' : undefined}
                     // 지금 보고 있는 품목·수량을 함께 보낸다. 그 사이 바뀌었으면 서버가 거절한다(CART_CHANGED)
                     onClick={() =>
-                      act('submit', { cooperativeOrgId: coopChoice || null, expected: detail.items.map((i) => ({ productId: i.productId, quantity: i.quantity })) })
+                      act('submit', {
+                        cooperativeOrgId: coopTerms.data?.find((t) => t.proposalId === coopChoice)?.cooperative.id ?? null,
+                        supplyProposalId: coopChoice || null,
+                        expected: detail.items.map((i) => ({ productId: i.productId, quantity: i.quantity })) })
                     }
                   >
                     공급자에게 보내기

@@ -1,6 +1,6 @@
 import type { CoopFeatures } from '@o4o-retail/shared';
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { user } from './auth.js';
 import { organizations } from './business.js';
 import { supplierOffers } from './product-data.js';
@@ -70,6 +70,11 @@ export const coopSupplyProposals = pgTable(
     batchId: uuid('batch_id').notNull(),
     requestKey: uuid('request_key').notNull(),
     status: text('status').notNull().default('pending'),
+    /** regular: 상시 조합 공급가(공급자·조합당 적용 중 하나) · event: 기간 한정 이벤트 공급(여러 개 가능) */
+    kind: text('kind').notNull().default('regular'),
+    /** 이벤트 기간(한국 날짜, 양 끝 포함). 이벤트만 */
+    eventStartsOn: date('event_starts_on', { mode: 'string' }),
+    eventEndsOn: date('event_ends_on', { mode: 'string' }),
     minOrderWon: integer('min_order_won').notNull().default(0),
     shippingFeeWon: integer('shipping_fee_won').notNull().default(0),
     freeShippingOverWon: integer('free_shipping_over_won'),
@@ -85,8 +90,13 @@ export const coopSupplyProposals = pgTable(
   },
   (t) => [
     uniqueIndex('coop_supply_proposals_request_uq').on(t.supplierOrgId, t.requestKey, t.cooperativeOrgId),
-    uniqueIndex('coop_supply_proposals_pending_uq').on(t.supplierOrgId, t.cooperativeOrgId).where(sql`${t.status} = 'pending'`),
-    uniqueIndex('coop_supply_proposals_approved_uq').on(t.supplierOrgId, t.cooperativeOrgId).where(sql`${t.status} = 'approved'`),
+    uniqueIndex('coop_supply_proposals_pending_uq').on(t.supplierOrgId, t.cooperativeOrgId).where(sql`${t.status} = 'pending' and ${t.kind} = 'regular'`),
+    uniqueIndex('coop_supply_proposals_approved_uq').on(t.supplierOrgId, t.cooperativeOrgId).where(sql`${t.status} = 'approved' and ${t.kind} = 'regular'`),
+    check('coop_supply_proposals_kind_chk', sql`${t.kind} in ('regular','event')`),
+    check(
+      'coop_supply_proposals_event_chk',
+      sql`(${t.kind} = 'regular' and ${t.eventStartsOn} is null and ${t.eventEndsOn} is null) or (${t.kind} = 'event' and ${t.eventStartsOn} is not null and ${t.eventEndsOn} >= ${t.eventStartsOn})`,
+    ),
     index('coop_supply_proposals_coop_idx').on(t.cooperativeOrgId, t.status),
     check('coop_supply_proposals_status_chk', sql`${t.status} in ('pending','approved','rejected','withdrawn','ended')`),
   ],
@@ -102,6 +112,14 @@ export const coopSupplyProposalItems = pgTable(
       .notNull()
       .references(() => supplierOffers.id, { onDelete: 'cascade' }),
     unitPriceWon: integer('unit_price_won').notNull(),
+    /** 이벤트 수량 한도(개). 비우면 한도 없음. 발주 접수 기준이다(대금은 O4O 밖) */
+    totalLimit: integer('total_limit'),
+    perStoreLimit: integer('per_store_limit'),
+    perOrderLimit: integer('per_order_limit'),
   },
-  (t) => [primaryKey({ columns: [t.proposalId, t.offerId] }), index('coop_supply_items_offer_idx').on(t.offerId)],
+  (t) => [
+    primaryKey({ columns: [t.proposalId, t.offerId] }),
+    index('coop_supply_items_offer_idx').on(t.offerId),
+    check('coop_supply_items_limits_chk', sql`coalesce(${t.totalLimit}, 1) > 0 and coalesce(${t.perStoreLimit}, 1) > 0 and coalesce(${t.perOrderLimit}, 1) > 0`),
+  ],
 );
