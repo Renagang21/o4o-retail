@@ -280,3 +280,35 @@ test('구성원: 승인되면 내 알림에 뜨고, 내 계정에서 보면 읽�
   await expect(page.getByRole('button', { name: /새 알림/ })).toHaveCount(0);
   await ow.dispose();
 });
+
+test('매장: 판매·재고 수집을 켜고 POS 판매·재고 CSV 를 가져와 요약과 발주 추천을 본다', async ({ page }) => {
+  await signUp(page.request, 'e2esales');
+  const store = await activeOrg(page.request, admin, 'store', '판매 수집 매장');
+  const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  await page.goto(`/?org=${store}`);
+  await page.getByRole('tab', { name: '판매·재고' }).click();
+  await page.getByLabel('수집 사용').check();
+  await expect(page.getByText('수집 중')).toBeVisible();
+  await page.getByLabel('판매 금액(매출액)도 받기').check();
+
+  // 가상 POS 판매 내보내기(고객 열은 고르지 않아 보내지 않는다)
+  const sales = `판매일자,상품코드,상품명,판매수량,판매금액,고객명\n${yesterday},P-100,가상 두유,3,"4,500",가상고객\n${today},P-100,가상 두유,2,3000,가상고객\n합계,,,5,7500,\n`;
+  await page.getByLabel('파일 열기').setInputFiles({ name: 'pos-sales.csv', mimeType: 'text/csv', buffer: Buffer.from(sales, 'utf8') });
+  await expect(page.getByText('보낼 줄 2')).toBeVisible();
+  await expect(page.getByLabel('기간 시작')).toHaveValue(yesterday);
+  await page.getByRole('button', { name: '판매 기록 저장' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '확인' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '2개 상품 기록을 저장했습니다' })).toBeVisible();
+  await expect(page.getByText('판매 금액 7,500원')).toBeVisible();
+
+  // 재고: 오늘 기준 1개 → 7일 평균 5/7 × 14일 − 1 = 9
+  await page.getByRole('tab', { name: '재고', exact: true }).click();
+  await page.getByLabel('파일 열기').setInputFiles({ name: 'pos-stock.csv', mimeType: 'text/csv', buffer: Buffer.from('상품코드,상품명,재고수량\nP-100,가상 두유,1\n', 'utf8') });
+  await page.getByRole('button', { name: '재고 기록 저장' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '확인' }).click();
+  await page.getByLabel('평균 계산 기간(일)').fill('7');
+  const row = page.locator('tr').filter({ hasText: '가상 두유' }).filter({ hasText: '공통 상품 미연결' });
+  await expect(row).toContainText('9');
+  await expect(page.locator('tr').filter({ hasText: 'pos-stock.csv' })).toBeVisible();
+});

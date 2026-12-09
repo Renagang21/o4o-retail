@@ -13,6 +13,8 @@ export interface SheetFile {
   header: string[];
   headerRow: number;
   truncated: boolean;
+  /** 매장 PC 에서 읽은 표면 그 업무 id */
+  pcJobId?: string;
 }
 
 const toCell = (v: unknown): Cell => {
@@ -146,24 +148,30 @@ export const LABELS = {
   category: /분류|카테고리|category/i,
   spec: /규격|용량|중량|입수|spec/i,
   taxType: /과세|면세|세금|tax/i,
+  day: /날짜|일자|판매일|기준일|date/i,
+  qty: /수량|판매량|재고|qty|quantity/i,
+  amount: /금액|매출|판매액|amount|sales/i,
 };
 
-const PC_SHEET_KEY = "o4o:pc-sheet";
+/** 받는 화면: excel(취급상품 정리) | sales(판매·재고 수집) */
+export type PcSheetTarget = "excel" | "sales";
+const pcSheetKey = (target: PcSheetTarget) => `o4o:pc-sheet:${target}`;
 /** 매장 PC 에서 읽은 표를 엑셀 화면으로 넘긴다 (이 탭 안에서만, 한 번만 읽힌다) */
-export function handOffPcSheet(fileName: string, header: Cell[], rows: Cell[][], truncated: boolean) {
+export function handOffPcSheet(fileName: string, header: Cell[], rows: Cell[][], truncated: boolean, target: PcSheetTarget = "excel", pcJobId?: string) {
   const sheet: SheetFile = {
     fileName,
     header: header.map((h) => String(h ?? "")),
     headerRow: 1,
     rows: rows.map((cells, i) => ({ row: i + 2, cells })),
     truncated,
+    ...(pcJobId ? { pcJobId } : {}),
   };
-  sessionStorage.setItem(PC_SHEET_KEY, JSON.stringify(sheet));
+  sessionStorage.setItem(pcSheetKey(target), JSON.stringify(sheet));
 }
-export function takePcSheet(): SheetFile | null {
-  const raw = sessionStorage.getItem(PC_SHEET_KEY);
+export function takePcSheet(target: PcSheetTarget = "excel"): SheetFile | null {
+  const raw = sessionStorage.getItem(pcSheetKey(target));
   if (!raw) return null;
-  sessionStorage.removeItem(PC_SHEET_KEY);
+  sessionStorage.removeItem(pcSheetKey(target));
   try {
     return JSON.parse(raw) as SheetFile;
   } catch {

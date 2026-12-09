@@ -1,0 +1,540 @@
+import { STORE_DATA_ROWS_MAX, storeDataKindLabel, type StoreDataKind, type StoreDataRow } from '@o4o-retail/shared';
+import { useEffect, useMemo, useState } from 'react';
+import { api, downloadFile, type MembershipView } from '../api';
+import { LABELS, barcodeText, columnLetter, guessColumn, readSpreadsheet, takePcSheet, textOf, type Cell, type SheetFile } from '../sheet';
+import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, formatWon, useAction, useLoad } from '../ui';
+
+/*
+ * 매장 판매·재고 수집 (대표자 결정 12 A). POS 가 원본이다.
+ * POS 가 내보낸 엑셀·CSV 또는 매장 PC 에서 읽은 표를 브라우저에서 읽어, 고른 열(날짜·바코드·상품명·수량·금액)만 보낸다.
+ * 고객 이름·연락처 같은 열은 고르지 않으므로 서버로 가지 않는다.
+ */
+
+interface Settings {
+  enabled: boolean;
+  collectAmount: boolean;
+}
+interface Summary {
+  from: string;
+  to: string;
+  daysWithData: number;
+  total: { qty: number; amountWon: number | null };
+  daily: { day: string; qty: number; amountWon: number | null; items: number }[];
+  top: { itemKey: string; name: string | null; barcode: string | null; productId: string | null; qty: number; amountWon: number | null }[];
+  latestSalesDay: string | null;
+  latestStockDay: string | null;
+}
+interface Recommendation {
+  stockDay: string | null;
+  salesFrom?: string;
+  salesTo: string | null;
+  notes: string[];
+  items: { itemKey: string; name: string | null; barcode: string | null; productId: string | null; stock: number; sold: number; avgDaily: number; daysLeft: number | null; suggestQty: number; supplyOffers: number }[];
+}
+interface ImportRow {
+  id: string;
+  kind: StoreDataKind;
+  source: 'excel' | 'pc';
+  fileName: string;
+  from: string;
+  to: string;
+  items: number;
+  matched: number;
+  replaced: number;
+  remaining: number;
+  createdAt: string;
+}
+
+/** POS 는 바코드 대신 '상품코드' 열을 내보내는 경우가 많다 */
+const CODE_LABEL = /바코드|상품\s*코드|코드|barcode|gtin|ean|upc|sku/i;
+const kstToday = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+const num = (n: number) => n.toLocaleString('ko-KR', { maximumFractionDigits: 2 });
+
+/** 날짜 칸: 2026-12-08 · 2026.12.08 · 2026/12/8 · 20261208 · 엑셀 날짜 일련번호 */
+export function dayOf(c: Cell): string | undefined {
+  if (c == null) return undefined;
+  if (typeof c === 'number') {
+    if (c > 20000 && c < 80000) return new Date(Date.UTC(1899, 11, 30) + c * 86_400_000).toISOString().slice(0, 10);
+    if (c >= 19000101 && c <= 29991231) c = String(c);
+    else return undefined;
+  }
+  const s = String(c).trim();
+  const m = s.match(/^(\d{4})[-./년\s]*(\d{1,2})[-./월\s]*(\d{1,2})/) ?? s.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (!m) return undefined;
+  return `${m[1]}-${m[2]!.padStart(2, '0')}-${m[3]!.padStart(2, '0')}`;
+}
+/** 수량·금액 칸: 1,234 · (12) · -12 · 12개 */
+export function amountOf(c: Cell): number | undefined {
+  if (c == null || typeof c === 'boolean') return undefined;
+  if (typeof c === 'number') return Number.isFinite(c) ? c : undefined;
+  const s = c.replace(/[,\s원개]/g, '');
+  const neg = /^\(.*\)$/.test(s);
+  const v = Number(neg ? s.slice(1, -1) : s);
+  return Number.isFinite(v) && s !== '' ? (neg ? -v : v) : undefined;
+}
+
+export function StoreData({ m }: { m: MembershipView }) {
+  const settings = useLoad(() => api<Settings>('/api/org/store-data/settings', { org: m.orgId }), [m.orgId]);
+  const [version, setVersion] = useState(0);
+  const changed = () => setVersion((v) => v + 1);
+  return (
+    <>
+      <SettingsCard m={m} settings={settings.data} reload={settings.reload} />
+      <ErrorNote error={settings.error} loads={[settings]} />
+      {settings.data?.enabled && <ImportCard m={m} settings={settings.data} onDone={changed} />}
+      <SummaryCard m={m} version={version} />
+      <RecommendCard m={m} version={version} />
+      <ImportsCard m={m} version={version} onChange={changed} />
+    </>
+  );
+}
+
+function SettingsCard({ m, settings: loaded, reload }: { m: MembershipView; settings: Settings | null; reload: () => Promise<void> }) {
+  const action = useAction();
+  // 누르자마자 바뀐 상태를 보이고, 저장에 실패하면 서버 값으로 되돌린다
+  const [local, setLocal] = useState<Settings | null>(null);
+  const settings = local ?? loaded;
+  const save = (next: Settings) => {
+    setLocal(next);
+    return action.run(async () => {
+      try {
+        await api('/api/org/store-data/settings', { method: 'POST', org: m.orgId, body: next });
+        await reload();
+      } finally {
+        setLocal(null);
+      }
+    });
+  };
+  const owner = m.role === 'owner';
+  return (
+    <Section title="판매·재고 수집" aside={settings && <Badge tone={settings.enabled ? 'ok' : 'neutral'}>{settings.enabled ? '수집 중' : '꺼짐'}</Badge>}>
+      <p className="small muted">
+        POS 가 원본입니다. POS 가 내보낸 판매·재고 엑셀(CSV)이나 매장 PC 에서 읽은 표를 가져와 판매 분석과 발주 추천에 씁니다. 별도 재고 장부를 만들지 않고,
+        같은 기간을 다시 가져오면 그 기간 기록을 바꿉니다. 날짜·바코드(코드)·상품명·수량{settings?.collectAmount ? '·금액' : ''} 열만 보내고, 고객 정보 열은 보내지 않습니다.
+      </p>
+      {settings && (
+        <div className="row-actions">
+          <label className="check">
+            <input type="checkbox" checked={settings.enabled} disabled={!owner || action.busy} onChange={(e) => void save({ ...settings, enabled: e.target.checked })} />
+            수집 사용
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={settings.collectAmount}
+              disabled={!owner || action.busy || !settings.enabled}
+              onChange={(e) => void save({ ...settings, collectAmount: e.target.checked })}
+            />
+            판매 금액(매출액)도 받기
+          </label>
+          {!owner && <span className="small muted">수집 사용·받을 항목은 경영자가 정합니다.</span>}
+        </div>
+      )}
+      <ErrorNote error={action.error} />
+    </Section>
+  );
+}
+
+type Cols = { day: number; barcode: number; name: number; qty: number; amount: number };
+
+function ImportCard({ m, settings, onDone }: { m: MembershipView; settings: Settings; onDone: () => void }) {
+  const [kind, setKind] = useState<StoreDataKind>('sales');
+  const [sheet, setSheet] = useState<SheetFile | null>(null);
+  const [cols, setCols] = useState<Cols>({ day: -1, barcode: -1, name: -1, qty: -1, amount: -1 });
+  const [from, setFrom] = useState(kstToday());
+  const [to, setTo] = useState(kstToday());
+  const [notice, setNotice] = useState<string | null>(null);
+  const action = useAction();
+
+  const adopt = (s: SheetFile) => {
+    setSheet(s);
+    const c = {
+      day: guessColumn(s.header, LABELS.day),
+      barcode: guessColumn(s.header, CODE_LABEL),
+      name: guessColumn(s.header, LABELS.name),
+      qty: guessColumn(s.header, LABELS.qty),
+      amount: guessColumn(s.header, LABELS.amount),
+    };
+    setCols(c);
+    const days = c.day >= 0 ? s.rows.map((r) => dayOf(r.cells[c.day] ?? null)).filter((d): d is string => !!d).sort() : [];
+    if (days.length) {
+      setFrom(days[0]!);
+      setTo(days[days.length - 1]!);
+    }
+  };
+  useEffect(() => {
+    const s = takePcSheet('sales');
+    if (!s) return;
+    adopt(s);
+    setNotice(`매장 PC 에서 읽은 ${s.fileName} 를 불러왔습니다.`);
+  }, []);
+
+  const parsed = useMemo(() => {
+    const rows: StoreDataRow[] = [];
+    const bad: { row: number; reason: string }[] = [];
+    if (!sheet) return { rows, bad };
+    const useAmount = kind === 'sales' && settings.collectAmount && cols.amount >= 0;
+    for (const r of sheet.rows) {
+      const cell = (i: number) => (i >= 0 ? (r.cells[i] ?? null) : null);
+      const qty = amountOf(cell(cols.qty));
+      const barcode = barcodeText(cell(cols.barcode));
+      const name = textOf(cell(cols.name));
+      if (!barcode && !name) continue; // 합계 줄·빈 줄
+      if (qty === undefined) {
+        bad.push({ row: r.row, reason: '수량이 숫자가 아닙니다' });
+        continue;
+      }
+      const row: StoreDataRow = { qty, ...(barcode ? { barcode: barcode.slice(0, 60) } : {}), ...(name ? { name: name.slice(0, 200) } : {}) };
+      if (kind === 'sales' && cols.day >= 0) {
+        const d = dayOf(cell(cols.day));
+        if (!d) {
+          bad.push({ row: r.row, reason: '날짜를 읽을 수 없습니다' });
+          continue;
+        }
+        row.day = d;
+      }
+      if (useAmount) {
+        const a = amountOf(cell(cols.amount));
+        if (a !== undefined) row.amountWon = Math.round(a);
+      }
+      rows.push(row);
+    }
+    return { rows, bad };
+  }, [sheet, cols, kind, settings.collectAmount]);
+
+  const open = (file: File) =>
+    action.run(async () => {
+      setNotice(null);
+      adopt(await readSpreadsheet(file, [LABELS.day, CODE_LABEL, LABELS.name, LABELS.qty, LABELS.amount]));
+    });
+  const send = () =>
+    action.run(async () => {
+      if (!sheet) return;
+      if (parsed.rows.length > STORE_DATA_ROWS_MAX) throw new Error(`한 번에 ${STORE_DATA_ROWS_MAX}줄까지 가져옵니다. 기간을 나눠 내보내 주세요.`);
+      const end = kind === 'stock' ? from : to;
+      if (!(await confirmDialog(`${from}${end !== from ? ` ~ ${end}` : ''} ${storeDataKindLabel[kind]} 기록을 이 파일 내용(${parsed.rows.length}줄)으로 바꿉니다.`))) return;
+      const r = await api<{ items: number; matched: number; replaced: number }>('/api/org/store-data/import', {
+        method: 'POST',
+        org: m.orgId,
+        body: { kind, fileName: sheet.fileName.slice(0, 200), from, to: end, rows: parsed.rows, ...(sheet.pcJobId ? { pcJobId: sheet.pcJobId } : {}) },
+      });
+      setNotice(`${r.items}개 상품 기록을 저장했습니다(공통 상품 연결 ${r.matched}개${r.replaced ? `, 바뀐 기존 기록 ${r.replaced}줄` : ''}).`);
+      setSheet(null);
+      onDone();
+    });
+
+  const colSelect = (key: keyof Cols, label: string, optional = true) => (
+    <label className="field">
+      {label}
+      <select value={cols[key]} onChange={(e) => setCols({ ...cols, [key]: Number(e.target.value) })}>
+        {optional && <option value={-1}>(없음)</option>}
+        {sheet?.header.map((h, i) => (
+          <option key={i} value={i}>
+            {columnLetter(i)} · {h}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
+  return (
+    <Section title="POS 자료 가져오기">
+      <div className="row-actions">
+        <div className="tabs tabs-sm" role="tablist">
+          {(['sales', 'stock'] as const).map((k) => (
+            <button key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'is-active' : ''} onClick={() => setKind(k)}>
+              {storeDataKindLabel[k]}
+            </button>
+          ))}
+        </div>
+        <label className="field">
+          파일 열기 <small className="muted">xlsx·csv. 파일은 이 브라우저에서만 읽습니다.</small>
+          <input type="file" accept=".xlsx,.csv,.txt" disabled={action.busy} onChange={(e) => e.target.files?.[0] && void open(e.target.files[0])} />
+        </label>
+      </div>
+      <p className="small muted">
+        {kind === 'sales'
+          ? '판매: 상품별 하루 판매 합계(또는 영수증 줄)를 가져옵니다. 같은 날 같은 상품은 합칩니다. 날짜 열이 없으면 기간을 하루로 정합니다.'
+          : '재고: 기준일 하루의 상품별 현재 재고를 가져옵니다.'}{' '}
+        매장 PC 의 ‘엑셀·CSV 읽기’ 결과에서 ‘판매·재고 수집으로 보내기’를 눌러도 됩니다.
+      </p>
+      {notice && <p className="note note-info" role="status">{notice}</p>}
+      {sheet && (
+        <>
+          <p className="small">
+            <strong>{sheet.fileName}</strong> · {sheet.rows.length}줄{sheet.truncated ? ' (앞부분만 읽음)' : ''}
+            {sheet.pcJobId && <Badge>매장 PC</Badge>}
+          </p>
+          <div className="grid-3">
+            {kind === 'sales' && colSelect('day', '날짜 열')}
+            {colSelect('barcode', '바코드·상품코드 열')}
+            {colSelect('name', '상품명 열')}
+            {colSelect('qty', kind === 'sales' ? '판매 수량 열' : '재고 수량 열', false)}
+            {kind === 'sales' && settings.collectAmount && colSelect('amount', '판매 금액 열')}
+          </div>
+          <div className="row-actions">
+            <label className="field">
+              {kind === 'sales' ? '기간 시작' : '재고 기준일'}
+              <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+            </label>
+            {kind === 'sales' && (
+              <label className="field">
+                기간 끝
+                <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+              </label>
+            )}
+          </div>
+          <p className="small">
+            보낼 줄 <strong>{parsed.rows.length}</strong>
+            {parsed.bad.length > 0 && <span className="text-warn"> · 확인 필요 {parsed.bad.length}줄(보내지 않음): {parsed.bad.slice(0, 5).map((b) => `${b.row}줄 ${b.reason}`).join(', ')}</span>}
+          </p>
+          <div className="table-scroll">
+            <table className="table">
+              <thead>
+                <tr>
+                  {kind === 'sales' && <th>날짜</th>}
+                  <th>바코드·코드</th>
+                  <th>상품명</th>
+                  <th className="num">수량</th>
+                  {kind === 'sales' && settings.collectAmount && <th className="num">금액</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {parsed.rows.slice(0, 8).map((r, i) => (
+                  <tr key={i}>
+                    {kind === 'sales' && <td>{r.day ?? from}</td>}
+                    <td>{r.barcode ?? '—'}</td>
+                    <td>{r.name ?? '—'}</td>
+                    <td className="num">{num(r.qty)}</td>
+                    {kind === 'sales' && settings.collectAmount && <td className="num">{formatWon(r.amountWon)}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="row-actions">
+            <button className="btn btn-primary" disabled={action.busy || !parsed.rows.length || cols.qty < 0} onClick={() => void send()}>
+              {storeDataKindLabel[kind]} 기록 저장
+            </button>
+            <button className="btn" onClick={() => setSheet(null)}>
+              취소
+            </button>
+          </div>
+        </>
+      )}
+      <ErrorNote error={action.error} />
+    </Section>
+  );
+}
+
+function SummaryCard({ m, version }: { m: MembershipView; version: number }) {
+  const [days, setDays] = useState(30);
+  const s = useLoad(() => api<Summary>(`/api/org/store-data/summary?days=${days}`, { org: m.orgId }), [m.orgId, days, version]);
+  const d = s.data;
+  const max = Math.max(1, ...(d?.daily.map((x) => x.qty) ?? []));
+  return (
+    <Section
+      title="판매 요약"
+      aside={
+        <div className="tabs tabs-sm" role="tablist">
+          {[7, 30, 90].map((n) => (
+            <button key={n} role="tab" aria-selected={days === n} className={days === n ? 'is-active' : ''} onClick={() => setDays(n)}>
+              {n}일
+            </button>
+          ))}
+        </div>
+      }
+    >
+      <ErrorNote error={s.error} loads={[s]} />
+      {d && (
+        <>
+          <p>
+            {d.from} ~ {d.to} · 판매 수량 <strong>{num(d.total.qty)}</strong>
+            {d.total.amountWon !== null && (
+              <>
+                {' '}
+                · 판매 금액 <strong>{formatWon(d.total.amountWon)}</strong>
+              </>
+            )}{' '}
+            <span className="small muted">
+              (자료 있는 날 {d.daysWithData}일 · 마지막 판매 자료 {d.latestSalesDay ?? '없음'} · 마지막 재고 {d.latestStockDay ?? '없음'})
+            </span>
+          </p>
+          {!d.daily.length ? (
+            <Empty>이 기간에 가져온 판매 자료가 없습니다.</Empty>
+          ) : (
+            <div className="grid-2">
+              <table className="table">
+                <caption className="small">날짜별</caption>
+                <tbody>
+                  {d.daily.map((x) => (
+                    <tr key={x.day}>
+                      <td>{x.day}</td>
+                      <td style={{ width: '45%' }}>
+                        <div aria-hidden style={{ height: 8, borderRadius: 4, background: 'var(--accent)', width: `${Math.max(2, (x.qty / max) * 100)}%` }} />
+                      </td>
+                      <td className="num">{num(x.qty)}</td>
+                      {d.total.amountWon !== null && <td className="num">{formatWon(x.amountWon)}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <table className="table">
+                <caption className="small">많이 팔린 상품</caption>
+                <tbody>
+                  {d.top.map((x) => (
+                    <tr key={x.itemKey}>
+                      <td>
+                        {x.name ?? x.barcode ?? '이름 없음'} {x.productId && <Badge tone="ok">상품 연결</Badge>}
+                      </td>
+                      <td className="num">{num(x.qty)}</td>
+                      {d.total.amountWon !== null && <td className="num">{formatWon(x.amountWon)}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </Section>
+  );
+}
+
+function RecommendCard({ m, version }: { m: MembershipView; version: number }) {
+  const [coverDays, setCoverDays] = useState(14);
+  const [days, setDays] = useState(28);
+  const r = useLoad(() => api<Recommendation>(`/api/org/store-data/recommendations?days=${days}&coverDays=${coverDays}`, { org: m.orgId }), [m.orgId, days, coverDays, version]);
+  const d = r.data;
+  return (
+    <Section title="발주 추천">
+      <p className="small muted">
+        최근 {days}일 평균 판매량으로 {coverDays}일치를 갖추려면 더 필요한 수량입니다(평균 × 일수 − 최근 재고). 계산값이므로 행사·계절을 보고 사람이 정하고, 발주는 ‘발주’ 화면에서 합니다.
+      </p>
+      <div className="row-actions">
+        <label className="field">
+          평균 계산 기간(일)
+          <input type="number" min={7} max={90} value={days} onChange={(e) => setDays(Math.min(90, Math.max(7, Number(e.target.value) || 28)))} />
+        </label>
+        <label className="field">
+          갖출 일수
+          <input type="number" min={1} max={60} value={coverDays} onChange={(e) => setCoverDays(Math.min(60, Math.max(1, Number(e.target.value) || 14)))} />
+        </label>
+      </div>
+      <ErrorNote error={r.error} loads={[r]} />
+      {d?.notes.map((n) => (
+        <p key={n} className="small text-warn">
+          {n}
+        </p>
+      ))}
+      {d && d.stockDay && (
+        <p className="small muted">
+          재고 기준일 {d.stockDay} · 판매 {d.salesFrom} ~ {d.salesTo}
+        </p>
+      )}
+      {d && d.stockDay && d.salesTo && !d.items.length && <Empty>지금 재고로 충분합니다.</Empty>}
+      {d && d.items.length > 0 && (
+        <div className="table-scroll">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>상품</th>
+                <th className="num">재고</th>
+                <th className="num">하루 평균</th>
+                <th className="num">남은 일수</th>
+                <th className="num">추천 수량</th>
+                <th>공급 상품</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.items.map((x) => (
+                <tr key={x.itemKey}>
+                  <td>
+                    {x.name ?? x.barcode ?? '이름 없음'}
+                    {x.barcode && <div className="small muted">{x.barcode}</div>}
+                  </td>
+                  <td className="num">{num(x.stock)}</td>
+                  <td className="num">{num(x.avgDaily)}</td>
+                  <td className="num">{x.daysLeft === null ? '—' : `${num(x.daysLeft)}일`}</td>
+                  <td className="num">
+                    <strong>{num(x.suggestQty)}</strong>
+                  </td>
+                  <td>
+                    {x.supplyOffers > 0 ? (
+                      <button className="btn btn-sm" onClick={() => window.dispatchEvent(new CustomEvent('o4o:tab', { detail: 'orders' }))}>
+                        공급자 {x.supplyOffers}곳 · 발주 화면
+                      </button>
+                    ) : (
+                      <span className="small muted">{x.productId ? '공급 상품 없음' : '공통 상품 미연결'}</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function ImportsCard({ m, version, onChange }: { m: MembershipView; version: number; onChange: () => void }) {
+  const list = useLoad(() => api<ImportRow[]>('/api/org/store-data/imports', { org: m.orgId }), [m.orgId, version]);
+  const action = useAction();
+  const remove = (i: ImportRow) =>
+    action.run(async () => {
+      if (!(await confirmDialog(`${i.fileName} 가져오기를 취소하고 남아 있는 기록 ${i.remaining}줄을 지울까요?`, { danger: true, confirmLabel: '지우기' }))) return;
+      await api(`/api/org/store-data/imports/${i.id}`, { method: 'DELETE', org: m.orgId });
+      onChange();
+    });
+  const csv = (i: ImportRow) => action.run(() => downloadFile(`/api/org/store-data/export?kind=${i.kind}&from=${i.from}&to=${i.to}`, m.orgId, `${i.kind}-${i.from}-${i.to}.csv`));
+  return (
+    <Section title="가져온 기록">
+      <ErrorNote error={list.error ?? action.error} loads={[list]} />
+      {list.data && !list.data.length && <Empty>아직 가져온 자료가 없습니다.</Empty>}
+      {list.data && list.data.length > 0 && (
+        <div className="table-scroll">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>종류</th>
+                <th>파일</th>
+                <th>기간</th>
+                <th className="num">상품</th>
+                <th className="num">남은 줄</th>
+                <th>가져온 때</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {list.data.map((i) => (
+                <tr key={i.id}>
+                  <td>
+                    {storeDataKindLabel[i.kind]} {i.source === 'pc' && <Badge>매장 PC</Badge>}
+                  </td>
+                  <td>{i.fileName}</td>
+                  <td>{i.from === i.to ? i.from : `${i.from} ~ ${i.to}`}</td>
+                  <td className="num">
+                    {i.items} <span className="small muted">(연결 {i.matched})</span>
+                  </td>
+                  <td className="num">{i.remaining}</td>
+                  <td className="small">{formatDate(i.createdAt)}</td>
+                  <td className="row-actions">
+                    <button className="btn btn-sm" disabled={action.busy} onClick={() => void csv(i)}>
+                      CSV
+                    </button>
+                    {i.remaining > 0 && (
+                      <button className="btn btn-sm" disabled={action.busy} onClick={() => void remove(i)}>
+                        취소
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Section>
+  );
+}
