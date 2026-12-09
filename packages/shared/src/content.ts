@@ -86,11 +86,74 @@ export const saveQrInput = z
   });
 export type SaveQrInput = z.infer<typeof saveQrInput>;
 
+/** 화면에 틀 수 있는 외부 영상: 화면 안에 넣어 재생할 수 있는 유튜브·비메오 https 주소만 */
+export const SCREEN_VIDEO_HOSTS = ['www.youtube.com', 'youtube.com', 'm.youtube.com', 'youtu.be', 'vimeo.com', 'www.vimeo.com'] as const;
+
+/** 영상 주소 → 화면에 넣을 재생 주소(소리 끔·자동 재생·반복). 알 수 없는 주소는 null */
+export function screenVideoEmbed(url: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:') return null;
+  const host = u.hostname;
+  let id: string | null = null;
+  if (host === 'youtu.be') id = u.pathname.slice(1).split('/')[0] ?? null;
+  else if (host.endsWith('youtube.com')) id = u.searchParams.get('v') ?? /^\/(?:shorts|embed|live)\/([^/]+)/.exec(u.pathname)?.[1] ?? null;
+  if (id !== null) {
+    if (!/^[A-Za-z0-9_-]{6,20}$/.test(id)) return null;
+    return `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&mute=1&loop=1&playlist=${id}&controls=0&playsinline=1`;
+  }
+  if (host === 'vimeo.com' || host === 'www.vimeo.com') {
+    const v = /^\/(\d{4,12})(?:\/|$)/.exec(u.pathname)?.[1];
+    return v ? `https://player.vimeo.com/video/${v}?autoplay=1&muted=1&loop=1&background=1` : null;
+  }
+  return null;
+}
+
+const hhmm = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, '시각은 00:00~23:59');
+
+/** 화면 한 칸: 콘텐츠 또는 외부 영상. 요일·시간대를 정하면 그때만 보인다(한국 시간) */
+export const screenItemInput = z
+  .object({
+    contentId: z.uuid().optional(),
+    videoUrl: z.string().trim().max(500).optional(),
+    title: z.string().trim().max(60).optional(),
+    seconds: z.number().int().min(5).max(3600),
+    /** 0=일요일 … 6=토요일. 비우면 매일 */
+    days: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+    from: hhmm.optional(),
+    to: hhmm.optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (Boolean(v.contentId) === Boolean(v.videoUrl)) ctx.addIssue({ code: 'custom', path: ['contentId'], message: '콘텐츠나 영상 중 하나만 고르세요.' });
+    if (v.videoUrl && !screenVideoEmbed(v.videoUrl)) ctx.addIssue({ code: 'custom', path: ['videoUrl'], message: '유튜브·비메오 https 영상 주소만 넣을 수 있습니다.' });
+    if (v.contentId && v.seconds > 300) ctx.addIssue({ code: 'custom', path: ['seconds'], message: '콘텐츠는 5~300초입니다.' });
+    if (Boolean(v.from) !== Boolean(v.to)) ctx.addIssue({ code: 'custom', path: ['to'], message: '시작·끝 시각을 함께 정하세요.' });
+    if (v.from && v.to && v.from === v.to) ctx.addIssue({ code: 'custom', path: ['to'], message: '시작과 끝 시각이 같습니다.' });
+  });
+export type ScreenItemInput = z.infer<typeof screenItemInput>;
+
+/** 지금(한국 시간 요일·시각) 이 칸을 보일 때인가. from>to 이면 밤을 넘기는 시간대(예: 22:00~02:00) */
+export function screenItemActive(item: { days?: number[] | undefined; from?: string | undefined; to?: string | undefined }, now: Date): boolean {
+  const kst = new Date(now.getTime() + 9 * 3600_000);
+  const day = kst.getUTCDay();
+  const t = `${String(kst.getUTCHours()).padStart(2, '0')}:${String(kst.getUTCMinutes()).padStart(2, '0')}`;
+  if (item.from && item.to) {
+    const inRange = item.from < item.to ? t >= item.from && t < item.to : t >= item.from || t < item.to;
+    if (!inRange) return false;
+    // 밤을 넘긴 새벽 시간은 전날 요일로 본다
+    const effDay = item.from > item.to && t < item.to ? (day + 6) % 7 : day;
+    return !item.days?.length || item.days.includes(effDay);
+  }
+  return !item.days?.length || item.days.includes(day);
+}
+
 export const screenInput = z.object({
   name: z.string().trim().min(1).max(60),
-  items: z
-    .array(z.object({ contentId: z.uuid(), seconds: z.number().int().min(5).max(300) }))
-    .max(SCREEN_ITEMS_MAX),
+  items: z.array(screenItemInput).max(SCREEN_ITEMS_MAX),
   enabled: z.boolean(),
   /** 태블릿 화면 아래 직원 호출 버튼 */
   consultEnabled: z.boolean().default(false),

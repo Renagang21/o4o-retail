@@ -580,7 +580,7 @@ export function SupportPage({ signedIn }: { signedIn: boolean }) {
           </div>
         </div>
       </section>
-      <PublicInquiryForm />
+      <PublicInquiryForm initialKind={inquiryKindFromUrl()} />
       <section className="pub-section">
         <h2>자주 묻는 결제 질문</h2>
         <ul className="pub-list">
@@ -754,6 +754,12 @@ export function PolicyPage({ kind, signedIn }: { kind: PolicyKind; signedIn: boo
 }
 
 /** 로그인 전 도입·제휴 문의. 운영자가 메일·전화로 답한다(접수 1년 뒤 파기) */
+/** 작업공간에서 '/support?kind=homepage' 처럼 문의 유형을 골라 둔 채 들어온다 */
+function inquiryKindFromUrl(): PublicInquiryKind {
+  const k = new URLSearchParams(window.location.search).get('kind');
+  return (publicInquiryKinds as readonly string[]).includes(k ?? '') ? (k as PublicInquiryKind) : 'store';
+}
+
 function PublicInquiryForm({ initialKind = 'store' }: { initialKind?: PublicInquiryKind } = {}) {
   const empty = { kind: initialKind, companyName: '', contactName: '', email: '', phone: '', message: '', website: '' };
   const [f, setF] = useState(empty);

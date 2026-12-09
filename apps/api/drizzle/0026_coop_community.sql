@@ -1,3 +1,13 @@
+CREATE TABLE "public_views_daily" (
+	"org_id" uuid NOT NULL,
+	"target_type" text NOT NULL,
+	"target_key" text NOT NULL,
+	"day" date NOT NULL,
+	"count" integer DEFAULT 0 NOT NULL,
+	CONSTRAINT "public_views_daily_org_id_target_type_target_key_day_pk" PRIMARY KEY("org_id","target_type","target_key","day"),
+	CONSTRAINT "public_views_daily_type_ck" CHECK ("public_views_daily"."target_type" in ('site', 'content'))
+);
+--> statement-breakpoint
 CREATE TABLE "coop_supply_proposal_items" (
 	"proposal_id" uuid NOT NULL,
 	"offer_id" uuid NOT NULL,
@@ -160,6 +170,16 @@ ALTER TABLE "cooperative_memberships" ADD COLUMN "agreed_at" timestamp with time
 ALTER TABLE "orders" ADD COLUMN "cooperative_org_id" uuid;--> statement-breakpoint
 ALTER TABLE "orders" ADD COLUMN "supply_proposal_id" uuid;--> statement-breakpoint
 ALTER TABLE "orders" ADD COLUMN "shipping_fee_won" integer;--> statement-breakpoint
+ALTER TABLE "screens" ADD COLUMN "last_seen_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "store_sites" ADD COLUMN "draft" jsonb;--> statement-breakpoint
+ALTER TABLE "store_sites" ADD COLUMN "draft_version" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "store_sites" ADD COLUMN "draft_updated_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "store_sites" ADD COLUMN "published" jsonb;--> statement-breakpoint
+ALTER TABLE "store_sites" ADD COLUMN "published_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "store_sites" ADD COLUMN "published_by" text;--> statement-breakpoint
+ALTER TABLE "store_sites" ADD COLUMN "previous" jsonb;--> statement-breakpoint
+ALTER TABLE "store_sites" ADD COLUMN "previous_published_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "public_views_daily" ADD CONSTRAINT "public_views_daily_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "coop_supply_proposal_items" ADD CONSTRAINT "coop_supply_proposal_items_proposal_id_coop_supply_proposals_id_fk" FOREIGN KEY ("proposal_id") REFERENCES "public"."coop_supply_proposals"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "coop_supply_proposal_items" ADD CONSTRAINT "coop_supply_proposal_items_offer_id_supplier_offers_id_fk" FOREIGN KEY ("offer_id") REFERENCES "public"."supplier_offers"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "coop_supply_proposals" ADD CONSTRAINT "coop_supply_proposals_supplier_org_id_organizations_id_fk" FOREIGN KEY ("supplier_org_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -205,4 +225,5 @@ CREATE INDEX "community_posts_author_idx" ON "community_posts" USING btree ("aut
 CREATE UNIQUE INDEX "community_reports_once_uq" ON "community_reports" USING btree ("target_type","target_id","reporter_id");--> statement-breakpoint
 CREATE INDEX "community_reports_status_idx" ON "community_reports" USING btree ("status","created_at");--> statement-breakpoint
 ALTER TABLE "orders" ADD CONSTRAINT "orders_cooperative_org_id_organizations_id_fk" FOREIGN KEY ("cooperative_org_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "store_sites" ADD CONSTRAINT "store_sites_published_by_auth_user_id_fk" FOREIGN KEY ("published_by") REFERENCES "public"."auth_user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "public_inquiries" ADD CONSTRAINT "public_inquiries_kind_ck" CHECK ("public_inquiries"."kind" in ('store', 'supplier', 'cooperative', 'collaborator', 'homepage', 'partnership', 'other'));

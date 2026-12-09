@@ -191,7 +191,7 @@ describe('MCP 도구', () => {
     expect(init.body.result.instructions).toContain('workspace');
     const list = await rpc(rw, 'tools/list');
     expect(list.body.result.tools.map((x: { name: string }) => x.name).sort()).toEqual(
-      ['add_listing', 'update_listing_price', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace', 'get_pc_connection', 'request_pc_task', 'get_pc_task', 'get_trade_stats', 'get_work_guide', 'get_work_summary', 'list_supplier_offers', 'get_pc_run', 'run_pc_procedure', 'search_supply_offers', 'list_supplier_orders', 'get_supplier_order', 'update_supplier_offers', 'list_cooperative_notices', 'submit_improvement_request', 'get_qr_stats', 'list_consult_requests', 'get_product_guide', 'save_product_guide', 'list_improvement_requests', 'get_org_profile'].sort(),
+      ['add_listing', 'update_listing_price', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace', 'get_pc_connection', 'request_pc_task', 'get_pc_task', 'get_trade_stats', 'get_work_guide', 'get_work_summary', 'list_supplier_offers', 'get_pc_run', 'run_pc_procedure', 'search_supply_offers', 'list_supplier_orders', 'get_supplier_order', 'update_supplier_offers', 'list_cooperative_notices', 'submit_improvement_request', 'get_qr_stats', 'list_consult_requests', 'get_product_guide', 'save_product_guide', 'list_improvement_requests', 'get_org_profile', 'get_site_kit', 'save_site_draft'].sort(),
     );
   });
 
@@ -338,6 +338,26 @@ describe('MCP 도구', () => {
     expect((await tool(content, 'get_content', { orgId: otherStoreId, contentId: id })).ok).toBe(false);
     // 감사 기록은 외부 AI 경로로 남는다
     expect(made.ok && made.data.channel).toMatch(/^mcp:/);
+  });
+
+  it('홈페이지 도구는 디자인 자료를 읽고 초안만 저장한다(게시는 사람이 화면에서)', async () => {
+    const { accessToken: content } = await connect(owner, 'content:read content:write');
+    const slug = `mcp-site-${randomUUID().slice(0, 6)}`;
+    expect((await tool(content, 'get_site_kit', { orgId: storeId })).ok).toBe(false);
+    await owner.request('POST', '/api/org/site', { org: storeId, body: { slug, title: 'AI 홈페이지', enabled: true } });
+    const kit = await tool(content, 'get_site_kit', { orgId: storeId });
+    expect(kit.ok && kit.data.rules).toContain('자리표시');
+    expect(kit.ok && kit.data.draftVersion).toBe(0);
+    const saved = await tool(content, 'save_site_draft', { orgId: storeId, expectedVersion: 0, css: 'body{color:#333}', pages: [{ path: '', title: '홈', html: '<h1>{{store.name}}</h1><script>1</script>' }] });
+    expect(saved.ok && saved.data.version).toBe(1);
+    expect(saved.ok && saved.data.removed[0].removed).toContain('<script>');
+    expect(saved.ok && saved.data.nextAction).toBeTruthy();
+    // 게시하지 않았으므로 공개 주소는 기본 모양 그대로
+    const home = await t.app.inject({ method: 'GET', url: `/pub/h/${slug}` });
+    expect(home.body).not.toContain('o4o-site');
+    // 읽기 범위만으로는 저장 못 함
+    const { accessToken: ro } = await connect(owner, 'content:read');
+    expect((await tool(ro, 'save_site_draft', { orgId: storeId, pages: [{ path: '', title: '홈', html: '<p>x</p>' }] })).ok).toBe(false);
   });
 
   it('읽기 전용 연결로는 쓰기 도구를 쓸 수 없다', async () => {

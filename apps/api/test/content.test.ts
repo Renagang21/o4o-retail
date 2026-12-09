@@ -75,8 +75,10 @@ describe('콘텐츠 본문 정제', () => {
     await save(s.owner, s.id, { title: '이미지', body: `<img src="${a.body.path}">` });
     const del = await s.owner.request('POST', `/api/org/content-assets/${a.body.id}/delete`, { org: s.id });
     expect(del.body.error.code).toBe('ASSET_IN_USE');
-    const img = await pub(a.body.path);
-    expect(img.status).toBe(200);
+    // 초안에서만 쓰는 이미지는 공개하지 않고, 그 사업체 구성원(자료함 화면)만 본다
+    expect((await pub(a.body.path)).status).toBe(404);
+    const img = await t.app.inject({ method: 'GET', url: a.body.path, headers: { cookie: s.owner.cookies } });
+    expect(img.statusCode).toBe(200);
     expect(img.headers['content-type']).toBe('image/png');
     expect(img.headers['x-content-type-options']).toBe('nosniff');
   });
@@ -124,7 +126,7 @@ describe('공급자 원본 · 매장 사본', () => {
     await save(sup.owner, sup.id, { contentId: orig.body.id, expectedVersion: 3, title: '공급 안내', body: '<p>이미지 없음</p>' });
     expect((await sup.owner.request('POST', `/api/org/content-assets/${img.body.id}/delete`, { org: sup.id })).status).toBe(200);
     const copiedPath = copy.body.body.match(/\/pub\/m\/[0-9a-f-]{36}/)[0];
-    expect((await pub(copiedPath)).status).toBe(200);
+    expect((await t.app.inject({ method: 'GET', url: copiedPath, headers: { cookie: s.owner.cookies } })).statusCode).toBe(200);
 
     // 공급자는 공개 채널을 쓸 수 없다
     expect((await sup.owner.request('GET', '/api/org/qr-codes', { org: sup.id })).status).toBe(403);

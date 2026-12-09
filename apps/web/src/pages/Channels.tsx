@@ -1,8 +1,9 @@
-import { consultTopicLabel, type ConsultStatus, type ConsultTopic, type QrTargetType } from '@o4o-retail/shared';
+import { consultTopicLabel, screenVideoEmbed, type ConsultStatus, type ConsultTopic, type QrTargetType } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, type MembershipView, type Product } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
 import { statusLabel, type ContentSummary } from './Content';
+import { PublicStats, SiteDesigner } from './SiteDesigner';
 
 interface Qr {
   id: string;
@@ -17,13 +18,59 @@ interface Qr {
   blocked: { at: string; reason: string | null } | null;
   scans: { total: number; last30Days: number };
 }
+interface ScreenItem {
+  contentId?: string;
+  videoUrl?: string;
+  title?: string;
+  seconds: number;
+  days?: number[];
+  from?: string;
+  to?: string;
+}
 interface Screen {
   id: string;
   name: string;
-  items: { contentId: string; seconds: number }[];
+  items: ScreenItem[];
   enabled: boolean;
   consultEnabled: boolean;
+  lastSeenAt: string | null;
   path: string;
+}
+const DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
+
+/** 화면 칸 일정 요약 */
+function scheduleText(it: ScreenItem) {
+  const days = it.days?.length && it.days.length < 7 ? [...it.days].sort().map((d) => DAY_NAMES[d]).join('·') : '';
+  const time = it.from && it.to ? `${it.from}~${it.to}` : '';
+  return [days, time].filter(Boolean).join(' ') || '늘';
+}
+
+/** 화면 칸 일정 고치기: 요일·시간대(한국 시간) */
+function ScheduleEditor({ item, index, onChange }: { item: ScreenItem; index: number; onChange: (next: ScreenItem) => void }) {
+  const days = item.days ?? [];
+  const toggle = (d: number) => {
+    const next = days.includes(d) ? days.filter((x) => x !== d) : [...days, d];
+    onChange({ ...item, days: next.length ? next : undefined });
+  };
+  return (
+    <details>
+      <summary className="small">일정: {scheduleText(item)}</summary>
+      <div className="form-inline">
+        {DAY_NAMES.map((n, d) => (
+          <label key={d} className="check">
+            <input type="checkbox" checked={days.includes(d)} aria-label={`${index + 1}번 ${n}요일`} onChange={() => toggle(d)} />
+            {n}
+          </label>
+        ))}
+      </div>
+      <div className="form-inline">
+        <input type="time" aria-label={`${index + 1}번 시작 시각`} value={item.from ?? ''} onChange={(e) => onChange({ ...item, from: e.target.value || undefined })} />
+        ~
+        <input type="time" aria-label={`${index + 1}번 끝 시각`} value={item.to ?? ''} onChange={(e) => onChange({ ...item, to: e.target.value || undefined })} />
+        <span className="small muted">요일을 비우면 매일, 시각을 비우면 하루 종일. 22:00~02:00 처럼 밤을 넘길 수 있습니다.</span>
+      </div>
+    </details>
+  );
 }
 interface Site {
   slug: string;
@@ -273,8 +320,10 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
   const list = useLoad(() => api<{ items: Screen[]; publicOrigin: string }>('/api/org/screens', { org: m.orgId }), [m.orgId]);
   const [editing, setEditing] = useState<{ id: string | null; name: string; enabled: boolean; consultEnabled: boolean; items: Screen['items'] } | null>(null);
   const [add, setAdd] = useState('');
+  const [video, setVideo] = useState({ url: '', title: '' });
   const action = useAction();
   const byId = new Map(contents.map((c) => [c.id, c]));
+  const videoOk = Boolean(screenVideoEmbed(video.url.trim()));
 
   const save = () =>
     action.run(async () => {
@@ -330,35 +379,46 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
           </div>
           <ol className="plain">
             {editing.items.map((it, i) => {
-              const c = byId.get(it.contentId);
+              const c = it.contentId ? byId.get(it.contentId) : undefined;
+              const setItem = (next: ScreenItem) => setEditing({ ...editing, items: editing.items.map((x, j) => (j === i ? next : x)) });
               return (
-                <li key={`${it.contentId}-${i}`} className="row-actions">
-                  <span className="grow">
-                    {i + 1}. {c?.title ?? '(지워진 콘텐츠)'} {notReady(c) && <span className="small text-warn">· {statusLabel[c!.status][0]}, 나가지 않음</span>}
-                  </span>
-                  <label className="check">
-                    <input
-                      className="input-sm"
-                      type="number"
-                      min={5}
-                      max={300}
-                      value={it.seconds}
-                      aria-label={`${i + 1}번 표시 시간(초)`}
-                      onChange={(e) =>
-                        setEditing({ ...editing, items: editing.items.map((x, j) => (j === i ? { ...x, seconds: Number(e.target.value) } : x)) })
-                      }
-                    />
-                    초
-                  </label>
-                  <button className="btn btn-sm" disabled={i === 0} onClick={() => move(i, -1)} aria-label="위로">
-                    ↑
-                  </button>
-                  <button className="btn btn-sm" disabled={i === editing.items.length - 1} onClick={() => move(i, 1)} aria-label="아래로">
-                    ↓
-                  </button>
-                  <button className="btn btn-sm" onClick={() => setEditing({ ...editing, items: editing.items.filter((_, j) => j !== i) })}>
-                    빼기
-                  </button>
+                <li key={`${it.contentId ?? it.videoUrl}-${i}`}>
+                  <div className="row-actions">
+                    <span className="grow">
+                      {i + 1}.{' '}
+                      {it.videoUrl ? (
+                        <>
+                          <Badge>영상</Badge> {it.title || it.videoUrl}
+                        </>
+                      ) : (
+                        <>
+                          {c?.title ?? '(지워진 콘텐츠)'} {notReady(c) && <span className="small text-warn">· {statusLabel[c!.status][0]}, 나가지 않음</span>}
+                        </>
+                      )}
+                    </span>
+                    <label className="check">
+                      <input
+                        className="input-sm"
+                        type="number"
+                        min={5}
+                        max={it.videoUrl ? 3600 : 300}
+                        value={it.seconds}
+                        aria-label={`${i + 1}번 표시 시간(초)`}
+                        onChange={(e) => setItem({ ...it, seconds: Number(e.target.value) })}
+                      />
+                      초
+                    </label>
+                    <button className="btn btn-sm" disabled={i === 0} onClick={() => move(i, -1)} aria-label="위로">
+                      ↑
+                    </button>
+                    <button className="btn btn-sm" disabled={i === editing.items.length - 1} onClick={() => move(i, 1)} aria-label="아래로">
+                      ↓
+                    </button>
+                    <button className="btn btn-sm" onClick={() => setEditing({ ...editing, items: editing.items.filter((_, j) => j !== i) })}>
+                      빼기
+                    </button>
+                  </div>
+                  <ScheduleEditor item={it} index={i} onChange={setItem} />
                 </li>
               );
             })}
@@ -383,6 +443,22 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
               넣기
             </button>
           </div>
+          <div className="form-inline">
+            <input aria-label="영상 주소" placeholder="유튜브·비메오 영상 주소(https)" value={video.url} onChange={(e) => setVideo({ ...video, url: e.target.value })} />
+            <input aria-label="영상 제목" placeholder="제목(선택)" maxLength={60} value={video.title} onChange={(e) => setVideo({ ...video, title: e.target.value })} />
+            <button
+              className="btn btn-sm"
+              disabled={!videoOk}
+              onClick={() => {
+                setEditing({ ...editing, items: [...editing.items, { videoUrl: video.url.trim(), ...(video.title.trim() ? { title: video.title.trim() } : {}), seconds: 60 }] });
+                setVideo({ url: '', title: '' });
+              }}
+            >
+              영상 넣기
+            </button>
+            {video.url && !videoOk && <span className="small text-warn">유튜브·비메오 https 영상 주소만 넣을 수 있습니다.</span>}
+          </div>
+          <p className="small muted">영상은 소리 없이 자동 재생되고, 정한 시간이 지나면 다음 칸으로 넘어갑니다.</p>
           <div className="row-actions">
             <button className="btn btn-primary" disabled={action.busy || !editing.name.trim()} onClick={() => void save()}>
               저장
@@ -400,7 +476,17 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
             {list.data.items.map((s) => (
               <tr key={s.id}>
                 <td>
-                  <strong>{s.name}</strong> <span className="small muted">콘텐츠 {s.items.length}개</span>
+                  <strong>{s.name}</strong> <span className="small muted">{s.items.length}칸</span>
+                  <div className="small">
+                    {s.lastSeenAt ? (
+                      <span className={s.enabled && Date.now() - new Date(s.lastSeenAt).getTime() > 10 * 60_000 ? 'text-warn' : 'muted'}>
+                        화면 기기 마지막 접속 {formatDate(s.lastSeenAt)}
+                        {s.enabled && Date.now() - new Date(s.lastSeenAt).getTime() > 10 * 60_000 ? ' · 10분 넘게 연결이 없습니다. TV·태블릿을 확인하세요' : ''}
+                      </span>
+                    ) : (
+                      <span className="muted">아직 화면 기기에서 연 적이 없습니다</span>
+                    )}
+                  </div>
                   <div>
                     <PublicLink path={s.path} origin={list.data?.publicOrigin} />
                   </div>
@@ -462,7 +548,7 @@ function Homepage({
   return (
     <>
       <Section title="매장 홈페이지">
-        <p className="lead">홈페이지에 올린 사용 중 콘텐츠가 소식 목록으로 보입니다. 홈페이지를 끄면 그 경로로만 공개된 콘텐츠도 함께 닫힙니다.</p>
+        <p className="lead">주소·제목·공개 여부를 정합니다. 홈페이지에 올린 사용 중 콘텐츠가 소식 목록({'{{block:news}}'})으로 보입니다. 홈페이지를 끄면 그 경로로만 공개된 콘텐츠도 함께 닫힙니다.</p>
         <ErrorNote error={site.error ?? action.error} loads={[site]} />
         {current && (
           <p>
@@ -497,6 +583,8 @@ function Homepage({
           </div>
         )}
       </Section>
+      {current && <SiteDesigner m={m} canManage={canManage} />}
+      <PublicStats m={m} />
       <Section title="홈페이지에 올린 콘텐츠">
         {!on.length && <Empty>콘텐츠 자료함에서 '홈페이지에 올리기'를 켜거나 아래 목록에서 고르세요.</Empty>}
         <ul className="plain">

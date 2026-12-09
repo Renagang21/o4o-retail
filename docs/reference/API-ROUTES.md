@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 303개
+전체 314개
 
 ## /api/admin/ai
 
@@ -557,6 +557,12 @@
 | GET | `/api/org/profile` | 사업체 권한 `org.read` | modules/organizations.ts |
 | POST | `/api/org/profile` | 사업체 권한 `org.profile` | modules/organizations.ts |
 
+## /api/org/public-stats
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/public-stats` | 사업체 권한 `channels.read` | modules/site.ts |
+
 ## /api/org/qr-codes
 
 | 방식 | 주소 | 접근 | 코드 |
@@ -613,6 +619,13 @@
 | --- | --- | --- | --- |
 | GET | `/api/org/site` | 사업체 권한 `channels.read` | modules/content.ts |
 | POST | `/api/org/site` | 사업체 권한 `channels.manage` | modules/content.ts |
+| GET | `/api/org/site/design` | 사업체 권한 `channels.read` | modules/site.ts |
+| POST | `/api/org/site/draft` | 사업체 권한 `channels.manage` | modules/site.ts |
+| GET | `/api/org/site/kit` | 사업체 권한 `channels.read` | modules/site.ts |
+| GET | `/api/org/site/preview` | 사업체 권한 `channels.read` | modules/site.ts |
+| POST | `/api/org/site/publish` | 사업체 권한 `channels.manage` | modules/site.ts |
+| POST | `/api/org/site/restore` | 사업체 권한 `channels.manage` | modules/site.ts |
+| GET | `/api/org/site/templates` | 사업체 권한 `channels.read` | modules/site.ts |
 
 ## /api/org/supplier-import
 
@@ -767,7 +780,20 @@
 | GET | `/pub/c/:key` | 공개 | modules/public-pages.ts |
 | GET | `/pub/coop/:slug` | 공개 | modules/public-pages.ts |
 | GET | `/pub/h/:slug` | 공개 | modules/public-pages.ts |
+| GET | `/pub/h/:slug/:page` | 공개 | modules/public-pages.ts |
 | GET | `/pub/m/:id` | 공개 | modules/public-pages.ts |
 | GET | `/pub/q/:code` | 공개 | modules/public-pages.ts |
 | GET | `/pub/s/:key` | 공개 | modules/public-pages.ts |
 | POST | `/pub/s/:key/call` | 공개 | modules/public-pages.ts |
+
+## /robots.txt
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/robots.txt` | 처리 코드에서 확인 | modules/public-pages.ts |
+
+## /sitemap.xml
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/sitemap.xml` | 처리 코드에서 확인 | modules/public-pages.ts |

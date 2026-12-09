@@ -3,7 +3,7 @@
 > 이 문서는 `apps/api/src/reference.ts` 가 drizzle 스키마(`apps/api/src/db/schema`)를 읽어 만든다. 손으로 고치지 않는다.
 > 다시 만들기: `pnpm --filter @o4o-retail/api docs:reference`.
 
-테이블 94개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
+테이블 95개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
 
 ```mermaid
 erDiagram
@@ -96,6 +96,7 @@ erDiagram
   auth_user ||--o{ recruitments : "created_by"
   auth_user ||--o{ screens : "created_by"
   auth_user ||--o{ store_listings : "created_by"
+  auth_user ||--o{ store_sites : "published_by"
   auth_user ||--o{ store_sites : "updated_by"
   auth_user ||--o{ subscription_prices : "created_by"
   auth_user ||--o{ subsidy_records : "created_by"
@@ -174,6 +175,7 @@ erDiagram
   organizations ||--o{ product_guides : "store_org_id"
   organizations ||--o{ product_info_submissions : "org_id"
   organizations ||--o{ products : "submitted_by_org_id"
+  organizations ||--o{ public_views_daily : "org_id"
   organizations ||--o{ qr_codes : "org_id"
   organizations ||--o{ recruitment_applications : "store_org_id"
   organizations ||--o{ recruitments : "supplier_org_id"
@@ -1519,6 +1521,16 @@ erDiagram
 
 색인: `public_inquiries_status_created_idx`
 
+## public_views_daily
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| org_id | uuid |  |  | organizations.id (삭제 시 cascade) |
+| target_type | text |  |  |  |
+| target_key | text |  |  |  |
+| day | date |  |  |  |
+| count | integer |  | `0` |  |
+
 ## qr_codes
 
 | 열 | 형식 | 비움 | 기본값 | 참조 |
@@ -1614,6 +1626,7 @@ erDiagram
 | items | jsonb |  |  |  |
 | enabled | boolean |  | `false` |  |
 | consult_enabled | boolean |  | `false` |  |
+| last_seen_at | timestamp with time zone | 예 |  |  |
 | created_by | text |  |  | auth_user.id (삭제 시 no action) |
 | created_at | timestamp with time zone |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
@@ -1644,6 +1657,14 @@ erDiagram
 | title | text |  |  |  |
 | intro | text |  | `` |  |
 | enabled | boolean |  | `false` |  |
+| draft | jsonb | 예 |  |  |
+| draft_version | integer |  | `0` |  |
+| draft_updated_at | timestamp with time zone | 예 |  |  |
+| published | jsonb | 예 |  |  |
+| published_at | timestamp with time zone | 예 |  |  |
+| published_by | text | 예 |  | auth_user.id (삭제 시 no action) |
+| previous | jsonb | 예 |  |  |
+| previous_published_at | timestamp with time zone | 예 |  |  |
 | updated_by | text |  |  | auth_user.id (삭제 시 no action) |
 | updated_at | timestamp with time zone |  | `sql` |  |
 

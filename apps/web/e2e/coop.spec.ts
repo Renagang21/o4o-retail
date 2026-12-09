@@ -113,3 +113,45 @@ test('커뮤니티: 공개 포럼에 글을 쓰고 댓글을 단다', async ({ p
   await expect(page.getByText('환영합니다')).toBeVisible();
   await expect(page.getByRole('heading', { name: '댓글 1' })).toBeVisible();
 });
+
+test('매장이 기본 틀로 홈페이지 초안을 만들고, 미리보기로 확인한 뒤 게시하고, 되돌린다', async ({ page }) => {
+  await signUp(page.request, 'e2e-site');
+  const store = await activeOrg(page.request, admin, 'store', `${tag} 홈페이지 매장`);
+  const slug = `site-${tag}`;
+  await call(page.request, 'POST', '/api/org/site', { org: store, body: { slug, title: `${tag} 가게`, intro: '동네 가게입니다', enabled: true } });
+
+  await page.goto(`/?org=${store}`);
+  await page.getByRole('tab', { name: '공개 채널' }).click();
+  await page.getByRole('tab', { name: '홈페이지' }).click();
+  await expect(page.getByText('게시 전(기본 모양으로 보임)')).toBeVisible();
+  await page.getByRole('button', { name: '동네 가게' }).click();
+  await page.getByLabel('페이지 HTML').fill('<h1>{{store.name}}</h1><p>새 디자인 첫 판</p><script>alert(1)</script>');
+  await page.getByRole('button', { name: '초안 저장' }).click();
+  await expect(page.getByText('첫 페이지: <script>')).toBeVisible();
+  await expect(page.frameLocator('iframe[title="홈페이지 미리보기"]').getByText('새 디자인 첫 판')).toBeVisible();
+
+  // 확인 표시 없이는 게시할 수 없다
+  const publish = page.getByRole('button', { name: '게시', exact: true });
+  await expect(publish).toBeDisabled();
+  await page.getByLabel(/미리보기로 확인했고/).check();
+  await publish.click();
+  await page.getByRole('dialog').getByRole('button', { name: '게시' }).click();
+  await expect(page.getByText(/^게시 \d/)).toBeVisible();
+  let pub = await page.request.get(`/pub/h/${slug}`);
+  expect(await pub.text()).toContain('새 디자인 첫 판');
+  expect((await page.request.get(`/pub/h/${slug}/products`)).status()).toBe(200);
+
+  // 두 번째 판을 게시하고 직전 게시본으로 되돌린다
+  await page.getByLabel('페이지 HTML').fill('<p>둘째 판</p>');
+  await page.getByRole('button', { name: '초안 저장' }).click();
+  await page.getByLabel(/미리보기로 확인했고/).check();
+  await page.getByRole('button', { name: '게시', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '게시' }).click();
+  await expect(page.getByRole('button', { name: '직전 게시본으로 되돌리기' })).toBeVisible();
+  expect(await (await page.request.get(`/pub/h/${slug}`)).text()).toContain('둘째 판');
+  await page.getByRole('button', { name: '직전 게시본으로 되돌리기' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '되돌리기' }).click();
+  await expect.poll(async () => (await page.request.get(`/pub/h/${slug}`)).text()).toContain('새 디자인 첫 판');
+  pub = await page.request.get('/sitemap.xml');
+  expect(await pub.text()).toContain(`/pub/h/${slug}/products`);
+});

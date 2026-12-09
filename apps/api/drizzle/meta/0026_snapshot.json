@@ -1,5 +1,5 @@
 {
-  "id": "bf3be909-1973-4d09-9ac9-8fd647805fa2",
+  "id": "cba28417-531b-406d-82a8-7c37039e2531",
   "prevId": "39bc7b70-54d0-4462-9177-f5a599832602",
   "version": "7",
   "dialect": "postgresql",
@@ -5807,6 +5807,79 @@
       },
       "isRLSEnabled": false
     },
+    "public.public_views_daily": {
+      "name": "public_views_daily",
+      "schema": "",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_type": {
+          "name": "target_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_key": {
+          "name": "target_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "public_views_daily_org_id_organizations_id_fk": {
+          "name": "public_views_daily_org_id_organizations_id_fk",
+          "tableFrom": "public_views_daily",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "public_views_daily_org_id_target_type_target_key_day_pk": {
+          "name": "public_views_daily_org_id_target_type_target_key_day_pk",
+          "columns": [
+            "org_id",
+            "target_type",
+            "target_key",
+            "day"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "public_views_daily_type_ck": {
+          "name": "public_views_daily_type_ck",
+          "value": "\"public_views_daily\".\"target_type\" in ('site', 'content')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.qr_codes": {
       "name": "qr_codes",
       "schema": "",
@@ -6104,6 +6177,12 @@
           "notNull": true,
           "default": false
         },
+        "last_seen_at": {
+          "name": "last_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "text",
@@ -6220,6 +6299,55 @@
           "notNull": true,
           "default": false
         },
+        "draft": {
+          "name": "draft",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "draft_version": {
+          "name": "draft_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "draft_updated_at": {
+          "name": "draft_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "published": {
+          "name": "published",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "published_at": {
+          "name": "published_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "published_by": {
+          "name": "published_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "previous": {
+          "name": "previous",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "previous_published_at": {
+          "name": "previous_published_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "updated_by": {
           "name": "updated_by",
           "type": "text",
@@ -6263,6 +6391,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "store_sites_published_by_auth_user_id_fk": {
+          "name": "store_sites_published_by_auth_user_id_fk",
+          "tableFrom": "store_sites",
+          "tableTo": "auth_user",
+          "columnsFrom": [
+            "published_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
         "store_sites_updated_by_auth_user_id_fk": {

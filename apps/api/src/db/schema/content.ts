@@ -153,8 +153,16 @@ export const qrScanDaily = pgTable(
 );
 
 export interface ScreenItem {
-  contentId: string;
+  /** 콘텐츠 칸 */
+  contentId?: string;
+  /** 외부 영상 칸(유튜브·비메오) */
+  videoUrl?: string;
+  title?: string;
   seconds: number;
+  /** 보일 요일(0=일 … 6=토)·시간대(한국 시간). 없으면 늘 */
+  days?: number[];
+  from?: string;
+  to?: string;
 }
 
 /** TV·태블릿 화면: 콘텐츠를 차례로 보여 준다 */
@@ -171,6 +179,8 @@ export const screens = pgTable(
     enabled: boolean('enabled').notNull().default(false),
     /** 화면 아래 직원 호출 버튼 */
     consultEnabled: boolean('consult_enabled').notNull().default(false),
+    /** 화면 기기가 마지막으로 화면을 불러온 때(연결 확인용, 1분 단위로만 기록) */
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
     createdBy: text('created_by')
       .notNull()
       .references(() => user.id),
@@ -179,6 +189,32 @@ export const screens = pgTable(
   },
   (t) => [index('screens_org_idx').on(t.orgId)],
 );
+
+/**
+ * 공개 페이지 익명 방문 수(하루 합계). 방문자 정보(IP·쿠키·기기)는 남기지 않는다. 검색 로봇은 세지 않는다.
+ * target: site = 홈페이지(targetKey 는 페이지 주소, 첫 페이지는 ''), content = 콘텐츠 공개 페이지(targetKey 는 콘텐츠 ID)
+ */
+export const publicViewsDaily = pgTable(
+  'public_views_daily',
+  {
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    targetType: text('target_type').notNull(),
+    targetKey: text('target_key').notNull(),
+    day: date('day').notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.targetType, t.targetKey, t.day] }),
+    check('public_views_daily_type_ck', sql`${t.targetType} in ('site', 'content')`),
+  ],
+);
+
+export interface SiteDoc {
+  css: string;
+  pages: { path: string; title: string; description: string; inNav: boolean; html: string }[];
+}
 
 /** 매장 홈페이지 (매장당 하나) */
 export const storeSites = pgTable(
@@ -191,6 +227,15 @@ export const storeSites = pgTable(
     title: text('title').notNull(),
     intro: text('intro').notNull().default(''),
     enabled: boolean('enabled').notNull().default(false),
+    /** 디자인 초안·게시본·직전 게시본 (정제된 HTML·CSS). 매장 정보는 자리표시로만 들어 있다 */
+    draft: jsonb('draft').$type<SiteDoc>(),
+    draftVersion: integer('draft_version').notNull().default(0),
+    draftUpdatedAt: timestamp('draft_updated_at', { withTimezone: true }),
+    published: jsonb('published').$type<SiteDoc>(),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    publishedBy: text('published_by').references(() => user.id),
+    previous: jsonb('previous').$type<SiteDoc>(),
+    previousPublishedAt: timestamp('previous_published_at', { withTimezone: true }),
     updatedBy: text('updated_by')
       .notNull()
       .references(() => user.id),
