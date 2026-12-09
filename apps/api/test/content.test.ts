@@ -1,3 +1,4 @@
+import { PHOTO_RIGHTS_TERMS } from '@o4o-retail/shared';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
@@ -30,8 +31,11 @@ const pub = async (url: string) => {
   return { status: r.statusCode, headers: r.headers, text: r.body };
 };
 
-async function upload(c: Client, orgId: string, bytes = PNG) {
-  return c.request('POST', '/api/org/content-assets', { org: orgId, body: { name: 'a.png', dataBase64: bytes.toString('base64') } });
+async function upload(c: Client, orgId: string, bytes = PNG, rights = true) {
+  return c.request('POST', '/api/org/content-assets', {
+    org: orgId,
+    body: { name: 'a.png', dataBase64: bytes.toString('base64'), ...(rights ? { rightsConfirmed: true, rightsTermsVersion: PHOTO_RIGHTS_TERMS.version } : {}) },
+  });
 }
 
 beforeAll(async () => {
@@ -88,7 +92,15 @@ describe('공급자 원본 · 매장 사본', () => {
   it('공유한 원본만 보이고, 가져온 사본은 원본과 서로 영향을 주지 않는다', async () => {
     const sup = await org('supplier', 'sup');
     const s = await org('store', 'copy');
+    // 공급자는 사용 권리 확인·동의 없이 이미지를 올릴 수 없다(동의한 문안 판이 지금 판이어야 한다)
+    expect((await upload(sup.owner, sup.id, PNG, false)).body.error.code).toBe('PHOTO_RIGHTS_REQUIRED');
+    expect(
+      (await sup.owner.request('POST', '/api/org/content-assets', { org: sup.id, body: { name: 'a.png', dataBase64: PNG.toString('base64'), rightsConfirmed: true, rightsTermsVersion: '2000-01-01' } })).body.error.code,
+    ).toBe('PHOTO_RIGHTS_REQUIRED');
     const img = await upload(sup.owner, sup.id);
+    const supAssets = await sup.owner.request('GET', '/api/org/content-assets', { org: sup.id });
+    expect(supAssets.body.rightsTerms.version).toBe(PHOTO_RIGHTS_TERMS.version);
+    expect(supAssets.body.items[0]).toMatchObject({ rightsTermsVersion: PHOTO_RIGHTS_TERMS.version, copiedFrom: null });
     const orig = await save(sup.owner, sup.id, { title: '공급 안내', summary: '요약', body: `<p>원본 v1</p><img src="${img.body.path}">` });
     expect(orig.body.origin).toBe('original');
     expect(orig.body.publicKey).toBeNull();
@@ -105,8 +117,10 @@ describe('공급자 원본 · 매장 사본', () => {
     const copy = await s.owner.request('POST', '/api/org/shared-contents/import', { org: s.id, body: { requestId, sourceId: orig.body.id } });
     expect(copy.status).toBe(200);
     expect(copy.body).toMatchObject({ origin: 'copy', status: 'draft', source: { contentId: orig.body.id, orgName: 'sup 공급', version: 2 } });
-    // 이미지는 매장 소유로 복사된다
+    // 이미지는 매장 소유로 복사되고, 공급자의 권리 확인 기록을 이어받는다
     expect(copy.body.body).not.toContain(img.body.path);
+    const storeAssets = await s.owner.request('GET', '/api/org/content-assets', { org: s.id });
+    expect(storeAssets.body.items[0]).toMatchObject({ rightsTermsVersion: PHOTO_RIGHTS_TERMS.version, copiedFrom: img.body.id });
     expect(copy.body.body).toMatch(/\/pub\/m\/[0-9a-f-]{36}/);
     // 같은 요청 재전송은 같은 사본
     const again = await s.owner.request('POST', '/api/org/shared-contents/import', { org: s.id, body: { requestId, sourceId: orig.body.id } });

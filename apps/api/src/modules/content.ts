@@ -1,5 +1,6 @@
 import {
   CONTENT_ASSET_BYTES_MAX,
+  PHOTO_RIGHTS_TERMS,
   CONTENT_ASSET_QUOTA_BYTES,
   QR_CODES_MAX,
   SCREENS_MAX,
@@ -388,6 +389,11 @@ export async function importContent(db: Db, files: FileStore | null, scope: OrgS
           bytes: files ? null : bytes,
           storageKey,
           createdBy: userId,
+          // 권리 확인 기록은 원본(공급자) 것을 그대로 이어받는다
+          rightsConfirmedBy: a.rightsConfirmedBy,
+          rightsConfirmedAt: a.rightsConfirmedAt,
+          rightsTermsVersion: a.rightsTermsVersion,
+          copiedFromAssetId: a.id,
         });
         body = body.split(`/pub/m/${a.id}`).join(`/pub/m/${copyId}`);
       }
@@ -442,7 +448,13 @@ async function assertQuota(db: DbOrTx, orgId: string, adding: number) {
   }
 }
 
-const uploadAssetInput = z.object({ name: z.string().trim().min(1).max(120), dataBase64: z.string().min(1) });
+const uploadAssetInput = z.object({
+  name: z.string().trim().min(1).max(120),
+  dataBase64: z.string().min(1),
+  /** 사용 권리 확인·동의(공급자 필수). 동의한 문안 판을 함께 보낸다 */
+  rightsConfirmed: z.boolean().optional(),
+  rightsTermsVersion: z.string().max(20).optional(),
+});
 
 // ── QR ───────────────────────────────────────────
 
@@ -615,7 +627,7 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
   app.get('/api/org/content-assets', async (request) => {
     const scope = await requireOrg(ctx, request, 'content.read');
     const rows = await db
-      .select({ id: contentAssets.id, name: contentAssets.name, mimeType: contentAssets.mimeType, size: contentAssets.size, createdAt: contentAssets.createdAt })
+      .select({ id: contentAssets.id, name: contentAssets.name, mimeType: contentAssets.mimeType, size: contentAssets.size, createdAt: contentAssets.createdAt, rightsTermsVersion: contentAssets.rightsTermsVersion, rightsConfirmedAt: contentAssets.rightsConfirmedAt, copiedFrom: contentAssets.copiedFromAssetId })
       .from(contentAssets)
       .where(eq(contentAssets.orgId, scope.org.id))
       .orderBy(desc(contentAssets.createdAt))
@@ -625,6 +637,7 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
       .from(contentAssets)
       .where(eq(contentAssets.orgId, scope.org.id))) as [{ n: number | string }];
     return {
+      rightsTerms: PHOTO_RIGHTS_TERMS,
       items: rows.map((r) => ({ ...r, path: `/pub/m/${r.id}` })),
       usedBytes: Number(used.n),
       quotaBytes: CONTENT_ASSET_QUOTA_BYTES,
@@ -633,6 +646,11 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
   app.post('/api/org/content-assets', { bodyLimit: Math.ceil((CONTENT_ASSET_BYTES_MAX * 4) / 3) + 64 * 1024 }, async (request) => {
     const scope = await requireOrg(ctx, request, 'content.write');
     const input = uploadAssetInput.parse(request.body);
+    const rightsOk = input.rightsConfirmed === true && input.rightsTermsVersion === PHOTO_RIGHTS_TERMS.version;
+    if (scope.org.kind === 'supplier' && !rightsOk) {
+      throw badRequest('PHOTO_RIGHTS_REQUIRED', '이미지 사용 권리 확인과 사용 동의가 필요합니다.', `화면에서 권리 확인·동의(${PHOTO_RIGHTS_TERMS.version} 판)에 표시한 뒤 다시 올려 주세요.`);
+    }
+    const rights = rightsOk ? { rightsConfirmedBy: scope.actor.userId, rightsConfirmedAt: new Date(), rightsTermsVersion: PHOTO_RIGHTS_TERMS.version } : {};
     const bytes = Buffer.from(input.dataBase64, 'base64');
     if (bytes.length > CONTENT_ASSET_BYTES_MAX) throw badRequest('ASSET_TOO_LARGE', '이미지는 2MB 이하여야 합니다.', '이미지 크기를 줄여 다시 올려 주세요.');
     const mimeType = sniffImage(bytes);
@@ -645,8 +663,8 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
         await assertQuota(tx, scope.org.id, bytes.length);
         await tx
           .insert(contentAssets)
-          .values({ id: assetId, orgId: scope.org.id, name: input.name, mimeType, size: bytes.length, sha256, bytes: storageKey ? null : bytes, storageKey, createdBy: scope.actor.userId });
-        await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'content_asset.upload', targetType: 'content_asset', targetId: assetId, detail: { size: bytes.length, stored: storageKey ? 'gcs' : 'db' } });
+          .values({ id: assetId, orgId: scope.org.id, name: input.name, mimeType, size: bytes.length, sha256, bytes: storageKey ? null : bytes, storageKey, createdBy: scope.actor.userId, ...rights });
+        await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'content_asset.upload', targetType: 'content_asset', targetId: assetId, detail: { size: bytes.length, stored: storageKey ? 'gcs' : 'db', rightsTermsVersion: rightsOk ? PHOTO_RIGHTS_TERMS.version : null } });
         return { id: assetId };
       });
     const files = ctx.files;
