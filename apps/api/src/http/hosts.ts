@@ -11,7 +11,7 @@ import { spaceOfHost } from './spaces.js';
  * - 주소 공간이 켜져 있으면
  *   · 운영 API(/api/admin/*)·관리자 로그인(/api/admin-auth/*)은 admin. 에서만, admin. 에서는 그 밖의 업무 API 가 404.
  *   · 회원가입은 대표 주소에서만 받는다.
- *   · 외부 AI(OAuth·/mcp)·결제 웹훅은 대표 주소에서만 받는다.
+ *   · 외부 AI(OAuth·/mcp)·결제 웹훅·카카오 연결 해제 웹훅은 대표 주소에서만 받는다.
  * - 대표·공간·공개 주소가 아닌 호스트(Cloud Run 기본 주소 등)는 상태 확인만 받는다.
  * 호스트는 Host 헤더만 본다(X-Forwarded-Host 는 접속자가 꾸밀 수 있다).
  */
@@ -22,7 +22,7 @@ const ADMIN_API = /^\/api\/(admin|admin-auth)(\/|$)/;
 const ADMIN_SHARED = /^\/api\/site$/;
 const SIGN_UP = /^\/api\/auth\/sign-up(\/|$)/;
 /** 대표 주소 전용: 외부 AI 연결·결제 웹훅·PC 연결 프로그램 */
-const APEX_ONLY = /^\/(mcp|\.well-known|api\/auth\/oauth2|api\/billing\/toss\/webhook)(\/|$)/;
+const APEX_ONLY = /^\/(mcp|\.well-known|api\/auth\/oauth2|api\/billing\/toss\/webhook|api\/kakao\/unlink)(\/|$)/;
 
 export function hostRouting(app: FastifyInstance, site: SiteInfo) {
   const pubHost = new URL(site.publicOrigin).host.toLowerCase();

@@ -76,6 +76,10 @@ const schema = z.object({
   KAKAO_CLIENT_ID: z.string().min(10).optional(),
   /** 카카오 Client Secret(카카오 로그인 → 보안에서 발급·사용함) */
   KAKAO_CLIENT_SECRET: z.string().min(10).optional(),
+  /** 카카오 연결 해제 웹훅 인증용 대표 어드민 키(Secret Manager retail-kakao-admin-key). 없으면 웹훅 주소를 열지 않는다 */
+  KAKAO_ADMIN_KEY: z.string().min(10).optional(),
+  /** 카카오 앱 ID(숫자, 공개 값). 있으면 웹훅의 app_id 가 같을 때만 처리한다 */
+  KAKAO_APP_ID: z.string().regex(/^\d{1,20}$/).optional(),
   /**
    * 운영자 카카오톡 알림(Kakao PlayMCP '나에게 보내기'). Retail 전용 PlayMCP 클라이언트로 등록한 값만 쓴다(약국 값 공유 금지).
    * 셋 다(+ BILLING_ENCRYPTION_KEY) 있을 때만 켜진다. 없으면 관리자 화면·이메일 알림만 동작한다.

@@ -116,6 +116,8 @@ beforeAll(async () => {
     env: {
       KAKAO_CLIENT_ID: 'fake-kakao-rest-key',
       KAKAO_CLIENT_SECRET: 'fake-kakao-client-secret',
+      KAKAO_ADMIN_KEY: 'fake-kakao-admin-key-for-tests',
+      KAKAO_APP_ID: '123456',
       GOOGLE_CLIENT_ID: 'fake-google-client.apps.example',
       GOOGLE_CLIENT_SECRET: 'fake-google-client-secret',
     },
@@ -380,5 +382,59 @@ describe('외부 AI 연결(OAuth) 중 소셜로그인', () => {
     const next = new URL(r.location);
     expect(next.origin + next.pathname).toBe(`${WEB}/consent`);
     expect(next.searchParams.get('client_id')).toBe(clientId);
+  });
+});
+
+describe('카카오 연결 해제 웹훅', () => {
+  const ADMIN = 'KakaoAK fake-kakao-admin-key-for-tests';
+  const hook = (method: 'GET' | 'POST', fields: Record<string, string>, authorization: string | null = ADMIN) =>
+    t.app.inject({
+      method,
+      url: method === 'GET' ? `/api/kakao/unlink?${new URLSearchParams(fields)}` : '/api/kakao/unlink',
+      headers: { ...(authorization ? { authorization } : {}), ...(method === 'POST' ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
+      ...(method === 'POST' ? { payload: new URLSearchParams(fields).toString() } : {}),
+    });
+
+  it('어드민 키가 틀리거나 없으면 401, 아무것도 바꾸지 않는다', async () => {
+    nextKakao = { id: 7001, email: 'unlink-a@example.test' };
+    const s = await socialFlow('kakao');
+    expect(await me(s.cookies)).not.toBeNull();
+    expect((await hook('POST', { app_id: '123456', user_id: '7001', referrer_type: 'UNLINK_FROM_APPS' }, 'KakaoAK wrong')).statusCode).toBe(401);
+    expect((await hook('GET', { app_id: '123456', user_id: '7001' }, null)).statusCode).toBe(401);
+    expect(await t.db.$count(account, and(eq(account.providerId, 'kakao'), eq(account.accountId, '7001')))).toBe(1);
+    expect(await me(s.cookies)).not.toBeNull();
+  });
+
+  it('카카오만으로 가입한 회원: 연결을 지우고 세션을 끝낸다(POST)', async () => {
+    const before = await t.db.select().from(account).where(and(eq(account.providerId, 'kakao'), eq(account.accountId, '7001')));
+    const userId = before[0]!.userId;
+    const r = await hook('POST', { app_id: '123456', user_id: '7001', referrer_type: 'UNLINK_FROM_APPS' });
+    expect(r.statusCode).toBe(200);
+    expect(await t.db.$count(account, eq(account.userId, userId))).toBe(0);
+    expect(await t.db.$count(session, eq(session.userId, userId))).toBe(0);
+    expect(await t.db.$count(user, eq(user.id, userId))).toBe(1); // 회원·업무 자료는 남긴다
+    const [log] = await t.db.select().from(auditLogs).where(and(eq(auditLogs.action, 'auth.kakao_unlinked'), eq(auditLogs.targetId, userId)));
+    expect(log?.detail).toMatchObject({ referrerType: 'UNLINK_FROM_APPS', remainingLogins: 0, sessionsEnded: true });
+  });
+
+  it('다른 로그인 수단이 있으면 카카오 연결만 지우고 로그인은 유지한다(GET)', async () => {
+    const c = await signUp(t, 'kakao-unlink-keep');
+    // 이메일 회원이 카카오를 연결(최근 로그인이라 바로 된다)
+    nextKakao = { id: 7002, email: 'other-kakao@example.test' };
+    const linked = await socialFlow('kakao', { cookies: c.cookies, link: true });
+    expect(errorOf(linked.location)).toBeNull();
+    expect((await listAccounts(c.cookies)).map((a) => a.providerId).sort()).toEqual(['credential', 'kakao']);
+    const r = await hook('GET', { app_id: '123456', user_id: '7002', referrer_type: 'ACCOUNT_DELETE' });
+    expect(r.statusCode).toBe(200);
+    expect((await listAccounts(c.cookies)).map((a) => a.providerId)).toEqual(['credential']);
+    expect(await me(c.cookies)).not.toBeNull();
+  });
+
+  it('모르는 회원번호·다른 앱·형식 오류도 200 으로 답하고 아무것도 지우지 않는다', async () => {
+    const total = await t.db.$count(account);
+    expect((await hook('POST', { app_id: '123456', user_id: '999999999' })).statusCode).toBe(200);
+    expect((await hook('POST', { app_id: '654321', user_id: '7001' })).statusCode).toBe(200);
+    expect((await hook('POST', { app_id: 'x', user_id: 'abc' })).statusCode).toBe(200);
+    expect(await t.db.$count(account)).toBe(total);
   });
 });
