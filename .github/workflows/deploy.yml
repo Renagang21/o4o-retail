@@ -41,6 +41,7 @@ jobs:
       # 요청 제한 비상 해제: 저장소 변수 RATE_LIMITS=off (비우면 운영 기본 켜짐)
       RATE_LIMITS: ${{ vars.RATE_LIMITS }}
       RATE_LIMIT_OVERRIDES: ${{ vars.RATE_LIMIT_OVERRIDES }}
+      OPENAI_APPS_CHALLENGE: ${{ vars.OPENAI_APPS_CHALLENGE }}
       # 매장 PC 연결 프로그램 최신 배포판(버전·https 주소·sha256·서명). 넷 다 있을 때만 붙인다
       PC_AGENT_LATEST_VERSION: ${{ vars.PC_AGENT_LATEST_VERSION }}
       PC_AGENT_DOWNLOAD_URL: ${{ vars.PC_AGENT_DOWNLOAD_URL }}
@@ -101,6 +102,11 @@ jobs:
           if [ -n "$RATE_LIMIT_OVERRIDES" ]; then
             if ! printf '%s' "$RATE_LIMIT_OVERRIDES" | grep -Eq '^[a-z0-9=/;-]+$'; then echo "RATE_LIMIT_OVERRIDES 는 이름=숫자[/초] 를 세미콜론으로 이어 적습니다" >&2; exit 1; fi
             ENV_VARS="${ENV_VARS},RATE_LIMIT_OVERRIDES=${RATE_LIMIT_OVERRIDES}"
+          fi
+          # OpenAI 플러그인 제출 도메인 확인 토큰(비밀값 아님, 제출 화면에서 받음)
+          if [ -n "$OPENAI_APPS_CHALLENGE" ]; then
+            if ! printf '%s' "$OPENAI_APPS_CHALLENGE" | grep -Eq '^[A-Za-z0-9._~+/=-]{8,512}$'; then echo "OPENAI_APPS_CHALLENGE 형식이 맞지 않습니다" >&2; exit 1; fi
+            ENV_VARS="${ENV_VARS},OPENAI_APPS_CHALLENGE=${OPENAI_APPS_CHALLENGE}"
           fi
           if [ -n "$PC_AGENT_LATEST_VERSION" ] && [ -n "$PC_AGENT_DOWNLOAD_URL" ] && [ -n "$PC_AGENT_DOWNLOAD_SHA256" ] && [ -n "$PC_AGENT_DOWNLOAD_SIGNATURE" ]; then
             ENV_VARS="${ENV_VARS},PC_AGENT_LATEST_VERSION=${PC_AGENT_LATEST_VERSION},PC_AGENT_DOWNLOAD_URL=${PC_AGENT_DOWNLOAD_URL},PC_AGENT_DOWNLOAD_SHA256=${PC_AGENT_DOWNLOAD_SHA256},PC_AGENT_DOWNLOAD_SIGNATURE=${PC_AGENT_DOWNLOAD_SIGNATURE}"

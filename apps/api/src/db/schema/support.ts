@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { check, index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { user } from './auth.js';
 import { organizations } from './business.js';
 
@@ -15,8 +15,6 @@ export const cooperativeNotices = pgTable(
       .references(() => organizations.id, { onDelete: 'cascade' }),
     title: text('title').notNull(),
     body: text('body').notNull(),
-    /** @deprecated 2026-12-09 기능 제거. 이번 배포에서는 이전 판 코드와 함께 돌도록 남겨 두고 쓰지 않는다. 다음 배포 마이그레이션(0029)에서 삭제 — docs/operations/DB-CLEANUP-PLAN-V1.md */
-    requiresAck: boolean('requires_ack').notNull().default(false),
     createdBy: text('created_by')
       .notNull()
       .references(() => user.id),
@@ -24,24 +22,6 @@ export const cooperativeNotices = pgTable(
     archivedAt: timestamp('archived_at', { withTimezone: true }),
   },
   (t) => [index('coop_notices_coop_created_idx').on(t.cooperativeOrgId, t.createdAt)],
-);
-
-/** @deprecated 2026-12-09 기능 제거. 이번 배포에서는 이전 판 코드와 함께 돌도록 남겨 두고 쓰지 않는다. 다음 배포 마이그레이션(0029)에서 삭제 — docs/operations/DB-CLEANUP-PLAN-V1.md */
-export const cooperativeNoticeAcks = pgTable(
-  'cooperative_notice_acks',
-  {
-    noticeId: uuid('notice_id')
-      .notNull()
-      .references(() => cooperativeNotices.id, { onDelete: 'cascade' }),
-    storeOrgId: uuid('store_org_id')
-      .notNull()
-      .references(() => organizations.id, { onDelete: 'cascade' }),
-    ackBy: text('ack_by')
-      .notNull()
-      .references(() => user.id),
-    ackAt: timestamp('ack_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [primaryKey({ columns: [t.noticeId, t.storeOrgId] })],
 );
 
 /** 운영자 문의함 (이용 문의·개선 요청·오류 신고·탈퇴 요청) */

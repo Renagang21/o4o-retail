@@ -127,6 +127,8 @@ async function tool(token: string, name: string, args: object = {}) {
   return result.isError ? { ok: false as const, error: data.error } : { ok: true as const, data };
 }
 
+const codeOf = (r: Awaited<ReturnType<typeof tool>>) => (r.ok ? null : r.error.code);
+
 beforeAll(async () => {
   t = await createTestApp();
   admin = await signUp(t, 'admin');
@@ -723,5 +725,65 @@ describe('외부 AI: 다중 협업체 공통 도구와 격리', () => {
     const { accessToken: tc } = await connect(c.u, 'retail:read');
     const mc = await tool(tc, 'list_coop_members', { orgId: c.org });
     expect(mc.ok && mc.data.map((m: { storeOrgId: string }) => m.storeOrgId)).toEqual([store.org]);
+  });
+
+  it('서로 다른 협업체 매장은 자기 협업체 자료만 보고, 탈퇴하면 그 협업체 자료가 바로 막힌다', async () => {
+    const a = await collab('mcx', 'cooperative');
+    const b = await collab('mcy', 'semi_franchise');
+    const notice = async (c: { u: Client; org: string }, title: string) =>
+      expect((await c.u.request('POST', '/api/org/coop-notices', { org: c.org, body: { title, body: `${title} 본문` } })).status).toBe(201);
+    await notice(a, 'A 조합 비공개 공지');
+    await notice(b, 'B 가맹 비공개 공지');
+    // 매장 1 은 A, 매장 2 는 B, 매장 3 은 A·B 둘 다
+    const mk = async (label: string) => {
+      const u = await signUp(t, label);
+      return { u, org: await activeOrg(admin, u, 'store', `${label} 매장`) };
+    };
+    const s1 = await mk('mcx-s1');
+    const s2 = await mk('mcx-s2');
+    const s3 = await mk('mcx-s3');
+    await join(s1, a);
+    await join(s2, b);
+    await join(s3, a);
+    await join(s3, b);
+    const [t1, t2, t3] = await Promise.all([s1, s2, s3].map(async (x) => (await connect(x.u, 'retail:read')).accessToken));
+    const titles = async (tok: string, orgId: string) => {
+      const r = await tool(tok, 'list_cooperative_notices', { orgId });
+      expect(r.ok).toBe(true);
+      return (r.data as { title: string }[]).map((n) => n.title).sort();
+    };
+    const coops = async (tok: string, orgId: string) => {
+      const r = await tool(tok, 'list_my_cooperatives', { orgId });
+      // 내 매장의 가입 이력은 상태와 함께 나온다(탈퇴한 곳은 left). 자료 접근은 승인(approved)된 곳만
+      return Object.fromEntries((r.data.memberships as { cooperativeOrgId: string; status: string }[]).map((m) => [m.cooperativeOrgId, m.status]));
+    };
+    expect(await titles(t1!, s1.org)).toEqual(['A 조합 비공개 공지']);
+    expect(await titles(t2!, s2.org)).toEqual(['B 가맹 비공개 공지']);
+    expect(await titles(t3!, s3.org)).toEqual(['A 조합 비공개 공지', 'B 가맹 비공개 공지']);
+    // 다른 매장의 orgId 를 넣으면 막힌다(같은 협업체 회원끼리도)
+    expect(codeOf(await tool(t1!, 'list_cooperative_notices', { orgId: s3.org }))).toBe('FORBIDDEN');
+    // 매장 사용자는 협업체 운영 도구를 협업체 orgId 로도 쓸 수 없다(회원이지 운영진이 아니다)
+    expect(codeOf(await tool(t1!, 'list_coop_members', { orgId: a.org }))).toBe('FORBIDDEN');
+
+    // 매장 3 이 B 에서 탈퇴: 같은 토큰으로 다음 호출부터 B 자료가 사라진다
+    expect((await s3.u.request('POST', `/api/org/cooperatives/${b.org}/leave`, { org: s3.org })).status).toBe(200);
+    expect(await coops(t3!, s3.org)).toEqual({ [a.org]: 'approved', [b.org]: 'left' });
+    expect(await titles(t3!, s3.org)).toEqual(['A 조합 비공개 공지']);
+    // B 운영진의 회원 목록에서도 빠진다
+    const { accessToken: tb } = await connect(b.u, 'retail:read');
+    const mb = await tool(tb, 'list_coop_members', { orgId: b.org, status: 'approved' });
+    expect(mb.ok && mb.data.map((m: { storeOrgId: string }) => m.storeOrgId)).toEqual([s2.org]);
+  });
+});
+
+describe('OpenAI 제출 도메인 확인', () => {
+  it('설정한 토큰만 글로 돌려주고, 없으면 404', async () => {
+    expect((await t.app.inject({ method: 'GET', url: '/.well-known/openai-apps-challenge' })).statusCode).toBe(404);
+    const t2 = await createTestApp({ env: { OPENAI_APPS_CHALLENGE: 'test-challenge-token-1234' } });
+    const res = await t2.app.inject({ method: 'GET', url: '/.well-known/openai-apps-challenge' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('text/plain');
+    expect(res.body).toBe('test-challenge-token-1234');
+    await t2.app.close();
   });
 });
