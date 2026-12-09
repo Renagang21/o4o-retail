@@ -30,6 +30,7 @@ import type { Db } from './db/client.js';
 import { oauthClient, oauthConsent, user } from './db/schema/index.js';
 import type { Env } from './env.js';
 import { resolveOrgScope, type Actor } from './http/context.js';
+import { subscriptionRequired } from './http/service-gate.js';
 import { AppError, fromDbError } from './http/errors.js';
 import type { Permission } from './http/permissions.js';
 import { sendWeb, toWebRequest } from './http/web.js';
@@ -220,7 +221,13 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
       return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify({ error: body }) }] };
     }
   };
-  const scope = (orgId: string, permission: Permission) => resolveOrgScope(db, actor, orgId, permission);
+  // 외부 AI 업무 도구는 서비스 이용이다. 매장 구독이 없거나 끝나면 조회 도구도 쓰지 않는다
+  // (자료 확인·내보내기·계약 절차는 웹 화면에서. 구독 정책 2026-12-09)
+  const scope = async (orgId: string, permission: Permission) => {
+    const s = await resolveOrgScope(db, actor, orgId, permission);
+    if (s.serviceLimited) throw subscriptionRequired();
+    return s;
+  };
   const orgId = z.uuid().describe('workspace 에서 확인한 사업체 ID');
   const readOnly = { readOnlyHint: true, openWorldHint: false };
 

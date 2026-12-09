@@ -1,4 +1,3 @@
-import { allowedWhenLimited } from '../http/service-gate.js';
 import { createListingInput, createOrderDraftInput, createPcJobInput, listTradeDocumentsInput, runPcProcedureInput } from '@o4o-retail/shared';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
@@ -51,8 +50,9 @@ export interface BizTool {
   run: (db: Db, scope: OrgScope, input: never, channel: string) => Promise<unknown>;
 }
 
+/** 업무 AI·외부 AI 도구는 서비스 이용이라 구독 제한 중에는 하나도 쓰지 않는다(조회도 웹 화면에서) */
 export const can = (scope: OrgScope, p: Permission) =>
-  (!scope.serviceLimited || allowedWhenLimited(p)) &&
+  !scope.serviceLimited &&
   (permissions[p].kinds as readonly string[]).includes(scope.org.kind) && (permissions[p].roles as readonly string[]).includes(scope.role);
 
 const kstToday = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
