@@ -111,7 +111,7 @@ function page(
   const html = mode === 'preview' || mode === 'print' ? signMedia(opts.html) : opts.html;
   const body = opts.bare ? html : `<main>${html}</main>`;
   const doc = `<!doctype html><html lang="${opts.lang ?? 'ko'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(opts.title)}</title>${opts.head ?? ''}<style>${STYLE}${opts.style ?? ''}</style></head><body class="${opts.bodyClass ?? ''}">${body}</body></html>`;
+<title>${esc(opts.title)}</title><link rel="icon" href="data:,">${opts.head ?? ''}<style>${STYLE}${opts.style ?? ''}</style></head><body class="${opts.bodyClass ?? ''}">${body}</body></html>`;
   return reply
     .status(opts.status ?? 200)
     .header('content-type', 'text/html; charset=utf-8')

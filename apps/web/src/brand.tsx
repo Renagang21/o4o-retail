@@ -1,22 +1,33 @@
 /**
- * O4O Retail 로고 (로그인·가입·동의 화면 공통).
+ * O4O Retail 공식 로고 (WO-O4O-RETAIL-BRAND-ASSET-APPLICATION-V1).
  *
- * 승인된 공식 로고 파일을 받으면 apps/web/public/brand/ 에 두고 LOGO_SRC 에 그 경로를 넣는다.
- * 그 전까지는 글자 로고(O4O Retail)를 쓴다. 로고를 바꿀 곳은 이 파일 하나다.
+ * 원본은 apps/web/brand-source/o4o-retail-logo.png(대표자 제공), 화면용 파일은
+ * scripts/brand/generate.py 가 apps/web/public/brand/<판>/ 에 만든다. 로고를 바꿀 곳은 이 파일과 그 스크립트뿐이다.
+ * 판 번호를 올리면 주소가 바뀌어 브라우저에 남은 옛 그림을 쓰지 않는다(index.html 의 아이콘 주소도 같이 올린다).
  */
-export const LOGO_SRC: string | null = null;
+export const BRAND_VERSION = 'v1';
+const at = (file: string) => `/brand/${BRAND_VERSION}/${file}`;
+export const LOGO_SRC = at('logo-192.png');
+const LOGO_SRCSET = `${at('logo-96.png')} 1x, ${at('logo-192.png')} 2x, ${at('logo-384.png')} 4x`;
 
+/** 로그인·가입·동의·운영 관리 첫 화면의 큰 로고 */
 export function BrandLogo({ caption }: { caption?: string }) {
   return (
     <div className="brand-logo">
-      {LOGO_SRC ? (
-        <img src={LOGO_SRC} alt="O4O Retail" className="brand-logo-img" />
-      ) : (
-        <div className="brand brand-lg" role="img" aria-label="O4O Retail">
-          O4O <span>Retail</span>
-        </div>
-      )}
+      <img src={LOGO_SRC} srcSet={`${at('logo-192.png')} 1x, ${at('logo-384.png')} 2x`} alt="O4O Retail" className="brand-logo-img" width={96} height={96} />
       {caption && <div className="brand-logo-caption">{caption}</div>}
     </div>
+  );
+}
+
+/** 상단 바·대표 홈 머리글의 로고(그림 + 글자). 글자는 화면 읽기 프로그램에 한 번만 읽히도록 그림은 장식으로 둔다 */
+export function BrandMark() {
+  return (
+    <>
+      <img src={at('logo-96.png')} srcSet={LOGO_SRCSET} alt="" className="brand-mark" width={36} height={36} />
+      <span className="brand-word">
+        O4O <span>Retail</span>
+      </span>
+    </>
   );
 }

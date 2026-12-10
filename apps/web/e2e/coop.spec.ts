@@ -148,6 +148,8 @@ test('매장이 기본 틀로 홈페이지 초안을 만들고, 미리보기로 
   await page.getByRole('dialog').getByRole('button', { name: '게시' }).click();
   await expect(page.getByRole('button', { name: '직전 게시본으로 되돌리기' })).toBeVisible();
   expect(await (await page.request.get(`/pub/h/${slug}`)).text()).toContain('둘째 판');
+  // 매장·조합 공개 페이지는 자체 브랜드: O4O 파비콘을 쓰지 않는다(WO-O4O-RETAIL-BRAND-ASSET-APPLICATION-V1)
+  expect(await (await page.request.get(`/pub/h/${slug}`)).text()).toContain('<link rel="icon" href="data:,">');
   await page.getByRole('button', { name: '직전 게시본으로 되돌리기' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '되돌리기' }).click();
   await expect.poll(async () => (await page.request.get(`/pub/h/${slug}`)).text()).toContain('새 디자인 첫 판');

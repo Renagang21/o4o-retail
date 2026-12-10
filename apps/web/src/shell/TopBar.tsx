@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { authClient, type Me } from '../api';
+import { BrandMark } from '../brand';
 import { apexHref } from '../site';
 import { placesOf, recordVisit, type Place } from './places';
 
@@ -132,7 +133,7 @@ export function TopBar({ me, spaceName }: { me: Me | null; spaceName?: string | 
   return (
     <header className="topbar">
       <a className="brand topbar-brand" href={apexHref('/')} aria-label="O4O Retail 대표 홈">
-        O4O <span>Retail</span>
+        <BrandMark />
       </a>
       {spaceName && <span className="topbar-space">{spaceName}</span>}
       <span className="topbar-gap" />

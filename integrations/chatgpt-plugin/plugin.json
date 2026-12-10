@@ -27,7 +27,7 @@
           "Compare the supply terms from each group my store joined.",
           "Draft a short in-store notice for my best-selling product."
         ],
-        "logo": "./assets/logo.svg"
+        "logo": "./assets/logo.png"
       },
       "review": {
         "test_cases": {

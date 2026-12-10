@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BrandLogo } from '../brand';
+import { BrandLogo, BrandMark } from '../brand';
 import { SocialButton } from './SocialLogin';
 import { api, ApiFailure, authClient } from '../api';
 import { WorkFooter } from '../public/PublicSite';
@@ -90,7 +90,7 @@ export function AdminApp() {
     <div className="shell">
       <aside className="side">
         <a className="brand" href="/">
-          O4O <span>Retail</span> <small className="space-name">운영 관리</small>
+          <BrandMark /> <small className="space-name">운영 관리</small>
         </a>
         <nav className="side-links">
           <a href={apexHref('/about')}>대표 화면</a>

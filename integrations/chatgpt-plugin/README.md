@@ -7,7 +7,7 @@ OpenAI 플러그인 제출 형식(Agent Plugins `plugin.json` + `mcp.json`)으�
 | --- | --- |
 | `plugin.json` | 목록 이름·설명·주소·추천 질문, 심사 사례(양성 5·음성 3), 공개 국가·번역 |
 | `mcp.json` | 운영 MCP 주소와 OAuth(동적 클라이언트 등록) 주소 |
-| `assets/logo.svg` | 임시 로고(정사각형). 대표자가 정식 로고로 바꿀 수 있다 |
+| `assets/logo.png` | 공식 로고(512×512, `scripts/brand/generate.py` 의 icon-512) |
 
 - 심사 계정 이메일·비밀번호는 **여기에 넣지 않는다**. 제출 화면의 심사 계정 칸에 대표자가 직접 넣는다.
 - `review.demo_recording_url` 은 시연 영상을 올린 뒤 넣는다(제출 필수). 넣기 전까지는 제출하지 않는다.

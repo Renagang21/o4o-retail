@@ -418,3 +418,46 @@ test('주소의 사업체가 이 계정의 것이 아니면 로그인한 계정�
   await expect(page).toHaveURL(`${at('supplier')}/?org=${mine}`);
   await expect(page.getByRole('heading', { name: '진입시험 내 공급자' })).toBeVisible();
 });
+
+/* ---- WO-O4O-RETAIL-BRAND-ASSET-APPLICATION-V1: 모든 주소의 로고·파비콘 ---- */
+
+test('모든 공간 주소에서 공식 파비콘·홈 화면 아이콘·공유 이미지가 나온다', async ({ page }) => {
+  const files = ['/brand/v1/favicon.ico', '/brand/v1/favicon-32.png', '/brand/v1/apple-touch-icon.png', '/brand/v1/icon-512.png', '/brand/v1/logo-96.png', '/brand/v1/og-image.png', '/favicon.ico'];
+  for (const space of [undefined, 'store', 'supplier', 'coop', 'community', 'funding', 'campaign', 'admin']) {
+    // 시험 호스트 이름은 브라우저만 알므로 그 주소의 파일을 연 뒤 브라우저 안에서 읽는다
+    await page.goto(`${at(space)}/brand/v1/site.webmanifest`);
+    const got = await page.evaluate(async (list) => {
+      const html = await (await fetch('/')).text();
+      const types = await Promise.all(list.map(async (f) => { const r = await fetch(f); return `${r.status} ${r.headers.get('content-type')}`; }));
+      const manifest = await (await fetch('/brand/v1/site.webmanifest')).json();
+      return { html, types, name: manifest.name as string };
+    }, files);
+    const where = space ?? 'apex';
+    expect(got.html, where).toContain('href="/brand/v1/favicon-32.png"');
+    expect(got.html, where).toContain('rel="apple-touch-icon" href="/brand/v1/apple-touch-icon.png"');
+    expect(got.html, where).toContain('/brand/v1/og-image.png');
+    got.types.forEach((t, k) => expect(t, `${where} ${files[k]}`).toMatch(/^200 image\//));
+    expect(got.name).toBe('O4O Retail');
+  }
+});
+
+test('대표 홈·로그인·My Home·업무 공간·운영 관리 화면에 공식 로고 그림이 실제로 보인다', async ({ page }) => {
+  const loaded = async (sel: string) => {
+    const img = page.locator(sel).first();
+    await expect(img).toBeVisible();
+    await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+  };
+  await page.goto(`${at()}/about`);
+  await loaded('.pub-head img.brand-mark');
+  await page.goto(`${at()}/login`);
+  await loaded('img.brand-logo-img');
+  await page.goto(`${at('admin')}/`);
+  await loaded('img.brand-logo-img');
+  await signUpAt(page, 'brand');
+  await page.goto(`${at()}/my`);
+  await loaded('.topbar img.brand-mark');
+  await page.goto(`${at('store')}/`);
+  await loaded('.topbar img.brand-mark');
+  await page.goto(`${at('community')}/`);
+  await loaded('.topbar img.brand-mark');
+});

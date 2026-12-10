@@ -370,7 +370,7 @@ a.btn { display: inline-block; text-decoration: none; color: inherit; }
 .btn-email-toggle { width: 100%; background: transparent; border: 1px solid var(--line, #e5e7eb); color: var(--muted, #6b7280); font-weight: 600; }
 .btn-email-toggle span { font-size: 11px; margin-left: 4px; }
 .brand-logo { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
-.brand-logo-img { height: 48px; width: auto; }
+.brand-logo-img { height: 96px; width: 96px; }
 .brand-logo-caption { font-size: 14px; font-weight: 600; color: var(--muted, #6b7280); }
 .btn-social svg { flex: none; }
 .btn-kakao { background: #fee500; color: rgba(0, 0, 0, 0.85); border: 1px solid #fee500; }
@@ -559,3 +559,13 @@ a.chip:hover { background: #cde9e2; }
   .org-head h1 { font-size: 1.2rem; }
 }
 .dd-org .dd-panel { left: 0; right: auto; }
+
+/* 공식 로고(그림 + 글자). 상단 바·대표 홈 머리글·운영 관리 */
+.brand { display: inline-flex; align-items: center; gap: 8px; }
+.brand-mark { width: 36px; height: 36px; border-radius: 8px; background: #fff; flex: none; }
+.brand-word { white-space: nowrap; }
+.side .brand-mark { width: 30px; height: 30px; }
+@media (max-width: 640px) {
+  .brand-mark { width: 30px; height: 30px; }
+  .topbar-brand .brand-word { display: none; }
+}
