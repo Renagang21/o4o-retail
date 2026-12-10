@@ -44,7 +44,7 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
       noticesUnread: await unreadUserNotices(db, actor.userId),
       mcpUrl: opts.mcpUrl,
       // 처음 가입한 회원의 동의(작업공간 전)와 응답하지 않은 개정 안내(막지 않음)
-      ...(await memberPolicyState(db, actor.userId, kstToday(ctx.now?.())).then((s) => ({ pendingPolicies: s.required, policyChanges: s.changes }))),
+      ...(await memberPolicyState(db, actor.userId, kstToday(ctx.now?.())).then((s) => ({ pendingPolicies: s.required, policyChanges: s.changes, ageConfirmRequired: s.ageConfirmRequired }))),
     };
   });
 

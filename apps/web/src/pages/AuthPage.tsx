@@ -1,5 +1,5 @@
 import { safeNext } from '../site';
-import { policyKindLabel, type PolicyKind } from '@o4o-retail/shared';
+import { MIN_SIGNUP_AGE, signupPolicyKinds, type PolicyKind } from '@o4o-retail/shared';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, authClient } from '../api';
 import { ForgotPassword } from './MailPages';
@@ -22,10 +22,14 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
   const socialError = socialErrorMessage(useUrlError());
   const [policies, setPolicies] = useState<PublishedPolicy[]>([]);
   const [agreed, setAgreed] = useState(false);
+  const [ageOk, setAgeOk] = useState(false);
   useEffect(() => {
     api<PublishedPolicy[]>('/api/public/policies').then(setPolicies, () => setPolicies([]));
   }, []);
   const [error, setError] = useState<string | null>(null);
+  // 동의를 받는 것은 이용약관뿐이다. 개인정보처리방침은 안내만 한다(동의 대상 아님)
+  const consentDocs = policies.filter((p) => signupPolicyKinds.includes(p.kind));
+  const signupReady = ageOk && (!consentDocs.length || agreed);
   const [busy, setBusy] = useState(false);
   // 소셜 로그인이 켜져 있으면 소셜 버튼을 먼저 크게 보이고, 이메일 로그인은 펼쳐서 쓰는 보조 수단으로 둔다
   const [emailOpen, setEmailOpen] = useState(false);
@@ -46,9 +50,9 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
       setBusy(false);
       return setError(res.error.message ?? '처리하지 못했습니다.');
     }
-    // 가입할 때 동의한 약관 판을 기록한다
-    if (mode === 'signup' && policies.length) {
-      await api('/api/me/policy-acceptances', { method: 'POST', body: { documentIds: policies.map((p) => p.id) } }).catch(() => undefined);
+    // 가입할 때 동의한 이용약관 판과 만 14세 이상 확인을 기록한다(실패하면 첫 동의 화면에서 다시 받는다)
+    if (mode === 'signup') {
+      await api('/api/me/policy-acceptances', { method: 'POST', body: { documentIds: consentDocs.map((p) => p.id), ageConfirmed: true } }).catch(() => undefined);
     }
     setBusy(false);
     // 외부 AI 연결 중이면 서버가 { redirect, url } 로 동의 화면을 돌려주고 auth 클라이언트가 이동시킨다.
@@ -109,28 +113,15 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
             />
             {mode === 'signup' && <small>10자 이상</small>}
           </label>
-          {mode === 'signup' && !!policies.length && (
-            <label className="check">
-              <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-              <span>
-                {policies.map((p, i) => (
-                  <span key={p.id}>
-                    {i > 0 && ', '}
-                    <a href={p.kind === 'terms' ? '/terms' : '/privacy'} target="_blank" rel="noopener">
-                      {policyKindLabel[p.kind]}
-                    </a>
-                  </span>
-                ))}
-                에 동의합니다 (필수)
-              </span>
-            </label>
+          {mode === 'signup' && (
+            <SignupConsents ageOk={ageOk} setAgeOk={setAgeOk} agreed={agreed} setAgreed={setAgreed} hasTerms={consentDocs.length > 0} />
           )}
           {error && (
             <div className="note note-error" role="alert">
               <strong>{error}</strong>
             </div>
           )}
-          <button className="btn btn-primary" disabled={busy || (mode === 'signup' && !!policies.length && !agreed)}>
+          <button className="btn btn-primary" disabled={busy || (mode === 'signup' && !signupReady)}>
             {mode === 'signin' ? '로그인' : '가입하기'}
           </button>
           {mode === 'signin' && mailOn && (
@@ -144,6 +135,40 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
         </>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * 가입 동의 화면: 만 14세 이상 확인(필수), 이용약관 동의(필수), 개인정보 처리 안내(체크 없음).
+ * 처리방침은 동의를 받는 문서가 아니므로 체크 상자를 두지 않는다(개인정보 처리방침 작성지침 2026.4.).
+ */
+export function SignupConsents(props: { ageOk: boolean; setAgeOk: (v: boolean) => void; agreed: boolean; setAgreed: (v: boolean) => void; hasTerms: boolean }) {
+  return (
+    <div className="stack-sm">
+      <label className="check">
+        <input type="checkbox" checked={props.ageOk} onChange={(e) => props.setAgeOk(e.target.checked)} />
+        <span>[필수] 만 {MIN_SIGNUP_AGE}세 이상입니다. (만 {MIN_SIGNUP_AGE}세 미만은 가입할 수 없습니다)</span>
+      </label>
+      {props.hasTerms && (
+        <label className="check">
+          <input type="checkbox" checked={props.agreed} onChange={(e) => props.setAgreed(e.target.checked)} />
+          <span>
+            [필수]{' '}
+            <a href="/terms" target="_blank" rel="noopener">
+              이용약관
+            </a>
+            에 동의합니다.
+          </span>
+        </label>
+      )}
+      <p className="small muted">
+        개인정보 처리 안내: 회원 관리와 서비스 제공을 위해 이름·이메일과 로그인 기록을 처리하며, 회원 탈퇴 때까지(법령상 보관 기록은 그 기간까지) 보관합니다. 자세한 내용은{' '}
+        <a href="/privacy" target="_blank" rel="noopener">
+          개인정보처리방침
+        </a>
+        에서 확인할 수 있습니다.
+      </p>
     </div>
   );
 }

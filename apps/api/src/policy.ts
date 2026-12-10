@@ -159,7 +159,15 @@ export async function memberPolicyState(db: DbOrTx, userId: string, today = kstT
     .filter((d) => d.changeType !== 'initial' && !last.has(d.id) && !requiredIds.has(d.id))
     .filter((d) => d.effectiveDate > today || d.effectiveDate >= addDays(today, -30))
     .map((d) => ({ ...brief(d, today), state: stateOf(d, undefined, noticed.has(d.id), today) }));
-  return { required, changes, applied };
+  const [me] = await db.select({ ageConfirmedAt: user.ageConfirmedAt }).from(user).where(eq(user.id, userId));
+  /** 만 14세 이상 확인을 아직 하지 않았다(가입 화면을 거치지 않은 소셜 가입, 이 기능 전 가입자) */
+  const ageConfirmRequired = !me?.ageConfirmedAt;
+  return { required, changes, applied, ageConfirmRequired };
+}
+
+/** 만 14세 이상 확인 기록(처음 한 번). 이미 있으면 그대로 둔다 */
+export async function confirmAge(db: DbOrTx, userId: string, at = new Date()) {
+  await db.update(user).set({ ageConfirmedAt: at }).where(and(eq(user.id, userId), isNull(user.ageConfirmedAt)));
 }
 
 /** 응답 기록 (쌓기만 한다) */

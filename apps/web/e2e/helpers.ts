@@ -14,6 +14,9 @@ export async function signUp(r: APIRequestContext, label: string) {
   const email = `${label}-${randomUUID().slice(0, 8)}@example.test`;
   const res = await r.post('/api/auth/sign-up/email', { headers: origin(r), data: { email, password: PASSWORD, name: label } });
   expect(res.status(), await res.text()).toBe(200);
+  // 가입 화면처럼 만 14세 이상 확인을 기록한다(약관이 게시되지 않은 시험 DB 라 약관 동의는 없음)
+  const age = await r.post('/api/me/policy-acceptances', { headers: origin(r), data: { documentIds: [], ageConfirmed: true } });
+  expect(age.status(), await age.text()).toBe(200);
   return { email, userId: (await res.json()).user.id as string };
 }
 

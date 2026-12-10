@@ -71,6 +71,14 @@ export const subscriptions = pgTable('subscriptions', {
   billingKeyEnc: text('billing_key_enc'),
   cardSummary: text('card_summary'),
   failedAttempts: integer('failed_attempts').notNull().default(0),
+  /**
+   * 경영자가 마지막으로 동의(정기결제 동의 후 실제 결제 또는 인상 동의)한 월 이용료.
+   * 다음 결제 금액이 이보다 크면(없으면 0으로 보아 무료→유료 전환 포함) 결제일 전 30일 안에 받은
+   * 별도 동의가 있어야 결제한다(전자상거래법 제13조⑥, 시행령 제20조의2). 지원사업(0원) 결제는 바꾸지 않는다.
+   */
+  agreedAmountWon: integer('agreed_amount_won'),
+  /** 인상·유료 전환 동의 요청을 보낸 결제 예정 시각(같은 결제에 두 번 보내지 않음) */
+  priceConsentRequestedFor: timestamp('price_consent_requested_for', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -176,4 +184,34 @@ export const paymentRefunds = pgTable(
     // 한 결제에 진행 중(pending) 환불은 하나뿐
     uniqueIndex('payment_refunds_pending_uq').on(t.paymentId).where(sql`${t.status} = 'pending'`),
   ],
+);
+
+/**
+ * 이용료 인상·유료 전환 동의 기록(쌓기만 한다). 같은 결제(chargeAt)에 여러 번 답하면 마지막 응답을 쓴다.
+ * 동의는 그 결제 시각 전 30일 안에 받은 것만 인정한다.
+ */
+export const priceConsentDecision = pgEnum('price_consent_decision', ['accepted', 'rejected']);
+export const subscriptionPriceConsents = pgTable(
+  'subscription_price_consents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    subscriptionId: uuid('subscription_id')
+      .notNull()
+      .references(() => subscriptions.id, { onDelete: 'cascade' }),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    /** 이 동의가 적용되는 결제 예정 시각(이용기간 시작) */
+    chargeAt: timestamp('charge_at', { withTimezone: true }).notNull(),
+    previousWon: integer('previous_won'),
+    amountWon: integer('amount_won').notNull(),
+    decision: priceConsentDecision('decision').notNull(),
+    decidedBy: text('decided_by')
+      .notNull()
+      .references(() => user.id),
+    ip: text('ip'),
+    userAgent: text('user_agent'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('subscription_price_consents_sub_idx').on(t.subscriptionId, t.chargeAt)],
 );

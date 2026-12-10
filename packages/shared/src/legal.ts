@@ -17,10 +17,15 @@ export const policyKindLabel: Record<PolicyKind, string> = {
   refund: '해지·환불 정책',
   participation: '사업 참여 약관',
 };
-/** 동의를 받는 문서. 해지·환불 정책은 공개 안내 문서(이용약관에서 인용)로 동의 대상이 아니다. */
-export const consentPolicyKinds: readonly PolicyKind[] = ['terms', 'privacy', 'participation'];
-/** 가입 때 동의를 받는 문서(적용 대상 '전체') */
-export const signupPolicyKinds: readonly PolicyKind[] = ['terms', 'privacy'];
+/**
+ * 동의를 받는 문서. 개인정보처리방침과 해지·환불 정책은 공개 안내 문서로 동의 대상이 아니다
+ * (개인정보 처리방침 작성지침 2026.4.: 처리방침은 동의를 받는 문서가 아님. 개정은 공지·통지만 한다).
+ */
+export const consentPolicyKinds: readonly PolicyKind[] = ['terms', 'participation'];
+/** 가입 때 동의를 받는 문서(적용 대상 '전체'). 개인정보처리방침은 가입 화면에서 안내만 한다 */
+export const signupPolicyKinds: readonly PolicyKind[] = ['terms'];
+/** 가입할 수 있는 최소 나이(개인정보 보호법 제22조의2: 만 14세 미만은 법정대리인 동의가 필요해 가입을 받지 않는다) */
+export const MIN_SIGNUP_AGE = 14;
 /** 공개 주소 */
 export const policyPath: Record<PolicyKind, string> = { terms: '/terms', privacy: '/privacy', refund: '/refund', participation: '/participation' };
 
@@ -87,7 +92,12 @@ export type SavePolicyInput = z.infer<typeof savePolicyInput>;
 /** 초안 고치기: 보낸 항목만 바꾼다. 종류·적용 대상은 바꾸지 않는다(새 초안으로 만든다) */
 export const updatePolicyInput = z.object(draftFields).partial();
 
-export const acceptPoliciesInput = z.object({ documentIds: z.array(z.uuid()).min(1).max(10) });
+export const acceptPoliciesInput = z.object({
+  /** 동의할 약관 판. 동의할 판이 없고 나이 확인만 하는 경우 비울 수 있다 */
+  documentIds: z.array(z.uuid()).max(10).default([]),
+  /** 만 14세 이상 확인(가입·첫 동의 화면) */
+  ageConfirmed: z.literal(true).optional(),
+});
 export const policyResponseInput = z.object({ documentId: z.uuid(), decision: z.enum(['accepted', 'rejected']) });
 
 /** 하단 사업자 정보. 비어 있으면 화면에 표시하지 않는다(값을 코드에 두지 않음). */
@@ -144,6 +154,17 @@ export const CONTRACT_REMINDER_DAYS = 7;
 export const RENEWAL_NOTICE_DAYS = 7;
 /** 이용료 인상은 며칠 전에 알려야 하는지 */
 export const PRICE_INCREASE_NOTICE_DAYS = 30;
+/**
+ * 이용료 인상·무료(0원)→유료 전환 동의를 받는 기간: 그 구독에 오른 금액이 처음 결제되는 날 전 30일 안.
+ * 이 기간 밖에서 받은 동의, 구독 신청 때 받은 포괄 동의는 쓰지 않는다(전자상거래법 시행령 제20조의2, 지침 8).
+ */
+export const PRICE_CONSENT_WINDOW_DAYS = 30;
+export const priceConsentInput = z.object({
+  /** 동의 요청 화면에 보인 결제 예정 시각과 금액(그 사이 바뀌면 409) */
+  chargeAt: z.iso.datetime({ offset: true }),
+  amountWon: z.number().int().min(0).max(10_000_000),
+  decision: z.enum(['accepted', 'rejected']),
+});
 
 export const requestTerminationInput = z.object({
   reason: z.string().trim().max(1000).default(''),

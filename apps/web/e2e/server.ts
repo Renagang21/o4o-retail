@@ -40,6 +40,12 @@ const res = await app.inject({ method: 'POST', url: '/api/auth/sign-up/email', h
 if (res.statusCode !== 200) throw new Error(`admin sign-up failed ${res.body}`);
 const adminId = (JSON.parse(res.body) as { user: { id: string } }).user.id;
 await db.insert(platformAdmins).values({ userId: adminId }).onConflictDoNothing();
+// 시험용 운영자는 만 14세 이상 확인을 마친 것으로 둔다(첫 동의 화면에 막히지 않게)
+{
+  const c = createDb(dbUrl);
+  await c.pool.query('update auth_user set age_confirmed_at = now() where id = $1', [adminId]);
+  await c.pool.end();
+}
 
 /*
  * 서비스별 주소 공간(서브도메인) 시험용 두 번째 서버: 같은 DB, 대표 주소 http://retail.test:{port+1}.

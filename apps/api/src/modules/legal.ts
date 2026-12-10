@@ -17,13 +17,14 @@ import { z } from 'zod';
 import { audit } from '../audit.js';
 import { legalProfile, policyDocuments, user } from '../db/schema/index.js';
 import { requireActor, requirePlatformAdmin, type RequestContext } from '../http/context.js';
-import { AppError, conflict, notFound } from '../http/errors.js';
+import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import {
   contentHash,
   currentAndScheduled,
   kstToday,
   lineDiff,
   livePolicies,
+  confirmAge,
   memberPolicyState,
   phaseOf,
   policyBrief,
@@ -154,7 +155,7 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
   /** 처음 동의(가입 화면·첫 동의 화면) */
   app.post('/api/me/policy-acceptances', async (request) => {
     const actor = await requireActor(ctx, request);
-    const { documentIds } = acceptPoliciesInput.parse(request.body);
+    const { documentIds, ageConfirmed } = acceptPoliciesInput.parse(request.body);
     const today = todayKst();
     const { audiences } = await userAudiences(db, actor.userId);
     const live = currentAndScheduled(await livePolicies(db, { kinds: consentPolicyKinds, audiences }), today);
@@ -162,7 +163,16 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
     if (docs.length !== new Set(documentIds).size) {
       throw new AppError(409, 'POLICY_CHANGED', '그 사이에 약관이 바뀌었습니다.', '화면을 새로 불러와 바뀐 내용을 확인하세요.');
     }
-    await recordResponses(db, { userId: actor.userId, docs, decision: 'accepted', method: 'signup', ...clientMeta(request) });
+    const before = await memberPolicyState(db, actor.userId, today);
+    // 만 14세 미만은 가입을 받지 않는다. 확인 기록이 없는 회원은 동의와 함께 나이 확인을 해야 한다
+    if (before.ageConfirmRequired && !ageConfirmed) {
+      throw badRequest('AGE_CONFIRM_REQUIRED', '만 14세 이상인지 확인해 주세요.', '만 14세 미만은 가입할 수 없습니다.');
+    }
+    if (!docs.length && !ageConfirmed) throw badRequest('NOTHING_TO_ACCEPT', '동의할 약관을 고르세요.');
+    await db.transaction(async (tx) => {
+      await recordResponses(tx, { userId: actor.userId, docs, decision: 'accepted', method: 'signup', ...clientMeta(request) });
+      if (ageConfirmed) await confirmAge(tx, actor.userId);
+    });
     return { accepted: docs.map((d) => ({ kind: d.kind, version: d.version })), ...(await memberPolicyState(db, actor.userId, today)) };
   });
 

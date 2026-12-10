@@ -1,5 +1,6 @@
 import {
   legalRetention,
+  MIN_SIGNUP_AGE,
   policyAudienceLabel,
   policyChangeTypeLabel,
   policyKindLabel,
@@ -309,36 +310,64 @@ export function Contract({ m }: { m: MembershipView }) {
   );
 }
 
-/** 처음 이용하는 회원(동의 기록이 없는 회원)만 작업공간 전에 동의를 받는다. 약관 개정은 막지 않고 안내 띠로 알린다 */
-export function PolicyGate({ pending, onDone }: { pending: Me['pendingPolicies']; onDone: () => Promise<void> }) {
+/** 작업공간 전에 막을지: 처음 받는 약관 동의가 남았거나 만 14세 이상 확인을 하지 않았다 */
+export const needsPolicyGate = (me: Pick<Me, 'pendingPolicies' | 'ageConfirmRequired'> | null | undefined) =>
+  !!me && (me.pendingPolicies.length > 0 || !!me.ageConfirmRequired);
+
+/**
+ * 처음 이용하는 회원(동의 기록이 없는 회원)만 작업공간 전에 동의를 받는다. 약관 개정은 막지 않고 안내 띠로 알린다.
+ * 소셜 가입처럼 가입 화면을 거치지 않았거나 이 확인 전 가입한 회원은 만 14세 이상 확인도 여기서 받는다.
+ */
+export function PolicyGate({ pending, ageRequired, onDone }: { pending: Me['pendingPolicies']; ageRequired?: boolean; onDone: () => Promise<void> }) {
   const [agreed, setAgreed] = useState(false);
+  const [ageOk, setAgeOk] = useState(!ageRequired);
   const [error, setError] = useState<unknown>(null);
   return (
     <div className="auth">
       <div className="auth-panel">
-        <h1>약관 동의</h1>
-        <p className="auth-sub">O4O Retail 을 이용하려면 아래 문서를 확인하고 동의해 주세요.</p>
-        <ul>
-          {pending.map((p) => (
-            <li key={p.id}>
-              <a href={policyHref(p)} target="_blank" rel="noopener">
-                {policyKindLabel[p.kind]} 제{p.version}판
-              </a>{' '}
-              <small className="muted">{p.phase === 'scheduled' ? `${p.effectiveDate} 시행 예정` : `시행 ${p.effectiveDate}`}</small>
-            </li>
-          ))}
-        </ul>
-        <label className="check">
-          <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-          위 문서를 확인했고 동의합니다
-        </label>
+        <h1>{pending.length ? '약관 동의' : '나이 확인'}</h1>
+        <p className="auth-sub">O4O Retail 을 이용하려면 아래 내용을 확인해 주세요.</p>
+        {pending.length > 0 && (
+          <ul>
+            {pending.map((p) => (
+              <li key={p.id}>
+                <a href={policyHref(p)} target="_blank" rel="noopener">
+                  {policyKindLabel[p.kind]} 제{p.version}판
+                </a>{' '}
+                <small className="muted">{p.phase === 'scheduled' ? `${p.effectiveDate} 시행 예정` : `시행 ${p.effectiveDate}`}</small>
+              </li>
+            ))}
+          </ul>
+        )}
+        {ageRequired && (
+          <label className="check">
+            <input type="checkbox" checked={ageOk} onChange={(e) => setAgeOk(e.target.checked)} />
+            [필수] 만 {MIN_SIGNUP_AGE}세 이상입니다. (만 {MIN_SIGNUP_AGE}세 미만은 이용할 수 없습니다)
+          </label>
+        )}
+        {pending.length > 0 && (
+          <label className="check">
+            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+            [필수] 위 약관을 확인했고 동의합니다
+          </label>
+        )}
+        <p className="small muted">
+          개인정보 처리에 관한 내용은{' '}
+          <a href="/privacy" target="_blank" rel="noopener">
+            개인정보처리방침
+          </a>
+          에서 확인할 수 있습니다.
+        </p>
         <ErrorNote error={error} />
         <button
           className="btn btn-primary"
-          disabled={!agreed}
+          disabled={!ageOk || (pending.length > 0 && !agreed)}
           onClick={async () => {
             try {
-              await api('/api/me/policy-acceptances', { method: 'POST', body: { documentIds: pending.map((p) => p.id) } });
+              await api('/api/me/policy-acceptances', {
+                method: 'POST',
+                body: { documentIds: pending.map((p) => p.id), ...(ageRequired ? { ageConfirmed: true } : {}) },
+              });
               await onDone();
             } catch (e) {
               setError(e);

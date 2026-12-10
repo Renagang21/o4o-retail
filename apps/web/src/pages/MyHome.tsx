@@ -9,7 +9,7 @@ import { AccountInfo, AccountSettings, InquiriesSection, MyNotices } from './Acc
 import { AiConnections } from './AiConnections';
 import { InviteAccept } from './InviteAccept';
 import { NewOrgForm } from './NewOrgForm';
-import { PolicyChangeBanner, PolicyGate } from './Policies';
+import { needsPolicyGate, PolicyChangeBanner, PolicyGate } from './Policies';
 import { spaceLabel } from '@o4o-retail/shared';
 
 /*
@@ -41,7 +41,7 @@ export function MyHome({ path }: { path: MyPath }) {
     };
   }, [title]);
 
-  if (me.data?.pendingPolicies?.length) return <PolicyGate pending={me.data.pendingPolicies} onDone={me.reload} />;
+  if (needsPolicyGate(me.data)) return <PolicyGate pending={me.data!.pendingPolicies} ageRequired={me.data!.ageConfirmRequired} onDone={me.reload} />;
   return (
     <div className="my">
       <TopBar me={me.data} spaceName="My Home" />

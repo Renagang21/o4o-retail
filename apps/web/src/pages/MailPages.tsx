@@ -176,6 +176,10 @@ export function MailSettingsSection({ email }: { email: string }) {
             />
             업무 알림을 메일로도 받기 (새 발주·출고·구성원 승인 요청·문의 답변 등)
           </label>
+          <p className="small muted">
+            다음 안내는 이 설정과 관계없이, 이메일 인증 전이어도 등록한 주소로 보냅니다: 약관·개인정보처리방침 개정, 자동결제 예정·실패, 이용료 변경과 동의 요청, 환불, 구독 종료,
+            사업 참여 승인·거절·이용 제한, 경영자 변경, 이용계약 해지.
+          </p>
         </div>
       )}
     </Section>
