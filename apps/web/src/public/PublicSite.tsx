@@ -1,3 +1,4 @@
+import { BrandMark } from '../brand';
 import {
   PUBLIC_INQUIRY_PRIVACY_NOTICE,
   publicInquiryKindLabel,
@@ -89,8 +90,8 @@ export function PublicLayout({ signedIn, children }: { signedIn: boolean; childr
   return (
     <div className="pub">
       <header className="pub-head">
-        <Link href="/about" className="brand pub-brand">
-          O4O <span>Retail</span>
+        <Link href="/about" className="brand pub-brand" aria-label="O4O Retail">
+          <BrandMark />
         </Link>
         <button className="pub-menu-btn" aria-expanded={open} aria-label="메뉴" onClick={() => setOpen(!open)}>
           ☰

@@ -22,7 +22,10 @@ describe('ChatGPT 플러그인 제출 패키지', () => {
     for (const k of ['websiteURL', 'supportURL', 'privacyPolicyURL', 'termsOfServiceURL']) expect(i[k], k).toMatch(/^https:\/\/o4o-retail\.co\.kr/);
     expect(i.defaultPrompt.length).toBeLessThanOrEqual(3);
     for (const p of i.defaultPrompt) expect(p.length).toBeLessThanOrEqual(128);
-    expect(readFileSync(resolve(dir, i.logo), 'utf8')).toContain('<svg');
+    // 공식 로고 PNG(정사각형 512): 첫 바이트가 PNG 서명이고 가로·세로가 같다
+    const logo = readFileSync(resolve(dir, i.logo));
+    expect(logo.subarray(1, 4).toString('latin1')).toBe('PNG');
+    expect([logo.readUInt32BE(16), logo.readUInt32BE(20)]).toEqual([512, 512]);
   });
 
   it('설명에 가격·홍보·약국 표현이 없다', () => {
