@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { ADMIN, BASE, activeOrg, signIn, signUp } from './helpers';
+import { ADMIN, BASE, activeOrg, openWork, signIn, signUp } from './helpers';
 
 /*
  * 디자인 기준 점검(기준서 docs/design/RETAIL-DESIGN-SYSTEM-V1.md 7장)
@@ -88,4 +88,86 @@ test('글꼴·가입 확인 칸: Pretendard 를 불러오고 확인 칸이 기�
   // 시험 DB 에 게시 약관이 없으면 확인 칸은 만 14세 하나뿐이다. 모든 확인 칸은 기준 크기(18px)로 같다
   expect(boxes.length).toBeGreaterThanOrEqual(1);
   expect(new Set([...boxes, '18x18']).size, boxes.join(',')).toBe(1);
+});
+
+/*
+ * DS-2 목록·업무 화면
+ *  - 목록 표(DataTable): 머리글로 정렬(aria-sort), 검색·거르기 조건은 주소에 남아 새로 고침에도 유지
+ *  - 휴대폰 카드 보기: 표 머리글은 숨기고 칸마다 이름표(data-label), 가로로 넘치지 않음
+ *  - 운영 관리 서랍: 1023px 이하에서 '메뉴' 단추로 열고 Esc 로 닫으면 단추로 포커스가 돌아온다
+ */
+test('운영 관리: 회원 표 정렬·검색 주소 유지·휴대폰 카드·서랍 메뉴', async ({ browser }) => {
+  const ctx = await browser.newContext({ baseURL: BASE, viewport: { width: 1280, height: 900 } });
+  await signIn(ctx.request, ADMIN.email, ADMIN.password);
+  for (const label of ['ds2sort-b', 'ds2sort-a']) {
+    const r = await request.newContext({ baseURL: BASE });
+    await signUp(r, label);
+    await r.dispose();
+  }
+  const page = await ctx.newPage();
+  await page.goto('/admin');
+  const users = page.getByRole('table', { name: '회원 목록' });
+  await expect(users).toBeVisible();
+
+  // 정렬: 이름 머리글을 누르면 오름차순, 한 번 더 누르면 내림차순
+  const nameHead = users.getByRole('columnheader', { name: /이름/ });
+  await nameHead.getByRole('button').click();
+  await expect(nameHead).toHaveAttribute('aria-sort', 'ascending');
+  const names = async () => (await users.locator('tbody tr td:first-child').allInnerTexts()).map((t) => t.split(/\s/)[0]!);
+  const asc = await names();
+  expect(asc).toEqual([...asc].sort((a, b) => a.localeCompare(b, 'ko')));
+  await nameHead.getByRole('button').click();
+  await expect(nameHead).toHaveAttribute('aria-sort', 'descending');
+
+  // 검색 조건은 주소에 남고, 새로 고쳐도 같은 조건으로 열린다
+  await page.getByLabel('회원 검색').fill('ds2sort-');
+  await page.getByLabel('회원 검색').press('Enter');
+  await expect(page).toHaveURL(/users\.q=ds2sort-/);
+  await page.reload();
+  await expect(page.getByLabel('회원 검색')).toHaveValue('ds2sort-');
+  await expect(users.locator('tbody tr')).toHaveCount(2);
+
+  // 휴대폰: 카드 보기(머리글 숨김, 칸 이름표), 가로 넘침 없음
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(users.locator('thead')).toHaveCSS('position', 'absolute');
+  await expect(users.locator('tbody td[data-label="이메일"]').first()).toBeVisible();
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+
+  // 서랍 메뉴: 열면 첫 메뉴에 포커스, Esc 로 닫으면 단추로 돌아오고, 메뉴를 고르면 그 묶음으로 옮긴다
+  await page.setViewportSize({ width: 768, height: 900 });
+  const menu = page.getByRole('button', { name: /메뉴/ });
+  await expect(page.getByRole('navigation', { name: '운영 관리 바로가기' })).toBeHidden();
+  await menu.click();
+  const nav = page.getByRole('navigation', { name: '운영 관리 바로가기' });
+  await expect(nav.getByRole('button').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(nav).toBeHidden();
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await nav.getByRole('button', { name: '회원', exact: true }).click();
+  await expect(nav).toBeHidden();
+  await expect(page.locator('#admin-users')).toBeFocused();
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+
+  // PC: 왼쪽 메뉴가 늘 보이고 '메뉴' 단추는 없다
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(nav).toBeVisible();
+  await expect(menu).toBeHidden();
+  await ctx.close();
+});
+
+test('발주 목록 거르기 조건은 주소에 남아 새로 고침에도 유지된다', async ({ page }) => {
+  const admin = await request.newContext({ baseURL: BASE });
+  await signIn(admin, ADMIN.email, ADMIN.password);
+  await signUp(page.request, 'ds2-order');
+  const store = await activeOrg(page.request, admin, 'store', '조건 주소 매장');
+  await page.goto(`/?org=${store}`);
+  await openWork(page, '발주');
+  const status = page.getByRole('search', { name: '발주 목록 거르기' }).getByLabel('상태');
+  await status.selectOption('accepted');
+  const chosen = 'accepted';
+  await expect(page).toHaveURL(new RegExp(`orders\\.status=${chosen}`));
+  await page.reload();
+  await expect(page.getByRole('search', { name: '발주 목록 거르기' }).getByLabel('상태')).toHaveValue(chosen);
+  await admin.dispose();
 });

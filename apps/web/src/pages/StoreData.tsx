@@ -289,7 +289,7 @@ function ImportCard({ m, settings, onDone }: { m: MembershipView; settings: Sett
             {parsed.bad.length > 0 && <span className="text-warn"> · 확인 필요 {parsed.bad.length}줄(보내지 않음): {parsed.bad.slice(0, 5).map((b) => `${b.row}줄 ${b.reason}`).join(', ')}</span>}
           </p>
           <div className="table-scroll">
-            <table className="table">
+            <table className="table table-cards">
               <thead>
                 <tr>
                   {kind === 'sales' && <th>날짜</th>}
@@ -435,7 +435,7 @@ function RecommendCard({ m, version }: { m: MembershipView; version: number }) {
       {d && d.stockDay && d.salesTo && !d.items.length && <Empty>지금 재고로 충분합니다.</Empty>}
       {d && d.items.length > 0 && (
         <div className="table-scroll">
-          <table className="table">
+          <table className="table table-cards">
             <thead>
               <tr>
                 <th>상품</th>
@@ -494,7 +494,7 @@ function ImportsCard({ m, version, onChange }: { m: MembershipView; version: num
       {list.data && !list.data.length && <Empty>아직 가져온 자료가 없습니다.</Empty>}
       {list.data && list.data.length > 0 && (
         <div className="table-scroll">
-          <table className="table">
+          <table className="table table-cards">
             <thead>
               <tr>
                 <th>종류</th>

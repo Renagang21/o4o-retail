@@ -31,6 +31,8 @@
   --side: #14302b;
   --side-text: #c9d8d3;
   --side-accent: #8fe0cc;
+  --side-hover: rgb(255 255 255 / 8%);
+  --side-current: rgb(255 255 255 / 12%);
 
   /* 상태 */
   --ok: #1d6b3c;

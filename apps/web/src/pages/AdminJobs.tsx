@@ -22,7 +22,7 @@ export function AdminJobs() {
     <Section title="정기 작업" aside={<span className="muted small">마지막 성공 기준</span>}>
       <ErrorNote error={jobs.error} loads={[jobs]} />
       {jobs.data && (
-        <table className="table">
+        <table className="table table-cards">
           <thead>
             <tr>
               <th>작업</th>

@@ -1,7 +1,7 @@
 import { orderStatusLabel, type OrderStatus } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, downloadFile, type MembershipView } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, formatWon, useAction, useLoad } from '../ui';
+import { Badge, Empty, ErrorNote, Section, formatDate, formatWon, useAction, useListQuery, useLoad } from '../ui';
 import { orderTone } from './Orders';
 import { printOrderSheet } from '../print';
 import { guessColumn, readSpreadsheet, textOf, type SheetFile } from '../sheet';
@@ -97,7 +97,10 @@ const filters: { id: OrderStatus | ''; label: string }[] = [
 /** 공급자: 매장에서 받은 발주 처리 (접수 → 출고 → 배송 완료, 접수 전 거절, 접수 후 취소) */
 export function SupplierOrders({ m }: { m: MembershipView }) {
   const canManage = m.role !== 'staff';
-  const [status, setStatus] = useState<OrderStatus | ''>('submitted');
+  // 고른 상태 탭은 주소(?sorders.status=)에 남는다
+  const [statusQuery, setStatusQuery] = useListQuery('sorders', { status: 'submitted' });
+  const status = statusQuery.status as OrderStatus | '';
+  const setStatus = (v: OrderStatus | '') => setStatusQuery({ status: v });
   const summary = useLoad(() => api<Summary>('/api/org/supplier-orders/summary', { org: m.orgId }), [m.orgId]);
   // 50건씩 보고 ‘더 보기’로 이어서(요약의 접수 대기 건수가 50건을 넘어도 모두 처리할 수 있게)
   const PAGE = 50;
@@ -368,7 +371,7 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
               {detail.storeName} <Badge tone={orderTone(detail.status)}>{orderStatusLabel[detail.status]}</Badge>
             </h3>
             <div className="table-scroll">
-              <table className="table">
+              <table className="table table-cards">
                 <thead>
                   <tr>
                     <th>상품</th>

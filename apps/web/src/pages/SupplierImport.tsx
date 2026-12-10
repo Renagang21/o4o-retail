@@ -304,7 +304,7 @@ function ImportSection({
         </div>
       )}
       {rowsToShow.length > 0 && (
-        <table className="table">
+        <table className="table table-cards">
           <thead>
             <tr>
               <th>줄</th>
@@ -384,7 +384,7 @@ function OffersSection({
       {offers?.length === 0 && <Empty>등록한 공급 상품이 없습니다.</Empty>}
       {offers && offers.length > 0 && (
         <div className="table-scroll">
-          <table className="table">
+          <table className="table table-cards">
             <thead>
               <tr>
                 <th>상품</th>

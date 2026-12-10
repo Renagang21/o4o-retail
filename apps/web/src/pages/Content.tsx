@@ -121,7 +121,7 @@ function Library({ m, canWrite, onOpen }: { m: MembershipView; canWrite: boolean
         {list.data && !list.data.items.length && <Empty>아직 콘텐츠가 없습니다.</Empty>}
         {!!list.data?.items.length && (
           <div className="table-scroll">
-            <table className="table">
+            <table className="table table-cards">
               <thead>
                 <tr>
                   <th>제목</th>
@@ -208,7 +208,7 @@ function SharedList({ m, onOpen }: { m: MembershipView; onOpen: (id: string) => 
       <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {list.data && !list.data.items.length && <Empty>공유된 공급자 콘텐츠가 없습니다.</Empty>}
       {!!list.data?.items.length && (
-        <table className="table">
+        <table className="table table-cards">
           <thead>
             <tr>
               <th>제목</th>

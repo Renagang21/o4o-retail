@@ -5,6 +5,7 @@ import { api, authClient } from '../api';
 import { ForgotPassword } from './MailPages';
 import { SocialLoginButtons, socialErrorMessage, usePublicFeatures, useUrlError } from './SocialLogin';
 import { BrandLogo } from '../brand';
+import { Field } from '../ui';
 
 interface PublishedPolicy {
   id: string;
@@ -93,26 +94,16 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
         {showEmail && (
         <form className="form" id="email-auth" onSubmit={submit}>
           {mode === 'signup' && (
-            <label>
-              이름
-              <input name="name" required maxLength={60} autoComplete="name" />
-            </label>
+            <Field label="이름" required>
+              <input name="name" maxLength={60} autoComplete="name" />
+            </Field>
           )}
-          <label>
-            이메일
-            <input name="email" type="email" required autoComplete="email" />
-          </label>
-          <label>
-            비밀번호
-            <input
-              name="password"
-              type="password"
-              required
-              minLength={10}
-              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-            />
-            {mode === 'signup' && <small>10자 이상</small>}
-          </label>
+          <Field label="이메일" required>
+            <input name="email" type="email" autoComplete="email" />
+          </Field>
+          <Field label="비밀번호" required hint={mode === 'signup' ? '10자 이상' : undefined}>
+            <input name="password" type="password" minLength={10} autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} />
+          </Field>
           {mode === 'signup' && (
             <SignupConsents ageOk={ageOk} setAgeOk={setAgeOk} agreed={agreed} setAgreed={setAgreed} hasTerms={consentDocs.length > 0} />
           )}

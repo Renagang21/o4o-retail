@@ -15,8 +15,8 @@ import { AdminJobs } from './AdminJobs';
 import { AdminCommunity } from './AdminCommunity';
 import { AdminAlerts } from './AdminOps';
 
-/** 운영 관리 바로가기 (한 화면이 길어 위쪽에 고정) */
-const adminNav: [string, string][] = [
+/** 운영 관리 바로가기: PC 는 왼쪽 메뉴, 1023px 이하는 '메뉴' 단추로 여는 서랍(AdminApp) */
+export const adminNav: [string, string][] = [
   ['overview', '요약'],
   ['inquiries', '문의함'],
   ['users', '회원'],
@@ -33,6 +33,15 @@ const adminNav: [string, string][] = [
   ['legal', '약관·사업자 정보'],
   ['billing', '이용료·환불'],
 ];
+
+/** 바로가기: 그 묶음으로 옮기고 첫 제목에 포커스를 둔다(키보드·화면 읽기 사용자도 위치를 안다) */
+export function goAdmin(id: string) {
+  const el = document.getElementById(`admin-${id}`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  el.setAttribute('tabindex', '-1');
+  el.focus({ preventScroll: true });
+}
 
 function Anchor({ id, children }: { id: string; children?: ReactNode }) {
   return (
@@ -55,13 +64,6 @@ export function AdminPage() {
       <header className="page-head">
         <h1>운영 관리</h1>
       </header>
-      <nav className="admin-nav" aria-label="운영 관리 바로가기">
-        {adminNav.map(([id, label]) => (
-          <button key={id} className="btn btn-sm" onClick={() => document.getElementById(`admin-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
-            {label}
-          </button>
-        ))}
-      </nav>
       <ErrorNote error={action.error ?? orgs.error ?? products.error} loads={[orgs, products]} />
       <div className="stack">
         <Anchor id="overview">
