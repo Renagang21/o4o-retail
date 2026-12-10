@@ -216,7 +216,7 @@ export function PcWork({ m }: { m: MembershipView }) {
       <Section title="저장한 작업 절차">
         <p className="lead">자주 하는 PC 업무를 순서대로 묶어 저장해 두면 다음에 한 번에 실행할 수 있고, 내장·외부 AI 도 같은 절차를 씁니다.</p>
         {procs.data && !procs.data.length && <Empty>저장한 절차가 없습니다. 완료한 업무에서 ‘절차로 저장’을 누르거나, 업무 요청 칸에서 단계를 추가하세요.</Empty>}
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {procs.data?.map((p) => (
               <tr key={p.id}>
@@ -348,7 +348,7 @@ function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null 
       <ErrorNote error={action.error} />
       {ov && !ov.devices.length && <Empty>연결한 PC 가 없습니다.</Empty>}
       {!!ov?.devices.length && (
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {ov.devices.map((d) => (
               <tr key={d.id}>
@@ -679,7 +679,7 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
       {job.status === 'needs_review' && !job.reviewedAt && <div className="small">{job.nextAction}</div>}
       <ErrorNote error={action.error} />
       {result?.files && (
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {result.files.map((f) => (
               <tr key={f.name}>

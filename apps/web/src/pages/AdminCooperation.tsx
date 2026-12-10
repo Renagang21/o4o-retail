@@ -237,7 +237,7 @@ export function AdminCampaigns() {
       <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {list.data && !list.data.campaigns.length && !list.data.creators.length && <Empty>캠페인·크리에이터가 없습니다.</Empty>}
       {!!list.data?.campaigns.length && (
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {list.data.campaigns.map((c) => (
               <tr key={c.id}>
@@ -251,7 +251,7 @@ export function AdminCampaigns() {
         </table>
       )}
       {!!list.data?.creators.length && (
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {list.data.creators.map((c) => (
               <tr key={c.userId}>

@@ -138,7 +138,7 @@ function Home({ go }: { go: (v: View) => void }) {
       <Section title="포럼">
         <ErrorNote error={forums.error} loads={[forums]} />
         {forums.data?.length === 0 && <Empty>들어갈 수 있는 포럼이 없습니다.</Empty>}
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {forums.data?.map((f) => (
               <tr key={f.id}>
@@ -230,7 +230,7 @@ function ForumPosts({ slug, go }: { slug: string; go: (v: View) => void }) {
         </form>
         <ErrorNote error={action.error ?? list.error} loads={[list]} />
         {list.data?.items.length === 0 && <Empty>글이 없습니다.</Empty>}
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {list.data?.items.map((p) => (
               <tr key={p.id} className={p.status === 'hidden' ? 'is-dim' : ''}>

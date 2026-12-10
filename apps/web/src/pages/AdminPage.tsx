@@ -88,7 +88,7 @@ export function AdminPage() {
         <Anchor id="approvals" />
         <Section title="사업 참여 승인 대기" aside={<span className="muted">{orgs.data?.length ?? 0}건</span>}>
           {orgs.data?.length === 0 && <Empty>승인 대기 중인 사업체가 없습니다.</Empty>}
-          <table className="table">
+          <table className="table table-stack">
             <tbody>
               {orgs.data?.map((o) => (
                 <tr key={o.id}>
@@ -124,7 +124,7 @@ export function AdminPage() {
         <Anchor id="products" />
         <Section title="상품 검수 대기" aside={<span className="muted">{products.data?.length ?? 0}건</span>}>
           {products.data?.length === 0 && <Empty>검수 대기 중인 상품이 없습니다.</Empty>}
-          <table className="table">
+          <table className="table table-stack">
             <tbody>
               {products.data?.map((p) => (
                 <tr key={p.id}>
@@ -258,7 +258,7 @@ function OrgStatusAdmin() {
     >
       <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {list.data?.length === 0 && <Empty>해당 사업체가 없습니다.</Empty>}
-      <table className="table">
+      <table className="table table-stack">
         <tbody>
           {list.data?.map((o) => (
             <tr key={o.id}>

@@ -262,7 +262,7 @@ export function Products({ m }: { m: MembershipView }) {
           </Empty>
         )}
         {results && results.length > 0 && (
-          <table className="table">
+          <table className="table table-stack">
             <tbody>
               {results.map((p) => (
                 <tr key={p.id}>

@@ -249,7 +249,7 @@ export function Contract({ m }: { m: MembershipView }) {
       </Section>
       <Section title="종료 뒤 보관·파기">
         <p className="small">사진·첨부 파일은 파기 예정일에 지웁니다. 다음 기록은 법령에 따라 정해진 기간 보관한 뒤 파기합니다.</p>
-        <table className="table small">
+        <table className="table table-stack small">
           <tbody>
             {v.retention.map((r) => (
               <tr key={r.item}>

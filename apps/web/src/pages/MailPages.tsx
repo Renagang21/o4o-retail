@@ -217,7 +217,7 @@ export function AdminMail() {
       )}
       {d && !d.items.length && <Empty>발송 기록이 없습니다.</Empty>}
       {d && !!d.items.length && (
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {d.items.slice(0, 30).map((m) => (
               <tr key={m.id}>

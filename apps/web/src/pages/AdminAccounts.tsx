@@ -147,7 +147,7 @@ export function AdminUsers() {
       </form>
       {found && found.length === 0 && <Empty>보존 중인 탈퇴 회원이 없습니다.</Empty>}
       {!!found?.length && (
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {found.map((w) => (
               <tr key={w.userId}>
@@ -364,7 +364,7 @@ export function AdminAuthEvents() {
       <ErrorNote error={list.error} loads={[list]} />
       {list.data?.length === 0 && <Empty>기록이 없습니다.</Empty>}
       {!!list.data?.length && (
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {list.data.map((e) => (
               <tr key={e.id}>

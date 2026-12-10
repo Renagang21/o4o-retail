@@ -5,6 +5,9 @@
  *  3. CSS 의 색(hex)은 tokens.css 에만 둔다(카카오·Google 버튼은 회사 가이드라서 예외).
  *  4. 화면 폭 기준은 639·767·1023px 세 가지만 쓴다.
  *  5. 겹침 순서(z-index)는 토큰(var(--z-*))이나 같은 묶음 안의 1·2 만 쓴다.
+ *  6. 표(.table)는 휴대폰에서 카드가 되게 한다: 머리글 있으면 table-cards, 없으면 table-stack
+ *     (옆으로 넘겨 보는 편집 표 match-table·ledger-rows 만 예외, table-scroll 안에 둔다).
+ *  7. 글자·배경 색 짝의 대비가 WCAG AA(본문 4.5:1, 선·아이콘 3:1)를 넘는다(tokens.css 값으로 계산).
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -38,6 +41,9 @@ for (const file of files) {
       HEX.lastIndex = 0;
       if (!NATIVE_OK.has(rel) && /(^|[^.\w])(window\.)?(alert|confirm|prompt)\(/.test(code))
         report(file, i + 1, '브라우저 기본 창 대신 ui.tsx 의 confirmDialog·promptDialog·noticeDialog 를 쓰세요');
+      const table = code.match(/<table className="([^"]*)"/);
+      if (table && /\btable\b/.test(table[1]) && !/\b(table-cards|table-stack|match-table|ledger-rows)\b/.test(table[1]))
+        report(file, i + 1, '표는 휴대폰 카드가 되게 table-cards(머리글 있음)나 table-stack(머리글 없음)을 붙이세요');
     });
   }
   if (file.endsWith('.css')) {
@@ -55,8 +61,34 @@ for (const file of files) {
   }
 }
 
+// 7. 색 대비(WCAG 2.x 상대 휘도)
+const tokens = Object.fromEntries(
+  [...readFileSync(join(root, 'styles/tokens.css'), 'utf8').matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{6})\b/g)].map((m) => [m[1], m[2]]),
+);
+const lum = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const ratio = (a, b) => {
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+};
+const PAIRS = [
+  // [글자, 배경, 기준]
+  ...['text', 'text-2', 'muted', 'accent', 'accent-strong', 'ok', 'warn', 'bad'].flatMap((fg) => ['bg', 'surface', 'surface-2'].map((bg) => [fg, bg, 4.5])),
+  ['accent-ink', 'accent', 4.5], ['accent-ink', 'accent-hover', 4.5], ['accent-strong', 'accent-soft', 4.5], ['muted', 'neutral-soft', 4.5],
+  ['ok', 'ok-soft', 4.5], ['warn', 'warn-soft', 4.5], ['bad', 'bad-soft', 4.5],
+  ['side-text', 'side', 4.5], ['side-accent', 'side', 4.5],
+  ['field-line', 'surface', 3], ['star', 'surface', 3],
+];
+for (const [fg, bg, min] of PAIRS) {
+  if (!tokens[fg] || !tokens[bg]) { problems.push(`styles/tokens.css 대비 점검: --${fg} 또는 --${bg} 가 없습니다`); continue; }
+  const r = ratio(tokens[fg], tokens[bg]);
+  if (r < min) problems.push(`styles/tokens.css 대비 부족: --${fg} on --${bg} = ${r.toFixed(2)}:1 (기준 ${min}:1)`);
+}
+
 if (problems.length) {
   console.error(`디자인 규칙 위반 ${problems.length}건\n` + problems.join('\n'));
   process.exit(1);
 }
-console.log(`디자인 규칙 점검 통과(파일 ${files.length}개)`);
+console.log(`디자인 규칙 점검 통과(파일 ${files.length}개, 색 대비 ${PAIRS.length}쌍)`);

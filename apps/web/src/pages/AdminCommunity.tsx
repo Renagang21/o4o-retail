@@ -75,7 +75,7 @@ export function AdminCommunity() {
       <Section title="커뮤니티 신고" aside={<span className="muted">{reports.data?.length ?? 0}건</span>}>
         <ErrorNote error={action.error ?? reports.error} loads={[reports]} />
         {reports.data?.length === 0 && <Empty>처리할 신고가 없습니다.</Empty>}
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {reports.data?.map((r) => (
               <tr key={r.id}>
@@ -102,7 +102,7 @@ export function AdminCommunity() {
       <Section title="포럼 개설 요청">
         <ErrorNote error={requests.error} loads={[requests]} />
         {requests.data?.length === 0 && <Empty>요청이 없습니다.</Empty>}
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {requests.data?.map((r) => (
               <tr key={r.id}>
@@ -202,7 +202,7 @@ export function AdminCommunity() {
         <ErrorNote error={posts.error} loads={[posts]} />
         {posts.data?.length === 0 && <Empty>글이 없습니다.</Empty>}
         {!!posts.data?.length && (
-          <table className="table">
+          <table className="table table-stack">
             <tbody>
               {posts.data.map((p) => (
                 <tr key={p.id}>
@@ -228,7 +228,7 @@ export function AdminCommunity() {
         {!!hiddenComments.data?.length && (
           <>
             <h3>가린 댓글</h3>
-            <table className="table">
+            <table className="table table-stack">
               <tbody>
                 {hiddenComments.data.map((c) => (
                   <tr key={c.id}>
