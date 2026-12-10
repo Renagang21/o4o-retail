@@ -4,6 +4,7 @@ import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
+import { TOKEN_CSS } from '../design/tokens.js';
 import type { Db } from '../db/client.js';
 import {
   contentAssets,
@@ -56,27 +57,30 @@ function csp(mode: Mode, allowForm = false, frameSrc?: string) {
   return [base, ancestors, ...(frameSrc ? [`frame-src ${frameSrc}`] : []), ...(mode === 'screen' ? [] : [SANDBOX])].join('; ');
 }
 
-const STYLE = `
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#1f2933;background:#fff;line-height:1.6}
+const STYLE = `${TOKEN_CSS}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font-sans);color:var(--text);background:var(--surface);line-height:1.6;overflow-wrap:anywhere}
 main{max-width:720px;margin:0 auto;padding:20px 16px 48px}h1{font-size:1.5rem;line-height:1.3;margin:.2em 0 .4em}
-.summary{color:#52606d;margin:0 0 1.2em}.body img{max-width:100%;height:auto}.body table{border-collapse:collapse;max-width:100%}
-.body td,.body th{border:1px solid #d9e2ec;padding:4px 8px}a{color:#0b69a3}.store{font-size:.9rem;color:#52606d}
-.card{display:block;border:1px solid #d9e2ec;border-radius:10px;padding:14px 16px;margin:10px 0;text-decoration:none;color:inherit}
-.card b{display:block}.price{font-size:1.3rem;font-weight:700;margin:.4em 0}.notice{color:#52606d;padding:40px 0;text-align:center}
-.visit{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:24px 0;padding:14px;border:1px solid #e4e7eb;border-radius:10px}.visit dt{color:#52606d}.visit dd{margin:0}
-hr.sep{border:0;border-top:1px solid #e4e7eb;margin:28px 0}footer{margin-top:40px;font-size:.8rem;color:#9aa5b1}
-.screen main{max-width:none;padding:4vh 5vw}.screen h1{font-size:5vh}.screen .summary{font-size:3vh}.screen .body{font-size:3vh}
-.screen .dots{position:fixed;bottom:2vh;right:3vw;color:#9aa5b1;font-size:2vh}
-.video-slide{position:fixed;inset:0;background:#000}.has-call .video-slide{bottom:14vh}.video-slide iframe{width:100%;height:100%;border:0;display:block}
-.langs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 1em}.langs a{border:1px solid #d9e2ec;border-radius:999px;padding:2px 10px;text-decoration:none;font-size:.9rem}
-.langs a.on{background:#1f2933;color:#fff;border-color:#1f2933}.guide{white-space:pre-wrap}.video{display:inline-block;margin:.6em 0;font-weight:600}
-.call{position:fixed;left:0;right:0;bottom:0;background:#f5f7fa;border-top:1px solid #d9e2ec;padding:1.5vh 3vw;display:flex;gap:1.5vw;align-items:center;flex-wrap:wrap}
-.call form{display:flex;gap:1.5vw;flex-wrap:wrap;margin:0}.call button{font-size:2.6vh;padding:1.2vh 2.4vw;border-radius:1vh;border:0;background:#0b69a3;color:#fff}
-.call .done{font-size:2.8vh;font-weight:700;color:#0b7a4b}.screen.has-call main{padding-bottom:16vh}
+.summary{color:var(--muted);margin:0 0 1.2em}.body img{max-width:100%;height:auto}.body table{border-collapse:collapse;max-width:100%}
+.body td,.body th{border:1px solid var(--line);padding:4px 8px}a{color:var(--accent);text-underline-offset:2px}.store{font-size:.9rem;color:var(--muted)}
+a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.card{display:block;border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin:10px 0;text-decoration:none;color:inherit}
+.card b{display:block}.price{font-size:1.3rem;font-weight:700;margin:.4em 0}.notice{color:var(--muted);padding:40px 0;text-align:center}
+.state{text-align:center;padding:12vh 0 40px}.state h1{font-size:1.3rem;margin:0 0 .4em}.state p{color:var(--muted);margin:.3em 0}
+.state .retry{display:inline-block;margin-top:1em;padding:10px 20px;border-radius:var(--radius-sm);background:var(--accent);color:var(--accent-ink);text-decoration:none;font-weight:600}
+.visit{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:24px 0;padding:14px;border:1px solid var(--line);border-radius:var(--radius)}.visit dt{color:var(--muted)}.visit dd{margin:0}
+hr.sep{border:0;border-top:1px solid var(--line);margin:28px 0}footer{margin-top:40px;font-size:.8rem;color:var(--muted)}
+.screen{cursor:none}.screen .call{cursor:auto}.screen main{max-width:none;padding:4vh 5vw}.screen .state{padding-top:30vh}.screen .state h1{font-size:5vh}.screen .state p{font-size:3vh}.screen h1{font-size:5vh}.screen .summary{font-size:3vh}.screen .body{font-size:3vh}
+.screen .dots{position:fixed;bottom:2vh;right:3vw;color:var(--muted);font-size:2vh}
+.video-slide{position:fixed;inset:0;background:black}.has-call .video-slide{bottom:14vh}.video-slide iframe{width:100%;height:100%;border:0;display:block}
+.langs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 1em}.langs a{border:1px solid var(--line-strong);border-radius:var(--radius-full);padding:2px 10px;text-decoration:none;font-size:.9rem}
+.langs a.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}.guide{white-space:pre-wrap}.video{display:inline-block;margin:.6em 0;font-weight:600}
+.call{position:fixed;left:0;right:0;bottom:0;background:var(--surface-2);border-top:1px solid var(--line);padding:1.5vh 3vw;display:flex;gap:1.5vw;align-items:center;flex-wrap:wrap}
+.call form{display:flex;gap:1.5vw;flex-wrap:wrap;margin:0}.call button{font-size:2.6vh;padding:1.2vh 2.4vw;border-radius:1vh;border:0;background:var(--accent);color:var(--accent-ink)}
+.call .done{font-size:2.8vh;font-weight:700;color:var(--ok)}.screen.has-call main{padding-bottom:16vh}
 @media print{@page{margin:10mm}main{padding:0}}
 .pop main{max-width:none}.pop.a4 main{width:190mm}.pop.a5 main{width:128mm}.pop.card main{width:85mm;font-size:.8rem}
 .pop h1{font-size:2rem}.pop.card h1{font-size:1.2rem}.pop .qr{width:32mm;float:right;margin:0 0 4mm 6mm}.pop.card .qr{width:22mm}
-.pop .pname{font-size:1.1rem;font-weight:600;margin:.2em 0 0}.pop .price{font-size:2.4rem;color:#c2410c;margin:0 0 .4em}.pop.card .price{font-size:1.4rem}
+.pop .pname{font-size:1.1rem;font-weight:600;margin:.2em 0 0}.pop .price{font-size:2.4rem;color:var(--bad);margin:0 0 .4em}.pop.card .price{font-size:1.4rem}
 `;
 
 /*
@@ -123,13 +127,21 @@ function page(
     .send(doc);
 }
 
+/**
+ * 상태 화면(손님 휴대폰·매장 TV 공통 틀): 제목 한 줄 + 설명 + (휴대폰) 다시 시도 단추.
+ * 404 찾을 수 없음 · 410 안내 종료 · 403 일시 중지 · 503/429 잠시 오류를 같은 모양으로 보인다.
+ */
+const stateHtml = (title: string, lines: string[], retryHref?: string) =>
+  `<div class="state" role="status"><h1>${esc(title)}</h1>${lines.map((l) => `<p>${esc(l)}</p>`).join('')}${retryHref != null ? `<a class="retry" href="${esc(retryHref)}">다시 시도</a>` : ''}</div>`;
+
 // 화면(TV)이 꺼진 동안에도 5분마다 다시 확인해, 매장이 다시 켜면 사람 손 없이 돌아온다
 const gone = (reply: FastifyReply, mode: Mode = 'public') =>
   page(reply, mode, {
     title: '안내 종료',
     status: 410,
+    bodyClass: mode === 'screen' ? 'screen' : undefined,
     head: mode === 'screen' ? '<meta http-equiv="refresh" content="300">' : undefined,
-    html: '<p class="notice">이 안내는 더 이상 제공하지 않습니다.</p>',
+    html: stateHtml('안내가 끝났습니다', ['이 안내는 더 이상 제공하지 않습니다.', '매장에 직접 문의해 주세요.']),
   });
 
 /**
@@ -140,24 +152,43 @@ const paused = (reply: FastifyReply, mode: Mode = 'public') =>
   page(reply, mode, {
     title: '안내 일시 중지',
     status: 403,
+    bodyClass: mode === 'screen' ? 'screen' : undefined,
     head: mode === 'screen' ? '<meta http-equiv="refresh" content="300">' : undefined,
-    html: '<p class="notice">이 매장의 온라인 안내가 지금은 중지되어 있습니다. 매장에 직접 문의해 주세요.</p>',
+    html: stateHtml('잠시 쉬고 있습니다', ['이 매장의 온라인 안내가 지금은 중지되어 있습니다.', '매장에 직접 문의해 주세요.']),
   });
 
-/** 일시 오류(서버·DB). 화면은 30초 뒤 스스로 다시 열고, 휴대폰은 다시 시도 링크를 보인다 */
-export function temporaryErrorPage(reply: FastifyReply, path: string, status = 503, retrySeconds = 30) {
+/** 화면(TV) 재시도 간격: 처음 retrySeconds, 실패가 이어지면 두 배씩 늘려 5분까지(서버가 힘들 때 TV 들이 한꺼번에 몰리지 않게) */
+export function screenRetrySeconds(base: number, attempt: number) {
+  return Math.min(300, base * 2 ** Math.min(Math.max(attempt, 0), 8));
+}
+
+/**
+ * 일시 오류(서버·DB·요청 제한). 화면(TV)은 스스로 다시 열고(간격을 늘려 가며), 휴대폰은 다시 시도 단추를 보인다.
+ * url 은 요청 주소 전체(쿼리 포함). 화면은 ?retry=n 을 붙여 몇 번째 재시도인지 센다(성공하면 쿼리가 무시된다).
+ */
+export function temporaryErrorPage(reply: FastifyReply, url: string, status = 503, retrySeconds = 30) {
+  const [raw, query = ''] = url.split('?') as [string, string?];
+  // 직원 호출(POST …/call)이 실패하면 화면 주소로 돌아가 다시 연다
+  const path = raw.replace(/^(\/pub\/s\/[^/]+)\/call$/, '$1');
   if (path.startsWith('/pub/m/')) return reply.status(status).header('retry-after', String(retrySeconds)).header('cache-control', 'no-store').send();
   const screen = path.startsWith('/pub/s/');
-  reply.header('retry-after', String(retrySeconds));
+  const q = new URLSearchParams(query);
+  const attempt = Number(q.get('retry') ?? 0) || 0;
+  const wait = screen ? screenRetrySeconds(retrySeconds, attempt) : retrySeconds;
+  q.set('retry', String(Math.min(attempt + 1, 99)));
+  reply.header('retry-after', String(wait));
   return page(reply, screen ? 'screen' : 'public', {
     title: '잠시 후 다시 시도',
     status,
-    head: screen ? `<meta http-equiv="refresh" content="${retrySeconds}">` : undefined,
-    html: `<p class="notice">잠시 연결이 원활하지 않습니다.${screen ? ' 곧 자동으로 다시 엽니다.' : ' <a href="">다시 시도</a>'}</p>`,
+    bodyClass: screen ? 'screen' : undefined,
+    head: screen ? `<meta http-equiv="refresh" content="${wait};url=${esc(`${path}?${q.toString()}`)}">` : undefined,
+    html: screen
+      ? stateHtml('잠시 연결이 원활하지 않습니다', ['곧 자동으로 다시 엽니다.'])
+      : stateHtml('잠시 연결이 원활하지 않습니다', ['잠시 후 다시 시도해 주세요.'], ''),
   });
 }
 const missing = (reply: FastifyReply) =>
-  page(reply, 'public', { title: '찾을 수 없음', status: 404, html: '<p class="notice">페이지를 찾을 수 없습니다.</p>' });
+  page(reply, 'public', { title: '찾을 수 없음', status: 404, html: stateHtml('페이지를 찾을 수 없습니다', ['주소나 QR 코드를 다시 확인해 주세요.']) });
 
 function contentBlock(c: { title: string; summary: string | null; body: string; attributionRequired?: boolean; attributionText?: string | null }, heading: 'h1' | 'h2' = 'h1') {
   // 원본이 출처 표시를 요구하면 공개 화면에 함께 보인다(콘텐츠 이용 권리)
@@ -198,17 +229,17 @@ const publicContent = and(eq(contentItems.status, 'ready'), ne(contentItems.orig
 
 /** O4O 가 붙이는 영역(머리·바닥글·목록 묶음) 기본 모양. 사용자 CSS 는 .o4o-site 안에만 적용된다 */
 const SITE_STYLE = `
-.o4o-head{border-bottom:1px solid #e4e7eb;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center}
+.o4o-head{border-bottom:1px solid var(--line);padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center}
 .o4o-brand{font-weight:700;color:inherit;text-decoration:none;font-size:1.05rem}
 .o4o-head ul{list-style:none;display:flex;flex-wrap:wrap;gap:4px 14px;margin:0;padding:0}.o4o-head a[aria-current]{font-weight:700;text-decoration:underline}
 .o4o-frame{contain:layout paint}
 .o4o-site{max-width:960px;margin:0 auto;padding:16px 16px 32px}
 .o4o-site img{max-width:100%;height:auto}
 .o4o-products ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
-.o4o-product{border:1px solid #e4e7eb;border-radius:10px;padding:10px 12px}.o4o-product b{display:block}.o4o-price{font-weight:700}
-.o4o-news a{display:block;border:1px solid #e4e7eb;border-radius:10px;padding:10px 14px;margin:8px 0;text-decoration:none;color:inherit}
-.o4o-visit{display:grid;grid-template-columns:auto 1fr;gap:4px 12px}.o4o-visit dt{color:#52606d}.o4o-visit dd{margin:0}
-.o4o-foot{border-top:1px solid #e4e7eb;margin-top:24px;padding:16px;font-size:.8rem;color:#52606d}.o4o-foot p{margin:.2em 0}
+.o4o-product{border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px}.o4o-product b{display:block}.o4o-price{font-weight:700}
+.o4o-news a{display:block;border:1px solid var(--line);border-radius:var(--radius);padding:10px 14px;margin:8px 0;text-decoration:none;color:inherit}
+.o4o-visit{display:grid;grid-template-columns:auto 1fr;gap:4px 12px}.o4o-visit dt{color:var(--muted)}.o4o-visit dd{margin:0}
+.o4o-foot{border-top:1px solid var(--line);margin-top:24px;padding:16px;font-size:.8rem;color:var(--muted)}.o4o-foot p{margin:.2em 0}
 `;
 
 export interface SiteStoreRow {
@@ -431,7 +462,7 @@ export function publicRoutes(app: FastifyInstance, ctx: RequestContext, opts: { 
       const status = (err as { statusCode?: number }).statusCode;
       if (status && status >= 400 && status < 500) return missing(reply);
       request.log.error({ err }, 'public page error');
-      return temporaryErrorPage(reply, request.url.split('?')[0]!);
+      return temporaryErrorPage(reply, request.url);
     });
     registerPublicRoutes(pub, ctx, opts.publicOrigin);
   });

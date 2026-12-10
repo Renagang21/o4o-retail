@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { ADMIN, BASE, activeOrg, signIn, signUp } from './helpers';
+import { ADMIN, BASE, activeOrg, call, signIn, signUp } from './helpers';
 
 /*
  * 디자인 기준 점검(기준서 docs/design/RETAIL-DESIGN-SYSTEM-V1.md 7장)
@@ -88,4 +88,35 @@ test('글꼴·가입 확인 칸: Pretendard 를 불러오고 확인 칸이 기�
   // 시험 DB 에 게시 약관이 없으면 확인 칸은 만 14세 하나뿐이다. 모든 확인 칸은 기준 크기(18px)로 같다
   expect(boxes.length).toBeGreaterThanOrEqual(1);
   expect(new Set([...boxes, '18x18']).size, boxes.join(',')).toBe(1);
+});
+
+test('서버 공개 화면: 매장 홈페이지·QR 상태·TV/태블릿 화면 폭과 상태 안내(DS-3)', async ({ page }) => {
+  const admin = await request.newContext({ baseURL: BASE });
+  await signIn(admin, ADMIN.email, ADMIN.password);
+  await signUp(page.request, 'ds3-pub');
+  const store = await activeOrg(page.request, admin, 'store', 'DS3 공개 화면 매장');
+  const slug = `ds3-${Date.now().toString(36)}`;
+  await call(page.request, 'POST', '/api/org/site', { org: store, body: { slug, title: 'DS3 가게', intro: '동네 가게입니다', enabled: true } });
+  const qr = await call(page.request, 'POST', '/api/org/qr-codes', { org: store, body: { label: '꺼 둔 QR', targetType: 'link', url: 'https://example.com/', active: false } });
+  const tv = await call(page.request, 'POST', '/api/org/screens', { org: store, body: { name: '쉬는 TV', items: [], enabled: false } });
+  const pages: Array<[string, string | null]> = [
+    [`/pub/h/${slug}`, null],
+    [`/pub/q/${qr.code}`, '안내가 끝났습니다'],
+    ['/pub/q/no-such-code-1', '페이지를 찾을 수 없습니다'],
+    [tv.path, '안내가 끝났습니다'],
+  ];
+  for (const [path, state] of pages) {
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(path);
+      if (state) await expect(page.locator('.state h1')).toHaveText(state);
+      else await expect(page.locator('body')).toContainText('DS3 가게');
+      expect(await overflow(page), `${path} @${width}`).toBeLessThanOrEqual(1);
+    }
+  }
+  // TV 화면 모드: 마우스 포인터를 숨긴다
+  await expect(page.locator('body.screen')).toHaveCount(1);
+  // 공개 화면도 같은 주색(로고 청록) 토큰을 쓴다
+  const accent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
+  expect(accent).toMatch(/^#[0-9a-f]{6}$/i);
 });

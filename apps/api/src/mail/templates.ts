@@ -1,3 +1,4 @@
+import { FONT_STACK, TOKENS as T } from '../design/tokens.js';
 import type { MailMessage } from './mailer.js';
 
 /*
@@ -10,14 +11,15 @@ const esc = (s: string) =>
 /** 제목에 줄바꿈이 들어가지 않게 한다 */
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, ' ').trim().slice(0, 150);
 
+/** 메일 프로그램은 CSS 변수를 못 읽어 토큰 값을 직접 넣는다(값은 웹 토큰과 같음, 기준서 RETAIL-DESIGN-SYSTEM-V1) */
 function layout(title: string, paragraphs: string[], action?: { label: string; url: string }, footer?: string) {
-  const html = `<!doctype html><html lang="ko"><body style="margin:0;padding:24px;background:#f5f7fa;font-family:system-ui,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;color:#1f2933">
-<div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #e4e7eb;border-radius:10px;padding:24px">
-<div style="font-weight:700;font-size:18px;margin-bottom:16px">O4O <span style="color:#0b69a3">Retail</span></div>
+  const html = `<!doctype html><html lang="ko"><body style="margin:0;padding:24px;background:${T.bg};font-family:${FONT_STACK.replace(/'/g, '')};color:${T.text}">
+<div style="max-width:560px;margin:0 auto;background:${T.surface};border:1px solid ${T.line};border-radius:10px;padding:24px">
+<div style="font-weight:700;font-size:18px;margin-bottom:16px">O4O <span style="color:${T.accent}">Retail</span></div>
 <h1 style="font-size:18px;margin:0 0 12px">${esc(title)}</h1>
 ${paragraphs.map((p) => `<p style="line-height:1.6;margin:0 0 12px">${esc(p)}</p>`).join('\n')}
-${action ? `<p style="margin:20px 0"><a href="${esc(action.url)}" style="display:inline-block;background:#0b69a3;color:#fff;text-decoration:none;padding:10px 18px;border-radius:6px">${esc(action.label)}</a></p><p style="font-size:12px;color:#7b8794;word-break:break-all">버튼이 열리지 않으면 이 주소를 복사해 여세요: ${esc(action.url)}</p>` : ''}
-<p style="font-size:12px;color:#9aa5b1;margin-top:24px">${esc(footer ?? '이 메일은 발신 전용입니다. 문의는 O4O Retail 의 내 계정 · 문의 화면을 이용해 주세요.')}</p>
+${action ? `<p style="margin:20px 0"><a href="${esc(action.url)}" style="display:inline-block;background:${T.accent};color:${T['accent-ink']};text-decoration:none;padding:10px 18px;border-radius:6px">${esc(action.label)}</a></p><p style="font-size:12px;color:${T.muted};word-break:break-all">버튼이 열리지 않으면 이 주소를 복사해 여세요: ${esc(action.url)}</p>` : ''}
+<p style="font-size:12px;color:${T.muted};margin-top:24px">${esc(footer ?? '이 메일은 발신 전용입니다. 문의는 O4O Retail 의 내 계정 · 문의 화면을 이용해 주세요.')}</p>
 </div></body></html>`;
   const text = [title, '', ...paragraphs, ...(action ? ['', `${action.label}: ${action.url}`] : []), '', footer ?? '이 메일은 발신 전용입니다.'].join('\n');
   return { html, text };
