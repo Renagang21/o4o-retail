@@ -231,7 +231,17 @@ export const notificationKindLabel: Record<NotificationKind, string> = {
 /** 메일로도 알리는 알림 종류. 직원 호출은 매장 화면에서 바로 봐야 해 메일로 보내지 않는다 */
 export const mailedNotificationKinds: readonly NotificationKind[] = notificationKinds.filter((k) => k !== 'consult.requested');
 /** 법적 고지 성격의 알림. 메일 수신을 꺼도, 이메일 인증 전이어도 등록한 주소로 보낸다 */
-export const requiredNoticeKinds: readonly NotificationKind[] = ['billing.renewal', 'billing.price_change', 'billing.refund', 'billing.failed', 'billing.expired', 'contract.termination'];
+export const requiredNoticeKinds: readonly NotificationKind[] = [
+  'billing.renewal',
+  'billing.price_change',
+  'billing.refund',
+  'billing.failed',
+  'billing.expired',
+  'contract.termination',
+  // 사업 참여 승인·거절·이용 제한, 경영자 변경: 회원의 권리·의무에 중대한 영향을 주는 개별 통지(이용약관 제6조)
+  'org.status',
+  'org.owner_changed',
+];
 
 /** 메일 수신 설정 */
 export const mailSettingsInput = z.object({ notifyEmail: z.boolean() });

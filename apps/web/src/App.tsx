@@ -9,7 +9,7 @@ import { CreatorPage } from './pages/Creator';
 import { ResetPasswordPage } from './pages/MailPages';
 import { MyHome, isMyPath } from './pages/MyHome';
 import { OrgWorkspace } from './pages/OrgWorkspace';
-import { PolicyChangeBanner, PolicyGate } from './pages/Policies';
+import { needsPolicyGate, PolicyChangeBanner, PolicyGate } from './pages/Policies';
 import type { RoleKey } from './public/content';
 import { AiGuidePage, HomePage, PartnersPage, PolicyPage, PricingPage, RoleStartPage, SupportPage, WorkFooter } from './public/PublicSite';
 import { recordVisit } from './shell/places';
@@ -146,7 +146,7 @@ function OrgRedirect() {
 function ConsentGate() {
   const me = useLoad(() => api<Me>('/api/me'), []);
   if (me.loading && !me.data) return <div className="boot">불러오는 중…</div>;
-  if (me.data?.pendingPolicies?.length) return <PolicyGate pending={me.data.pendingPolicies} onDone={me.reload} />;
+  if (needsPolicyGate(me.data)) return <PolicyGate pending={me.data!.pendingPolicies} ageRequired={me.data!.ageConfirmRequired} onDone={me.reload} />;
   return <ConsentPage />;
 }
 
@@ -213,7 +213,7 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
     void me.reload();
   };
 
-  if (me.data?.pendingPolicies?.length) return <PolicyGate pending={me.data.pendingPolicies} onDone={me.reload} />;
+  if (needsPolicyGate(me.data)) return <PolicyGate pending={me.data!.pendingPolicies} ageRequired={me.data!.ageConfirmRequired} onDone={me.reload} />;
   const spaceName = single ? '업무(개발용 한 주소)' : spaceLabel[space as SpaceKey];
   // 이 공간에서 고를 수 있는 곳: 사업체 + (캠페인 공간·개발용) 크리에이터 + (커뮤니티·개발용) 커뮤니티
   const choices = [

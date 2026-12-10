@@ -42,6 +42,10 @@ test('가입 → 로그인 실패 안내 → 로그인', async ({ page }) => {
   await page.getByLabel('이름').fill('화면 가입');
   await page.getByLabel('이메일').fill(email);
   await page.getByLabel('비밀번호').fill(PASSWORD);
+  // 만 14세 이상 확인 전에는 가입할 수 없다
+  await expect(page.getByRole('button', { name: '가입하기' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: /만 14세 이상입니다/ }).check();
+  await expect(page.getByRole('link', { name: '개인정보처리방침' })).toBeVisible();
   await page.getByRole('button', { name: '가입하기' }).click();
   await expect(page.getByText('사업 참여').first()).toBeVisible();
 

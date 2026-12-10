@@ -3,7 +3,7 @@
 > 이 문서는 `apps/api/src/reference.ts` 가 drizzle 스키마(`apps/api/src/db/schema`)를 읽어 만든다. 손으로 고치지 않는다.
 > 다시 만들기: `pnpm --filter @o4o-retail/api docs:reference`.
 
-테이블 100개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
+테이블 101개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
 
 ```mermaid
 erDiagram
@@ -101,6 +101,7 @@ erDiagram
   auth_user ||--o{ store_listings : "created_by"
   auth_user ||--o{ store_sites : "published_by"
   auth_user ||--o{ store_sites : "updated_by"
+  auth_user ||--o{ subscription_price_consents : "decided_by"
   auth_user ||--o{ subscription_prices : "created_by"
   auth_user ||--o{ subsidy_records : "created_by"
   auth_user ||--o{ supplier_offers : "created_by"
@@ -188,6 +189,7 @@ erDiagram
   organizations ||--o{ store_sales_daily : "org_id"
   organizations ||--o{ store_sites : "org_id"
   organizations ||--o{ store_stock_snapshots : "org_id"
+  organizations ||--o{ subscription_price_consents : "org_id"
   organizations ||--o{ subscriptions : "org_id"
   organizations ||--o{ subsidy_records : "org_id"
   organizations ||--o{ supplier_offers : "supplier_org_id"
@@ -222,6 +224,7 @@ erDiagram
   store_data_imports ||--o{ store_sales_daily : "import_id"
   store_data_imports ||--o{ store_stock_snapshots : "import_id"
   subscriptions ||--o{ payments : "subscription_id"
+  subscriptions ||--o{ subscription_price_consents : "subscription_id"
   subsidy_records ||--o{ payments : "subsidy_record_id"
   supplier_offers ||--o{ coop_supply_proposal_items : "offer_id"
   trade_documents ||--o{ trade_document_photos : "document_id"
@@ -363,6 +366,7 @@ erDiagram
 | email_verified | boolean |  | `false` |  |
 | image | text | 예 |  |  |
 | withdrawn_at | timestamp with time zone | 예 |  |  |
+| age_confirmed_at | timestamp with time zone | 예 |  |  |
 | created_at | timestamp with time zone |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
 
@@ -1757,6 +1761,24 @@ erDiagram
 | qty | numeric(14, 3) |  |  |  |
 | import_id | uuid |  |  | store_data_imports.id (삭제 시 cascade) |
 
+## subscription_price_consents
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| id 🔑 | uuid |  | `sql` |  |
+| subscription_id | uuid |  |  | subscriptions.id (삭제 시 cascade) |
+| org_id | uuid |  |  | organizations.id (삭제 시 cascade) |
+| charge_at | timestamp with time zone |  |  |  |
+| previous_won | integer | 예 |  |  |
+| amount_won | integer |  |  |  |
+| decision | price_consent_decision |  |  |  |
+| decided_by | text |  |  | auth_user.id (삭제 시 no action) |
+| ip | text | 예 |  |  |
+| user_agent | text | 예 |  |  |
+| decided_at | timestamp with time zone |  | `sql` |  |
+
+색인: `subscription_price_consents_sub_idx`
+
 ## subscription_prices
 
 | 열 | 형식 | 비움 | 기본값 | 참조 |
@@ -1782,6 +1804,8 @@ erDiagram
 | billing_key_enc | text | 예 |  |  |
 | card_summary | text | 예 |  |  |
 | failed_attempts | integer |  | `0` |  |
+| agreed_amount_won | integer | 예 |  |  |
+| price_consent_requested_for | timestamp with time zone | 예 |  |  |
 | created_at | timestamp with time zone |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
 

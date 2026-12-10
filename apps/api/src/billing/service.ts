@@ -1,9 +1,9 @@
-import { FULL_REFUND_DAYS, RENEWAL_NOTICE_DAYS } from '@o4o-retail/shared';
+import { FULL_REFUND_DAYS, PRICE_CONSENT_WINDOW_DAYS, RENEWAL_NOTICE_DAYS } from '@o4o-retail/shared';
 import { and, desc, eq, gt, gte, inArray, lte, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit.js';
 import type { Db } from '../db/client.js';
-import { paymentRefunds, payments, subscriptionPrices, subscriptions, subsidyRecords } from '../db/schema/index.js';
+import { paymentRefunds, payments, subscriptionPriceConsents, subscriptionPrices, subscriptions, subsidyRecords } from '../db/schema/index.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { notify } from '../notify.js';
 import type { SecretBox } from './crypto.js';
@@ -92,9 +92,59 @@ export function createBilling(deps: BillingDeps) {
         currentPeriodStart: p.periodStart,
         currentPeriodEnd: p.periodEnd,
         failedAttempts: 0,
+        // 실제로 결제된 금액이 다음 인상 판단의 기준이 된다. 지원사업(0원) 기간은 기준을 바꾸지 않는다
+        ...(p.status === 'done' && p.amountWon > 0 ? { agreedAmountWon: p.amountWon } : {}),
         updatedAt: now(),
       })
       .where(eq(subscriptions.id, sub.id));
+  }
+
+  const DAY = 86_400_000;
+  /**
+   * 그 결제 시각에 별도 동의가 필요한 인상·유료 전환인지.
+   * 결제 금액이 마지막 동의 금액(없으면 0)보다 크면 필요하다. 지원사업 기간이면 결제하지 않으니 필요 없다.
+   */
+  async function priceConsentNeed(sub: Subscription, chargeAt: Date) {
+    if (await subsidyCovering(sub.orgId, chargeAt)) return null;
+    const price = await currentPrice(chargeAt);
+    if (!price || price.amountWon <= (sub.agreedAmountWon ?? 0)) return null;
+    return { chargeAt, amountWon: price.amountWon, previousWon: sub.agreedAmountWon, opensAt: new Date(chargeAt.getTime() - PRICE_CONSENT_WINDOW_DAYS * DAY) };
+  }
+
+  /** 그 결제에 대한 마지막 응답. 결제 전 30일 안에, 같은 금액에 대해 받은 것만 인정한다 */
+  async function priceConsentDecision(sub: Subscription, need: { chargeAt: Date; amountWon: number; opensAt: Date }) {
+    const [row] = await db
+      .select()
+      .from(subscriptionPriceConsents)
+      .where(
+        and(
+          eq(subscriptionPriceConsents.subscriptionId, sub.id),
+          eq(subscriptionPriceConsents.chargeAt, need.chargeAt),
+          eq(subscriptionPriceConsents.amountWon, need.amountWon),
+          gte(subscriptionPriceConsents.decidedAt, need.opensAt),
+          sql`${subscriptionPriceConsents.decidedAt} < ${need.chargeAt}`,
+        ),
+      )
+      .orderBy(desc(subscriptionPriceConsents.decidedAt), desc(subscriptionPriceConsents.id))
+      .limit(1);
+    return row ?? null;
+  }
+
+  async function priceConsentState(sub: Subscription) {
+    if (sub.status !== 'active' || sub.cancelAtPeriodEnd || !sub.currentPeriodEnd) return null;
+    const need = await priceConsentNeed(sub, sub.currentPeriodEnd);
+    if (!need) return null;
+    const last = await priceConsentDecision(sub, need);
+    const at = now();
+    return {
+      chargeAt: need.chargeAt,
+      amountWon: need.amountWon,
+      previousWon: need.previousWon,
+      opensAt: need.opensAt,
+      open: at >= need.opensAt && at < need.chargeAt,
+      decision: last?.decision ?? null,
+      decidedAt: last?.decidedAt ?? null,
+    };
   }
 
   /**
@@ -423,6 +473,8 @@ export function createBilling(deps: BillingDeps) {
           customerKey: sub.customerKey,
         },
         priceWon: price?.amountWon ?? null,
+        // 이용료 인상·유료 전환 동의가 필요한 다음 결제(필요 없으면 null)
+        priceConsent: await priceConsentState(sub),
         // 다음 자동결제 예정(해지 예약이면 없음). 결제일 기준 가격을 보여 준다(예정된 가격 변경 반영)
         nextCharge:
           sub.status === 'active' && !sub.cancelAtPeriodEnd && sub.currentPeriodEnd
@@ -526,6 +578,87 @@ export function createBilling(deps: BillingDeps) {
     },
 
     /**
+     * 이용료 인상·유료 전환에 대한 경영자의 동의·거부(경영자 전용). 마지막 응답을 쓴다.
+     * 동의 화면에 보인 결제 시각·금액이 지금과 다르면 409, 결제 전 30일 기간 밖이면 거절한다.
+     */
+    async decidePriceConsent(
+      orgId: string,
+      actorUserId: string,
+      input: { chargeAt: string; amountWon: number; decision: 'accepted' | 'rejected' },
+      meta: { ip?: string | null; userAgent?: string | null } = {},
+    ) {
+      const sub = await ensureSubscription(orgId);
+      const state = await priceConsentState(sub);
+      if (!state || state.chargeAt.getTime() !== new Date(input.chargeAt).getTime() || state.amountWon !== input.amountWon) {
+        throw conflict('PRICE_CONSENT_CHANGED', '동의할 이용료 변경 내용이 바뀌었습니다.', '화면을 새로 불러와 다시 확인하세요.');
+      }
+      if (!state.open) {
+        throw badRequest('PRICE_CONSENT_NOT_OPEN', `이용료 변경 동의는 ${kstDate(state.opensAt)}부터 결제일 전까지 할 수 있습니다.`);
+      }
+      await db.transaction(async (tx) => {
+        await tx.insert(subscriptionPriceConsents).values({
+          subscriptionId: sub.id,
+          orgId,
+          chargeAt: state.chargeAt,
+          previousWon: state.previousWon,
+          amountWon: state.amountWon,
+          decision: input.decision,
+          decidedBy: actorUserId,
+          ip: meta.ip?.slice(0, 64) ?? null,
+          userAgent: meta.userAgent?.slice(0, 300) ?? null,
+          decidedAt: now(),
+        });
+        await audit(tx, {
+          actorUserId,
+          orgId,
+          action: input.decision === 'accepted' ? 'billing.price_consent' : 'billing.price_reject',
+          targetType: 'subscription',
+          targetId: sub.id,
+          detail: { chargeAt: state.chargeAt.toISOString(), amountWon: state.amountWon, previousWon: state.previousWon },
+        });
+      });
+      return priceConsentState((await db.query.subscriptions.findFirst({ where: eq(subscriptions.id, sub.id) }))!);
+    },
+
+    /**
+     * 이용료 인상·유료 전환 동의 요청 (하루 한 번). 다음 결제가 30일 안으로 들어온 구독 중 동의가 필요한 곳에
+     * 한 번만 알린다(거부한 회원에게 다시 묻지 않음). 메일은 수신 설정과 관계없이 보낸다.
+     */
+    async runPriceConsentRequests() {
+      const at = now();
+      const until = new Date(at.getTime() + PRICE_CONSENT_WINDOW_DAYS * DAY);
+      const due = await db.query.subscriptions.findMany({
+        where: and(
+          eq(subscriptions.status, 'active'),
+          eq(subscriptions.cancelAtPeriodEnd, false),
+          gt(subscriptions.currentPeriodEnd, at),
+          lte(subscriptions.currentPeriodEnd, until),
+          sql`${subscriptions.priceConsentRequestedFor} is distinct from ${subscriptions.currentPeriodEnd}`,
+        ),
+      });
+      let requested = 0;
+      for (const sub of due) {
+        const need = await priceConsentNeed(sub, sub.currentPeriodEnd!);
+        if (!need) continue;
+        const won = (n: number) => `${n.toLocaleString('ko-KR')}원`;
+        const before = need.previousWon ? `월 ${won(need.previousWon)}에서 ` : '무료 이용에서 ';
+        await db.transaction(async (tx) => {
+          await notify(tx, {
+            orgId: sub.orgId,
+            kind: 'billing.price_change',
+            audience: 'managers',
+            message: `${kstDate(need.chargeAt)} 결제분부터 이용료가 ${before}월 ${won(need.amountWon)}(부가세 포함)으로 바뀝니다. 경영자가 ‘구독·결제’에서 동의해야 이 금액으로 결제됩니다. 동의하지 않으면 결제되지 않고 ${kstDate(need.chargeAt)}에 구독이 끝납니다(자료는 남습니다).`,
+            targetType: 'subscription',
+            targetId: sub.id,
+          });
+          await tx.update(subscriptions).set({ priceConsentRequestedFor: need.chargeAt }).where(eq(subscriptions.id, sub.id));
+        });
+        requested++;
+      }
+      return { requested };
+    },
+
+    /**
      * 자동결제 사전 안내 (하루 한 번, 갱신 작업 전에 실행). 다음 결제일 7일 전부터 한 번 알린다.
      * 결제 예정일·금액·카드·해지 방법을 경영자·관리자에게 알리고, 메일은 수신 설정과 관계없이 보낸다.
      */
@@ -547,12 +680,17 @@ export function createBilling(deps: BillingDeps) {
         const [price, subsidy] = await Promise.all([currentPrice(chargeAt), subsidyCovering(sub.orgId, chargeAt)]);
         const amount = subsidy ? '지원사업 기간으로 0원' : price ? `${price.amountWon.toLocaleString('ko-KR')}원(부가세 포함)` : '운영자가 정한 이용료';
         const card = sub.cardSummary ? `등록 카드(${sub.cardSummary})` : '등록 카드';
+        const need = await priceConsentNeed(sub, chargeAt);
+        const consented = need ? (await priceConsentDecision(sub, need))?.decision === 'accepted' : true;
+        const message = consented
+          ? `${kstDate(chargeAt)}에 다음 1개월 이용료 ${amount}이 ${card}로 자동결제됩니다. 원하지 않으면 그 전에 ‘구독·결제’에서 해지를 예약하세요.`
+          : `${kstDate(chargeAt)} 결제분부터 이용료가 ${amount}으로 바뀝니다. 경영자가 그 전에 ‘구독·결제’에서 동의하지 않으면 결제되지 않고 ${kstDate(chargeAt)}에 구독이 끝납니다.`;
         await db.transaction(async (tx) => {
           await notify(tx, {
             orgId: sub.orgId,
             kind: 'billing.renewal',
             audience: 'managers',
-            message: `${kstDate(chargeAt)}에 다음 1개월 이용료 ${amount}이 ${card}로 자동결제됩니다. 원하지 않으면 그 전에 ‘구독·결제’에서 해지를 예약하세요.`,
+            message,
             targetType: 'subscription',
             targetId: sub.id,
           });
@@ -583,6 +721,27 @@ export function createBilling(deps: BillingDeps) {
           continue;
         }
         const start = sub.currentPeriodEnd!;
+        // 인상·유료 전환 금액은 결제 전 30일 안에 받은 동의가 있을 때만 결제한다. 없으면 결제하지 않고 끝낸다.
+        // (이미 만들어진 결제 행 = 실패 후 재시도는 그 금액이 이미 정해진 것이므로 다시 묻지 않는다)
+        const existing = await db.query.payments.findFirst({ where: and(eq(payments.subscriptionId, sub.id), eq(payments.periodStart, start)) });
+        if (!existing) {
+          const need = await priceConsentNeed(sub, start);
+          if (need && (await priceConsentDecision(sub, need))?.decision !== 'accepted') {
+            await db.transaction(async (tx) => {
+              await tx.update(subscriptions).set({ status: 'expired', updatedAt: now() }).where(eq(subscriptions.id, sub.id));
+              await notify(tx, {
+                orgId: sub.orgId,
+                kind: 'billing.expired',
+                audience: 'managers',
+                message: `이용료 변경(월 ${need.amountWon.toLocaleString('ko-KR')}원)에 동의하지 않아 결제하지 않았고 구독이 끝났습니다. 자료는 그대로 남아 있으며, ‘구독·결제’에서 언제든 다시 구독할 수 있습니다.`,
+                targetType: 'subscription',
+                targetId: sub.id,
+              });
+            });
+            result.expired++;
+            continue;
+          }
+        }
         if (sub.status === 'past_due') await resetFailed(sub.id, start);
         try {
           const p = await chargePeriod(sub, start, null);

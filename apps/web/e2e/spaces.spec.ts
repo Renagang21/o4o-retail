@@ -26,6 +26,7 @@ test('대표 주소 로그인 → 내 홈 → 매장 공간, 안내 화면은 �
   await page.goto(`${at()}/about`);
   const signUp = await post(page, '/api/auth/sign-up/email', { email, password: PASSWORD, name: '공간 시험' });
   expect(signUp.status, signUp.body).toBe(200);
+  await confirmAge(page);
   await page.goto(`${at('store')}/`);
   const created = await post(page, '/api/organizations', { kind: 'store', name: '공간 시험 매장' });
   expect(created.status, created.body).toBe(201);
@@ -86,7 +87,14 @@ async function signUpAt(page: Page, label: string) {
   await page.goto(`${at()}/about`);
   const res = await post(page, '/api/auth/sign-up/email', { email, password: PASSWORD, name: label });
   expect(res.status, res.body).toBe(200);
+  await confirmAge(page);
   return email;
+}
+
+/** 가입 화면을 거치지 않고 만든 계정이므로 만 14세 확인을 API 로 남긴다 */
+async function confirmAge(page: Page) {
+  const res = await post(page, '/api/me/policy-acceptances', { documentIds: [], ageConfirmed: true });
+  expect(res.status, res.body).toBe(200);
 }
 
 /** 운영자(한 주소 서버, 같은 DB)로 사업체를 승인한다 */

@@ -8,6 +8,16 @@ interface BillingView {
   clientKey: string | null;
   priceWon: number | null;
   nextCharge: { at: string; amountWon: number | null; noticeDays: number } | null;
+  /** 이용료 인상·무료→유료 전환 동의가 필요한 다음 결제. 결제일 전 30일 안에만 답할 수 있다 */
+  priceConsent: {
+    chargeAt: string;
+    amountWon: number;
+    previousWon: number | null;
+    opensAt: string;
+    open: boolean;
+    decision: 'accepted' | 'rejected' | null;
+    decidedAt: string | null;
+  } | null;
   subscription: {
     status: SubscriptionStatus;
     currentPeriodStart: string | null;
@@ -113,14 +123,64 @@ export function Billing({ m }: { m: MembershipView }) {
       await data.reload();
     });
 
+  const decidePrice = (decision: 'accepted' | 'rejected') =>
+    action.run(async () => {
+      const pc = data.data!.priceConsent!;
+      await api('/api/org/billing/price-consent', { method: 'POST', org: m.orgId, body: { chargeAt: pc.chargeAt, amountWon: pc.amountWon, decision } });
+      await data.reload();
+    });
+
   const v = data.data;
   if (!v) return <ErrorNote error={data.error} loads={[data]} />;
   const sub = v.subscription;
   const st = statusView[sub.status];
+  const pc = v.priceConsent;
 
   return (
     <div className="stack">
       <ErrorNote error={action.error ?? data.error} loads={[data]} />
+      {pc && (
+        <Section
+          title="이용료 변경 동의"
+          aside={
+            <Badge tone={pc.decision === 'accepted' ? 'ok' : pc.decision === 'rejected' ? 'bad' : 'warn'}>
+              {pc.decision === 'accepted' ? '동의함' : pc.decision === 'rejected' ? '동의하지 않음' : '응답 필요'}
+            </Badge>
+          }
+        >
+          <dl className="facts">
+            <dt>지금 금액</dt>
+            <dd>{pc.previousWon === null ? '무료(지원사업 등)' : `월 ${won(pc.previousWon)}(부가세 포함)`}</dd>
+            <dt>바뀐 금액</dt>
+            <dd>월 {won(pc.amountWon)}(부가세 포함)</dd>
+            <dt>처음 결제되는 날</dt>
+            <dd>{day(pc.chargeAt)}</dd>
+            <dt>결제 방법</dt>
+            <dd>{sub.cardSummary ? `등록된 카드(${sub.cardSummary})로 자동결제` : '등록한 카드로 자동결제'}</dd>
+          </dl>
+          <ul className="small">
+            <li>동의하지 않으면 바뀐 금액은 결제되지 않고 {day(pc.chargeAt)}에 구독이 끝납니다. 자료는 그대로 남고, 언제든 다시 구독할 수 있습니다.</li>
+            <li>답하지 않아도 동의하지 않은 것으로 봅니다.</li>
+            <li>동의한 뒤에도 ‘기간 종료 후 해지’로 언제든 해지할 수 있습니다.</li>
+          </ul>
+          {!pc.open ? (
+            <p className="muted">{day(pc.opensAt)}부터 결제일 전까지 동의할 수 있습니다.</p>
+          ) : isOwner ? (
+            <div className="actions-left">
+              {/* 두 선택지는 같은 모양으로 보인다(소비자보호 지침 13.나·15.나) */}
+              <button className="btn" aria-pressed={pc.decision === 'accepted'} disabled={action.busy} onClick={() => decidePrice('accepted')}>
+                동의합니다
+              </button>
+              <button className="btn" aria-pressed={pc.decision === 'rejected'} disabled={action.busy} onClick={() => decidePrice('rejected')}>
+                동의하지 않습니다
+              </button>
+            </div>
+          ) : (
+            <p className="muted">이용료 변경 동의는 경영자만 할 수 있습니다.</p>
+          )}
+          {pc.decidedAt && <p className="small muted">{new Date(pc.decidedAt).toLocaleString('ko-KR')}에 답했습니다. 결제일 전까지 바꿀 수 있습니다.</p>}
+        </Section>
+      )}
       <Section title="구독" aside={<Badge tone={st.tone}>{st.label}</Badge>}>
         <dl className="facts">
           <dt>월 이용료</dt>
@@ -152,7 +212,7 @@ export function Billing({ m }: { m: MembershipView }) {
               </li>
               {sub.status !== 'active' && sub.status !== 'canceled' && <li>카드를 등록하면 바로 첫 1개월 이용료가 결제됩니다.</li>}
               <li>다음 결제는 이용기간이 끝나는 날 이뤄지며, 결제 7일 전에 결제일·금액을 알림과 메일로 미리 알려 드립니다. ‘기간 종료 후 해지’를 누르면 다음 결제가 일어나지 않습니다.</li>
-              <li>이용료를 올릴 때는 적용 30일 전에 알려 드립니다.</li>
+              <li>이용료를 올릴 때는 올린 금액이 처음 결제되기 전 30일 안에 알려 드리고 동의를 다시 받습니다. 동의하지 않으시면 올린 금액은 결제되지 않고, 이미 결제한 기간이 끝나면 구독이 끝납니다.</li>
               <li>‘기간 종료 후 해지’는 자동결제만 멈춥니다. O4O Retail 이용을 끝내려면 ‘계약·해지’에서 이용계약 해지를 신청하세요.</li>
               <li>
                 환불 기준은{' '}
