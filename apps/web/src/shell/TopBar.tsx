@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { authClient, type Me } from '../api';
 import { BrandMark } from '../brand';
 import { apexHref } from '../site';
@@ -10,16 +10,27 @@ import { placesOf, recordVisit, type Place } from './places';
  * 운영 관리(admin.) 링크는 두지 않는다. 운영자는 admin. 주소로 바로 들어간다.
  */
 
-/** 바깥을 누르거나 Esc 를 누르면 닫히는 작은 펼침 메뉴 */
+/**
+ * 바깥을 누르거나 Esc 를 누르면 닫히는 작은 펼침 메뉴.
+ * 키보드: 열면 첫 항목으로 포커스, ↑↓·Home·End 로 이동, Esc 는 닫고 단추로 포커스를 돌려준다, Tab 은 닫고 다음으로 간다.
+ */
 export function Dropdown({ label, title, children, className = '' }: { label: ReactNode; title: string; children: ReactNode; className?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const items = () => Array.from(panel.current?.querySelectorAll<HTMLElement>('[role="menuitem"], a.dd-item, button.dd-item') ?? []);
   useEffect(() => {
     if (!open) return;
+    items()[0]?.focus();
     const close = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      btn.current?.focus();
+    };
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', esc);
     return () => {
@@ -27,13 +38,41 @@ export function Dropdown({ label, title, children, className = '' }: { label: Re
       document.removeEventListener('keydown', esc);
     };
   }, [open]);
+  const onKey = (e: ReactKeyboardEvent) => {
+    const list = items();
+    if (!list.length) return;
+    const at = list.indexOf(document.activeElement as HTMLElement);
+    const go = (i: number) => {
+      e.preventDefault();
+      list[(i + list.length) % list.length]?.focus();
+    };
+    if (e.key === 'ArrowDown') go(at + 1);
+    else if (e.key === 'ArrowUp') go(at - 1);
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(list.length - 1);
+    else if (e.key === 'Tab') setOpen(false);
+  };
   return (
     <div className={`dd ${className}`} ref={ref}>
-      <button type="button" className="dd-btn" aria-haspopup="menu" aria-expanded={open} title={title} onClick={() => setOpen(!open)}>
+      <button
+        ref={btn}
+        type="button"
+        className="dd-btn"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={title}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' && !open) {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
         {label}
       </button>
       {open && (
-        <div className="dd-panel" role="menu" aria-label={title} onClick={() => setOpen(false)}>
+        <div ref={panel} className="dd-panel" role="menu" aria-label={title} onClick={() => setOpen(false)} onKeyDown={onKey}>
           {children}
         </div>
       )}

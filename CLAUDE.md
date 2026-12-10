@@ -38,5 +38,14 @@
 - 실제 운영에서 확인할 사항은 통합 CHECK 문서(4-2)에 쌓아 관리한다.
 - GCS 설정·자료 이전·사진 정리 자동 실행 등은 첫 클라우드 배포 준비 때 일괄 처리한다.
 
+## 화면 개발 규칙 (디자인 기준서 `docs/design/RETAIL-DESIGN-SYSTEM-V1.md`, 2026-12-10)
+- 화면은 지금 방식(CSS 변수 + 의미 있는 클래스 + 작은 React 부품)으로 만든다. Tailwind 등 새 스타일 프레임워크를 들이지 않는다. 주색은 로고 청록.
+- 색·간격·곡률·그림자·겹침 순서는 `apps/web/src/styles/tokens.css` 의 토큰만 쓴다. hex 색은 `tokens.css` 에만, `.tsx` 에는 hex·인라인 색을 쓰지 않는다.
+- 확인·사유 입력·알림은 `confirmDialog`·`promptDialog`·`noticeDialog`(`ui.tsx`). `window.alert/confirm/prompt` 는 쓰지 않는다. 화면 안 안내는 `.note` 4종.
+- 화면 폭 기준은 639·767·1023px 세 값만. 격자는 `minmax(0, …)` 로 만들어 가로로 넘치지 않게 한다.
+- 탭은 `role="tablist"`·`role="tab"`·`aria-selected` 로 만든다(키보드 이동은 `a11y.ts` 가 붙인다). 새 클래스를 만들기 전에 `styles/` 에서 같은 모양을 찾는다.
+- 새 화면 경로는 `apps/web/e2e/design.spec.ts` 화면 폭 점검에 넣는다. 화면을 바꾼 PR 은 PC(1280)·휴대폰(390) 캡처를 대표자에게 보낸다.
+- 규칙은 `apps/web/scripts/check-design.mjs`(CI)가 검사한다. 기준을 바꿀 때는 기준서·점검 스크립트·시험을 함께 고친다.
+
 ## 확정 정책
 - B2B 발주 대금은 O4O 밖에서 매장·공급자가 직접 주고받는다. O4O 는 발주 대금을 받거나 정산하지 않는다(대표자 결정 2026-12-07).

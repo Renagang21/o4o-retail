@@ -1,5 +1,6 @@
 import type { SpaceKey } from '@o4o-retail/shared';
 import { useEffect, useState, type ReactNode } from 'react';
+import { revealSelectedTabs } from '../a11y';
 import { kindLabel, roleLabel, type MembershipView } from '../api';
 import { Dropdown } from '../shell/TopBar';
 import { HOME, MANAGE, areaOf, menuFor, spaceItems, type Menu, type MenuItem } from '../shell/workspaceMenu';
@@ -98,6 +99,8 @@ function AreaWork({ m, space, picker }: { m: MembershipView; space: Space; picke
     setPos({ area, item: first?.id ?? null });
   };
   useEffect(() => writeUrl(pos.area, pos.item), [pos]);
+  // 휴대폰에서 가로로 넘치는 영역·세부 업무 줄: 고른 탭이 보이게 옮긴다
+  useEffect(() => revealSelectedTabs(), [pos.area, pos.item]);
   // 다른 화면이 업무를 바꿔 달라고 할 때(알림, 매장 PC → 엑셀로 추가 등)
   useEffect(() => {
     const go = (e: Event) => open((e as CustomEvent<string>).detail);

@@ -17,7 +17,7 @@ import { useState } from 'react';
 import { api, type MembershipView } from '../api';
 import { publicOrigin } from '../site';
 import { CoopPicker } from './CoopSupply';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
+import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog, promptDialog } from '../ui';
 
 const statusView: Record<CooperativeMembershipStatus, [string, 'ok' | 'warn' | 'bad' | 'neutral']> = {
   applied: ['결정 대기', 'warn'],
@@ -274,9 +274,9 @@ export function CoopApplications({ m }: { m: MembershipView }) {
       await api(`/api/org/cooperative-members/${id}/${d}`, { method: 'POST', org: m.orgId, body: reason ? { reason } : {} });
       await list.reload();
     });
-  const remove = (id: string, name: string) => {
-    const reason = window.prompt(`${name} 매장을 제명합니다. 매장에 안내할 사유를 적어 주세요(2자 이상).`);
-    if (reason && reason.trim().length >= 2) void decide(id, 'remove', reason.trim());
+  const remove = async (id: string, name: string) => {
+    const reason = await promptDialog(`${name} 매장을 제명합니다. 사유는 매장에 안내됩니다.`, { label: '제명 사유', required: true, multiline: true, confirmLabel: '제명', danger: true });
+    if (reason !== null) await decide(id, 'remove', reason);
   };
 
   return (

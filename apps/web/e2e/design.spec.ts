@@ -1,0 +1,91 @@
+import { expect, request, test, type Page } from '@playwright/test';
+import { ADMIN, BASE, activeOrg, signIn, signUp } from './helpers';
+
+/*
+ * 디자인 기준 점검(기준서 docs/design/RETAIL-DESIGN-SYSTEM-V1.md 7장)
+ *  - 화면 폭 PC 1280 · 작은 PC 1024 · 태블릿 768 · 휴대폰 390 · 작은 휴대폰 320 에서 가로로 넘치지 않는다
+ *  - 키보드: 탭 줄은 ←→ 로 옮기고, 펼침 메뉴는 열면 첫 항목으로·Esc 로 닫으면 단추로 포커스가 돌아온다
+ *  - 키보드 포커스가 눈에 보인다, Pretendard 글꼴이 실제로 불러와진다, 가입 확인 칸이 기준 크기다
+ */
+const WIDTHS = [1280, 1024, 768, 390, 320];
+const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+for (const path of ['/about', '/pricing', '/support', '/login', '/terms', '/privacy']) {
+  test(`화면 폭 ${path}`, async ({ page }) => {
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(path);
+      await expect(page.locator('body')).toBeVisible();
+      expect(await overflow(page), `${path} @${width}`).toBeLessThanOrEqual(1);
+    }
+  });
+}
+
+test('화면 폭: My Home·매장 업무 공간의 모든 영역(1024·768)', async ({ page }) => {
+  const admin = await request.newContext({ baseURL: BASE });
+  await signIn(admin, ADMIN.email, ADMIN.password);
+  await signUp(page.request, 'ds-width');
+  const store = await activeOrg(page.request, admin, 'store', '폭 시험 매장');
+  for (const width of [1024, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/my');
+    await expect(page.getByRole('navigation').first()).toBeVisible();
+    expect(await overflow(page), `my @${width}`).toBeLessThanOrEqual(1);
+    await page.goto(`/?org=${store}`);
+    const tabs = page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab');
+    await expect(tabs.first()).toBeVisible();
+    for (let i = 0; i < (await tabs.count()); i++) {
+      await tabs.nth(i).click();
+      expect(await overflow(page), `store tab ${i} @${width}`).toBeLessThanOrEqual(1);
+    }
+  }
+  await admin.dispose();
+});
+
+test('키보드: 탭 줄 화살표 이동 · 펼침 메뉴 포커스 · 포커스 표시', async ({ page }) => {
+  const admin = await request.newContext({ baseURL: BASE });
+  await signIn(admin, ADMIN.email, ADMIN.password);
+  await signUp(page.request, 'ds-key');
+  const store = await activeOrg(page.request, admin, 'store', '키보드 시험 매장');
+  await page.goto(`/?org=${store}`);
+  const tabs = page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab');
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  await tabs.first().focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs.nth(1)).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Home');
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+
+  // 키보드로 옮긴 포커스는 테두리가 보인다
+  const outline = await tabs.first().evaluate((el) => getComputedStyle(el).outlineStyle);
+  expect(outline).not.toBe('none');
+
+  // 펼침 메뉴(계정): Enter 로 열면 첫 항목에 포커스, ↓ 로 옮기고, Esc 로 닫으면 단추로 돌아온다
+  const account = page.locator('.topbar .dd-btn').last();
+  await account.focus();
+  await page.keyboard.press('Enter');
+  const items = page.locator('.topbar .dd-panel').getByRole('menuitem');
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(items.nth(1)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.topbar .dd-panel')).toHaveCount(0);
+  await expect(account).toBeFocused();
+  await admin.dispose();
+});
+
+test('글꼴·가입 확인 칸: Pretendard 를 불러오고 확인 칸이 기준 크기다', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByRole('tab', { name: '회원가입' }).click();
+  const toggle = page.getByRole('button', { name: /이메일로 가입/ });
+  if (await toggle.count()) await toggle.click();
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => document.fonts.check('16px "Pretendard Variable"', '가'))).toBe(true);
+  const boxes = await page.getByRole('checkbox').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => `${Math.round(r.width)}x${Math.round(r.height)}`));
+  // 시험 DB 에 게시 약관이 없으면 확인 칸은 만 14세 하나뿐이다. 모든 확인 칸은 기준 크기(18px)로 같다
+  expect(boxes.length).toBeGreaterThanOrEqual(1);
+  expect(new Set([...boxes, '18x18']).size, boxes.join(',')).toBe(1);
+});

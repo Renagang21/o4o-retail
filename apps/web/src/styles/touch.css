@@ -1,0 +1,9 @@
+/* 손가락으로 누르는 기기: 누르는 곳은 44px 이상, 입력 글자 16px(아이폰 자동 확대 방지). 맨 마지막에 둔다 */
+@media (pointer: coarse) {
+  .btn, .btn-sm, .tabs button, .tabs-sm button, .pub-menu-btn, .area-tabs button { min-height: 44px; }
+  .btn-sm { padding-top: var(--space-2); padding-bottom: var(--space-2); }
+  .btn-link { min-height: 44px; display: inline-flex; align-items: center; }
+  .chip button { min-width: 32px; min-height: 32px; padding: 0 var(--space-2); }
+  input[type='checkbox'], input[type='radio'] { width: 22px; height: 22px; }
+  select, input:not([type='checkbox']):not([type='radio']), textarea { min-height: 44px; font-size: 16px; }
+}

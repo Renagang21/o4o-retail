@@ -10,7 +10,7 @@ import {
 } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api } from '../api';
-import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, useAction, useLoad } from '../ui';
+import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, noticeDialog, promptDialog, useAction, useLoad } from '../ui';
 
 /*
  * 커뮤니티: 포럼(공개·회원 전용·조합 전용) 글·댓글·좋아요·신고, 운영 글(공지·소식·콘텐츠·자료), 포럼 개설 요청.
@@ -276,12 +276,14 @@ function PostView({ id, back }: { id: string; back: () => void }) {
   const action = useAction();
   const p = post.data;
   const report = (targetType: 'post' | 'comment', targetId: string) => {
-    const reason = window.prompt('신고 사유를 적어 주세요(2자 이상).');
-    if (reason && reason.trim().length >= 2)
-      void action.run(async () => {
-        await api('/api/community/reports', { method: 'POST', body: { targetType, targetId, reason: reason.trim() } });
-        window.alert('신고를 접수했습니다. 운영자가 확인합니다.');
+    void (async () => {
+      const reason = await promptDialog('이 글을 운영자에게 신고합니다.', { label: '신고 사유', required: true, multiline: true, confirmLabel: '신고' });
+      if (reason === null) return;
+      await action.run(async () => {
+        await api('/api/community/reports', { method: 'POST', body: { targetType, targetId, reason } });
+        await noticeDialog('신고를 접수했습니다. 운영자가 확인합니다.');
       });
+    })();
   };
   const run = (fn: () => Promise<unknown>) =>
     action.run(async () => {
