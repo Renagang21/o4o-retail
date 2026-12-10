@@ -42,11 +42,12 @@
 - 화면은 지금 방식(CSS 변수 + 의미 있는 클래스 + 작은 React 부품)으로 만든다. Tailwind 등 새 스타일 프레임워크를 들이지 않는다. 주색은 로고 청록.
 - 색·간격·곡률·그림자·겹침 순서는 `apps/web/src/styles/tokens.css` 의 토큰만 쓴다. hex 색은 `tokens.css` 에만, `.tsx` 에는 hex·인라인 색을 쓰지 않는다.
 - 확인·사유 입력·알림은 `confirmDialog`·`promptDialog`·`noticeDialog`(`ui.tsx`). `window.alert/confirm/prompt` 는 쓰지 않는다. 화면 안 안내는 `.note` 4종.
-- 새 목록 표는 `DataTable`, 손으로 쓴 표는 `table table-cards` + `<thead>`(휴대폰 카드 보기). 입력칸은 `Field`, 목록 검색·거르기 조건은 `useListQuery` 로 주소에 남긴다.
+- 새 목록 표는 `DataTable`, 손으로 쓴 표는 `table table-cards` + `<thead>`, 머리글 없는 표는 `table table-stack`(휴대폰 카드 보기). 입력칸은 `Field`, 목록 검색·거르기 조건은 `useListQuery` 로 주소에 남긴다.
 - 화면 폭 기준은 639·767·1023px 세 값만. 격자는 `minmax(0, …)` 로 만들어 가로로 넘치지 않게 한다.
 - 탭은 `role="tablist"`·`role="tab"`·`aria-selected` 로 만든다(키보드 이동은 `a11y.ts` 가 붙인다). 새 클래스를 만들기 전에 `styles/` 에서 같은 모양을 찾는다.
 - 새 화면 경로는 `apps/web/e2e/design.spec.ts` 화면 폭 점검에 넣는다. 화면을 바꾼 PR 은 PC(1280)·휴대폰(390) 캡처를 대표자에게 보낸다.
-- 규칙은 `apps/web/scripts/check-design.mjs`(CI)가 검사한다. 기준을 바꿀 때는 기준서·점검 스크립트·시험을 함께 고친다.
+- 서버 공개 화면·메일 색은 `apps/api/src/design/tokens.ts`(웹 토큰과 같은 값, 시험으로 확인)만 쓴다.
+- 규칙은 `apps/web/scripts/check-design.mjs`(CI, 표 휴대폰 보기·색 대비 포함)가 검사한다. 기준을 바꿀 때는 기준서·점검 스크립트·시험을 함께 고친다.
 
 ## 확정 정책
 - B2B 발주 대금은 O4O 밖에서 매장·공급자가 직접 주고받는다. O4O 는 발주 대금을 받거나 정산하지 않는다(대표자 결정 2026-12-07).

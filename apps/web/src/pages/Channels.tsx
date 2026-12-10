@@ -468,7 +468,7 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
       )}
       {list.data && !list.data.items.length && <Empty>아직 만든 화면이 없습니다.</Empty>}
       {!!list.data?.items.length && (
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {list.data.items.map((s) => (
               <tr key={s.id}>

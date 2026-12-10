@@ -157,7 +157,7 @@ export function registerRateLimits(app: FastifyInstance, limiter: Limiter) {
       const r = await limiter.hit(rule.name, request.ip, request.log);
       if (!r) continue;
       // 공개 화면(손님 휴대폰·매장 TV)은 JSON 대신 안내 화면으로, TV 는 스스로 다시 연다
-      if (path.startsWith('/pub/')) return temporaryErrorPage(reply, path, 429, Math.min(r.retryAfter, 300));
+      if (path.startsWith('/pub/')) return temporaryErrorPage(reply, request.url, 429, Math.min(r.retryAfter, 300));
       return sendLimited(reply, r);
     }
   });

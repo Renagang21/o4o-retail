@@ -249,7 +249,7 @@ export function Billing({ m }: { m: MembershipView }) {
       </Section>
       {v.subsidies.length > 0 && (
         <Section title="지원사업 기간">
-          <table className="table">
+          <table className="table table-stack">
             <tbody>
               {v.subsidies.map((s) => (
                 <tr key={s.id}>
@@ -265,7 +265,7 @@ export function Billing({ m }: { m: MembershipView }) {
       )}
       <Section title="결제 내역">
         {v.payments.length === 0 && <Empty>결제 내역이 없습니다.</Empty>}
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {v.payments.map((p) => (
               <tr key={p.id}>

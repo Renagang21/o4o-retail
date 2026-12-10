@@ -364,7 +364,7 @@ function SummaryCard({ m, version }: { m: MembershipView; version: number }) {
             <Empty>이 기간에 가져온 판매 자료가 없습니다.</Empty>
           ) : (
             <div className="grid-2">
-              <table className="table">
+              <table className="table table-stack">
                 <caption className="small">날짜별</caption>
                 <tbody>
                   {d.daily.map((x) => (
@@ -379,7 +379,7 @@ function SummaryCard({ m, version }: { m: MembershipView; version: number }) {
                   ))}
                 </tbody>
               </table>
-              <table className="table">
+              <table className="table table-stack">
                 <caption className="small">많이 팔린 상품</caption>
                 <tbody>
                   {d.top.map((x) => (

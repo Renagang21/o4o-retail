@@ -862,7 +862,7 @@ function ProposalTable({
   actions: (p: Proposal) => React.ReactNode;
 }) {
   return (
-    <table className="table">
+    <table className="table table-stack">
       <tbody>
         {rows.map((p) => (
           <tr key={p.id}>

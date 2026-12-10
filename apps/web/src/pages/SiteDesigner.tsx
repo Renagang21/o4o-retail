@@ -362,7 +362,7 @@ export function PublicStats({ m }: { m: MembershipView }) {
             <Empty>아직 방문 기록이 없습니다.</Empty>
           ) : (
             <div className="grid-2">
-              <table className="table">
+              <table className="table table-stack">
                 <caption className="small">홈페이지 페이지별</caption>
                 <tbody>
                   {d.sitePages.map((p) => (
@@ -373,7 +373,7 @@ export function PublicStats({ m }: { m: MembershipView }) {
                   ))}
                 </tbody>
               </table>
-              <table className="table">
+              <table className="table table-stack">
                 <caption className="small">많이 본 콘텐츠</caption>
                 <tbody>
                   {d.contents.map((c) => (

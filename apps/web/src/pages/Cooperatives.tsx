@@ -283,7 +283,7 @@ export function CoopApplications({ m }: { m: MembershipView }) {
     <Section title="참여 매장">
       <ErrorNote error={action.error ?? list.error} loads={[list]} />
       {list.data?.length === 0 && <Empty>참여 신청한 매장이 없습니다.</Empty>}
-      <table className="table">
+      <table className="table table-stack">
         <tbody>
           {list.data?.map((s) => (
             <tr key={s.storeOrgId}>

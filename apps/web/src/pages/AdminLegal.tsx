@@ -324,7 +324,7 @@ function MemberPolicyLookup() {
           <p className="small">
             {result.user.name} · 적용 대상: {result.audiences.map((a) => policyAudienceLabel[a]).join(', ')}
           </p>
-          <table className="table small">
+          <table className="table table-stack small">
             <tbody>
               {result.applied.map((d) => (
                 <tr key={d.id}>
@@ -368,7 +368,7 @@ function ContractsAdmin() {
     <Section title="이용계약 해지 현황">
       <p className="lead">경영자가 신청했거나 운영자가 지정한 해지입니다. 계약 종료일 다음 날 사업체가 종료되고, 파기 예정일에 사진·첨부 파일을 지웁니다(매일 정기 작업).</p>
       <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      <table className="table small">
+      <table className="table table-stack small">
         <tbody>
           {(list.data ?? []).map((r) => (
             <tr key={r.id}>

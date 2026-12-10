@@ -152,7 +152,7 @@ export function Ledger({ m }: { m: MembershipView }) {
                 </span>
               )}
             </div>
-            <table className="table">
+            <table className="table table-stack">
               <tbody>
                 {stats.data.bySeller.slice(0, 8).map((s) => (
                   <tr key={s.sellerName}>

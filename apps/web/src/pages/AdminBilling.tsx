@@ -125,7 +125,7 @@ export function AdminBilling() {
           </button>
         </form>
         <p className="muted">이미 시작된 이용기간에는 다음 갱신부터 적용됩니다.</p>
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {billing.data?.priceHistory.map((p) => (
               <tr key={p.id}>
@@ -138,7 +138,7 @@ export function AdminBilling() {
       </Section>
       <Section title="매장 구독 현황" aside={<span className="muted">{billing.data?.subscriptions.length ?? 0}곳</span>}>
         {billing.data?.subscriptions.length === 0 && <Empty>구독 정보가 있는 매장이 없습니다.</Empty>}
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {billing.data?.subscriptions.map((s) => (
               <tr key={s.org_id}>
@@ -181,7 +181,7 @@ export function AdminBilling() {
           </button>
         </form>
         <p className="muted">이 기간에 시작하는 이용기간은 매장에 청구하지 않고 지원사업 부담으로 기록합니다.</p>
-        <table className="table">
+        <table className="table table-stack">
           <tbody>
             {subsidies.data?.map((s) => (
               <tr key={s.id}>

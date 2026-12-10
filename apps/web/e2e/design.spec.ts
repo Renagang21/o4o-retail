@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import { ADMIN, BASE, activeOrg, openWork, signIn, signUp } from './helpers';
+import { ADMIN, BASE, activeOrg, call, openWork, signIn, signUp } from './helpers';
 
 /*
  * 디자인 기준 점검(기준서 docs/design/RETAIL-DESIGN-SYSTEM-V1.md 7장)
@@ -170,4 +170,115 @@ test('발주 목록 거르기 조건은 주소에 남아 새로 고침에도 유
   await page.reload();
   await expect(page.getByRole('search', { name: '발주 목록 거르기' }).getByLabel('상태')).toHaveValue(chosen);
   await admin.dispose();
+});
+
+test('서버 공개 화면: 매장 홈페이지·QR 상태·TV/태블릿 화면 폭과 상태 안내(DS-3)', async ({ page }) => {
+  const admin = await request.newContext({ baseURL: BASE });
+  await signIn(admin, ADMIN.email, ADMIN.password);
+  await signUp(page.request, 'ds3-pub');
+  const store = await activeOrg(page.request, admin, 'store', 'DS3 공개 화면 매장');
+  const slug = `ds3-${Date.now().toString(36)}`;
+  await call(page.request, 'POST', '/api/org/site', { org: store, body: { slug, title: 'DS3 가게', intro: '동네 가게입니다', enabled: true } });
+  const qr = await call(page.request, 'POST', '/api/org/qr-codes', { org: store, body: { label: '꺼 둔 QR', targetType: 'link', url: 'https://example.com/', active: false } });
+  const tv = await call(page.request, 'POST', '/api/org/screens', { org: store, body: { name: '쉬는 TV', items: [], enabled: false } });
+  const pages: Array<[string, string | null]> = [
+    [`/pub/h/${slug}`, null],
+    [`/pub/q/${qr.code}`, '안내가 끝났습니다'],
+    ['/pub/q/no-such-code-1', '페이지를 찾을 수 없습니다'],
+    [tv.path, '안내가 끝났습니다'],
+  ];
+  for (const [path, state] of pages) {
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(path);
+      if (state) await expect(page.locator('.state h1')).toHaveText(state);
+      else await expect(page.locator('body')).toContainText('DS3 가게');
+      expect(await overflow(page), `${path} @${width}`).toBeLessThanOrEqual(1);
+    }
+  }
+  // TV 화면 모드: 마우스 포인터를 숨긴다
+  await expect(page.locator('body.screen')).toHaveCount(1);
+  // 공개 화면도 같은 주색(로고 청록) 토큰을 쓴다
+  const accent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
+  expect(accent).toMatch(/^#[0-9a-f]{6}$/i);
+});
+
+/** 보이는 입력칸 중 이름(label·aria-label·aria-labelledby·title)이 없는 것 */
+const unnamedFields = (page: Page) =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLInputElement>('input, select, textarea'))
+      .filter((el) => el.type !== 'hidden' && el.offsetParent && !(el.labels?.length || el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title')))
+      .map((el) => `${el.tagName.toLowerCase()} "${(el.parentElement?.textContent ?? '').trim().slice(0, 30)}"`),
+  );
+
+test('입력칸 이름: 매장 업무 모든 세부 화면·관리 메뉴·운영 관리에 이름 없는 입력칸이 없다(DS-4)', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const admin = await request.newContext({ baseURL: BASE });
+  await signIn(admin, ADMIN.email, ADMIN.password);
+  await signUp(page.request, 'ds4-names');
+  const store = await activeOrg(page.request, admin, 'store', '이름 점검 매장');
+  const check = async (p: Page, where: string) => {
+    await p.waitForLoadState('networkidle');
+    expect(await unnamedFields(p), where).toEqual([]);
+  };
+  await page.goto(`/?org=${store}`);
+  const areas = page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab');
+  await expect(areas.first()).toBeVisible();
+  for (let i = 0; i < (await areas.count()); i++) {
+    await areas.nth(i).click();
+    const subs = page.getByRole('tablist', { name: /세부 업무/ }).getByRole('tab');
+    const n = await subs.count();
+    if (!n) await check(page, `영역 ${i}`);
+    for (let j = 0; j < n; j++) {
+      await subs.nth(j).click();
+      await check(page, `영역 ${i}/${j}`);
+    }
+  }
+  await page.getByRole('button', { name: /관리 ▾/ }).click();
+  const names = await page.getByRole('menuitem').allTextContents();
+  await page.keyboard.press('Escape');
+  for (const nm of names) {
+    await page.getByRole('button', { name: /관리 ▾/ }).click();
+    await page.getByRole('menuitem', { name: nm, exact: true }).click();
+    await check(page, `관리/${nm}`);
+  }
+  const ap = await browser.newPage({ baseURL: BASE });
+  await signIn(ap.request, ADMIN.email, ADMIN.password);
+  await ap.goto('/admin');
+  await expect(ap.locator('input').first()).toBeVisible();
+  await check(ap, 'admin');
+  await ap.close();
+  await admin.dispose();
+});
+
+test('200% 확대(PC 1280 → 640px 폭): 업무·공개 화면이 가로로 넘치지 않는다(DS-4)', async ({ page }) => {
+  const admin = await request.newContext({ baseURL: BASE });
+  await signIn(admin, ADMIN.email, ADMIN.password);
+  await signUp(page.request, 'ds4-zoom');
+  const store = await activeOrg(page.request, admin, 'store', '확대 점검 매장');
+  await page.setViewportSize({ width: 640, height: 400 });
+  for (const path of ['/about', '/login', '/my', `/?org=${store}`]) {
+    await page.goto(path);
+    await page.waitForLoadState('networkidle');
+    expect(await overflow(page), `${path} @640`).toBeLessThanOrEqual(1);
+  }
+  const areas = page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab');
+  for (let i = 0; i < (await areas.count()); i++) {
+    await areas.nth(i).click();
+    expect(await overflow(page), `store tab ${i} @640`).toBeLessThanOrEqual(1);
+  }
+  await admin.dispose();
+});
+
+test('긴 글자 줄(주소·표 구분선 등)이 있는 본문도 320px 에서 넘치지 않는다', async ({ page }) => {
+  // 운영 개인정보처리방침에서 발견(2026-12-11): pre-wrap 본문 안의 끊을 곳 없는 긴 줄이 4px 넘침
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.goto('/privacy');
+  await page.locator('main').first().evaluate((main) => {
+    const pre = document.createElement('div');
+    pre.className = 'pre';
+    pre.textContent = `본문\n${'https://example.com/'.repeat(4)}|${'-'.repeat(60)}|`;
+    main.querySelector('article, section, div')?.append(pre);
+  });
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
 });
