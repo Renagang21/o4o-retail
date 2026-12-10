@@ -302,3 +302,9 @@ O4O Retail 사업 참여 약관
 - L6. 협업체 공동구매 가격·조건 결정의 공정거래법 검토(이번 조사 범위 밖).
 - L7. 공급자 이미지 무상 이용허락(제9조 3항)이 약관법 제6조상 부당하게 불리한지, 크리에이터 결과물 권리 기본값(제17조 2항).
 - L8. 클라우드컴퓨팅법 제27조 반환 의무가 O4O 에 적용되는지, 반환 기간의 적정성.
+
+## 참고 출처(이번 작성 중 검색으로 확인, 원문 미대조)
+- 공정위, 쿠팡이츠·배달의민족 불공정 약관 시정: https://www.ftc.go.kr/www/selectBbsNttView.do?bordCd=3&key=12&nttSn=46500
+- 정책브리핑, 7개 주요 오픈마켓 불공정약관 시정: https://www.korea.kr/briefing/policyBriefingView.do?newsId=156758134
+- 정책브리핑, OTT 불공정 약관 시정(계정 종료 사유): https://www.korea.kr/briefing/policyBriefingView.do?newsId=148883205
+- 개인정보보호위원회, 필수동의 관행 개선: https://pipc.go.kr/np/cop/bbs/selectBoardArticle.do?bbsId=BS074&mCode=C020010000&nttId=10566
