@@ -157,7 +157,7 @@
 | 위탁 | Google Cloud(서버·DB 보관, 서울), Google(메일 발송)(제8조) |
 | 국외 이전 | 메일 발송 과정에서 국외 처리 가능(제9조) |
 | 광고·분석 추적 | 하지 않음(제11조) |
-| 보호책임자 | 〔대표자 확인: 성명·직위〕, 1577-2779, threelifezone3@nate.com(제14조) |
+| 보호책임자 | 〔대표자 확인: 성명·직위〕, 〔고객센터 전화번호〕, 〔고충 접수 이메일〕(제14조) |
 
 **목차** (화면에서는 각 항목을 누르면 해당 조로 이동합니다.)
 
@@ -409,8 +409,8 @@
 
 | 구분 | 성명·직위 또는 부서명 | 전화 | 이메일 |
 |---|---|---|---|
-| 개인정보 보호책임자 | 〔대표자 확인: 성명(화면 하단 표기는 서철환)·직위〕 | 1577-2779 | threelifezone3@nate.com |
-| 개인정보 보호 담당 부서(권리 행사 접수·고충 처리) | 〔대표자 확인: 부서명 또는 '고객지원'〕 | 1577-2779 | threelifezone3@nate.com |
+| 개인정보 보호책임자 | 〔대표자 확인: 성명(화면 하단 표기는 서철환)·직위〕 | 〔고객센터 전화번호〕 | 〔고충 접수 이메일〕 |
+| 개인정보 보호 담당 부서(권리 행사 접수·고충 처리) | 〔대표자 확인: 부서명 또는 '고객지원'〕 | 〔고객센터 전화번호〕 | 〔고충 접수 이메일〕 |
 
 ② 운영시간: 평일 10:00~17:00(토·일요일, 공휴일 휴무). 이메일은 언제든 받으며 운영시간에 답합니다.
 ③ 정보주체는 서비스 이용 중 생긴 모든 개인정보 관련 문의, 불만, 피해 구제를 위 책임자와 부서에 요청할 수 있습니다. 회사는 지체 없이 답변하고 처리합니다.
@@ -489,7 +489,7 @@ O4O Retail is operated by 3LifeZone Co., Ltd. (Republic of Korea). This summary 
 - **External AI connections** (e.g. ChatGPT, Claude) are made by you. They can access only what your account is allowed to see, within the scopes you approve, and you can disconnect them at any time in account settings.
 - **Storage:** our servers and databases are in Google Cloud, Seoul region.
 - **Your rights:** access, correction, deletion and suspension of processing, subject to legal retention periods.
-- **Contact:** threelifezone3@nate.com · https://o4o-retail.co.kr
+- **Contact:** 〔고충 접수 이메일〕 · https://o4o-retail.co.kr
 
 ---
 
