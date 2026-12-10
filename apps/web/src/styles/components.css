@@ -62,7 +62,7 @@
 /* 글자 보조 */
 .muted { color: var(--muted); }
 .small { font-size: var(--text-body-sm); }
-.pre { white-space: pre-wrap; margin: 0; }
+.pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .text-bad { color: var(--bad); }
 .text-warn { color: var(--warn); }
 .empty { color: var(--muted); margin: 0; padding: var(--space-2h) 0; }

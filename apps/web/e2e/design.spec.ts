@@ -269,3 +269,16 @@ test('200% 확대(PC 1280 → 640px 폭): 업무·공개 화면이 가로로 넘
   }
   await admin.dispose();
 });
+
+test('긴 글자 줄(주소·표 구분선 등)이 있는 본문도 320px 에서 넘치지 않는다', async ({ page }) => {
+  // 운영 개인정보처리방침에서 발견(2026-12-11): pre-wrap 본문 안의 끊을 곳 없는 긴 줄이 4px 넘침
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.goto('/privacy');
+  await page.locator('main').first().evaluate((main) => {
+    const pre = document.createElement('div');
+    pre.className = 'pre';
+    pre.textContent = `본문\n${'https://example.com/'.repeat(4)}|${'-'.repeat(60)}|`;
+    main.querySelector('article, section, div')?.append(pre);
+  });
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+});
