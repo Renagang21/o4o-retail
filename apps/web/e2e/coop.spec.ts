@@ -112,6 +112,27 @@ test('커뮤니티: 공개 포럼에 글을 쓰고 댓글을 단다', async ({ p
   await page.getByRole('button', { name: '댓글 달기' }).click();
   await expect(page.getByText('환영합니다')).toBeVisible();
   await expect(page.getByRole('heading', { name: '댓글 1' })).toBeVisible();
+
+  // 다른 회원이 신고: 브라우저 기본 창 대신 화면 대화상자. 사유 2자 미만이면 신고 버튼이 눌리지 않고, 취소하면 보내지 않는다
+  const other = await page.context().browser()!.newContext({ baseURL: BASE });
+  const op = await other.newPage();
+  await signUp(op.request, 'e2e-cm2');
+  await op.goto('/?go=community');
+  await op.getByRole('button', { name: `${tag} 자유게시판` }).click();
+  await op.getByRole('button', { name: '첫 글입니다' }).click();
+  await op.getByRole('button', { name: '신고' }).first().click();
+  const dlg = op.getByRole('dialog');
+  await expect(dlg).toContainText('이 글을 운영자에게 신고합니다.');
+  await expect(dlg.getByRole('button', { name: '신고' })).toBeDisabled();
+  await dlg.getByRole('button', { name: '취소' }).click();
+  await expect(dlg).toHaveCount(0);
+  await op.getByRole('button', { name: '신고' }).first().click();
+  await dlg.getByLabel(/신고 사유/).fill('광고 글입니다');
+  await dlg.getByRole('button', { name: '신고' }).click();
+  await expect(op.getByRole('dialog')).toContainText('신고를 접수했습니다');
+  await op.getByRole('dialog').getByRole('button', { name: '확인' }).click();
+  await expect(op.getByRole('dialog')).toHaveCount(0);
+  await other.close();
 });
 
 test('매장이 기본 틀로 홈페이지 초안을 만들고, 미리보기로 확인한 뒤 게시하고, 되돌린다', async ({ page }) => {

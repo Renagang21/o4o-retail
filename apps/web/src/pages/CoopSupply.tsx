@@ -15,6 +15,7 @@ import {
   ErrorNote,
   Section,
   confirmDialog,
+  promptDialog,
   formatDate,
   formatWon,
   useAction,
@@ -920,12 +921,19 @@ export function CoopProposals({ m }: { m: MembershipView }) {
     action.run(async () => {
       let note: string | undefined;
       if (d !== "approve") {
-        note =
-          window.prompt(
-            d === "reject"
-              ? "공급자에게 남길 반려 사유(선택)"
-              : "공급자에게 남길 종료 사유(선택)",
-          ) ?? undefined;
+        const text = await promptDialog(
+          d === "reject"
+            ? `${p.supplier.name}의 공급 조건을 반려합니다.`
+            : `${p.supplier.name}의 공급 조건을 종료합니다. 회원 매장 발주에 더 이상 적용되지 않습니다.`,
+          {
+            label: d === "reject" ? "공급자에게 남길 반려 사유" : "공급자에게 남길 종료 사유",
+            multiline: true,
+            confirmLabel: d === "reject" ? "반려" : "종료",
+            danger: true,
+          },
+        );
+        if (text === null) return;
+        note = text || undefined;
       } else if (
         !(await confirmDialog(
           `${p.supplier.name}의 조건을 승인할까요? 회원 매장 발주에 바로 적용되고, 같은 공급자의 앞 조건은 종료됩니다.`,

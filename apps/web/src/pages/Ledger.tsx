@@ -18,7 +18,7 @@ import {
   Section,
   formatDate,
   useAction,
-  useLoad, confirmDialog } from '../ui';
+  useLoad, confirmDialog, noticeDialog } from '../ui';
 
 type State = "draft" | "confirmed" | "duplicate";
 interface ListItem {
@@ -130,7 +130,7 @@ export function Ledger({ m }: { m: MembershipView }) {
                   "/api/org/trade-documents/export",
                   m.orgId,
                   "거래장.csv",
-                ).catch((e: unknown) => alert(e instanceof Error ? e.message : String(e)))
+                ).catch((e: unknown) => noticeDialog(e instanceof Error ? e.message : String(e)))
               }
             >
               확정 기록 내려받기(CSV)

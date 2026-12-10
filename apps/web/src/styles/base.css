@@ -1,0 +1,71 @@
+/* 기본 요소 */
+:root {
+  font-family: var(--font-sans);
+  color: var(--text);
+  background: var(--bg);
+  font-size: 15px;
+  line-height: var(--leading-normal);
+  -webkit-text-size-adjust: 100%;
+}
+* { box-sizing: border-box; }
+/* 아이폰 노치·홈 막대(viewport-fit=cover): 좌우·아래 안전 영역만큼 띄운다 */
+body {
+  margin: 0;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+h1, h2, h3 { margin: 0; line-height: var(--leading-tight); }
+h1 { font-size: var(--text-title-lg); }
+h2 { font-size: var(--text-title-sm); }
+h3 { font-size: var(--text-body); display: flex; gap: var(--space-2); align-items: center; }
+/* 링크 기본색: 브라우저 파란색 대신 브랜드 색. :where 로 우선순위 0 이라 각 화면의 링크 규칙이 그대로 이긴다 */
+:where(a) { color: var(--accent); text-underline-offset: 2px; }
+:where(a):hover { color: var(--accent-hover); }
+button { font: inherit; cursor: pointer; }
+input, select, textarea { font: inherit; color: inherit; }
+input, select {
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius-md);
+  padding: 9px 12px;
+  background: var(--surface);
+  min-width: 0;
+}
+textarea {
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius-md);
+  padding: 9px 12px;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: var(--text-body-sm);
+  font-weight: var(--weight-regular);
+}
+input[type='checkbox'], input[type='radio'] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+input:focus, select:focus, textarea:focus { outline: var(--focus-ring); outline-offset: -1px; border-color: transparent; }
+input[type='checkbox']:focus, input[type='radio']:focus { outline: none; }
+
+/* 키보드로 옮겨 다닐 때만 보이는 포커스 표시 */
+:where(a, button, summary, [tabindex], input[type='checkbox'], input[type='radio']):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.sr-only, .visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.boot { display: grid; place-items: center; min-height: 100vh; color: var(--muted); }
+
+/* 움직임 줄이기 설정을 존중한다 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; scroll-behavior: auto !important; }
+}

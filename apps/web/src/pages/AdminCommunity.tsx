@@ -1,7 +1,7 @@
 import { articleKindLabel, articleKinds, type ArticleKind } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, promptDialog } from '../ui';
 
 interface Report {
   id: string;
@@ -122,8 +122,9 @@ export function AdminCommunity() {
                       <button
                         className="btn btn-sm"
                         disabled={action.busy}
-                        onClick={() => {
-                          const comment = window.prompt('반려 사유(요청자에게 보임)') ?? '';
+                        onClick={async () => {
+                          const comment = await promptDialog('게시판 개설 요청을 반려합니다.', { label: '반려 사유(요청자에게 보임)', multiline: true, confirmLabel: '반려', danger: true });
+                          if (comment === null) return;
                           void run(() => api(`/api/admin/community/forum-requests/${r.id}/reject`, { method: 'POST', body: comment ? { comment } : {} }), requests);
                         }}
                       >

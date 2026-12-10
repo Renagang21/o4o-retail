@@ -2,7 +2,7 @@
 
 - 작성: 2026-12-10, 개발 세션
 - 대체: IR-O4O-RETAIL-RESPONSIVE-DESIGN-SYSTEM-ADOPTION-V1(반응형 한정 조사)
-- 상태: **조사·계획 단계.** 코드는 바꾸지 않았다. 대표자가 이 문서를 검토한 뒤 단계별로 실제 도입한다.
+- 상태: **조사·계획 완료, DS-1(디자인 기반) 구현 완료.** 대표자 결정은 9장 끝, 확정 기준서는 `RETAIL-DESIGN-SYSTEM-V1.md`. DS-2·DS-3 은 이어서 진행한다.
 - 조사 대상
   - 약국 O4O `o4o-platform` (origin/main `709b07fc`, 읽기 전용)
   - Retail `apps/web` 전체와 서버가 만드는 공개 화면(`apps/api/src/modules/public-pages.ts`)
@@ -369,8 +369,37 @@ CLAUDE.md 원칙에 따라 큰 단위로 묶는다. **PR 3개를 예상한다.**
 
 ---
 
-## 10. 다음 단계
+**결정 결과 (2026-12-10)**
+- 대표자: "화면 꾸미는 방식 → 지금 방식, 나머지는 개발이 판단해서 진행".
+- DS-D1 지금 방식 유지(대표자). DS-D2 청록 유지.
+- DS-D3 **저장소에 글꼴 파일을 넣지 않고** npm `pretendard` 패키지를 빌드에 묶어 자체 제공한다(CDN·외부 전송 없음, 한글 부분 집합 파일).
+- DS-D4 하단 메뉴 도입 안 함, DS-D5 토스트 도입 안 함, DS-D6 PR 마다 1280·390 캡처를 대표자에게 보낸다.
 
-1. 대표자가 9장 결정과 4장 분류를 검토한다.
-2. 결정에 따라 DS-1 을 진행한다. 이때 디자인 기준서 확정본을 만들고 CLAUDE.md 에 규칙을 넣는다.
-3. DS-2 와 DS-3 은 DS-1 병합 뒤 이어서 한다. 정부 표준약관 작업과는 독립으로 병행한다.
+---
+
+## 10. 진행
+
+### 10-1. DS-1 디자인 기반 — 완료 (PR #47)
+
+| 계획 | 결과 |
+| --- | --- |
+| 토큰 도입 | `styles/tokens.css`. 5-1 안에서 `--muted` `#5f6c67`·`--warn` `#8a5100` 로 대비 보강, 입력칸 테두리 `--field-line`, 별 `--star` 추가 |
+| `styles.css` 분할·색·중복 정리 | 7개 파일(`tokens`·`base`·`components`·`layout`·`pages`·`public`·`touch`). 토큰 밖 hex 0(소셜 로그인 예외), 중복 정의(`.link`·`.card-head`·`.brand`·`.sr-only`) 하나로, `.error` → `.note note-error` |
+| 포커스 표시·안전 영역·화면 폭 통일 | `:focus-visible` 외곽선, `viewport-fit=cover` + 안전 영역, 미디어 쿼리 폭 639·767·1023 세 값(My Home 가로 메뉴 860 → 1023) |
+| Pretendard | 위 결정대로 적용 |
+| 확인창 보강 + 브라우저 기본 창 6곳 대체 | `confirmDialog`·`promptDialog`(사유 입력·글자 수 확인)·`noticeDialog`. 커뮤니티 신고, 조합 제명, 운영자 커뮤니티 반려, 조합 공급 반려·종료, 거래장 CSV 오류. **반려·종료에서 취소를 눌러도 처리되던 문제를 함께 고침** |
+| `Tabs` 키보드 | 부품을 새로 만들지 않고 `a11y.ts` 가 모든 `role=tablist` 에 화살표·Home·End 와 선택 탭 보이게 하기를 붙인다(탭이 있는 기존 12개 화면 그대로) |
+| `Dropdown` 보강 | 열면 첫 항목, ↑↓·Home·End, Esc 복귀, Tab 닫기 |
+| `Notice` | 새 부품 대신 `.note` 4종(`note-info`·`ok`·`warn`·`error`)으로 정리 |
+| `StatePage` | **유지.** `Blocked`·`OrgNotMine`·`EmptySpace` 가 이미 같은 틀을 써서 합칠 이득이 작다 |
+| `Field` | **DS-2 로 옮김.** 목록·입력 화면을 다시 짤 때 함께 적용 |
+| `--topbar-h` | 높이를 토큰으로 고정(56px). 실측(ResizeObserver)은 필요 없어 넣지 않음 |
+| 자동 점검 | `scripts/check-design.mjs`(CI `pnpm test`), `e2e/design.spec.ts`(5폭 가로 넘침·키보드·글꼴·확인 칸), 커뮤니티 신고 확인창 시험 |
+| 기준서·CLAUDE.md | `RETAIL-DESIGN-SYSTEM-V1.md` 확정, CLAUDE.md 에 화면 개발 규칙 추가 |
+
+- 시험 중 찾아 고친 것: 768px 매장 업무 화면과 320px 로그인 화면의 가로 넘침(2·3단 격자가 내용 폭 아래로 줄지 않음 → `minmax(0, …)`), 링크가 브라우저 기본 파란색으로 보이던 것.
+
+### 10-2. 다음
+
+1. DS-2(목록·업무 화면)와 DS-3(공개·디스플레이)을 DS-1 병합 뒤 이어서 한다.
+2. 실제 기기 확인(아이폰 안전 영역 등)은 CHECK 4-2 에 쌓아 전체 개발 뒤 한꺼번에 한다.

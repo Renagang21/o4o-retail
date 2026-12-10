@@ -111,28 +111,87 @@ export function Badge({ tone = 'neutral', children }: { tone?: 'neutral' | 'ok' 
 export const formatWon = (n: number | null | undefined) => (n == null ? '—' : `${n.toLocaleString('ko-KR')}원`);
 export const formatDate = (s: string) => new Date(s).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' });
 
-/* ── 확인 대화상자(브라우저 기본 confirm 대신). 화면 글꼴·버튼 크기·키보드(Esc 취소)를 맞춘다 ── */
-interface ConfirmRequest {
+/* ── 확인·입력 대화상자(브라우저 기본 confirm·prompt·alert 대신). 화면 글꼴·버튼 크기·키보드(Esc 취소)를 맞춘다 ── */
+interface DialogInput {
+  label: string;
+  required: boolean;
+  minLength: number;
+  maxLength: number;
+  multiline: boolean;
+  placeholder?: string;
+}
+interface DialogRequest {
   message: string;
   confirmLabel: string;
   danger: boolean;
-  resolve: (ok: boolean) => void;
+  input?: DialogInput;
+  /** 알리기만 함(취소 버튼 없음) */
+  notice?: boolean;
+  /** 확인이면 입력값(입력칸 없으면 ''), 취소면 null */
+  resolve: (value: string | null) => void;
 }
-let openConfirm: ((r: ConfirmRequest) => void) | null = null;
+let openDialog: ((r: DialogRequest) => void) | null = null;
 
 /** 확인을 받으면 true. 대화상자 자리(ConfirmHost)가 없으면 브라우저 기본 창으로 묻는다 */
 export function confirmDialog(message: string, opts: { confirmLabel?: string; danger?: boolean } = {}): Promise<boolean> {
-  if (!openConfirm) return Promise.resolve(window.confirm(message));
-  return new Promise((resolve) => openConfirm!({ message, confirmLabel: opts.confirmLabel ?? '확인', danger: opts.danger ?? false, resolve }));
+  if (!openDialog) return Promise.resolve(window.confirm(message));
+  return new Promise((resolve) =>
+    openDialog!({ message, confirmLabel: opts.confirmLabel ?? '확인', danger: opts.danger ?? false, resolve: (v) => resolve(v !== null) }),
+  );
+}
+
+/**
+ * 사유 등 글을 받아야 하는 확인. 확인하면 다듬은 글, 취소하면 null.
+ * required 이면 minLength(기본 2)자 이상이어야 확인 버튼이 눌린다.
+ */
+export function promptDialog(
+  message: string,
+  opts: { label: string; confirmLabel?: string; danger?: boolean; required?: boolean; minLength?: number; maxLength?: number; multiline?: boolean; placeholder?: string },
+): Promise<string | null> {
+  const required = opts.required ?? false;
+  const input: DialogInput = {
+    label: opts.label,
+    required,
+    minLength: required ? (opts.minLength ?? 2) : 0,
+    maxLength: opts.maxLength ?? 500,
+    multiline: opts.multiline ?? false,
+    placeholder: opts.placeholder,
+  };
+  if (!openDialog) {
+    const v = window.prompt(`${message}\n${opts.label}`);
+    return Promise.resolve(v === null ? null : v.trim());
+  }
+  return new Promise((resolve) => openDialog!({ message, confirmLabel: opts.confirmLabel ?? '확인', danger: opts.danger ?? false, input, resolve }));
+}
+
+/** 알리기만 하는 대화상자(확인 버튼 하나) */
+export function noticeDialog(message: string): Promise<void> {
+  if (!openDialog) {
+    window.alert(message);
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => openDialog!({ message, confirmLabel: '확인', danger: false, notice: true, resolve: () => resolve() }));
 }
 
 export function ConfirmHost() {
-  const [req, setReq] = useState<ConfirmRequest | null>(null);
+  const [req, setReq] = useState<DialogRequest | null>(null);
+  const [value, setValue] = useState('');
   const ref = useRef<HTMLDialogElement>(null);
+  /** 대화상자를 열기 전 포커스가 있던 곳. 닫으면 그리로 돌려보낸다 */
+  const opener = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    openConfirm = (r) => setReq((cur) => (cur ? (r.resolve(false), cur) : r));
+    openDialog = (r) =>
+      setReq((cur) => {
+        if (cur) {
+          r.resolve(null);
+          return cur;
+        }
+        opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setValue('');
+        return r;
+      });
     return () => {
-      openConfirm = null;
+      openDialog = null;
     };
   }, []);
   useEffect(() => {
@@ -140,22 +199,50 @@ export function ConfirmHost() {
     if (req && d && !d.open) d.showModal?.();
   }, [req]);
   const close = (ok: boolean) => {
-    req?.resolve(ok);
+    req?.resolve(ok ? value.trim() : null);
     ref.current?.close?.();
     setReq(null);
+    const back = opener.current;
+    opener.current = null;
+    if (back?.isConnected) back.focus();
   };
   if (!req) return null;
+  const inp = req.input;
+  const tooShort = !!inp && inp.required && value.trim().length < inp.minLength;
+  const notice = !!req.notice;
   return (
     <dialog ref={ref} className="confirm-dialog" aria-labelledby="confirm-dialog-text" onCancel={(e) => (e.preventDefault(), close(false))}>
-      <p id="confirm-dialog-text">{req.message}</p>
-      <div className="row-actions">
-        <button className="btn" onClick={() => close(false)}>
-          취소
-        </button>
-        <button className={`btn ${req.danger ? 'btn-danger' : 'btn-primary'}`} autoFocus onClick={() => close(true)}>
-          {req.confirmLabel}
-        </button>
-      </div>
+      <form
+        method="dialog"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!tooShort) close(true);
+        }}
+      >
+        <p id="confirm-dialog-text">{req.message}</p>
+        {inp && (
+          <label className="field">
+            {inp.label}
+            {inp.required ? '' : ' (선택)'}
+            {inp.multiline ? (
+              <textarea autoFocus rows={3} value={value} maxLength={inp.maxLength} placeholder={inp.placeholder} onChange={(e) => setValue(e.target.value)} />
+            ) : (
+              <input autoFocus value={value} maxLength={inp.maxLength} placeholder={inp.placeholder} onChange={(e) => setValue(e.target.value)} />
+            )}
+            {inp.required && <small className="muted">{inp.minLength}자 이상 적어 주세요.</small>}
+          </label>
+        )}
+        <div className="row-actions">
+          {!notice && (
+            <button type="button" className="btn" onClick={() => close(false)}>
+              취소
+            </button>
+          )}
+          <button type="submit" className={`btn ${req.danger ? 'btn-danger' : 'btn-primary'}`} autoFocus={!inp} disabled={tooShort}>
+            {req.confirmLabel}
+          </button>
+        </div>
+      </form>
     </dialog>
   );
 }

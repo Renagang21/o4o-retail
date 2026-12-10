@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "tsc -p tsconfig.json --noEmit",
-    "test": "echo no tests",
+    "test": "node scripts/check-design.mjs",
     "e2e": "playwright test"
   },
   "dependencies": {
@@ -17,6 +17,7 @@
     "@o4o-retail/shared": "workspace:*",
     "better-auth": "1.7.29",
     "papaparse": "5.7.1",
+    "pretendard": "1.3.9",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "read-excel-file": "9.3.24"

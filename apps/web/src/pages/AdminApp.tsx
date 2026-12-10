@@ -74,7 +74,7 @@ export function AdminApp() {
           <BrandLogo caption="운영 관리" />
           <p className="auth-sub">플랫폼 운영자만 들어올 수 있습니다. Google 계정으로 로그인하세요.</p>
           {state.error && (
-            <p className="error" role="alert">
+            <p className="note note-error" role="alert">
               {state.error}
             </p>
           )}
