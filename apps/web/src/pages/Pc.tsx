@@ -704,7 +704,7 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
             {result.file} · {result.totalRows}줄{result.truncated ? ` 중 ${result.rows?.length}줄만 읽음` : ''}
           </div>
           <div className="table-scroll">
-            <table className="table">
+            <table className="table table-cards">
               <thead>
                 <tr>
                   {result.header.map((h, i) => (
@@ -856,7 +856,7 @@ function StepResult({ result }: { result: unknown }) {
   if (r.header)
     return (
       <div className="table-scroll">
-        <table className="table">
+        <table className="table table-cards">
           <thead>
             <tr>
               {r.header.map((h, i) => (

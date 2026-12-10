@@ -95,7 +95,7 @@ export function MyPolicies() {
       {rows.length === 0 ? (
         <Empty>게시된 약관이 없습니다.</Empty>
       ) : (
-        <table className="table">
+        <table className="table table-cards">
           <thead>
             <tr>
               <th>약관</th>

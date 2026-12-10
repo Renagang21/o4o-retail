@@ -40,7 +40,7 @@ export function Activity({ m }: { m: MembershipView }) {
       {first.data?.length === 0 && <Empty>아직 기록이 없습니다.</Empty>}
       {rows.length > 0 && (
         <div className="table-scroll">
-          <table className="table">
+          <table className="table table-cards">
             <thead>
               <tr>
                 <th>때</th>

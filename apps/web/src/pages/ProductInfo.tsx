@@ -220,7 +220,7 @@ export function ProductInfoUpload({ m }: { m: MembershipView }) {
       )}
       {subs.data?.length === 0 && <Empty>올린 AI 자료가 없습니다.</Empty>}
       {subs.data && subs.data.length > 0 && (
-        <table className="table">
+        <table className="table table-cards">
           <thead>
             <tr>
               <th>상품</th>

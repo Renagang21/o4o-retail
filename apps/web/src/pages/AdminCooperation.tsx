@@ -143,7 +143,7 @@ function FundingEntries({ id, onChange }: { id: string; onChange: () => Promise<
   return (
     <div className="table-scroll">
       <ErrorNote error={detail.error ?? action.error} loads={[detail]} />
-      <table className="table">
+      <table className="table table-cards">
         <thead>
           <tr>
             <th>매장</th>

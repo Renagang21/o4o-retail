@@ -109,7 +109,7 @@ export function Products({ m }: { m: MembershipView }) {
             </Empty>
           )}
           {listings.data && listings.data.length > 0 && (
-            <table className="table">
+            <table className="table table-cards">
               <thead>
                 <tr>
                   <th>상품</th>

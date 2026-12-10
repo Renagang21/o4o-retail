@@ -108,7 +108,7 @@ export function AiConnections({ mcpUrl }: { mcpUrl: string }) {
         <p className="muted">해제하면 그 AI는 즉시 업무 도구를 쓸 수 없습니다. 다른 AI 연결에는 영향이 없습니다.</p>
         {consents.data?.length === 0 && <Empty>연결된 AI가 없습니다.</Empty>}
         {!!consents.data?.length && (
-          <table className="table">
+          <table className="table table-cards">
             <thead>
               <tr>
                 <th>AI</th>
@@ -172,7 +172,7 @@ function ChatGptGuide({ mcpUrl }: { mcpUrl: string }) {
         </div>
       </div>
       <h3>ChatGPT 요금제별 이용 조건</h3>
-      <table className="table">
+      <table className="table table-cards">
         <thead>
           <tr>
             <th>요금제</th>
@@ -203,7 +203,7 @@ function ChatGptGuide({ mcpUrl }: { mcpUrl: string }) {
         에서 확인하세요. {g.afterReview}
       </p>
       <h3>연결이 안 될 때</h3>
-      <table className="table">
+      <table className="table table-cards">
         <thead>
           <tr>
             <th>증상</th>

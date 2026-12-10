@@ -213,7 +213,7 @@ export function CoopPicker({
         <Empty>조건에 맞는 협동조합이 없습니다.</Empty>
       )}
       {(list.data?.items.length ?? 0) > 0 && (
-        <table className="table">
+        <table className="table table-cards">
           <thead>
             <tr>
               <th>
@@ -627,7 +627,7 @@ export function SupplierCoopProposals({ m }: { m: MembershipView }) {
                   등록하세요.
                 </Empty>
               )}
-              <table className="table">
+              <table className="table table-cards">
                 <thead>
                   <tr>
                     <th>상품</th>
@@ -780,7 +780,7 @@ export function SupplierCoopProposals({ m }: { m: MembershipView }) {
                 아래 내용으로 조합마다 제안을 등록합니다. 조합마다 따로
                 승인·반려됩니다.
               </p>
-              <table className="table">
+              <table className="table table-cards">
                 <thead>
                   <tr>
                     <th>조합</th>
@@ -1072,7 +1072,7 @@ export function CoopOrders({ m }: { m: MembershipView }) {
           {data.data.rows.length === 0 ? (
             <Empty>이 기간에 조합 조건으로 들어온 발주가 없습니다.</Empty>
           ) : (
-            <table className="table">
+            <table className="table table-cards">
               <thead>
                 <tr>
                   <th>{byLabel[by].replace("별", "")}</th>

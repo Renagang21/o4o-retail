@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BrandLogo, BrandMark } from '../brand';
 import { SocialButton } from './SocialLogin';
 import { api, ApiFailure, authClient } from '../api';
 import { WorkFooter } from '../public/PublicSite';
 import { apexHref, spacesOn } from '../site';
 import { ConfirmHost } from '../ui';
-import { AdminPage } from './AdminPage';
+import { AdminPage, adminNav, goAdmin } from './AdminPage';
 
 interface AdminSession {
   user: { id: string; email: string; name: string };
@@ -87,28 +87,79 @@ export function AdminApp() {
     );
   }
   return (
-    <div className="shell">
-      <aside className="side">
-        <a className="brand" href="/">
-          <BrandMark /> <small className="space-name">운영 관리</small>
-        </a>
-        <nav className="side-links">
-          <a href={apexHref('/about')}>대표 화면</a>
-          <a href={apexHref('/terms')}>이용약관</a>
-          <a href={apexHref('/privacy')}>개인정보처리방침</a>
-        </nav>
-        <div className="side-foot">
-          <span title={state.session.user.email}>{state.session.user.name}</span>
-          <button className="link" onClick={() => void signOut()}>
-            로그아웃
-          </button>
-        </div>
-      </aside>
+    <div className="shell admin-shell">
+      <AdminSide name={state.session.user.name} email={state.session.user.email} onSignOut={() => void signOut()} />
       <main className="main">
         <ConfirmHost />
         <AdminPage />
         <WorkFooter />
       </main>
     </div>
+  );
+}
+
+/**
+ * 운영 관리 왼쪽 메뉴. PC(1024px 이상)는 늘 보이고, 그보다 좁으면 위쪽 줄의 '메뉴' 단추로 여는 서랍이 된다.
+ * 서랍: 열면 첫 메뉴로 포커스, Esc·바깥 누름·메뉴 고르기로 닫고 단추로 포커스를 돌려준다.
+ */
+function AdminSide({ name, email, onSignOut }: { name: string; email: string; onSignOut: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState<string | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLDivElement>(null);
+  const close = (refocus = true) => {
+    setOpen(false);
+    if (refocus) button.current?.focus();
+  };
+  useEffect(() => {
+    if (!open) return;
+    drawer.current?.querySelector<HTMLElement>('button, a')?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
+  return (
+    <aside className={`side admin-side${open ? ' is-open' : ''}`}>
+      <div className="side-top">
+        <a className="brand" href="/">
+          <BrandMark /> <small className="space-name">운영 관리</small>
+        </a>
+        <button ref={button} type="button" className="btn btn-sm side-menu-btn" aria-expanded={open} aria-controls="admin-drawer" onClick={() => (open ? close() : setOpen(true))}>
+          ☰ 메뉴
+        </button>
+      </div>
+      {open && <button type="button" className="side-backdrop" aria-label="메뉴 닫기" tabIndex={-1} onClick={() => close()} />}
+      <div id="admin-drawer" ref={drawer} className="side-drawer">
+        <nav className="side-nav" aria-label="운영 관리 바로가기">
+          {adminNav.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-current={current === id ? 'location' : undefined}
+              onClick={() => {
+                setCurrent(id);
+                close(false);
+                goAdmin(id);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+        <nav className="side-links" aria-label="공개 안내">
+          <a href={apexHref('/about')}>대표 화면</a>
+          <a href={apexHref('/terms')}>이용약관</a>
+          <a href={apexHref('/privacy')}>개인정보처리방침</a>
+        </nav>
+        <div className="side-foot">
+          <span title={email}>{name}</span>
+          <button className="link" onClick={onSignOut}>
+            로그아웃
+          </button>
+        </div>
+      </div>
+    </aside>
   );
 }
