@@ -1,4 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
+import { requiredNoticeKinds } from '@o4o-retail/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mailOutbox, user } from '../src/db/schema/index.js';
 import type { Mailer, MailMessage } from '../src/mail/mailer.js';
@@ -151,7 +152,10 @@ describe('메일', () => {
     expect((await owner.request('GET', '/api/me/mail-settings')).body.notifyEmail).toBe(false);
     await inviteAndAccept(owner, org);
     const rows = await t.db.select().from(mailOutbox).where(eq(mailOutbox.toEmail, owner.email));
-    expect(rows.filter((x) => x.kind.startsWith('notice:'))).toHaveLength(0);
+    // 일반 업무 알림은 쌓이지 않고, 법적 고지 성격의 알림(사업 참여 승인 결과)만 설정과 관계없이 간다
+    const notices = rows.filter((x) => x.kind.startsWith('notice:')).map((x) => x.kind);
+    expect(notices.filter((k) => !requiredNoticeKinds.includes(k.slice('notice:'.length) as never))).toEqual([]);
+    expect(notices).toContain('notice:org.status');
   });
 
   it('보내기에 실패하면 늦춰서 다시 시도하고, 정한 횟수를 넘으면 실패로 남긴다', async () => {

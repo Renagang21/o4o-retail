@@ -1,4 +1,4 @@
-import { refundPaymentInput, createSubsidyInput, PRICE_INCREASE_NOTICE_DAYS, pgReadinessKeys, registerCardInput, setPriceInput, type PgReadinessKey, type PolicyKind } from '@o4o-retail/shared';
+import { refundPaymentInput, createSubsidyInput, PRICE_INCREASE_NOTICE_DAYS, pgReadinessKeys, priceConsentInput, registerCardInput, setPriceInput, type PgReadinessKey, type PolicyKind } from '@o4o-retail/shared';
 import { desc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -34,6 +34,17 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
     const input = registerCardInput.parse(request.body);
     const { payment } = await billing.registerCard(scope.org.id, scope.actor.userId, input);
     return { payment: payment && { status: payment.status, amountWon: payment.amountWon, failureMessage: payment.failureMessage } };
+  });
+
+  /** 이용료 인상·유료 전환 동의·거부(경영자). 결제 전 30일 안에만 받는다 */
+  app.post('/api/org/billing/price-consent', async (request) => {
+    const scope = await requireOrg(ctx, request, 'billing.manage');
+    const input = priceConsentInput.parse(request.body);
+    const priceConsent = await billing.decidePriceConsent(scope.org.id, scope.actor.userId, input, {
+      ip: request.ip ?? null,
+      userAgent: String(request.headers['user-agent'] ?? '') || null,
+    });
+    return { priceConsent };
   });
 
   app.post('/api/org/billing/:action', async (request) => {
@@ -145,7 +156,7 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
             orgId: p.orgId,
             kind: 'billing.price_change',
             audience: 'managers',
-            message: `월 이용료가 ${day} 이후 결제분부터 ${before.amountWon.toLocaleString('ko-KR')}원에서 ${input.amountWon.toLocaleString('ko-KR')}원(부가세 포함)으로 바뀝니다.${increase ? ' 동의하지 않으면 그 전에 ‘구독·결제’에서 해지를 예약할 수 있습니다.' : ''}`,
+            message: `월 이용료가 ${day} 이후 결제분부터 ${before.amountWon.toLocaleString('ko-KR')}원에서 ${input.amountWon.toLocaleString('ko-KR')}원(부가세 포함)으로 바뀝니다.${increase ? ' 오른 금액은 각 매장의 결제일 전 30일 안에 경영자가 ‘구독·결제’에서 동의해야 결제됩니다. 동의하지 않으면 결제되지 않고 그 결제일에 구독이 끝납니다.' : ''}`,
             targetType: 'price',
             targetId: created!.id,
           });

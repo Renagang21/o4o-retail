@@ -21,6 +21,8 @@ export const user = pgTable("auth_user", {
   image: text("image"),
   /** 탈퇴(익명화) 시각. 값이 있으면 로그인·업무를 할 수 없다 */
   withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
+  /** 만 14세 이상임을 본인이 확인한 시각(가입·첫 동의 화면). 없으면 작업공간 전에 확인을 받는다 */
+  ageConfirmedAt: timestamp("age_confirmed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

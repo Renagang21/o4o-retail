@@ -59,6 +59,8 @@ export interface Me {
   mcpUrl: string;
   /** 처음 가입한 회원이 아직 동의하지 않은 약관. 있으면 작업공간 전에 동의를 받는다 */
   pendingPolicies: PolicyBrief[];
+  /** 만 14세 이상 확인을 아직 하지 않았다(소셜 가입·이전 가입자). 작업공간 전에 받는다 */
+  ageConfirmRequired?: boolean;
   /** 응답하지 않은 약관 개정 안내. 막지 않고 화면 위 안내 띠로 보인다 */
   policyChanges: (PolicyBrief & { state: PolicyResponseState })[];
   /** 내 알림(구성원 승인·해제·역할 변경) 중 안 읽은 수 */
