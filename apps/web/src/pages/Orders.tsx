@@ -12,7 +12,7 @@ import {
 } from '@o4o-retail/shared';
 import { useRef, useState } from 'react';
 import { api, downloadFile, type MembershipView } from '../api';
-import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, formatWon, useAction, useLoad } from '../ui';
+import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, formatWon, useAction, useListQuery, useLoad } from '../ui';
 import { printOrderSheet } from '../print';
 
 interface SupplyOffer {
@@ -115,7 +115,8 @@ export function Orders({ m }: { m: MembershipView }) {
   const noAddress = canSubmit && profile.data != null && !profile.data.address;
   // 발주 목록: 상태·기간으로 거르고 50건씩 더 본다
   const PAGE = 50;
-  const [filter, setFilter] = useState<{ status: string; from: string; to: string }>({ status: '', from: '', to: '' });
+  // 상태·기간 조건은 주소(?orders.status= 등)에 남아 새로 고침·뒤로 가기에도 같은 목록이 열린다
+  const [filter, setFilter] = useListQuery('orders', { status: '', from: '', to: '' });
   const listQuery = (before?: string) => {
     const p = new URLSearchParams({ limit: String(PAGE) });
     if (filter.status) p.set('status', filter.status);
@@ -241,7 +242,7 @@ export function Orders({ m }: { m: MembershipView }) {
         {offers.data?.length === 0 && <Empty>찾는 공급 상품이 없습니다. 승인된 공급자가 검수된 상품을 판매 중일 때 보입니다.</Empty>}
         {offers.data && offers.data.length > 0 && (
           <div className="table-scroll">
-            <table className="table">
+            <table className="table table-cards">
               <thead>
                 <tr>
                   <th>상품 · 공급자</th>
@@ -463,7 +464,7 @@ export function Orders({ m }: { m: MembershipView }) {
                 발주서 인쇄
               </button>
             )}
-            <table className="table">
+            <table className="table table-cards">
               <thead>
                 <tr>
                   <th>상품</th>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, Section, formatDate, useAction, useListQuery, useLoad } from '../ui';
 
 interface AdminUser {
   id: string;
@@ -30,9 +30,11 @@ interface WithdrawnRow {
  * 탈퇴는 익명화(행은 남김)이고, 보존 정보 조회는 감사 기록에 남는다.
  */
 export function AdminUsers() {
-  const [q, setQ] = useState('');
-  const [query, setQuery] = useState('');
-  const [withdrawn, setWithdrawn] = useState<'exclude' | 'only' | 'include'>('exclude');
+  // 검색어·탈퇴 회원 조건은 주소(?users.q=·users.withdrawn=)에 남는다
+  const [filter, setFilter] = useListQuery('users', { q: '', withdrawn: 'exclude' });
+  const [q, setQ] = useState(filter.q);
+  const query = filter.q;
+  const withdrawn = filter.withdrawn as 'exclude' | 'only' | 'include';
   const list = useLoad(() => api<AdminUser[]>(`/api/admin/users?withdrawn=${withdrawn}${query ? `&q=${encodeURIComponent(query)}` : ''}`), [query, withdrawn]);
   const [target, setTarget] = useState<AdminUser | null>(null);
   const [reason, setReason] = useState('');
@@ -46,11 +48,11 @@ export function AdminUsers() {
         className="form-inline"
         onSubmit={(e) => {
           e.preventDefault();
-          setQuery(q.trim());
+          setFilter({ q: q.trim() });
         }}
       >
         <input placeholder="이메일·이름 일부" value={q} onChange={(e) => setQ(e.target.value)} aria-label="회원 검색" />
-        <select value={withdrawn} onChange={(e) => setWithdrawn(e.target.value as typeof withdrawn)} aria-label="탈퇴 회원 포함">
+        <select value={withdrawn} onChange={(e) => setFilter({ withdrawn: e.target.value })} aria-label="탈퇴 회원 포함">
           <option value="exclude">이용 중 회원</option>
           <option value="only">탈퇴 회원만</option>
           <option value="include">모두</option>
@@ -58,42 +60,51 @@ export function AdminUsers() {
         <button className="btn btn-sm">찾기</button>
       </form>
       <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      {list.data?.length === 0 && <Empty>찾는 회원이 없습니다.</Empty>}
-      {!!list.data?.length && (
-        <table className="table">
-          <thead>
-            <tr>
-              <th>이름</th>
-              <th>이메일</th>
-              <th>로그인 수단</th>
-              <th>사업체</th>
-              <th>가입일</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {list.data.map((u) => (
-              <tr key={u.id}>
-                <td>
+      {list.data && (
+        <DataTable
+          caption="회원 목록"
+          rows={list.data}
+          rowKey={(u) => u.id}
+          empty={<Empty>찾는 회원이 없습니다.</Empty>}
+          columns={[
+            {
+              key: 'name',
+              header: '이름',
+              sort: (u) => u.name,
+              cell: (u) => (
+                <>
                   {u.name} {u.isAdmin && <Badge>운영자</Badge>} {u.withdrawnAt && <Badge tone="warn">탈퇴 {formatDate(u.withdrawnAt)}</Badge>}
-                </td>
-                <td className="small">
+                </>
+              ),
+            },
+            {
+              key: 'email',
+              header: '이메일',
+              sort: (u) => u.email,
+              className: 'small',
+              cell: (u) => (
+                <>
                   {u.email} {!u.emailVerified && !u.withdrawnAt && <span className="muted">(미인증)</span>}
-                </td>
-                <td className="small">{u.logins.length ? u.logins.map((l) => loginLabel[l] ?? l).join(' · ') : <span className="muted">없음</span>}</td>
-                <td>{u.orgs}</td>
-                <td className="muted">{formatDate(u.createdAt)}</td>
-                <td className="actions">
-                  {!u.withdrawnAt && !u.isAdmin && (
-                    <button className="btn btn-sm btn-danger" onClick={() => setTarget(u)}>
-                      탈퇴 처리
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </>
+              ),
+            },
+            { key: 'logins', header: '로그인 수단', className: 'small', cell: (u) => (u.logins.length ? u.logins.map((l) => loginLabel[l] ?? l).join(' · ') : <span className="muted">없음</span>) },
+            { key: 'orgs', header: '사업체', num: true, sort: (u) => u.orgs, cell: (u) => u.orgs },
+            { key: 'createdAt', header: '가입일', sort: (u) => u.createdAt, className: 'muted', cell: (u) => formatDate(u.createdAt) },
+            {
+              key: 'actions',
+              header: '',
+              className: 'actions',
+              cell: (u) =>
+                !u.withdrawnAt &&
+                !u.isAdmin && (
+                  <button className="btn btn-sm btn-danger" onClick={() => setTarget(u)}>
+                    탈퇴 처리
+                  </button>
+                ),
+            },
+          ]}
+        />
       )}
       {target && (
         <form
@@ -217,7 +228,7 @@ export function AdminPayments() {
       <ErrorNote error={list.error ?? action.error} loads={[list]} />
       {list.data?.length === 0 && <Empty>결제 내역이 없습니다.</Empty>}
       {!!list.data?.length && (
-        <table className="table">
+        <table className="table table-cards">
           <thead>
             <tr>
               <th>사업체</th>

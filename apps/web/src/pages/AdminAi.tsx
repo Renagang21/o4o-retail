@@ -118,7 +118,7 @@ export function AdminAi() {
           </p>
         )}
         <div className="table-scroll">
-          <table className="table">
+          <table className="table table-cards">
             <thead>
               <tr>
                 <th>사업체</th>

@@ -196,7 +196,7 @@ export function Ledger({ m }: { m: MembershipView }) {
         )}
         {list.data && list.data.length > 0 && (
           <div className="table-scroll">
-            <table className="table">
+            <table className="table table-cards">
               <thead>
                 <tr>
                   <th>거래일</th>

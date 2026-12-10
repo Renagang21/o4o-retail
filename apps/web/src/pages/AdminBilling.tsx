@@ -220,7 +220,7 @@ export function AdminBilling() {
           </p>
         )}
         {usage.data?.rows.length === 0 && <Empty>기간 내 이용 기록이 없습니다.</Empty>}
-        <table className="table">
+        <table className="table table-cards">
           <thead>
             <tr>
               <th>사업체</th>

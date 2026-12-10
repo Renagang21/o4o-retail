@@ -1,7 +1,7 @@
 /* 화면 틀: 공식 로고 · 상단 바 · 업무 공간 · My Home · 운영 관리 왼쪽 메뉴 · 하단 정보 */
 
 /* 공식 로고(그림 + 글자) */
-.brand { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 800; font-size: 1.15rem; letter-spacing: -0.01em; }
+.brand { display: inline-flex; align-items: center; gap: var(--space-2); text-decoration: none; font-weight: 800; font-size: 1.15rem; letter-spacing: -0.01em; }
 .brand-mark { width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--surface); flex: none; }
 .brand-word { white-space: nowrap; }
 .brand-lg { font-size: 1.6rem; color: var(--side); padding: 0; }
@@ -31,7 +31,7 @@
 .org-list { display: flex; flex-direction: column; gap: var(--space-1); overflow-y: auto; flex: 1; }
 .org-btn { text-align: left; background: transparent; border: 0; color: inherit; border-radius: var(--radius-md); padding: 10px; display: flex; flex-direction: column; gap: 2px; }
 .org-btn:hover { background: rgb(255 255 255 / 6%); }
-.org-btn.is-active { background: rgb(255 255 255 / 12%); color: var(--accent-ink); }
+.org-btn.is-active { background: var(--side-current); color: var(--accent-ink); }
 .org-name { font-weight: var(--weight-semibold); }
 .org-meta { font-size: 0.8rem; opacity: 0.8; }
 .org-new { color: var(--side-accent); font-weight: var(--weight-semibold); margin-top: var(--space-2); }
@@ -42,9 +42,17 @@
 .side-links a:hover { color: var(--accent-ink); text-decoration: underline; }
 .space-name { display: block; font-size: 0.72rem; font-weight: var(--weight-semibold); color: var(--side-text); margin-top: 2px; }
 .space-links { margin-top: var(--space-2h); flex-direction: column; gap: var(--space-1); }
-.admin-nav { display: flex; flex-wrap: wrap; gap: 6px; position: sticky; top: 0; z-index: var(--z-sticky); background: var(--bg); padding: var(--space-2) 0; }
-.admin-nav button { font-size: var(--text-body-sm); }
-.admin-anchor { scroll-margin-top: 64px; }
+/* 운영 관리 왼쪽 메뉴(PC 고정, 1023px 이하 서랍) */
+.side-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.side-menu-btn { display: none; }
+.side-drawer { display: flex; flex-direction: column; gap: 20px; flex: 1; min-height: 0; overflow-y: auto; }
+.side-nav { display: flex; flex-direction: column; gap: 2px; }
+.side-nav button { text-align: left; background: none; border: 0; color: var(--side-text); padding: var(--space-2) var(--space-2h); border-radius: var(--radius-md); font-size: var(--text-body); }
+.side-nav button:hover { background: var(--side-hover); color: var(--accent-ink); }
+.side-nav button[aria-current] { background: var(--side-current); color: var(--accent-ink); font-weight: var(--weight-semibold); }
+.side-backdrop { display: none; }
+.admin-anchor { scroll-margin-top: var(--space-3); }
+.admin-anchor:focus { outline: none; }
 .admin-anchor:empty { margin-top: calc(-1 * var(--space-3)); }
 
 /* 업무 공간: 상단 바 아래 사업체 목록 + 업무 */
@@ -115,6 +123,14 @@
 .my > .work-foot { width: min(1240px, 100%); margin: 0 auto; padding: var(--space-3) clamp(12px, 3vw, 32px) var(--space-4); }
 
 @media (max-width: 1023px) {
+  /* 운영 관리: 왼쪽 메뉴를 위쪽 줄 + 서랍으로 */
+  .admin-shell { grid-template-columns: minmax(0, 1fr); }
+  .admin-shell .side { position: sticky; top: 0; height: auto; z-index: var(--z-sticky); padding: var(--space-2) var(--space-2h); gap: 0; }
+  .admin-shell .side-menu-btn { display: inline-flex; }
+  .admin-shell .side-drawer { display: none; }
+  .admin-shell .side.is-open .side-drawer { display: flex; position: fixed; inset: 0 auto 0 0; width: min(300px, 85vw); background: var(--side); padding: var(--space-3) var(--space-2h) calc(var(--space-3) + env(safe-area-inset-bottom)); z-index: var(--z-modal); box-shadow: var(--shadow-dialog); }
+  .admin-shell .side.is-open .side-backdrop { display: block; position: fixed; inset: 0; border: 0; padding: 0; background: var(--backdrop); z-index: var(--z-modal); cursor: default; }
+  .admin-anchor { scroll-margin-top: 72px; }
   .my-body { grid-template-columns: minmax(0, 1fr); padding-top: var(--space-2h); gap: var(--space-2h); }
   .my-nav { position: static; flex-direction: row; overflow-x: auto; padding: var(--space-1); }
   .my-nav-item { white-space: nowrap; min-height: 40px; padding: var(--space-2) var(--space-2h); }

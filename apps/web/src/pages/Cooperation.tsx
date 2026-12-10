@@ -267,7 +267,7 @@ export function SupplierRecruitments({ m }: { m: MembershipView }) {
         {list.data && !list.data.length && <Empty>아직 모집이 없습니다.</Empty>}
         {!!list.data?.length && (
           <div className="table-scroll">
-            <table className="table">
+            <table className="table table-cards">
               <thead>
                 <tr>
                   <th>모집 · 상품</th>
@@ -329,7 +329,7 @@ export function SupplierRecruitments({ m }: { m: MembershipView }) {
           {apps.data && !apps.data.length && <Empty>들어온 신청이 없습니다.</Empty>}
           {!!apps.data?.length && (
             <div className="table-scroll">
-              <table className="table">
+              <table className="table table-cards">
                 <thead>
                   <tr>
                     <th>매장</th>
@@ -747,7 +747,7 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
       {list.data && !list.data.length && <Empty>아직 펀딩이 없습니다.</Empty>}
       {!!list.data?.length && (
         <div className="table-scroll">
-          <table className="table">
+          <table className="table table-cards">
             <thead>
               <tr>
                 <th>펀딩</th>

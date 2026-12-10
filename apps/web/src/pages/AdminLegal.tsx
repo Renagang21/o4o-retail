@@ -242,7 +242,7 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
           </div>
         </div>
       )}
-      <table className="table">
+      <table className="table table-cards">
         <thead>
           <tr>
             <th>약관</th>

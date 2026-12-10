@@ -41,6 +41,24 @@
 .is-dim td { opacity: 0.6; }
 .info-row td { background: var(--bg); }
 
+/* 목록 표(DataTable): 정렬 머리글·고르기 칸·일괄 작업 줄 */
+.data-table { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.th-sort { display: inline-flex; align-items: center; gap: var(--space-1); background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.th-sort:hover { color: var(--text); }
+.th-sort-mark { font-size: var(--text-xs); color: var(--muted); }
+[aria-sort='ascending'] .th-sort-mark, [aria-sort='descending'] .th-sort-mark { color: var(--accent); }
+.table .pick { width: 2.5rem; }
+.table tr.is-picked td { background: var(--accent-soft); }
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2h); background: var(--accent-soft); border-radius: var(--radius-md); position: sticky; top: var(--topbar-h); z-index: 2; }
+
+/* 입력칸 한 줄(Field): 이름 · 입력 · 도움말 · 오류 */
+.form-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.form-field > label { font-size: var(--text-body-sm); font-weight: var(--weight-semibold); }
+.form-field .req { color: var(--bad); }
+.field-hint { margin: 0; font-size: var(--text-xs); color: var(--muted); }
+.field-error { margin: 0; font-size: var(--text-body-sm); color: var(--bad); }
+.form-field.has-error input, .form-field.has-error select, .form-field.has-error textarea { border-color: var(--bad); }
+
 /* 글자 보조 */
 .muted { color: var(--muted); }
 .small { font-size: var(--text-body-sm); }
@@ -184,10 +202,33 @@ a.chip:hover { background: var(--accent-soft-hover); }
   .grid-2, .grid-3, .choice { grid-template-columns: 1fr; }
   .table td, .table th { padding: var(--space-2) 6px; }
   /* 휴대폰: 표는 화면 안에서 옆으로 넘겨 보고 본문이 통째로 밀리지 않게 */
-  .table:not(.table-scroll .table) { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .table td, .table th { white-space: nowrap; }
-  .table td.wrap, .table td:first-child { white-space: normal; min-width: 8em; }
+  .table:not(.table-scroll .table):not(.table-cards) { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .table:not(.table-cards) td, .table:not(.table-cards) th { white-space: nowrap; }
+  .table:not(.table-cards) td.wrap, .table:not(.table-cards) td:first-child { white-space: normal; min-width: 8em; }
+
+  /* 카드 보기(.table-cards): 행 하나가 카드 하나. 첫 칸이 제목, 나머지는 "머리글 값" 줄(이름표는 data-label) */
+  .table-cards, .table-cards tbody, .table-cards tr, .table-cards td { display: block; width: 100%; }
+  .table-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .table-cards tbody { display: flex; flex-direction: column; gap: var(--space-2); }
+  .table-cards tr { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); padding: var(--space-2) var(--space-2h); }
+  .table-cards tr.info-row { margin-top: calc(-1 * var(--space-2)); border-top: 0; border-radius: 0 0 var(--radius-md) var(--radius-md); }
+  .table-cards tr.is-picked { border-color: var(--accent); }
+  .table-cards td, .table-cards tr:last-child td { border: 0; padding: 3px 0; white-space: normal; overflow-wrap: anywhere; }
+  /* 이름표는 왼쪽에 띄우고 값(여러 조각이어도)은 오른쪽 정렬로 이어서 흐른다 */
+  .table-cards td[data-label] { text-align: right; }
+  .table-cards td[data-label]::after { content: ''; display: block; clear: both; }
+  .table-cards td[data-label]::before { content: attr(data-label); float: left; max-width: 45%; margin-right: var(--space-2h); color: var(--muted); font-size: var(--text-body-sm); text-align: left; }
+  .table-cards td:first-child, .table-cards td.pick + td { display: block; text-align: left; font-weight: var(--weight-semibold); }
+  .table-cards td:first-child::before, .table-cards td.pick + td::before { content: none; }
+  .table-cards td.pick { float: right; width: auto; padding: 0 0 0 var(--space-2); }
+  .table-cards td.actions { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px; padding-top: var(--space-2); text-align: left; }
+  .table-cards td.actions::before { content: none; }
+  .table-cards td.actions > * + * { margin-left: 0; }
+  .table-cards td:empty { display: none; }
+  .table-cards td.num input, .table-cards td.num .input-sm { max-width: 50%; }
 }
 @media (max-width: 639px) {
   .input-qty { width: 60px; }
+  /* 누르는 목록 줄(발주 등): 좁으면 날짜·상태·이름·요약이 다음 줄로 넘어간다 */
+  .row-btn { flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
 }

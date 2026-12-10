@@ -749,7 +749,7 @@ export function PolicyPage({ kind, signedIn }: { kind: PolicyKind; signedIn: boo
         {main.data && main.data.history.length > 0 && (
           <section>
             <h2>모든 판</h2>
-            <table className="table small">
+            <table className="table small table-cards">
               <thead>
                 <tr>
                   <th>판</th>

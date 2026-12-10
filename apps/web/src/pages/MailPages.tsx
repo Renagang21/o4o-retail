@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { BrandLogo } from '../brand';
 import { api, authClient } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { Badge, Empty, ErrorNote, Field, Section, formatDate, useAction, useLoad } from '../ui';
 
 /** 로그인 전 화면이 메일 기능(비밀번호 찾기)을 보일지 */
 export function useMailFeature() {
@@ -41,10 +41,9 @@ export function ForgotPassword({ onBack }: { onBack: () => void }) {
   return (
     <form className="form" onSubmit={submit}>
       <p className="muted small">가입한 이메일을 입력하면 비밀번호를 다시 정하는 링크를 보내 드립니다.</p>
-      <label>
-        이메일
-        <input name="email" type="email" required autoComplete="email" />
-      </label>
+      <Field label="이메일" required>
+        <input name="email" type="email" autoComplete="email" />
+      </Field>
       {error && (
         <div className="note note-error" role="alert">
           <strong>{error}</strong>
@@ -67,11 +66,14 @@ export function ResetPasswordPage() {
   const [error, setError] = useState<string | null>(params.get('error') ? '링크가 만료되었거나 이미 쓴 링크입니다. 비밀번호 찾기를 다시 해 주세요.' : null);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
+  // 두 칸이 다르면 확인 칸 바로 아래에 알린다
+  const [mismatch, setMismatch] = useState(false);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const pw = String(f.get('password'));
-    if (pw !== String(f.get('confirm'))) return setError('두 비밀번호가 다릅니다.');
+    setMismatch(pw !== String(f.get('confirm')));
+    if (pw !== String(f.get('confirm'))) return;
     if (!token) return setError('링크에 필요한 값이 없습니다. 메일의 버튼으로 다시 들어오세요.');
     setBusy(true);
     setError(null);
@@ -96,15 +98,12 @@ export function ResetPasswordPage() {
           </div>
         ) : (
           <form className="form" onSubmit={submit}>
-            <label>
-              새 비밀번호
-              <input name="password" type="password" required minLength={10} autoComplete="new-password" />
-              <small>10자 이상</small>
-            </label>
-            <label>
-              새 비밀번호 확인
-              <input name="confirm" type="password" required minLength={10} autoComplete="new-password" />
-            </label>
+            <Field label="새 비밀번호" required hint="10자 이상">
+              <input name="password" type="password" minLength={10} autoComplete="new-password" />
+            </Field>
+            <Field label="새 비밀번호 확인" required error={mismatch ? '두 비밀번호가 다릅니다.' : null}>
+              <input name="confirm" type="password" minLength={10} autoComplete="new-password" />
+            </Field>
             {error && (
               <div className="note note-error" role="alert">
                 <strong>{error}</strong>

@@ -252,7 +252,7 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
       {list.data && !list.data.items.length && <Empty>아직 만든 QR 이 없습니다.</Empty>}
       {!!list.data?.items.length && (
         <div className="table-scroll">
-          <table className="table">
+          <table className="table table-cards">
             <thead>
               <tr>
                 <th>이름 · 주소</th>
