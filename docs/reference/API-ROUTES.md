@@ -406,7 +406,7 @@
 | GET | `/api/org/contents/:id/pop` | 사업체 권한 `content.read` | modules/content.ts |
 | GET | `/api/org/contents/:id/preview` | 사업체 권한 `content.read` | modules/content.ts |
 | POST | `/api/org/contents/:id/status` | 사업체 권한 `content.write` | modules/content.ts |
-| GET | `/api/org/contents/export` | 사업체 권한 `content.read` | modules/support.ts |
+| GET | `/api/org/contents/export` | 사업체 권한 `content.read` | exports/routes.ts |
 
 ## /api/org/contract
 
@@ -457,14 +457,14 @@
 | --- | --- | --- | --- |
 | GET | `/api/org/cooperative-members` | 사업체 권한 `cooperatives.decide` | modules/cooperatives.ts |
 | POST | `/api/org/cooperative-members/:storeOrgId/:decision` | 사업체 권한 `cooperatives.decide` | modules/cooperatives.ts |
-| GET | `/api/org/cooperative-members/export` | 사업체 권한 `cooperatives.decide` | modules/support.ts |
+| GET | `/api/org/cooperative-members/export` | 사업체 권한 `cooperatives.decide` | exports/routes.ts |
 
 ## /api/org/cooperative-notices
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | GET | `/api/org/cooperative-notices` | 사업체 권한 `coop_notices.read` | modules/support.ts |
-| GET | `/api/org/cooperative-notices/export` | 사업체 권한 `coop_notices.manage` | modules/support.ts |
+| GET | `/api/org/cooperative-notices/export` | 사업체 권한 `coop_notices.manage` | exports/routes.ts |
 
 ## /api/org/cooperatives
 
@@ -478,7 +478,7 @@
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/org/data-bundle` | 사업체 권한 `contract.read` | modules/data-bundle.ts |
+| GET | `/api/org/data-bundle` | 사업체 권한 `contract.read` | exports/data-bundle.ts |
 
 ## /api/org/funding-notices
 
@@ -525,7 +525,7 @@
 | POST | `/api/org/listings/:productId/guide` | 사업체 권한 `channels.manage` | modules/store-channels.ts |
 | POST | `/api/org/listings/:productId/video` | 사업체 권한 `channels.manage` | modules/store-channels.ts |
 | POST | `/api/org/listings/bulk` | 사업체 권한 `listings.write` | modules/product-data.ts |
-| GET | `/api/org/listings/export` | 사업체 권한 `listings.read` | modules/support.ts |
+| GET | `/api/org/listings/export` | 사업체 권한 `listings.read` | exports/routes.ts |
 | GET | `/api/org/listings/tags` | 사업체 권한 `listings.read` | modules/content.ts |
 
 ## /api/org/members
@@ -550,7 +550,7 @@
 | GET | `/api/org/offers` | 사업체 권한 `offers.read` | modules/product-data.ts |
 | POST | `/api/org/offers/:id` | 사업체 권한 `offers.write` | modules/product-data.ts |
 | POST | `/api/org/offers/bulk` | 사업체 권한 `offers.write` | modules/ordering.ts |
-| GET | `/api/org/offers/export` | 사업체 권한 `offers.read` | modules/support.ts |
+| GET | `/api/org/offers/export` | 사업체 권한 `offers.read` | exports/routes.ts |
 
 ## /api/org/onboarding
 
@@ -762,7 +762,7 @@
 | POST | `/api/org/trade-documents/:id/photos` | 사업체 권한 `ledger.write` | modules/ledger.ts |
 | GET | `/api/org/trade-documents/:id/photos/:page` | 사업체 권한 `ledger.read` | modules/ledger.ts |
 | POST | `/api/org/trade-documents/:id/photos/:page/delete` | 사업체 권한 `ledger.write` | modules/ledger.ts |
-| GET | `/api/org/trade-documents/export` | 사업체 권한 `ledger.read` | modules/support.ts |
+| GET | `/api/org/trade-documents/export` | 사업체 권한 `ledger.read` | exports/routes.ts |
 | GET | `/api/org/trade-documents/stats` | 사업체 권한 `ledger.read` | modules/ledger.ts |
 
 ## /api/org/transfer-owner
