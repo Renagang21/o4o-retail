@@ -7,7 +7,9 @@ import { contentAssets, tradeDocumentPhotos, tradeDocuments } from '../db/schema
 import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError } from '../http/errors.js';
 import { ZIP_MAX_BYTES, ZIP_MAX_FILES, zipNamer, zipStream, type ZipEntry } from '../http/zip.js';
+import { coopOrdersCsv } from './coop.js';
 import { orderLines } from './ordering.js';
+import { storeDataCsv } from './store-data.js';
 import { orgFromQuery } from './content.js';
 import { coopMembersCsv, coopNoticesCsv, contentsCsv, listingsCsv, offersCsv, tradeLedgerCsv } from './support.js';
 
@@ -32,6 +34,8 @@ async function csvEntries(ctx: RequestContext, scope: OrgScope): Promise<ZipEntr
         csv('사진거래장.csv', await tradeLedgerCsv(db, scope, {})),
         csv('발주내역.csv', await orderLines(db, { storeOrgId: scope.org.id }, allOrders)),
         csv('콘텐츠.csv', await contentsCsv(db, scope)),
+        csv('판매기록.csv', await storeDataCsv(db, scope.org.id, 'sales')),
+        csv('재고기록.csv', await storeDataCsv(db, scope.org.id, 'stock')),
       ];
     case 'supplier':
       return [
@@ -40,7 +44,16 @@ async function csvEntries(ctx: RequestContext, scope: OrgScope): Promise<ZipEntr
         csv('콘텐츠.csv', await contentsCsv(db, scope)),
       ];
     case 'cooperative':
-      return [csv('참여매장.csv', await coopMembersCsv(db, scope)), csv('조합공지.csv', await coopNoticesCsv(db, scope))];
+      return [
+        csv('참여매장.csv', await coopMembersCsv(db, scope)),
+        csv('조합공지.csv', await coopNoticesCsv(db, scope)),
+        // 협업체 조건으로 들어온 회원 매장 발주 집계(처음부터 오늘까지)
+        ...(await Promise.all(
+          (['product', 'store', 'supplier'] as const).map(async (by) =>
+            csv(`발주집계-${{ product: '상품별', store: '매장별', supplier: '공급자별' }[by]}.csv`, await coopOrdersCsv(db, scope.org.id, { by, from: '2000-01-01' })),
+          ),
+        )),
+      ];
   }
 }
 

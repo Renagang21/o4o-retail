@@ -7,6 +7,7 @@ import {
   storeDataSummaryQuery,
   storeItemKey,
   type StoreDataImportInput,
+  type StoreDataKind,
 } from '@o4o-retail/shared';
 import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -387,23 +388,28 @@ export function storeDataRoutes(app: FastifyInstance, ctx: RequestContext) {
   app.get('/api/org/store-data/export', async (request, reply) => {
     const scope = await requireOrg(ctx, request, 'sales.read');
     const q = storeDataExportQuery.parse(request.query);
-    const t = q.kind === 'sales' ? storeSalesDaily : storeStockSnapshots;
-    const rows = await db
-      .select({
-        day: t.day,
-        barcode: t.barcode,
-        name: t.name,
-        qty: t.qty,
-        amountWon: q.kind === 'sales' ? storeSalesDaily.amountWon : sql<null>`null`,
-        productName: products.name,
-      })
-      .from(t)
-      .leftJoin(products, eq(products.id, t.productId))
-      .where(and(eq(t.orgId, scope.org.id), gte(t.day, q.from), lte(t.day, q.to)))
-      .orderBy(t.day, t.itemKey)
-      .limit(100_000);
-    const head = q.kind === 'sales' ? ['날짜', '바코드/코드', '상품명', '수량', '금액(원)', '연결된 공통 상품'] : ['기준일', '바코드/코드', '상품명', '재고', '연결된 공통 상품'];
-    const body = csvRows(head, rows.map((r) => (q.kind === 'sales' ? [r.day, r.barcode, r.name, r.qty, r.amountWon, r.productName] : [r.day, r.barcode, r.name, r.qty, r.productName])));
+    const body = await storeDataCsv(db, scope.org.id, q.kind, q.from, q.to);
     return sendCsv(reply, `${q.kind}-${q.from}-${q.to}.csv`, body);
   });
+}
+
+/** 판매·재고 기록 CSV(화면 내려받기·자료 묶음 ZIP 이 같이 쓴다). 기간이 없으면 전부(최대 10만 줄) */
+export async function storeDataCsv(db: Db, orgId: string, kind: StoreDataKind, from?: string, to?: string) {
+  const t = kind === 'sales' ? storeSalesDaily : storeStockSnapshots;
+  const rows = await db
+    .select({
+      day: t.day,
+      barcode: t.barcode,
+      name: t.name,
+      qty: t.qty,
+      amountWon: kind === 'sales' ? storeSalesDaily.amountWon : sql<null>`null`,
+      productName: products.name,
+    })
+    .from(t)
+    .leftJoin(products, eq(products.id, t.productId))
+    .where(and(eq(t.orgId, orgId), from ? gte(t.day, from) : undefined, to ? lte(t.day, to) : undefined))
+    .orderBy(t.day, t.itemKey)
+    .limit(100_000);
+  const head = kind === 'sales' ? ['날짜', '바코드/코드', '상품명', '수량', '금액(원)', '연결된 공통 상품'] : ['기준일', '바코드/코드', '상품명', '재고', '연결된 공통 상품'];
+  return csvRows(head, rows.map((r) => (kind === 'sales' ? [r.day, r.barcode, r.name, r.qty, r.amountWon, r.productName] : [r.day, r.barcode, r.name, r.qty, r.productName])));
 }

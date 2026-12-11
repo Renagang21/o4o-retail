@@ -33,7 +33,7 @@ export const MODULE_LINKS = {
   'ops-alerts': ['support'], // 운영자 할 일 요약
   coop: ['community'], // 협업체 게시판 만들기
   cooperation: ['content'], // 캠페인 결과물을 콘텐츠로 저장
-  'data-bundle': ['ordering', 'content', 'support'], // 자료 묶음 ZIP 이 CSV 를 재사용
+  'data-bundle': ['ordering', 'content', 'support', 'store-data', 'coop'], // 자료 묶음 ZIP 이 CSV 를 재사용
   ordering: ['coop'], // 협업체 공급 조건·행사 한도
   'public-pages': ['content', 'store-channels'], // 공개 화면이 자료·직원 호출을 씀
   site: ['content', 'public-pages'], // 홈페이지 미리보기
