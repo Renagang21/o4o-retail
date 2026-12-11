@@ -146,12 +146,15 @@ export function Products({ m }: { m: MembershipView }) {
               <thead>
                 <tr>
                   <th className="pick">
-                    <input
-                      type="checkbox"
-                      checked={allPicked}
-                      aria-label="취급상품 모두 고르기"
-                      onChange={(e) => setPicked(e.target.checked ? new Set(listingIds) : new Set())}
-                    />
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={allPicked}
+                        aria-label="취급상품 모두 고르기"
+                        onChange={(e) => setPicked(e.target.checked ? new Set(listingIds) : new Set())}
+                      />
+                      <span className="pick-all-text" aria-hidden="true">모두 고르기</span>
+                    </label>
                   </th>
                   <th>상품</th>
                   <th>바코드</th>

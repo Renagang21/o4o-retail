@@ -94,10 +94,12 @@ describe('운영자 알림', () => {
     const limited = await runOpsAlerts(t.db, deps(next, 1));
     expect(limited.kakao).toBe(1);
     // 토큰을 곧 끝나게 바꾼다 → 갱신 후 발송
-    const soon = box.seal(admin.userId, { access: 'old', refresh: 'r', expires: Date.now() + 10_000 });
+    // 만료 시각은 시험 속 시각 기준(실제 오늘 날짜와 겹쳐도 같은 결과)
+    const day3 = new Date('2026-12-11T01:00:00Z');
+    const soon = box.seal(admin.userId, { access: 'old', refresh: 'r', expires: day3.getTime() + 10_000 });
     await t.db.update(operatorKakaoConnections).set({ credentialCipher: soon, sentDay: null, sentCount: 0 }).where(eq(operatorKakaoConnections.userId, admin.userId));
     await t.db.delete(opsAlertState);
-    const refreshed = await runOpsAlerts(t.db, deps(new Date('2026-12-11T01:00:00Z')));
+    const refreshed = await runOpsAlerts(t.db, deps(day3));
     expect(refreshed.kakao).toBeGreaterThan(0);
     expect(fake.refreshed).toBeGreaterThan(0);
     expect(memos.at(-1)!.access).toMatch(/^old-new/);

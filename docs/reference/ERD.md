@@ -3,7 +3,7 @@
 > 이 문서는 `apps/api/src/reference.ts` 가 drizzle 스키마(`apps/api/src/db/schema`)를 읽어 만든다. 손으로 고치지 않는다.
 > 다시 만들기: `pnpm --filter @o4o-retail/api docs:reference`.
 
-테이블 101개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
+테이블 102개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
 
 ```mermaid
 erDiagram
@@ -85,6 +85,8 @@ erDiagram
   auth_user ||--o{ policy_documents : "created_by"
   auth_user ||--o{ policy_documents : "published_by"
   auth_user ||--o{ policy_notices : "user_id"
+  auth_user ||--o{ product_corrections : "requested_by"
+  auth_user ||--o{ product_corrections : "resolved_by"
   auth_user ||--o{ product_guides : "updated_by"
   auth_user ||--o{ product_info_submissions : "reviewed_by"
   auth_user ||--o{ product_info_submissions : "submitted_by"
@@ -175,6 +177,7 @@ erDiagram
   organizations ||--o{ pc_pairing_codes : "org_id"
   organizations ||--o{ pc_procedure_runs : "org_id"
   organizations ||--o{ pc_procedures : "org_id"
+  organizations ||--o{ product_corrections : "org_id"
   organizations ||--o{ product_guides : "store_org_id"
   organizations ||--o{ product_info_submissions : "org_id"
   organizations ||--o{ products : "submitted_by_org_id"
@@ -211,6 +214,7 @@ erDiagram
   products ||--o{ content_products : "product_id"
   products ||--o{ fundings : "product_id"
   products ||--o{ order_items : "product_id"
+  products ||--o{ product_corrections : "product_id"
   products ||--o{ product_guides : "product_id"
   products ||--o{ product_info_submissions : "product_id"
   products ||--o{ qr_codes : "product_id"
@@ -1484,6 +1488,25 @@ erDiagram
 | created_at | timestamp with time zone |  | `sql` |  |
 
 색인: 고유 `policy_notices_uq`
+
+## product_corrections
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| id 🔑 | uuid |  | `sql` |  |
+| product_id | uuid |  |  | products.id (삭제 시 cascade) |
+| org_id | uuid |  |  | organizations.id (삭제 시 cascade) |
+| requested_by | text |  |  | auth_user.id (삭제 시 no action) |
+| fields | jsonb |  |  |  |
+| note | text |  |  |  |
+| status | product_correction_status |  | `pending` |  |
+| applied_fields | jsonb | 예 |  |  |
+| resolution | text | 예 |  |  |
+| resolved_by | text | 예 |  | auth_user.id (삭제 시 no action) |
+| resolved_at | timestamp with time zone | 예 |  |  |
+| created_at | timestamp with time zone |  | `sql` |  |
+
+색인: 고유 `product_corrections_pending_uq`, `product_corrections_status_idx`, `product_corrections_org_idx`
 
 ## product_guides
 
