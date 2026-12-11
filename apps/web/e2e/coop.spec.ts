@@ -9,7 +9,7 @@ import { ADMIN, BASE, activeOrg, call, signIn, signUp, supplierWithOffers, openW
  */
 
 let admin: APIRequestContext;
-const features = { notices: true, activities: true, materials: true, community: true, recruitments: true, supply: true };
+const features = { notices: true, materials: true, community: true, supply: true };
 const tag = randomUUID().slice(0, 6);
 
 async function coop(name: string, slug: string) {

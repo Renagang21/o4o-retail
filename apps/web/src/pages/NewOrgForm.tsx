@@ -5,9 +5,9 @@ import { ErrorNote, useAction } from '../ui';
 import { ParticipationConsent } from './Policies';
 
 const kindHelp: Record<OrgKind, string> = {
-  store: '오프라인 전문매장. 한 매장이 여러 협동조합에 참여할 수 있습니다.',
-  supplier: '매장 또는 협동조합과 거래하는 공급자.',
-  cooperative: '업종별 협동조합. 가입 기준과 사업은 협동조합이 정합니다.',
+  store: '오프라인 전문매장. 한 매장이 여러 협업체(협동조합·상인회 등)에 참여할 수 있습니다.',
+  supplier: '매장 또는 협업체와 거래하는 공급자.',
+  cooperative: '협동조합·상인회 등 매장들이 함께 운영하는 협업체. 가입 기준과 사업은 협업체가 정합니다.',
 };
 
 export function NewOrgForm({ onCreated }: { onCreated: (id: string) => Promise<void> }) {

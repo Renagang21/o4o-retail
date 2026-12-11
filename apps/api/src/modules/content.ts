@@ -18,7 +18,7 @@ import {
   type ScreenInput,
 } from '@o4o-retail/shared';
 import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import QRCode from 'qrcode';
 import { z } from 'zod';
@@ -28,9 +28,7 @@ import type { Db, DbOrTx } from '../db/client.js';
 import {
   contentAssets,
   contentItems,
-  cooperativeMemberships,
   contentProducts,
-  importRequests,
   organizations,
   products,
   qrCodes,
@@ -38,11 +36,11 @@ import {
   storeListings,
   storeSites,
 } from '../db/schema/index.js';
-import { requireActor, requireOrg, requirePlatformAdmin, resolveOrgScope, type OrgScope, type RequestContext } from '../http/context.js';
+import { orgFromQuery, requireOrg, requirePlatformAdmin, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
-import type { Permission } from '../http/permissions.js';
-import { sniffImage } from './ledger.js';
-import { contentAssetKey, putThenRecord, type FileStore } from '../storage.js';
+import { isMemberCoop } from '../http/coop-access.js';
+import { contentAssetKey, putThenRecord, readAssetBytes, sniffImage, storageUnavailable, type FileStore } from '../storage.js';
+import { priorRequest, recordRequest, requestFingerprint } from '../http/idempotency.js';
 
 /*
  * 콘텐츠 자료함·채널 (업무 02, IR 2장·5장).
@@ -57,18 +55,6 @@ const lock = (orgId: string) => sql`select pg_advisory_xact_lock(hashtext(${`con
 const token = (bytes: number) => randomBytes(bytes).toString('base64url');
 
 type Row = typeof contentItems.$inferSelect;
-
-const storageUnavailable = () =>
-  new AppError(503, 'MEDIA_STORAGE_UNAVAILABLE', '이미지 저장소에 연결하지 못했습니다.', '잠시 후 다시 시도하세요. 계속되면 운영자에게 알려 주세요.');
-
-/** 이미지 원본 바이트: 저장소에 있으면 저장소에서, 옮기기 전 행이면 DB 에서 */
-export async function readAssetBytes(files: FileStore | null, a: { bytes: Buffer | null; storageKey: string | null }) {
-  if (a.storageKey) {
-    if (!files) throw storageUnavailable();
-    return files.get('public', a.storageKey);
-  }
-  return a.bytes;
-}
 
 async function productsOf(db: DbOrTx, ids: string[]) {
   if (!ids.length) return new Map<string, string[]>();
@@ -208,21 +194,11 @@ export async function getContent(db: DbOrTx, scope: OrgScope, id: string) {
   };
 }
 
-async function replay(tx: DbOrTx, scope: OrgScope, requestId: string, fp: string) {
-  const [prior] = await tx
-    .select()
-    .from(importRequests)
-    .where(and(eq(importRequests.orgId, scope.org.id), eq(importRequests.requestId, requestId)));
-  if (!prior) return null;
-  if (prior.fingerprint !== fp) {
-    throw conflict('REQUEST_ID_REUSED', '같은 요청 ID로 다른 내용이 이미 처리되었습니다.', '새 요청이면 새 requestId를 쓰세요.');
-  }
-  return prior.result as { id: string; removed: string[] };
-}
+const replay = (tx: DbOrTx, scope: OrgScope, requestId: string, fp: string) => priorRequest<{ id: string; removed: string[] }>(tx, scope.org.id, requestId, fp);
 
 /** 만들기·고치기. 외부 AI 경로(mcp:*)는 draft 만 고칠 수 있다. */
 export async function saveContent(db: DbOrTx, scope: OrgScope, input: SaveContentInput, channel: string) {
-  const fp = sha(['content.save', input]);
+  const fp = requestFingerprint('content.save', input);
   const result = await db.transaction(async (tx) => {
     await tx.execute(lock(scope.org.id));
     const prior = await replay(tx, scope, input.requestId, fp);
@@ -260,7 +236,7 @@ export async function saveContent(db: DbOrTx, scope: OrgScope, input: SaveConten
     if (productIds.length) await tx.insert(contentProducts).values(productIds.map((productId) => ({ contentId: row.id, productId })));
 
     const out = { id: row.id, version: row.version, removed };
-    await tx.insert(importRequests).values({ orgId: scope.org.id, requestId: input.requestId, fingerprint: fp, result: out, createdBy: userId });
+    await recordRequest(tx, { orgId: scope.org.id, requestId: input.requestId, fingerprint: fp, result: out, userId });
     await audit(tx, {
       actorUserId: userId,
       orgId: scope.org.id,
@@ -298,7 +274,7 @@ export async function setContentStatus(db: Db, scope: OrgScope, id: string, expe
 
 /**
  * 매장이 볼 수 있는 원본: 공급자 원본(모든 매장), 협업체 자료(그 협업체에 승인된 회원 매장만).
- * 다른 협업체 자료나 탈퇴·제명 뒤의 자료는 보이지 않는다.
+ * 다른 협업체 자료나 탈퇴·제명 뒤의 자료, 자료 공유를 끈 협업체 자료는 보이지 않는다.
  */
 const sharedWhere = (storeOrgId: string) =>
   and(
@@ -309,7 +285,7 @@ const sharedWhere = (storeOrgId: string) =>
       eq(organizations.kind, 'supplier'),
       and(
         eq(organizations.kind, 'cooperative'),
-        sql`exists (select 1 from ${cooperativeMemberships} m where m.cooperative_org_id = ${organizations.id} and m.store_org_id = ${storeOrgId} and m.status = 'approved')`,
+        isMemberCoop(organizations.id, storeOrgId, 'materials'),
       ),
     ),
   );
@@ -373,7 +349,7 @@ export async function getSharedContent(db: DbOrTx, id: string, storeOrgId: strin
 }
 
 export async function importContent(db: Db, files: FileStore | null, scope: OrgScope, input: z.infer<typeof importContentInput>, channel: string) {
-  const fp = sha(['content.import', input]);
+  const fp = requestFingerprint('content.import', input);
   // 저장소에 새로 쓴 사본 키. 기록이 실패하면 지운다.
   const written: string[] = [];
   const id = await db.transaction(async (tx) => {
@@ -450,7 +426,7 @@ export async function importContent(db: Db, files: FileStore | null, scope: OrgS
       .returning({ id: contentItems.id });
     const productIds = (await productsOf(tx, [src.id])).get(src.id) ?? [];
     if (productIds.length) await tx.insert(contentProducts).values(productIds.map((productId) => ({ contentId: row!.id, productId })));
-    await tx.insert(importRequests).values({ orgId: scope.org.id, requestId: input.requestId, fingerprint: fp, result: { id: row!.id, removed: [] }, createdBy: userId });
+    await recordRequest(tx, { orgId: scope.org.id, requestId: input.requestId, fingerprint: fp, result: { id: row!.id, removed: [] }, userId });
     await audit(tx, {
       actorUserId: userId,
       orgId: scope.org.id,
@@ -542,13 +518,6 @@ async function assertScreenItems(db: DbOrTx, scope: OrgScope, v: ScreenInput) {
 }
 
 // ── 라우트 ───────────────────────────────────────
-
-/** 새 창·iframe 은 헤더를 못 붙이므로 ?org= 로 사업체를 받는다. 검증은 같은 함수가 한다. */
-export async function orgFromQuery(ctx: RequestContext, request: FastifyRequest, permission: Permission) {
-  const actor = await requireActor(ctx, request);
-  const { org } = z.object({ org: z.uuid().optional() }).parse(request.query);
-  return resolveOrgScope(ctx.db, actor, org, permission);
-}
 
 export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: { publicOrigin: string; renderPreview: RenderPreview }) {
   const { db } = ctx;
@@ -656,19 +625,16 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
 
   // 공급자 원본 둘러보기·가져오기 (매장)
   app.get('/api/org/shared-contents', async (request) => {
-    const scope = await requireOrg(ctx, request, 'content.write');
-    if (scope.org.kind !== 'store') throw badRequest('FORBIDDEN', '매장만 공급자 콘텐츠를 가져올 수 있습니다.');
+    const scope = await requireOrg(ctx, request, 'content.import');
     return listSharedContents(db, scope);
   });
   app.get('/api/org/shared-contents/:id/preview', async (request, reply) => {
-    const scope = await orgFromQuery(ctx, request, 'content.write');
-    if (scope.org.kind !== 'store') throw badRequest('FORBIDDEN', '매장만 볼 수 있습니다.');
+    const scope = await orgFromQuery(ctx, request, 'content.import');
     const { c } = await getSharedContent(db, idParam.parse(request.params).id, scope.org.id);
     return opts.renderPreview(reply, { title: c.title, summary: c.summary, body: c.body, kind: 'preview' });
   });
   app.post('/api/org/shared-contents/import', async (request) => {
-    const scope = await requireOrg(ctx, request, 'content.write');
-    if (scope.org.kind !== 'store') throw badRequest('FORBIDDEN', '매장만 공급자 콘텐츠를 가져올 수 있습니다.');
+    const scope = await requireOrg(ctx, request, 'content.import');
     return importContent(db, ctx.files, scope, importContentInput.parse(request.body), 'web');
   });
 

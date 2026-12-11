@@ -26,15 +26,12 @@ import { and, desc, eq, gte, ilike, inArray, isNotNull, lt, ne, or, sql } from '
 import { alias } from 'drizzle-orm/pg-core';
 import type { FastifyInstance } from 'fastify';
 import { csvRows, kstText, sendCsv } from '../http/csv.js';
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import {
-  cooperativeMemberships,
   coopSupplyProposalItems,
   coopSupplyProposals,
-  importRequests,
   orderItems,
   orders,
   organizations,
@@ -44,8 +41,11 @@ import {
 } from '../db/schema/index.js';
 import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
+import { isMemberCoop } from '../http/coop-access.js';
 import { listNotifications, markNotificationsSeen, notify } from '../notify.js';
 import { activeCoopTerms, checkEventLimits } from './coop.js';
+import { kstDate } from '../time.js';
+import { priorRequest, recordRequest, requestFingerprint } from '../http/idempotency.js';
 
 /*
  * 매장 → 공급자 발주 (약국 O4O 공급 상품·발주 작업대·주문·공급자 처리 계승).
@@ -56,7 +56,6 @@ import { activeCoopTerms, checkEventLimits } from './coop.js';
  */
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
-const fingerprint = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const kstStart = (d: string) => sql`((${d})::date)::timestamp at time zone 'Asia/Seoul'`;
 const kstEnd = (d: string) => sql`((${d})::date + 1)::timestamp at time zone 'Asia/Seoul'`;
 const won = (n: number) => `${n.toLocaleString('ko-KR')}원`;
@@ -185,9 +184,8 @@ export async function searchSupplyOffers(db: DbOrTx, scope: OrgScope, q: SupplyO
         from ${coopSupplyProposalItems} pi
         join ${coopSupplyProposals} p on p.id = pi.proposal_id and p.status = 'approved'
           and (p.kind = 'regular' or (now() at time zone 'Asia/Seoul')::date between p.event_starts_on and p.event_ends_on)
-        join ${cooperativeMemberships} m on m.cooperative_org_id = p.cooperative_org_id and m.store_org_id = ${scope.org.id} and m.status = 'approved'
-        join ${organizations} co on co.id = p.cooperative_org_id and co.status = 'active'
-        where pi.offer_id = ${supplierOffers.id}), '[]'::json)`,
+        join ${organizations} co on co.id = p.cooperative_org_id
+        where pi.offer_id = ${supplierOffers.id} and ${isMemberCoop(sql`p.cooperative_org_id`, scope.org.id)}), '[]'::json)`,
     })
     .from(supplierOffers)
     .innerJoin(products, eq(products.id, supplierOffers.productId))
@@ -770,19 +768,11 @@ export async function updateSupplierSettings(db: Db, scope: OrgScope, input: z.i
  * 내용이 다르면 409. 찾지 못한 줄은 건너뛰고 결과에 알린다.
  */
 export async function updateOffers(db: Db, scope: OrgScope, input: UpdateOffersInput, channel = 'web') {
-  const fp = fingerprint(input.rows);
+  const fp = requestFingerprint('supplier_offers.update', input.rows);
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`supplier-import:${scope.org.id}`}))`);
-    const [prior] = await tx
-      .select()
-      .from(importRequests)
-      .where(and(eq(importRequests.orgId, scope.org.id), eq(importRequests.requestId, input.requestId)));
-    if (prior) {
-      if (prior.fingerprint !== fp) {
-        throw conflict('REQUEST_ID_REUSED', '같은 요청 ID로 다른 내용이 이미 처리되었습니다.', '새 수정이면 새 requestId를 쓰세요.');
-      }
-      return { ...(prior.result as object), replayed: true };
-    }
+    const prior = await priorRequest<object>(tx, scope.org.id, input.requestId, fp);
+    if (prior) return { ...prior, replayed: true };
     const now = new Date();
     const rows: { row: number; outcome: 'updated' | 'not_found'; offerId?: string }[] = [];
     for (const [index, r] of input.rows.entries()) {
@@ -804,7 +794,7 @@ export async function updateOffers(db: Db, scope: OrgScope, input: UpdateOffersI
     }
     const summary = { updated: rows.filter((r) => r.outcome === 'updated').length, notFound: rows.filter((r) => r.outcome === 'not_found').length };
     const result = { summary, rows };
-    await tx.insert(importRequests).values({ orgId: scope.org.id, requestId: input.requestId, fingerprint: fp, result, createdBy: scope.actor.userId });
+    await recordRequest(tx, { orgId: scope.org.id, requestId: input.requestId, fingerprint: fp, result, userId: scope.actor.userId });
     await audit(tx, {
       actorUserId: scope.actor.userId,
       orgId: scope.org.id,
@@ -888,7 +878,7 @@ const analysisQuery = z
   .object({ from: z.iso.date().optional(), to: z.iso.date().optional() })
   .refine((q) => !q.from || !q.to || q.from <= q.to, { message: '시작일이 끝일보다 늦습니다.' });
 
-const kstDay = (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
+const kstDay = kstDate;
 const shiftDay = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /**

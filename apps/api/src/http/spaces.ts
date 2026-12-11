@@ -1,6 +1,5 @@
 import { spaceKeys, spaceOrigin, type SiteInfo, type SpaceKey } from '@o4o-retail/shared';
-import { webOrigin } from '../auth.js';
-import { publicOrigin, type Env } from '../env.js';
+import { publicOrigin, webOrigin, type Env } from '../env.js';
 
 /** 대표 주소·공간 주소·공개 주소. SPACES_ENABLED 가 꺼져 있으면 spaces 는 null(한 주소 체계) */
 export function siteInfo(env: Env): SiteInfo {

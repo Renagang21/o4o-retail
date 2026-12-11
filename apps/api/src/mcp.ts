@@ -13,7 +13,8 @@ import type { Env } from './env.js';
 import { resolveOrgScope, type Actor } from './http/context.js';
 import { AppError, fromDbError } from './http/errors.js';
 import { sendLimited, type Limiter } from './http/rate-limit.js';
-import { permissions, type Permission } from './http/permissions.js';
+import { hasPermission, type Permission } from './http/permissions.js';
+import type { MemberRole, OrgKind } from '@o4o-retail/shared';
 import { siteInfo } from './http/spaces.js';
 import { sendWeb, toWebRequest } from './http/web.js';
 import type { McpScope, McpTool } from './mcp/define.js';
@@ -62,9 +63,9 @@ export const mcpToolPermissions: Record<string, Permission> = Object.fromEntries
 /** 도구 응답 크기 한도(JSON 글자 수). 넘으면 잘라 보내지 않고 조건을 좁히라고 알린다 */
 export const MCP_RESULT_MAX_CHARS = 1_000_000;
 
-const allowedTools = (kind: string, role: string) =>
+const allowedTools = (kind: OrgKind, role: MemberRole) =>
   Object.entries(mcpToolPermissions)
-    .filter(([, p]) => (permissions[p].kinds as readonly string[]).includes(kind) && (permissions[p].roles as readonly string[]).includes(role))
+    .filter(([, p]) => hasPermission(kind, role, p))
     .map(([name]) => name)
     .sort();
 
@@ -201,17 +202,20 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
 }
 
 /** 문서·시험용: 실제 서버와 같은 정의로 도구 목록(이름·설명·표시·동의 범위·권한)을 만든다. 도구를 실행하지 않는다 */
+/** 소속 확인 도구. 사업체 범위가 없어 공통 등록을 거치지 않고 buildServer 안에서 따로 등록한다 */
+export const workspaceTool = {
+  name: 'workspace',
+  description: '연결한 사용자와 소속 사업체(매장·공급자·협업체), 역할, 상태를 확인합니다. 다른 도구보다 먼저 호출하세요.',
+  hints: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as Record<string, boolean>,
+  consent: 'retail:read' as const,
+};
+
+/** 문서·시험용 도구 목록. 등록 순서(workspace 다음 mcpTools)와 같다 */
 export function mcpToolCatalog() {
-  const server = buildServer(null as unknown as Db, { userId: '', email: '', name: '' }, new Set(), 'catalog', '');
-  const tools = (server as unknown as { _registeredTools: Record<string, { description?: string; annotations?: Record<string, boolean | undefined> }> })._registeredTools;
-  const defs = new Map(mcpTools.map((t) => [t.name, t]));
-  return Object.entries(tools).map(([name, t]) => ({
-    name,
-    description: t.description ?? '',
-    annotations: t.annotations ?? {},
-    permission: defs.get(name)?.permission ?? null,
-    consent: defs.get(name)?.consent ?? 'retail:read',
-  }));
+  return [
+    { name: workspaceTool.name, description: workspaceTool.description, annotations: workspaceTool.hints as Record<string, boolean | undefined>, permission: null, consent: workspaceTool.consent, confirm: undefined },
+    ...mcpTools.map((t) => ({ name: t.name, description: t.description, annotations: t.hints as Record<string, boolean | undefined>, permission: t.permission, consent: t.consent, confirm: t.confirm })),
+  ];
 }
 
 type ToolResult = { isError?: boolean; content: { type: 'text'; text: string }[] };
@@ -262,11 +266,8 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
   const orgId = z.uuid().describe('workspace 에서 확인한 사업체 ID');
 
   server.registerTool(
-    'workspace',
-    {
-      description: '연결한 사용자와 소속 사업체(매장·공급자·협동조합), 역할, 상태를 확인합니다. 다른 도구보다 먼저 호출하세요.',
-      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    },
+    workspaceTool.name,
+    { description: workspaceTool.description, annotations: workspaceTool.hints },
     async () => {
       try {
         requireConsent('retail:read');

@@ -1,4 +1,4 @@
-import { policyPath, spaceLabel, type OrgKind, type PolicyKind, type SpaceKey } from '@o4o-retail/shared';
+import { orgKindLabel, policyPath, spaceLabel, type OrgKind, type PolicyKind, type SpaceKey } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
 import { api, authClient, kindLabel, orgStatusLabel, roleLabel, type Me, type MembershipView } from './api';
 import { AdminApp } from './pages/AdminApp';
@@ -177,6 +177,13 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
     return q.get('org') ?? localStorage.getItem(ORG_KEY);
   });
 
+  // 소속 정보가 바뀌는 저장(예: 협업체 제공 기능) 뒤에 메뉴를 다시 그린다
+  useEffect(() => {
+    const reload = () => void me.reload();
+    window.addEventListener('o4o:me', reload);
+    return () => window.removeEventListener('o4o:me', reload);
+  }, []);
+
   const all = me.data?.memberships ?? [];
   const kinds = spaceKinds[space] ?? [];
   const memberships = all.filter((m) => kinds.includes(m.kind) && m.memberStatus !== 'revoked');
@@ -223,7 +230,7 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
   ];
   // 이름: 같은 종류만 있으면 ‘다른 매장’처럼, 섞여 있으면 ‘다른 사업체’
   const sameKind = new Set(memberships.map((m) => m.kind));
-  const pickLabel = choices.length === memberships.length && sameKind.size === 1 ? `다른 ${pickerNoun[[...sameKind][0]!]}` : '다른 사업체';
+  const pickLabel = choices.length === memberships.length && sameKind.size === 1 ? `다른 ${orgKindLabel[[...sameKind][0]!]}` : '다른 사업체';
   const picker = choices.length > 1 ? <OrgPicker label={pickLabel} choices={choices} active={active} onChoose={choose} canApply={kinds.length > 0} /> : null;
 
   return (
@@ -256,7 +263,6 @@ const orgMeta = (m: MembershipView) =>
   `${kindLabel[m.kind]} · ${roleLabel[m.role]}${m.orgStatus !== 'active' ? ` · ${orgStatusLabel[m.orgStatus]}` : ''}${m.memberStatus === 'pending_approval' ? ' · 승인 대기' : ''}`;
 
 /** 같은 공간의 다른 사업체로 바꾼다(사업체 이름 옆). 사업체가 하나뿐이면 내지 않는다 */
-const pickerNoun: Record<OrgKind, string> = { store: '매장', supplier: '공급자', cooperative: '협업체' };
 
 function OrgPicker({ label, choices, active, onChoose, canApply }: { label: string; choices: { id: string; label: string; meta: string }[]; active: string | null; onChoose: (id: string) => void; canApply: boolean }) {
   return (

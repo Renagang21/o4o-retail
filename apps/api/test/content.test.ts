@@ -105,6 +105,9 @@ describe('공급자 원본 · 매장 사본', () => {
     expect(orig.body.origin).toBe('original');
     expect(orig.body.publicKey).toBeNull();
 
+    // 공유 콘텐츠 둘러보기·가져오기는 매장 권한(content.import). 공급자는 403
+    expect((await sup.owner.request('GET', '/api/org/shared-contents', { org: sup.id })).status).toBe(403);
+    expect((await sup.owner.request('POST', '/api/org/shared-contents/import', { org: sup.id, body: { requestId: randomUUID(), sourceId: randomUUID() } })).status).toBe(403);
     // 초안은 매장에 보이지 않는다
     let shared = await s.owner.request('GET', '/api/org/shared-contents', { org: s.id });
     expect(shared.body.items.some((i: { id: string }) => i.id === orig.body.id)).toBe(false);

@@ -19,7 +19,7 @@ import type { Db, DbOrTx } from '../db/client.js';
 import { memberships, organizations, pcDesignations, pcDevices, pcJobs, pcPairingCodes, pcProcedureRuns, pcProcedures } from '../db/schema/index.js';
 import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../http/errors.js';
-import { hasPermission, permissions } from '../http/permissions.js';
+import { hasPermission } from '../http/permissions.js';
 
 /*
  * 매장 PC 연결·업무자동화 (약국 O4O local-agent 계승).
@@ -136,7 +136,7 @@ async function syncRuns(db: DbOrTx, where: { orgId?: string; deviceId?: string }
 export async function pcOverview(db: Db, scope: OrgScope) {
   await recoverLeases(db, { orgId: scope.org.id });
   const designation = await db.query.pcDesignations.findFirst({ where: and(eq(pcDesignations.orgId, scope.org.id), eq(pcDesignations.userId, scope.actor.userId)) });
-  const canManage = (permissions['pc.manage'].roles as readonly string[]).includes(scope.role);
+  const canManage = hasPermission(scope.org.kind, scope.role, 'pc.manage');
   const devices = await db
     .select()
     .from(pcDevices)
@@ -556,7 +556,7 @@ async function authAgent(db: Db, request: FastifyRequest) {
     .from(memberships)
     .innerJoin(organizations, eq(organizations.id, memberships.orgId))
     .where(and(eq(memberships.orgId, device.orgId), eq(memberships.userId, device.userId), eq(memberships.status, 'active')));
-  const allowed = ok && ok.orgStatus === 'active' && (permissions['pc.use'].kinds as readonly string[]).includes(ok.kind) && (permissions['pc.use'].roles as readonly string[]).includes(ok.role);
+  const allowed = ok && ok.orgStatus === 'active' && hasPermission(ok.kind, ok.role, 'pc.use');
   if (!allowed) throw new AppError(403, 'PC_ACCESS_ENDED', '이 PC 를 연결한 사람의 사업체 권한이 없어 PC 연결을 쓸 수 없습니다.', '사업체 경영자에게 문의하세요.');
   return device;
 }
@@ -622,7 +622,7 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
   app.post('/api/org/pc/devices/:id/revoke', async (request) => {
     const scope = await requireOrg(ctx, request, 'pc.use');
     const { id } = idParam.parse(request.params);
-    const canManage = (permissions['pc.manage'].roles as readonly string[]).includes(scope.role);
+    const canManage = hasPermission(scope.org.kind, scope.role, 'pc.manage');
     return db.transaction(async (tx) => {
       const device = await tx.query.pcDevices.findFirst({ where: and(eq(pcDevices.id, id), eq(pcDevices.orgId, scope.org.id)) });
       if (!device || (device.userId !== scope.actor.userId && !canManage)) throw notFound('PC');

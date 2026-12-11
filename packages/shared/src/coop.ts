@@ -52,19 +52,27 @@ export const koreanRegions = [
 ] as const;
 export type KoreanRegion = (typeof koreanRegions)[number];
 
-/** 조합이 켜고 끄는 기능 */
-export const coopFeatureKeys = ['notices', 'activities', 'materials', 'community', 'recruitments', 'supply'] as const;
+/**
+ * 협업체가 켜고 끄는 제공 기능(대표자 결정 2026-12-11, 8-1). 판정은 서버 http/coop-access.ts 한 곳.
+ * - notices·materials: 끄면 회원 매장 화면과 협업체 메뉴에서 숨긴다(이미 쓴 글·자료는 지우지 않는다).
+ * - community: 끄면 조합 포럼을 닫는다.
+ * - supply: 끄면 새 공급 제안을 받지 않는다. 이미 승인된 조건은 끝날 때까지 유지한다.
+ * 예전에 있던 activities(구현 없음)·recruitments(공급자 기능이라 가리킬 대상 없음)는 뺐다.
+ * 저장된 설정에 남은 옛 키는 읽을 때 무시한다(입력은 zod 가 걸러 낸다).
+ */
+export const coopFeatureKeys = ['notices', 'materials', 'community', 'supply'] as const;
 export type CoopFeatureKey = (typeof coopFeatureKeys)[number];
 export const coopFeatureLabel: Record<CoopFeatureKey, string> = {
   notices: '공지',
-  activities: '협력 활동',
   materials: '자료 공유',
-  community: '조합 전용 커뮤니티',
-  recruitments: '판매 매장 모집',
-  supply: '조합 공급 조건(공급자 제안 받기)',
+  community: '협업체 전용 커뮤니티',
+  supply: '협업체 공급 조건(공급자 제안 받기)',
 };
 export type CoopFeatures = Record<CoopFeatureKey, boolean>;
-export const defaultCoopFeatures: CoopFeatures = { notices: true, activities: true, materials: true, community: true, recruitments: true, supply: true };
+export const defaultCoopFeatures: CoopFeatures = { notices: true, materials: true, community: true, supply: true };
+/** 저장된 설정(옛 키 포함 가능)을 지금 키로 읽는다. 없는 키는 켜짐 */
+export const readCoopFeatures = (stored: Partial<Record<string, unknown>> | null | undefined): CoopFeatures =>
+  Object.fromEntries(coopFeatureKeys.map((k) => [k, stored?.[k] !== false])) as CoopFeatures;
 
 export const coopSlug = z.string().regex(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/, '영문 소문자·숫자·하이픈 3~40자');
 

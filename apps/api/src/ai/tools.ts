@@ -2,7 +2,7 @@ import { createListingInput, createOrderDraftInput, createPcJobInput, listTradeD
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import type { OrgScope } from '../http/context.js';
-import { permissions, type Permission } from '../http/permissions.js';
+import { hasPermission, type Permission } from '../http/permissions.js';
 import { createListing, createOrderDraft, listListings, listOrders, loadOrder, productQuery, searchProducts } from '../modules/catalog.js';
 import { listRecruitments } from '../modules/cooperation.js';
 import { getTradeDocument, listTradeDocuments, tradeStats } from '../modules/ledger.js';
@@ -21,6 +21,7 @@ import { workGuides, workGuideTopics } from './knowledge.js';
 import { storeDataRecommendations, storeDataSummary } from '../modules/store-data.js';
 import type { MCP_SCOPES } from '../auth.js';
 import { AppError, notFound } from '../http/errors.js';
+import { kstToday } from '../time.js';
 
 /** AI 로 남기는 문의: 탈퇴 요청은 받지 않는다(계정 화면에서 본인이 직접) */
 export const improvementRequestInput = z.object({
@@ -52,10 +53,8 @@ export interface BizTool {
 
 /** 업무 AI·외부 AI 도구는 서비스 이용이라 구독 제한 중에는 하나도 쓰지 않는다(조회도 웹 화면에서) */
 export const can = (scope: OrgScope, p: Permission) =>
-  !scope.serviceLimited &&
-  (permissions[p].kinds as readonly string[]).includes(scope.org.kind) && (permissions[p].roles as readonly string[]).includes(scope.role);
+  !scope.serviceLimited && hasPermission(scope.org.kind, scope.role, p);
 
-const kstToday = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
 
 /** 매장·공급자 운영 요약: 이 사람 역할로 볼 수 있는 것만 모은다 */
 export async function workSummary(db: Db, scope: OrgScope) {

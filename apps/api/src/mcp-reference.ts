@@ -15,9 +15,9 @@ export function areaOf(permission: Permission | null): ToolArea {
 }
 
 /** 읽기 전용 · 작성·수정(바로 저장) · 위험(요청만 만들고 사람이 화면에서 확인해야 실행). 삭제 도구는 두지 않는다 */
-export function riskOf(a: Record<string, boolean | undefined>, description: string): ToolRisk {
+export function riskOf(a: Record<string, boolean | undefined>, confirm: 'screen' | undefined): ToolRisk {
   if (a.readOnlyHint) return '읽기 전용';
-  if (/확인해야 (실행|시작)|확인 대기/.test(description)) return '위험(사람 확인 후 실행)';
+  if (confirm === 'screen') return '위험(사람 확인 후 실행)';
   return '작성·수정';
 }
 
@@ -30,7 +30,7 @@ export function mcpToolRows(_srcDir?: string) {
     ...t,
     scope: t.consent as string,
     area: areaOf(t.permission),
-    risk: riskOf(t.annotations, t.description),
+    risk: riskOf(t.annotations, t.confirm),
   }));
 }
 

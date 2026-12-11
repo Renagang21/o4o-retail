@@ -14,7 +14,7 @@ import {
   type KoreanRegion,
 } from '@o4o-retail/shared';
 import { useState } from 'react';
-import { api, type MembershipView } from '../api';
+import { api, can, type MembershipView } from '../api';
 import { publicOrigin } from '../site';
 import { CoopPicker } from './CoopSupply';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog, promptDialog } from '../ui';
@@ -71,8 +71,8 @@ export function StoreCooperatives({ m }: { m: MembershipView }) {
 
   return (
     <div className="stack">
-      <Section title="참여 협동조합">
-        {mine.data?.length === 0 && <Empty>참여 중인 협동조합이 없습니다.</Empty>}
+      <Section title="참여 협업체">
+        {mine.data?.length === 0 && <Empty>참여 중인 협업체가 없습니다.</Empty>}
         <ul className="plain">
           {mine.data?.map((c) => (
             <li key={c.cooperativeOrgId}>
@@ -80,14 +80,14 @@ export function StoreCooperatives({ m }: { m: MembershipView }) {
               {c.status === 'applied' && c.currentVersion != null && c.agreedVersion !== c.currentVersion && (
                 <>
                   <Badge tone="warn">가입기준 변경 — 다시 동의 필요</Badge>
-                  {m.role === 'owner' && (
+                  {can(m, 'cooperatives.apply') && (
                     <button className="link" onClick={() => openDetail(c.cooperativeOrgId)}>
                       새 기준 읽고 동의
                     </button>
                   )}
                 </>
               )}
-              {m.role === 'owner' && (c.status === 'approved' || c.status === 'applied') && (
+              {can(m, 'cooperatives.apply') && (c.status === 'approved' || c.status === 'applied') && (
                 <button
                   className="btn btn-sm"
                   disabled={action.busy}
@@ -106,12 +106,12 @@ export function StoreCooperatives({ m }: { m: MembershipView }) {
             </li>
           ))}
         </ul>
-        <ErrorNote error={mine.error ?? (m.role === 'owner' ? null : action.error)} loads={[mine]} />
+        <ErrorNote error={mine.error ?? (can(m, 'cooperatives.apply') ? null : action.error)} loads={[mine]} />
       </Section>
       <StoreCoopNotices m={m} />
-      {m.role === 'owner' && (
-        <Section title="협동조합 찾기·참여 신청">
-          <p className="muted">가입 기준과 회비는 각 협동조합이 정하고, 회비는 O4O 밖에서 조합에 냅니다. 매장과 Retail 이용은 하나로 유지됩니다.</p>
+      {can(m, 'cooperatives.apply') && (
+        <Section title="협업체 찾기·참여 신청">
+          <p className="muted">가입 기준과 회비는 각 협업체가 정하고, 회비는 O4O 밖에서 협업체에 냅니다. 매장과 Retail 이용은 하나로 유지됩니다.</p>
           {detail ? (
             <div className="card stack-sm">
               <h3>
@@ -195,6 +195,8 @@ export function CoopProfile({ m }: { m: MembershipView }) {
           ) {
             setForm(null);
             await loaded.reload();
+            // 끈 제공 기능(공지·자료)의 메뉴를 바로 숨긴다
+            window.dispatchEvent(new Event('o4o:me'));
           }
         }}
       >
@@ -239,6 +241,7 @@ export function CoopProfile({ m }: { m: MembershipView }) {
         {rulesChanged && <p className="note note-warn small">가입기준·운영 규칙이 바뀌어 저장하면 {current!.version + 1}판이 됩니다.</p>}
         <fieldset className="choice-list">
           <legend>제공 기능</legend>
+          <p className="small muted">끄면 참여 매장 화면과 이 협업체 메뉴에서 숨깁니다. 이미 올린 공지·자료는 지우지 않습니다. 공급 조건을 끄면 새 제안만 받지 않고, 이미 승인한 조건은 끝날 때까지 유지됩니다.</p>
           {coopFeatureKeys.map((k) => (
             <label key={k} className="check">
               <input type="checkbox" checked={v.features[k]} onChange={(e) => set({ features: { ...v.features, [k]: e.target.checked } })} /> {coopFeatureLabel[k]}
@@ -337,7 +340,7 @@ function StoreCoopNotices({ m }: { m: MembershipView }) {
   const list = useLoad(() => api<StoreNotice[]>('/api/org/cooperative-notices', { org: m.orgId }), [m.orgId]);
   if (!list.data?.length && !list.error) return null;
   return (
-    <Section title="협동조합 공지">
+    <Section title="협업체 공지">
       <ErrorNote error={list.error} loads={[list]} />
       <ul className="plain notice-list">
         {list.data?.map((n) => (

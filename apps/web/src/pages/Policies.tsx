@@ -10,7 +10,7 @@ import {
   type PolicyResponseState,
 } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
-import { api, authClient, downloadFile, policyApi, policyHref, type Me, type MembershipView, type PolicyBrief } from '../api';
+import { api, can, authClient, downloadFile, policyApi, policyHref, type Me, type MembershipView, type PolicyBrief } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
 
 /*
@@ -200,7 +200,7 @@ export function Contract({ m }: { m: MembershipView }) {
   const [reason, setReason] = useState('');
   const [ack, setAck] = useState(false);
   const v = data.data;
-  const isOwner = m.role === 'owner';
+  const isOwner = can(m, 'contract.manage');
   if (!v) return <ErrorNote error={data.error} loads={[data]} />;
   const t = v.termination;
   return (

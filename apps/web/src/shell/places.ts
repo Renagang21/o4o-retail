@@ -1,4 +1,4 @@
-import { spaceLabel } from '@o4o-retail/shared';
+import { permissions, spaceLabel } from '@o4o-retail/shared';
 import { api, kindLabel, orgStatusLabel, roleLabel, type Me, type MembershipView } from '../api';
 import { orgHref, spaceHref, spacesOn } from '../site';
 
@@ -55,7 +55,7 @@ export function placesOf(me: Me): Place[] {
     group: '내 사업체',
     status: membershipStatus(m),
   }));
-  const canFund = orgs.some((m) => m.kind === 'store' || m.kind === 'supplier');
+  const canFund = orgs.some((m) => (permissions['fundings.read'].kinds as readonly string[]).includes(m.kind));
   for (const s of SHARED_SPACES) {
     if (s === 'funding' && !canFund) continue;
     places.push({ key: `space:${s}`, label: spaceLabel[s], meta: sharedHelp[s], href: sharedHref(s), group: '함께 쓰는 공간' });

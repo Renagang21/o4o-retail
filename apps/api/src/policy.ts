@@ -32,7 +32,8 @@ export type PolicyDoc = typeof policyDocuments.$inferSelect;
 export const contentHash = (s: string) => createHash('sha256').update(s).digest('hex');
 
 /** 한국 시간 오늘(YYYY-MM-DD) */
-export const kstToday = (now = new Date()) => new Date(now.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
+import { kstToday } from './time.js';
+export { kstToday };
 export const addDays = (day: string, n: number) => {
   const d = new Date(`${day}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);

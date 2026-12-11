@@ -8,6 +8,7 @@ import {
   type SupplyProposalBulkInput,
   coopOrderSummaryQuery,
   type CoopOrderSummaryQuery,
+  readCoopFeatures,
 } from '@o4o-retail/shared';
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -31,6 +32,7 @@ import {
 import { csvRows, sendCsv } from '../http/csv.js';
 import { requireActor, requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, fromDbError, notFound } from '../http/errors.js';
+import { coopFeatureOn, isMemberCoop } from '../http/coop-access.js';
 import { notify } from '../notify.js';
 import { kstToday } from '../policy.js';
 import { ensureCoopForum } from './community.js';
@@ -138,7 +140,7 @@ export async function loadProfile(db: DbOrTx, orgId: string) {
   const [org] = await db.select({ name: organizations.name, kind: organizations.kind, status: organizations.status }).from(organizations).where(eq(organizations.id, orgId));
   if (!org || org.kind !== 'cooperative' || org.status !== 'active') throw notFound('협동조합');
   const [profile] = await db.select().from(cooperativeProfiles).where(eq(cooperativeProfiles.orgId, orgId));
-  return { name: org.name, profile: profile ?? null };
+  return { name: org.name, profile: profile ? { ...profile, features: readCoopFeatures(profile.features) } : null };
 }
 
 async function saveProfile(db: Db, scope: OrgScope, input: z.infer<typeof coopProfileInput>) {
@@ -207,7 +209,7 @@ export async function coopDirectory(db: DbOrTx, q: CoopDirectoryQuery, supplierO
     q.collabType ? eq(cooperativeProfiles.collabType, q.collabType) : undefined,
     q.region ? eq(cooperativeProfiles.region, q.region) : undefined,
     q.q ? or(ilike(organizations.name, `%${escapeLike(q.q)}%`), ilike(cooperativeProfiles.intro, `%${escapeLike(q.q)}%`)) : undefined,
-    q.purpose === 'supply' ? sql`(${cooperativeProfiles.features} ->> 'supply')::boolean` : undefined,
+    q.purpose === 'supply' ? coopFeatureOn(organizations.id, 'supply') : undefined,
   );
   const base = db.select({ n: count() }).from(cooperativeProfiles).innerJoin(organizations, eq(organizations.id, cooperativeProfiles.orgId)).where(where);
   const total = (await base)[0]?.n ?? 0;
@@ -236,7 +238,7 @@ export async function coopDirectory(db: DbOrTx, q: CoopDirectoryQuery, supplierO
     .orderBy(asc(organizations.name), asc(organizations.id))
     .limit(q.size)
     .offset((q.page - 1) * q.size);
-  return { items, total, page: q.page, size: q.size };
+  return { items: items.map((i) => ({ ...i, features: readCoopFeatures(i.features) })), total, page: q.page, size: q.size };
 }
 
 // ── 공급 제안 ──
@@ -304,7 +306,8 @@ export async function submitProposals(db: Db, scope: OrgScope, input: SupplyProp
           .leftJoin(cooperativeProfiles, eq(cooperativeProfiles.orgId, organizations.id))
           .where(eq(organizations.id, c.cooperativeOrgId));
         if (!coop || coop.kind !== 'cooperative' || coop.status !== 'active' || !coop.published) throw notFound('협동조합');
-        if (!coop.features?.supply) throw conflict('SUPPLY_CLOSED', '이 조합은 지금 공급 조건 제안을 받지 않습니다.');
+        // 공급 기능을 끄면 새 제안만 막는다(이미 승인된 조건은 끝날 때까지 유지, 8-1)
+        if (!readCoopFeatures(coop.features).supply) throw conflict('SUPPLY_CLOSED', '이 협업체는 지금 공급 조건 제안을 받지 않습니다.');
         const terms = c.terms ?? input.terms;
         const [row] = await tx
           .insert(coopSupplyProposals)
@@ -549,19 +552,13 @@ export async function storeCoopTerms(db: DbOrTx, storeOrgId: string, supplierOrg
       decidedAt: coopSupplyProposals.decidedAt,
     })
     .from(coopSupplyProposals)
-    .innerJoin(
-      cooperativeMemberships,
-      and(
-        eq(cooperativeMemberships.cooperativeOrgId, coopSupplyProposals.cooperativeOrgId),
-        eq(cooperativeMemberships.storeOrgId, storeOrgId),
-        eq(cooperativeMemberships.status, 'approved'),
-      ),
-    )
-    .innerJoin(coopOrg, and(eq(coopOrg.id, coopSupplyProposals.cooperativeOrgId), eq(coopOrg.status, 'active')))
+    .innerJoin(coopOrg, eq(coopOrg.id, coopSupplyProposals.cooperativeOrgId))
     .innerJoin(supplierOrg, and(eq(supplierOrg.id, coopSupplyProposals.supplierOrgId), eq(supplierOrg.status, 'active')))
     .where(
       and(
         eq(coopSupplyProposals.status, 'approved'),
+        // 승인된 회원 + 운영 중 협업체. 공급 기능을 꺼도 이미 승인된 조건은 끝날 때까지 쓴다(8-1)
+        isMemberCoop(coopSupplyProposals.cooperativeOrgId, storeOrgId),
         supplierOrgId ? eq(coopSupplyProposals.supplierOrgId, supplierOrgId) : undefined,
         // 이벤트는 기간 안에서만 보인다(한국 날짜)
         sql`(${coopSupplyProposals.kind} = 'regular' or (now() at time zone 'Asia/Seoul')::date between ${coopSupplyProposals.eventStartsOn} and ${coopSupplyProposals.eventEndsOn})`,

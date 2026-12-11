@@ -9,7 +9,7 @@ export const csvCell = (v: unknown) => {
 export const csvRows = (head: string[], rows: unknown[][]) => [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
 
 /** 한국 시각 YYYY-MM-DD HH:mm */
-export const kstText = (d: Date | null) => (d ? new Date(d.getTime() + 9 * 3600_000).toISOString().replace('T', ' ').slice(0, 16) : '');
+export { kstText } from '../time.js';
 
 /** 엑셀에서 한글이 깨지지 않도록 BOM 을 붙여 보낸다 */
 export function sendCsv(reply: FastifyReply, filename: string, body: string) {

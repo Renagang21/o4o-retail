@@ -26,7 +26,6 @@ import { audit } from '../audit.js';
 import { notify } from '../notify.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import {
-  importRequests,
   productInfoSubmissions,
   products,
   storeListings,
@@ -35,6 +34,7 @@ import {
 } from '../db/schema/index.js';
 import { requireOrg, requirePlatformAdmin, type OrgScope, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
+import { priorRequest, recordRequest, requestFingerprint } from '../http/idempotency.js';
 
 /*
  * 상품 자료 업무 (업무 02, IR 3·4장).
@@ -399,19 +399,11 @@ export async function submitSupplierRows(
   input: { requestId: string; rows: Record<string, unknown>[] },
   channel = 'web',
 ) {
-  const fp = fingerprint(input.rows);
+  const fp = requestFingerprint('supplier_products.import', input.rows);
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`supplier-import:${scope.org.id}`}))`);
-    const [prior] = await tx
-      .select()
-      .from(importRequests)
-      .where(and(eq(importRequests.orgId, scope.org.id), eq(importRequests.requestId, input.requestId)));
-    if (prior) {
-      if (prior.fingerprint !== fp) {
-        throw conflict('REQUEST_ID_REUSED', '같은 요청 ID로 다른 내용이 이미 처리되었습니다.', '새 일괄 등록이면 새 requestId를 쓰세요.');
-      }
-      return { ...(prior.result as object), replayed: true };
-    }
+    const prior = await priorRequest<object>(tx, scope.org.id, input.requestId, fp);
+    if (prior) return { ...prior, replayed: true };
 
     const { summary, planned } = await planSupplierRows(tx, scope, input.rows);
     const now = new Date();
@@ -477,13 +469,7 @@ export async function submitSupplierRows(
       });
     }
     const result = { summary, rows };
-    await tx.insert(importRequests).values({
-      orgId: scope.org.id,
-      requestId: input.requestId,
-      fingerprint: fp,
-      result,
-      createdBy: scope.actor.userId,
-    });
+    await recordRequest(tx, { orgId: scope.org.id, requestId: input.requestId, fingerprint: fp, result, userId: scope.actor.userId });
     await audit(tx, {
       actorUserId: scope.actor.userId,
       orgId: scope.org.id,

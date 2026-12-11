@@ -20,7 +20,7 @@ export const ZIP_MAX_FILES = 0xfffe;
 
 function dosTime(d: Date) {
   // ZIP 은 지역 시각을 적는다. 한국 시각으로 적는다.
-  const k = new Date(d.getTime() + 9 * 3600_000);
+  const k = new Date(d.getTime() + 9 * 3_600_000); // 한국 시각(time.ts 와 같은 값)
   const time = (k.getUTCHours() << 11) | (k.getUTCMinutes() << 5) | Math.floor(k.getUTCSeconds() / 2);
   const date = ((Math.max(k.getUTCFullYear(), 1980) - 1980) << 9) | ((k.getUTCMonth() + 1) << 5) | k.getUTCDate();
   return { time, date };

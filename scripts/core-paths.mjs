@@ -10,7 +10,7 @@ export const CORE_AREAS = [
   },
   {
     area: 'organization',
-    paths: ['apps/api/src/http/context.ts', 'apps/api/src/http/permissions.ts', 'apps/api/src/http/service-gate.ts', 'packages/shared/src/spaces.ts'],
+    paths: ['apps/api/src/http/context.ts', 'apps/api/src/http/permissions.ts', 'packages/shared/src/permissions.ts', 'apps/api/src/http/service-gate.ts', 'apps/api/src/http/coop-access.ts', 'packages/shared/src/spaces.ts'],
   },
   {
     area: 'policy',

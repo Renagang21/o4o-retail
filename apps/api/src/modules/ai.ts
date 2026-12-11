@@ -1,4 +1,4 @@
-import { aiActionInput, aiChatInput, aiDefaultSettings, aiSettingsInput, type AiProposal, type AiSettings } from '@o4o-retail/shared';
+import { aiActionInput, aiChatInput, aiDefaultSettings, aiSettingsInput, memberRoleLabel, orgKindLabel, type AiProposal, type AiSettings } from '@o4o-retail/shared';
 import { and, eq, gte, lt, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { createHash, randomUUID } from 'node:crypto';
@@ -13,6 +13,7 @@ import { toGeminiSchema, type GeminiClient, type GeminiContent, type GeminiPart 
 import { recoveryFor, workGuides } from '../ai/knowledge.js';
 import { bizTools, can, runBizTool, toolByName } from '../ai/tools.js';
 import type { VoiceClient } from '../ai/voice.js';
+import { kstMonth, kstMonthStart } from '../time.js';
 
 /*
  * 내장 업무 AI (Google Gemini). 약국 O4O Runtime 정책 계승:
@@ -32,10 +33,7 @@ export async function loadAiSettings(db: Db): Promise<AiSettings> {
   return parsed.success ? parsed.data : aiDefaultSettings;
 }
 
-const monthStartKst = (d = new Date()) => {
-  const k = new Date(d.getTime() + 9 * 3600_000);
-  return new Date(Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), 1) - 9 * 3600_000);
-};
+const monthStartKst = (d = new Date()) => kstMonthStart(d);
 
 const costOf = (s: AiSettings, model: string, input: number, output: number) => {
   const p = s.pricing[model];
@@ -54,7 +52,7 @@ function systemPrompt(scope: OrgScope) {
   const guides = Object.values(workGuides)
     .map((g) => `- ${g.title}: ${g.steps.join(' ')} 주의: ${g.cautions.join(' ')}`)
     .join('\n');
-  return `당신은 O4O Retail 의 업무 도우미입니다. 사용자는 "${scope.org.name}"(${{ store: '전문매장', supplier: '공급자', cooperative: '협동조합' }[scope.org.kind]})의 ${{ owner: '경영자', manager: '관리자', staff: '직원' }[scope.role]}입니다.
+  return `당신은 O4O Retail 의 업무 도우미입니다. 사용자는 "${scope.org.name}"(${orgKindLabel[scope.org.kind]})의 ${memberRoleLabel[scope.role]}입니다.
 규칙:
 1. 숫자·목록은 반드시 도구 결과로만 답하고, 도구로 확인하지 않은 내용은 추측하지 말고 모른다고 말하세요.
 2. 등록·주문 초안·PC 업무 요청 같은 쓰기 도구는 실행되지 않고 사용자 확인 카드로 보입니다. "실행했다"고 말하지 말고 "확인 카드에서 실행을 눌러 주세요"라고 안내하세요.
@@ -274,7 +272,7 @@ export function aiRoutes(app: FastifyInstance, ctx: RequestContext, deps: { gemi
       .orderBy(organizations.name);
     const withWon = rows.map((r) => ({ ...r, costMicroUsd: r.costMicroUsd == null ? null : Number(r.costMicroUsd), costWon: r.costMicroUsd == null ? null : Math.round((Number(r.costMicroUsd) / 1e6) * s.usdKrw) }));
     return {
-      month: new Date(from.getTime() + 9 * 3600_000).toISOString().slice(0, 7),
+      month: kstMonth(from),
       rows: withWon,
       totals: {
         requests: withWon.reduce((n, r) => n + r.requests, 0),

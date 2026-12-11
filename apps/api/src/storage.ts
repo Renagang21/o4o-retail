@@ -1,4 +1,5 @@
 import { Storage } from '@google-cloud/storage';
+import { AppError } from './http/errors.js';
 
 /*
  * 파일 저장소 (약국 O4O 의 GCS 사용 방식 계승).
@@ -112,4 +113,36 @@ export async function putThenRecord<T>(files: FileStore, bucket: BucketKind, key
     await files.remove(bucket, key).catch(() => undefined);
     throw e;
   }
+}
+
+/** 이미지 형식 판별(머리 바이트). 받는 쪽이 보낸 형식을 믿지 않는다 */
+export function sniffImage(b: Buffer): string | null {
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff)
+    return 'image/jpeg';
+  if (
+    b.length > 8 &&
+    b
+      .subarray(0, 8)
+      .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  )
+    return 'image/png';
+  if (
+    b.length > 12 &&
+    b.toString('ascii', 0, 4) === 'RIFF' &&
+    b.toString('ascii', 8, 12) === 'WEBP'
+  )
+    return 'image/webp';
+  return null;
+}
+
+export const storageUnavailable = () =>
+  new AppError(503, 'MEDIA_STORAGE_UNAVAILABLE', '이미지 저장소에 연결하지 못했습니다.', '잠시 후 다시 시도하세요. 계속되면 운영자에게 알려 주세요.');
+
+/** 이미지 원본 바이트: 저장소에 있으면 저장소에서, 옮기기 전 행이면 DB 에서 */
+export async function readAssetBytes(files: FileStore | null, a: { bytes: Buffer | null; storageKey: string | null }) {
+  if (a.storageKey) {
+    if (!files) throw storageUnavailable();
+    return files.get('public', a.storageKey);
+  }
+  return a.bytes;
 }

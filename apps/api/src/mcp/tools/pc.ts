@@ -19,6 +19,7 @@ export const pcTools = [
   }),
   tool({
     name: 'request_pc_task',
+    confirm: 'screen',
     consent: 'pc:use',
     permission: 'pc.use',
     description:
@@ -44,6 +45,7 @@ export const pcTools = [
   }),
   tool({
     name: 'run_pc_procedure',
+    confirm: 'screen',
     consent: 'pc:use',
     permission: 'pc.use',
     description:

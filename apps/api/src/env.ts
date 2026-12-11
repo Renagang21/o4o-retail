@@ -155,3 +155,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
 
 /** 공개 페이지 주소의 출처. PUBLIC_ORIGIN 이 없으면 앱 출처를 쓴다. */
 export const publicOrigin = (env: Env) => (env.PUBLIC_ORIGIN ?? env.WEB_ORIGINS.split(',')[0]!.trim()).replace(/\/$/, '');
+
+/** 대표 웹 주소(WEB_ORIGINS 의 첫 값). 메일 링크·로그인 화면 주소에 쓴다 */
+export const webOrigin = (env: Env) => env.WEB_ORIGINS.split(',')[0]!.trim();

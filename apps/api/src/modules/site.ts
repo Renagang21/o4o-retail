@@ -7,9 +7,9 @@ import { sanitizeSiteCss, sanitizeSiteHtml } from '../content/site-sanitize.js';
 import { SITE_TEMPLATES } from '../content/site-templates.js';
 import type { Db } from '../db/client.js';
 import { contentAssets, contentItems, publicViewsDaily, storeSites, type SiteDoc } from '../db/schema/index.js';
-import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
+import { orgFromQuery, requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError } from '../http/errors.js';
-import { orgFromQuery, ownedAssets } from './content.js';
+import { ownedAssets } from './content.js';
 import { renderSitePage, siteStoreRow, siteUrl } from './public-pages.js';
 
 /*

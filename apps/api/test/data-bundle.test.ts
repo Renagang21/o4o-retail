@@ -84,7 +84,7 @@ describe('자료 묶음 내려받기', () => {
     expect(String(r.headers['content-disposition'])).toContain('attachment;');
     const files = unzip(r.rawPayload);
     const names = [...files.keys()];
-    expect(names).toEqual(expect.arrayContaining(['매장상품.csv', '사진거래장.csv', '발주내역.csv', '콘텐츠.csv', '판매기록.csv', '재고기록.csv', '거래장사진/2026-12-01_' + String(prep.body.id).slice(0, 8) + '_1.png', '콘텐츠이미지/진열 사진.png', '읽어주세요.txt']));
+    expect(names).toEqual(expect.arrayContaining(['매장상품.csv', '사진거래장.csv', '발주내역.csv', '콘텐츠.csv', '판매기록.csv', '재고기록.csv', '결제내역.csv', '판매매장신청.csv', '펀딩참여.csv', '거래장사진/2026-12-01_' + String(prep.body.id).slice(0, 8) + '_1.png', '콘텐츠이미지/진열 사진.png', '읽어주세요.txt']));
     expect(names.some((n) => n.includes('남의'))).toBe(false);
     expect(files.get('콘텐츠이미지/진열 사진.png')!.equals(PNG)).toBe(true);
     expect(files.get('사진거래장.csv')!.toString('utf8')).toMatch(/^\uFEFF기록번호,거래일/); // 확정한 거래만 적힌다(아직 확정 전)
@@ -102,12 +102,12 @@ describe('자료 묶음 내려받기', () => {
     const supOrg = await activeOrg(admin, sup, 'supplier', '묶음 유통');
     const r = await get(sup, supOrg);
     expect(r.statusCode).toBe(200);
-    expect([...unzip(r.rawPayload).keys()].sort()).toEqual(['공급상품.csv', '받은발주.csv', '읽어주세요.txt', '콘텐츠.csv'].sort());
+    expect([...unzip(r.rawPayload).keys()].sort()).toEqual(['공급상품.csv', '받은발주.csv', '읽어주세요.txt', '콘텐츠.csv', '협업체공급제안.csv', '판매매장모집.csv', '펀딩.csv', '크리에이터캠페인.csv'].sort());
 
     const coop = await signUp(t, 'bundle-coop');
     const coopOrg = await activeOrg(admin, coop, 'cooperative', '묶음 조합');
     const c = await get(coop, coopOrg);
-    expect([...unzip(c.rawPayload).keys()].sort()).toEqual(['읽어주세요.txt', '조합공지.csv', '참여매장.csv', '발주집계-상품별.csv', '발주집계-매장별.csv', '발주집계-공급자별.csv'].sort());
+    expect([...unzip(c.rawPayload).keys()].sort()).toEqual(['읽어주세요.txt', '조합공지.csv', '참여매장.csv', '받은공급제안.csv', '발주집계-상품별.csv', '발주집계-매장별.csv', '발주집계-공급자별.csv'].sort());
 
     // 화면 링크 방식(?org=, 머리글 없음)
     const byLink = await t.app.inject({ method: 'GET', url: `/api/org/data-bundle?org=${supOrg}`, headers: { cookie: sup.cookies } });

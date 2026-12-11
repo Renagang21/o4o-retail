@@ -1,4 +1,5 @@
 import { normalizeGtin } from '@o4o-retail/shared';
+import { sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
@@ -18,7 +19,7 @@ function newGtin() {
   throw new Error('unreachable');
 }
 
-const features = { notices: true, activities: true, materials: true, community: true, recruitments: true, supply: true };
+const features = { notices: true, materials: true, community: true, supply: true };
 
 async function coop(label: string, profile: Partial<{ slug: string; industry: string; region: string; published: boolean; supply: boolean; eligibility: string }> = {}) {
   const owner = await signUp(t, label);
@@ -396,5 +397,64 @@ describe('협업체 사업 안내', () => {
       });
       expect(res.statusCode).toBeLessThan(300);
     }
+  });
+});
+
+describe('협업체 제공 기능 끄기(대표자 결정 2026-12-11, 8-1)', () => {
+  it('공지·자료는 끄면 회원 매장에서 숨고(지우지 않음), 공급은 새 제안만 막고 승인된 조건은 유지한다', async () => {
+    const c = await coop('ft1', { slug: 'ft1-c' });
+    const sup = await supplier('ft1s');
+    const so = await signUp(t, 'ft1-store');
+    const store = { owner: so, org: await activeOrg(admin, so, 'store', 'ft1 매장') };
+    await join(store, c);
+    const base = { intro: '소개', industry: 'food', region: '서울', eligibility: '식품 소매 매장', policyText: '월 1회 모임', published: true };
+    const setFeatures = async (f: Partial<typeof features>) =>
+      expect((await c.owner.request('POST', '/api/org/coop-profile', { org: c.org, body: { ...base, features: { ...features, ...f } } })).status).toBe(200);
+
+    // 켠 상태: 공지·자료·조건이 보인다
+    expect((await c.owner.request('POST', '/api/org/coop-notices', { org: c.org, body: { title: '첫 공지', body: '안내' } })).status).toBe(201);
+    const doc = await c.owner.request('POST', '/api/org/contents', { org: c.org, body: { requestId: randomUUID(), title: '조합 자료', body: '<p>자료</p>', rights: { commercialUse: true, attributionRequired: false } } });
+    await c.owner.request('POST', `/api/org/contents/${doc.body.id}/status`, { org: c.org, body: { expectedVersion: doc.body.version, status: 'ready' } });
+    const prop = await sup.owner.request('POST', '/api/org/supply-proposals', {
+      org: sup.org,
+      body: { requestKey: randomUUID(), items: [{ offerId: sup.offers[0], unitPriceWon: 900 }], terms: { minOrderWon: 0, shippingFeeWon: 0, freeShippingOverWon: null }, cooperatives: [{ cooperativeOrgId: c.org }] },
+    });
+    expect((await c.owner.request('POST', `/api/org/coop-proposals/${prop.body.results[0].proposalId}/approve`, { org: c.org })).status).toBe(200);
+    const notices = async () => ((await so.request('GET', '/api/org/cooperative-notices', { org: store.org })).body as unknown[]).length;
+    const docs = async () => ((await so.request('GET', '/api/org/shared-contents', { org: store.org })).body.items as { id: string }[]).some((i) => i.id === doc.body.id);
+    const terms = async () => ((await so.request('GET', '/api/org/coop-supply-terms', { org: store.org })).body as unknown[]).length;
+    expect([await notices(), await docs(), await terms()]).toEqual([1, true, 1]);
+    // 내 정보(소속)에 제공 기능이 실린다(협업체 메뉴 숨김용)
+    const me = await c.owner.request('GET', '/api/me');
+    expect(me.body.memberships.find((m: { orgId: string }) => m.orgId === c.org).coopFeatures).toEqual(features);
+
+    // 끄면: 공지·자료 숨김, 새 공지 막힘, 새 공급 제안 막힘, 승인된 조건은 유지
+    await setFeatures({ notices: false, materials: false, supply: false });
+    expect([await notices(), await docs(), await terms()]).toEqual([0, false, 1]);
+    expect((await c.owner.request('POST', '/api/org/coop-notices', { org: c.org, body: { title: '둘째 공지', body: '안내' } })).body.error.code).toBe('COOP_FEATURE_OFF');
+    const again = await sup.owner.request('POST', '/api/org/supply-proposals', {
+      org: sup.org,
+      body: { requestKey: randomUUID(), items: [{ offerId: sup.offers[1], unitPriceWon: 1900 }], terms: { minOrderWon: 0, shippingFeeWon: 0, freeShippingOverWon: null }, cooperatives: [{ cooperativeOrgId: c.org }] },
+    });
+    expect(again.body.results[0]).toMatchObject({ ok: false, error: { code: 'SUPPLY_CLOSED' } });
+    // 협업체 운영진은 이미 쓴 공지를 그대로 본다(지우지 않는다)
+    expect((await c.owner.request('GET', '/api/org/coop-notices', { org: c.org })).body.notices).toHaveLength(1);
+    expect((await c.owner.request('GET', '/api/me')).body.memberships.find((m: { orgId: string }) => m.orgId === c.org).coopFeatures).toMatchObject({ notices: false, materials: false });
+
+    // 다시 켜면 그대로 보인다
+    await setFeatures({});
+    expect([await notices(), await docs(), await terms()]).toEqual([1, true, 1]);
+  });
+
+  it('예전 기능 키(activities·recruitments)가 저장돼 있어도 읽기·저장이 된다', async () => {
+    const c = await coop('ft2', { slug: 'ft2-c' });
+    await t.db.execute(sql`update cooperative_profiles set features = features || '{"activities": false, "recruitments": true}'::jsonb where org_id = ${c.org}`);
+    const p = await c.owner.request('GET', '/api/org/coop-profile', { org: c.org });
+    expect(p.body.profile.features).toEqual(features);
+    // 예전 화면이 옛 키를 보내도 걸러 낸다
+    const base = { intro: '소개', industry: 'food', region: '서울', eligibility: '', policyText: '', published: true };
+    const saved = await c.owner.request('POST', '/api/org/coop-profile', { org: c.org, body: { ...base, features: { ...features, activities: true, recruitments: true } } });
+    expect(saved.status).toBe(200);
+    expect(saved.body.profile.features).toEqual(features);
   });
 });

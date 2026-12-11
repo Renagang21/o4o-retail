@@ -1,7 +1,8 @@
 import { contentRoutes } from './modules/content.js';
 import { cooperationRoutes } from './modules/cooperation.js';
 import { contractRoutes } from './modules/contract.js';
-import { dataBundleRoutes } from './modules/data-bundle.js';
+import { dataBundleRoutes } from './exports/data-bundle.js';
+import { exportRoutes } from './exports/routes.js';
 import { accountRoutes } from './modules/account.js';
 import { legalRoutes } from './modules/legal.js';
 import { pcRoutes } from './modules/pc.js';
@@ -176,6 +177,7 @@ export async function buildApp(
   cooperationRoutes(app, ctx);
   legalRoutes(app, ctx);
   contractRoutes(app, ctx);
+  exportRoutes(app, ctx);
   dataBundleRoutes(app, ctx);
   accountRoutes(app, ctx, { kakaoAdminKey: env.KAKAO_ADMIN_KEY ?? null });
   kakaoUnlinkRoutes(app, ctx, { adminKey: env.KAKAO_ADMIN_KEY ?? null, appId: env.KAKAO_APP_ID ?? null });

@@ -126,7 +126,7 @@ export async function seedReviewEnvironment(
           region: '서울',
           intro,
           eligibility: '심사용 가상 매장',
-          features: { notices: true, activities: true, materials: true, community: false, recruitments: true, supply: true },
+          features: { notices: true, materials: true, community: false, supply: true },
           published: true,
         },
       });

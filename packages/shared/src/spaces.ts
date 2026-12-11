@@ -37,3 +37,46 @@ export interface SiteInfo {
   publicOrigin: string;
   spaces: Record<SpaceKey, string> | null;
 }
+
+/**
+ * 사업체 업무 항목 id(예전 탭 id). 웹 메뉴(workspaceMenu.tsx)·서버 처리할 일·첫 사용 안내(tab)·옛 주소(?tab=)가 같은 목록을 쓴다.
+ * 이름을 바꾸면 서버와 웹 양쪽의 타입 검사가 어긋난 곳을 알려 준다.
+ */
+export const workItemIds = [
+  'products',
+  'excel',
+  'orders',
+  'ledger',
+  'sales',
+  'contents',
+  'contents-shared',
+  'channels',
+  'channel-screen',
+  'channel-calls',
+  'channel-site',
+  'coops',
+  'recruitments',
+  'fundings',
+  'billing',
+  'supplier-orders',
+  'offers',
+  'supplier-products',
+  'supplier-contents',
+  'supply-proposals',
+  'supplier-recruitments',
+  'supplier-fundings',
+  'campaigns',
+  'coop-proposals',
+  'coop-orders',
+  'coop-members',
+  'coop-materials',
+  'coop-notices',
+  'coop-profile',
+  'assistant',
+  'pc',
+  'profile',
+  'members',
+  'activity',
+  'contract',
+] as const;
+export type WorkItemId = (typeof workItemIds)[number];

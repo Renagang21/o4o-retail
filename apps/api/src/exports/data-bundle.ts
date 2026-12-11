@@ -1,21 +1,17 @@
-import { supplierOrderQuery } from '@o4o-retail/shared';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { Readable } from 'node:stream';
 import { audit } from '../audit.js';
 import { contentAssets, tradeDocumentPhotos, tradeDocuments } from '../db/schema/index.js';
-import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
+import { orgFromQuery, requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError } from '../http/errors.js';
 import { ZIP_MAX_BYTES, ZIP_MAX_FILES, zipNamer, zipStream, type ZipEntry } from '../http/zip.js';
-import { coopOrdersCsv } from './coop.js';
-import { orderLines } from './ordering.js';
-import { storeDataCsv } from './store-data.js';
-import { orgFromQuery } from './content.js';
-import { coopMembersCsv, coopNoticesCsv, contentsCsv, listingsCsv, offersCsv, tradeLedgerCsv } from './support.js';
+import { exportsFor } from './registry.js';
+import { kstToday } from '../time.js';
 
 /*
  * 자료 묶음 내려받기(계약 해지 자료 반환·평소 보관용).
- * 사업체 종류별 CSV 전부 + 원본 파일(매장 사진 거래장 사진, 콘텐츠 이미지)을 ZIP 하나로 준다.
+ * 사업체 종류별 CSV 전부(registry.ts) + 원본 파일(매장 사진 거래장 사진, 콘텐츠 이미지)을 ZIP 하나로 준다.
  * 파일은 하나씩 읽어 바로 보내므로 서버 메모리에는 한 파일만 올라간다.
  */
 
@@ -25,36 +21,8 @@ const BOM = '﻿';
 const csv = (name: string, body: string): ZipEntry => ({ name, data: Buffer.from(BOM + body, 'utf8'), compress: true });
 
 async function csvEntries(ctx: RequestContext, scope: OrgScope): Promise<ZipEntry[]> {
-  const { db } = ctx;
-  const allOrders = supplierOrderQuery.parse({});
-  switch (scope.org.kind) {
-    case 'store':
-      return [
-        csv('매장상품.csv', await listingsCsv(db, scope)),
-        csv('사진거래장.csv', await tradeLedgerCsv(db, scope, {})),
-        csv('발주내역.csv', await orderLines(db, { storeOrgId: scope.org.id }, allOrders)),
-        csv('콘텐츠.csv', await contentsCsv(db, scope)),
-        csv('판매기록.csv', await storeDataCsv(db, scope.org.id, 'sales')),
-        csv('재고기록.csv', await storeDataCsv(db, scope.org.id, 'stock')),
-      ];
-    case 'supplier':
-      return [
-        csv('받은발주.csv', await orderLines(db, { supplierOrgId: scope.org.id }, allOrders)),
-        csv('공급상품.csv', await offersCsv(db, scope)),
-        csv('콘텐츠.csv', await contentsCsv(db, scope)),
-      ];
-    case 'cooperative':
-      return [
-        csv('참여매장.csv', await coopMembersCsv(db, scope)),
-        csv('조합공지.csv', await coopNoticesCsv(db, scope)),
-        // 협업체 조건으로 들어온 회원 매장 발주 집계(처음부터 오늘까지)
-        ...(await Promise.all(
-          (['product', 'store', 'supplier'] as const).map(async (by) =>
-            csv(`발주집계-${{ product: '상품별', store: '매장별', supplier: '공급자별' }[by]}.csv`, await coopOrdersCsv(db, scope.org.id, { by, from: '2000-01-01' })),
-          ),
-        )),
-      ];
-  }
+  // 등록부에서 이 사업체 종류의 내보내기 전부
+  return Promise.all(exportsFor(scope.org.kind).map(async (e) => csv(e.file, await e.build(ctx.db, scope))));
 }
 
 export function dataBundleRoutes(app: FastifyInstance, ctx: RequestContext) {
@@ -135,7 +103,7 @@ export function dataBundleRoutes(app: FastifyInstance, ctx: RequestContext) {
       yield { name: '읽어주세요.txt', data: Buffer.from(BOM + lines.join('\r\n'), 'utf8'), compress: true };
     }
 
-    const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+    const today = kstToday();
     return reply
       .header('content-type', 'application/zip')
       .header('content-disposition', `attachment; filename="o4o-data-${today}.zip"; filename*=UTF-8''${encodeURIComponent(`${scope.org.name}-자료-${today}.zip`)}`)

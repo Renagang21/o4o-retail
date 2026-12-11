@@ -19,7 +19,7 @@ const api = 'apps/api/src';
 const errors = [];
 
 /** 연결 통로: 경로 등록·외부 AI(MCP)·내장 AI(대화 경로와 도구)·정기 작업·참고 문서 생성. 업무 모듈을 불러 쓰는 쪽 */
-const CHANNELS = ['app.ts', 'server.ts', 'mcp.ts', 'mcp/', 'mcp-reference.ts', 'reference.ts', 'ai/tools.ts', 'ai/pending.ts', 'modules/ai.ts', 'scripts/'];
+const CHANNELS = ['app.ts', 'server.ts', 'mcp.ts', 'mcp/', 'mcp-reference.ts', 'reference.ts', 'exports/', 'ai/tools.ts', 'ai/pending.ts', 'modules/ai.ts', 'scripts/'];
 
 /**
  * 업무 모듈끼리 허용한 관계(가져오는 쪽 → 가져오는 대상). 새 관계는 여기에 적고 이유를 PR 에 쓴다.
@@ -27,13 +27,11 @@ const CHANNELS = ['app.ts', 'server.ts', 'mcp.ts', 'mcp/', 'mcp-reference.ts', '
  */
 export const MODULE_LINKS = {
   catalog: ['ordering'], // 발주 초안·목록(내장 AI 와 화면이 같은 함수)
-  content: ['ledger'], // 이미지 형식 확인
   ledger: ['product-data'], // 거래장 확정 때 없는 상품을 공통 상품 요청으로
   ops: ['ops-alerts'], // 운영자 알림 화면·카카오 시험 발송
   'ops-alerts': ['support'], // 운영자 할 일 요약
   coop: ['community'], // 협업체 게시판 만들기
   cooperation: ['content'], // 캠페인 결과물을 콘텐츠로 저장
-  'data-bundle': ['ordering', 'content', 'support', 'store-data', 'coop'], // 자료 묶음 ZIP 이 CSV 를 재사용
   ordering: ['coop'], // 협업체 공급 조건·행사 한도
   'public-pages': ['content', 'store-channels'], // 공개 화면이 자료·직원 호출을 씀
   site: ['content', 'public-pages'], // 홈페이지 미리보기

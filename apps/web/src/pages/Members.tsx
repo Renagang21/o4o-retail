@@ -1,6 +1,6 @@
 import type { MemberRole, MemberStatus } from '@o4o-retail/shared';
 import { useState } from 'react';
-import { api, roleLabel, type MembershipView } from '../api';
+import { api, can, roleLabel, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
 
 interface MembersResponse {
@@ -21,7 +21,7 @@ export function Members({ m }: { m: MembershipView }) {
   const [role, setRole] = useState<'staff' | 'manager'>('staff');
   const [link, setLink] = useState<string | null>(null);
   const [mailed, setMailed] = useState(false);
-  const isOwner = m.role === 'owner';
+  const isOwner = can(m, 'members.approve');
 
   const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
   const decide = async (id: string, decision: 'approve' | 'revoke', confirmText?: string) => {
@@ -205,7 +205,7 @@ function TransferOwner({ m, members }: { m: MembershipView; members: MembersResp
   return (
     <Section title="경영자 넘기기">
       <p className="muted">
-        경영자 권한(구성원 최종 승인, 결제수단, 협동조합·모집 신청)이 받는 사람에게 넘어가고, 나는 관리자가 됩니다. 되돌리려면 새 경영자가 다시 넘겨야 합니다.
+        경영자 권한(구성원 최종 승인, 결제수단, 협업체·모집 신청)이 받는 사람에게 넘어가고, 나는 관리자가 됩니다. 되돌리려면 새 경영자가 다시 넘겨야 합니다.
       </p>
       {candidates.length === 0 ? (
         <Empty>넘길 수 있는 구성원이 없습니다. 최종 승인된 구성원에게만 넘길 수 있습니다.</Empty>

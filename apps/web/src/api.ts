@@ -1,4 +1,4 @@
-import { ORG_HEADER, policyPath, type ApiError, type ProductCategory, type TaxType, type MemberRole, type MemberStatus, type OrgKind, type OrgStatus, type PolicyAudience, type PolicyChangeType, type PolicyKind, type PolicyPhase, type PolicyResponseState } from '@o4o-retail/shared';
+import { hasPermission, ORG_HEADER, policyPath, type Permission, type ApiError, type CoopFeatures, type ProductCategory, type TaxType, type MemberRole, type MemberStatus, type OrgKind, type OrgStatus, type PolicyAudience, type PolicyChangeType, type PolicyKind, type PolicyPhase, type PolicyResponseState } from '@o4o-retail/shared';
 import { oauthProviderClient } from '@better-auth/oauth-provider/client';
 import { createAuthClient } from 'better-auth/react';
 
@@ -49,6 +49,8 @@ export interface MembershipView {
   memberStatus: MemberStatus;
   /** 매장 구독이 없거나 끝나 업무가 제한됨(조회·내보내기·재구독은 된다) */
   serviceLimited?: boolean;
+  /** 협업체 제공 기능(협업체 소속만). 끈 기능의 운영진 메뉴를 숨긴다 */
+  coopFeatures?: CoopFeatures;
 }
 
 export interface Me {
@@ -105,8 +107,10 @@ export interface Product {
   status: 'unverified' | 'verified' | 'rejected';
 }
 
-export const kindLabel: Record<OrgKind, string> = { store: '매장', supplier: '공급자', cooperative: '협업체' };
-export const roleLabel: Record<MemberRole, string> = { owner: '경영자', manager: '관리자', staff: '직원' };
+export { orgKindLabel as kindLabel, memberRoleLabel as roleLabel } from '@o4o-retail/shared';
+
+/** 이 소속이 그 업무 권한을 갖는지(서버와 같은 권한 표). 단추·메뉴 표시용, 최종 거절은 서버 */
+export const can = (m: Pick<MembershipView, 'kind' | 'role'>, p: Permission) => hasPermission(m.kind, m.role, p);
 export const orgStatusLabel: Record<OrgStatus, string> = {
   pending: '승인 대기',
   active: '이용 중',

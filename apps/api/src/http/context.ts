@@ -152,3 +152,10 @@ export async function resolveOrgScope(
   }
   return scope;
 }
+
+/** 새 창·iframe 은 헤더를 못 붙이므로 ?org= 로 사업체를 받는다. 검증은 같은 함수가 한다. */
+export async function orgFromQuery(ctx: RequestContext, request: FastifyRequest, permission: Permission) {
+  const actor = await requireActor(ctx, request);
+  const { org } = z.object({ org: z.uuid().optional() }).parse(request.query);
+  return resolveOrgScope(ctx.db, actor, org, permission);
+}

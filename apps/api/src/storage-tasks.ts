@@ -4,6 +4,7 @@ import { audit } from './audit.js';
 import type { Db } from './db/client.js';
 import { contentAssets, organizations, tradeDocumentPhotos } from './db/schema/index.js';
 import { contentAssetKey, orgPrefix, tradePhotoKey, type BucketKind, type FileStore } from './storage.js';
+import { kstDate } from './time.js';
 
 /*
  * 저장 파일 점검·이전·정리 (운영자가 명령으로 실행한다. scripts/storage.ts).
@@ -187,7 +188,7 @@ export async function purgeClosed(db: Db, files: FileStore, opts: { now?: Date; 
         isNull(organizations.filesPurgedAt),
         // 계약 해지로 정한 파기 예정일이 있으면 그날, 없으면(이전 방식) 종료 후 7일
         or(
-          lte(organizations.dataPurgeOn, new Date(now.getTime() + 9 * 3600_000).toISOString().slice(0, 10)),
+          lte(organizations.dataPurgeOn, kstDate(now)),
           and(isNull(organizations.dataPurgeOn), lte(organizations.closedAt, cutoff)),
         ),
       ),
