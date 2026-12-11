@@ -1,6 +1,7 @@
 # IR-O4O-RETAIL-TO-PHARMACY-CORE-EXTENSION-ADOPTION-V1 — Retail 구조의 약국 도입 조사 (STAGE 6)
 
 - 작성: 2026-12-11, Retail 개발 세션. 계획: PLAN-O4O-CORE-EXTENSION-CROSS-PLATFORM-EVOLUTION-V1 STAGE 6
+- **임시 문서(대표자 지시 2026-12-11).** 약국 O4O 역도입 개발을 위한 조사·인계 문서다. 약국에서 해당 개발·검증이 끝나면 Retail 저장소에서 삭제하고 링크를 정리한다(CHECK 9장 STAGE 6-후속). 그전까지는 인계에 필요하므로 유지한다.
 - 대상
   - Retail: STAGE 5 반영 코드(main `a60959f`, PR #54 배포·기본 운영 확인 완료)
   - 약국 O4O `o4o-platform`: origin/main `6660979b`(2026-12-11 02:24 UTC, 조사 시점 최신)
