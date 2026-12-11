@@ -36,7 +36,7 @@ export const policyAudienceLabel: Record<PolicyAudience, string> = {
   all: '전체 회원',
   store: '매장',
   supplier: '공급자',
-  cooperative: '협동조합',
+  cooperative: '협업체',
   creator: '크리에이터',
 };
 

@@ -1,4 +1,4 @@
-import { activityLabel, activityQuery, storePurposesInput, type StorePurpose } from '@o4o-retail/shared';
+import { activityLabel, activityQuery, storePurposesInput, type StorePurpose, type WorkItemId } from '@o4o-retail/shared';
 import { and, desc, eq, inArray, isNotNull, lt, ne, or, sql } from 'drizzle-orm';
 import { USABLE_STATUSES } from '../http/service-gate.js';
 import type { FastifyInstance } from 'fastify';
@@ -68,7 +68,7 @@ export interface HomeSignal {
   label: string;
   count: number;
   /** 화면 탭 id */
-  tab: string;
+  tab: WorkItemId;
 }
 
 const count = async (q: Promise<{ n: number }[]>) => (await q)[0]?.n ?? 0;
@@ -78,7 +78,7 @@ export async function homeSignals(db: Db, scope: OrgScope): Promise<HomeSignal[]
   const { org, role } = scope;
   const can = (p: Permission) => hasPermission(org.kind, role, p);
   const out: HomeSignal[] = [];
-  const push = (key: string, label: string, c: number, tab: string) => {
+  const push = (key: string, label: string, c: number, tab: WorkItemId) => {
     if (c > 0) out.push({ key, label, count: c, tab });
   };
 
@@ -185,7 +185,7 @@ export interface OnboardingStep {
   label: string;
   hint: string;
   /** 화면 탭 id */
-  tab: string;
+  tab: WorkItemId;
   done: boolean;
   optional: boolean;
 }
@@ -210,8 +210,8 @@ export async function onboardingSteps(db: Db, scope: OrgScope): Promise<{ purpos
     const [o] = await db.select({ bizNo: organizations.bizNo, phone: organizations.phone, address: organizations.address }).from(organizations).where(eq(organizations.id, org.id));
     return Boolean(o?.bizNo && o.phone && o.address);
   };
-  const profile = { key: 'profile', label: '사업체 정보 적기', hint: '사업자번호·연락처·주소. 발주 배송지·홈페이지 사업자 정보에 쓰입니다.', tab: 'profile', optional: false };
-  const members = { key: 'members', label: '함께 일할 구성원 초대', hint: '관리자·직원을 초대하고, 경영자가 최종 승인합니다.', tab: 'members', optional: true };
+  const profile: Omit<OnboardingStep, 'done'> = { key: 'profile', label: '사업체 정보 적기', hint: '사업자번호·연락처·주소. 발주 배송지·홈페이지 사업자 정보에 쓰입니다.', tab: 'profile', optional: false };
+  const members: Omit<OnboardingStep, 'done'> = { key: 'members', label: '함께 일할 구성원 초대', hint: '관리자·직원을 초대하고, 경영자가 최종 승인합니다.', tab: 'members', optional: true };
   const hasMembers = () => exists(db.select({ id: memberships.userId }).from(memberships).where(and(eq(memberships.orgId, org.id), ne(memberships.userId, scope.actor.userId))).limit(1));
 
   if (org.kind === 'store') {

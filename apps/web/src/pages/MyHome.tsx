@@ -10,7 +10,7 @@ import { AiConnections } from './AiConnections';
 import { InviteAccept } from './InviteAccept';
 import { NewOrgForm } from './NewOrgForm';
 import { needsPolicyGate, PolicyChangeBanner, PolicyGate } from './Policies';
-import { spaceLabel } from '@o4o-retail/shared';
+import { permissions, spaceLabel } from '@o4o-retail/shared';
 
 /*
  * My Home(대표 주소 /my): 회원 개인 중심 공간(약국 O4O My Home 구성 참고, Retail 기능으로 채움).
@@ -210,7 +210,7 @@ function Services({ me, reload }: { me: Me; reload: () => Promise<void> }) {
   const invite = new URLSearchParams(window.location.search).get('invite');
   const orgs = liveMemberships(me);
   const [created, setCreated] = useState(false);
-  const canFund = orgs.some((m) => m.kind === 'store' || m.kind === 'supplier');
+  const canFund = orgs.some((m) => (permissions['fundings.read'].kinds as readonly string[]).includes(m.kind));
   useEffect(() => {
     if (window.location.hash === '#apply') document.getElementById('apply')?.scrollIntoView();
   }, []);

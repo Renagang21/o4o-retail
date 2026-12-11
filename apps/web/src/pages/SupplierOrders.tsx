@@ -1,7 +1,7 @@
 import { orderStatusLabel, type OrderStatus } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { OrderAnalysis } from './OrderAnalysis';
-import { api, downloadFile, type MembershipView } from '../api';
+import { api, can, downloadFile, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, formatWon, useAction, useListQuery, useLoad } from '../ui';
 import { orderTone } from './Orders';
 import { printOrderSheet } from '../print';
@@ -97,7 +97,7 @@ const filters: { id: OrderStatus | ''; label: string }[] = [
 
 /** 공급자: 매장에서 받은 발주 처리 (접수 → 출고 → 배송 완료, 접수 전 거절, 접수 후 취소) */
 export function SupplierOrders({ m }: { m: MembershipView }) {
-  const canManage = m.role !== 'staff';
+  const canManage = can(m, 'supplier_orders.manage');
   // 고른 상태 탭은 주소(?sorders.status=)에 남는다
   const [statusQuery, setStatusQuery] = useListQuery('sorders', { status: 'submitted' });
   const status = statusQuery.status as OrderStatus | '';

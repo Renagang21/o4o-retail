@@ -1,6 +1,6 @@
 import type { PaymentStatus, SubscriptionStatus } from '@o4o-retail/shared';
 import { useEffect, useRef, useState } from 'react';
-import { api, type MembershipView } from '../api';
+import { api, can, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, useAction, useLoad } from '../ui';
 
 interface BillingView {
@@ -77,7 +77,7 @@ function loadToss(): Promise<(clientKey: string) => any> {
 export function Billing({ m }: { m: MembershipView }) {
   const data = useLoad(() => api<BillingView>('/api/org/billing', { org: m.orgId }), [m.orgId]);
   const action = useAction();
-  const isOwner = m.role === 'owner';
+  const isOwner = can(m, 'billing.manage');
   const handled = useRef(false);
   const [agree, setAgree] = useState(false);
 

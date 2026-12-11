@@ -1,5 +1,5 @@
 import { serviceGateEnforced, storeServiceLimited } from '../http/service-gate.js';
-import { screenItemActive, screenVideoEmbed, coopIndustryLabel, type CoopIndustry, consultTopicLabel, consultTopics, guideLangLabel, guideLangs, type ConsultTopic, type GuideLang } from '@o4o-retail/shared';
+import { screenItemActive, screenVideoEmbed, coopIndustryLabel, collabTypeLabel, type CollabType, type CoopIndustry, consultTopicLabel, consultTopics, guideLangLabel, guideLangs, type ConsultTopic, type GuideLang } from '@o4o-retail/shared';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
@@ -787,11 +787,12 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext, publicO
     if (!row.p.published || row.status !== 'active') return gone(reply);
     const industry = coopIndustryLabel[row.p.industry as CoopIndustry] ?? row.p.industry;
     const section = (title: string, body: string) => (body ? `<h2>${esc(title)}</h2><p class="guide">${esc(body)}</p>` : '');
+    const collab = collabTypeLabel[row.p.collabType as CollabType] ?? '협업체';
     return page(reply, 'public', {
-      title: `${row.name} — 협동조합`,
+      title: `${row.name} — ${collab}`,
       index: true,
       head: jsonLd({ '@type': 'Organization', name: row.name, description: row.p.intro || undefined, areaServed: row.p.region, knowsAbout: industry }),
-      html: `<p class="store">협동조합 · ${esc(industry)} · ${esc(row.p.region)}</p><h1>${esc(row.name)}</h1>${row.p.intro ? `<p class="summary guide">${esc(row.p.intro)}</p>` : ''}${section(`가입기준 (${row.p.version}판)`, row.p.eligibility)}${section('운영 규칙', row.p.policyText)}${row.p.contact ? `<dl class="visit"><dt>연락</dt><dd>${esc(row.p.contact)}</dd></dl>` : ''}<p class="summary">가입 신청은 O4O Retail 매장 업무 화면의 ‘협동조합’에서 할 수 있습니다. 회비는 조합에 직접 냅니다.</p><footer>O4O Retail</footer>`,
+      html: `<p class="store">${esc(collab)} · ${esc(industry)} · ${esc(row.p.region)}</p><h1>${esc(row.name)}</h1>${row.p.intro ? `<p class="summary guide">${esc(row.p.intro)}</p>` : ''}${section(`가입기준 (${row.p.version}판)`, row.p.eligibility)}${section('운영 규칙', row.p.policyText)}${row.p.contact ? `<dl class="visit"><dt>연락</dt><dd>${esc(row.p.contact)}</dd></dl>` : ''}<p class="summary">가입 신청은 O4O Retail 매장 업무 화면의 ‘협업체’에서 할 수 있습니다. 회비는 협업체에 직접 냅니다.</p><footer>O4O Retail</footer>`,
     });
   });
 }

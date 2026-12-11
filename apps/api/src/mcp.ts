@@ -13,7 +13,8 @@ import type { Env } from './env.js';
 import { resolveOrgScope, type Actor } from './http/context.js';
 import { AppError, fromDbError } from './http/errors.js';
 import { sendLimited, type Limiter } from './http/rate-limit.js';
-import { permissions, type Permission } from './http/permissions.js';
+import { hasPermission, type Permission } from './http/permissions.js';
+import type { MemberRole, OrgKind } from '@o4o-retail/shared';
 import { siteInfo } from './http/spaces.js';
 import { sendWeb, toWebRequest } from './http/web.js';
 import type { McpScope, McpTool } from './mcp/define.js';
@@ -62,9 +63,9 @@ export const mcpToolPermissions: Record<string, Permission> = Object.fromEntries
 /** 도구 응답 크기 한도(JSON 글자 수). 넘으면 잘라 보내지 않고 조건을 좁히라고 알린다 */
 export const MCP_RESULT_MAX_CHARS = 1_000_000;
 
-const allowedTools = (kind: string, role: string) =>
+const allowedTools = (kind: OrgKind, role: MemberRole) =>
   Object.entries(mcpToolPermissions)
-    .filter(([, p]) => (permissions[p].kinds as readonly string[]).includes(kind) && (permissions[p].roles as readonly string[]).includes(role))
+    .filter(([, p]) => hasPermission(kind, role, p))
     .map(([name]) => name)
     .sort();
 

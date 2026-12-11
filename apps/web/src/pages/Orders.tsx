@@ -12,7 +12,7 @@ import {
 } from '@o4o-retail/shared';
 import { useRef, useState } from 'react';
 import { OrderAnalysis } from './OrderAnalysis';
-import { api, downloadFile, type MembershipView } from '../api';
+import { api, can, downloadFile, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, formatWon, useAction, useListQuery, useLoad } from '../ui';
 import { printOrderSheet } from '../print';
 
@@ -98,7 +98,7 @@ const stockTone = (s: StockState) => (s === 'out' ? 'bad' : s === 'low' ? 'warn'
  * 대금은 O4O 밖에서 공급자와 직접 주고받는다.
  */
 export function Orders({ m }: { m: MembershipView }) {
-  const canSubmit = m.role !== 'staff';
+  const canSubmit = can(m, 'orders.submit');
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<ProductCategory | ''>('');

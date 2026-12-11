@@ -1,4 +1,4 @@
-import { refundPaymentInput, createSubsidyInput, PRICE_INCREASE_NOTICE_DAYS, pgReadinessKeys, priceConsentInput, registerCardInput, setPriceInput, type PgReadinessKey, type PolicyKind } from '@o4o-retail/shared';
+import { orgKindLabel, refundPaymentInput, createSubsidyInput, PRICE_INCREASE_NOTICE_DAYS, pgReadinessKeys, priceConsentInput, registerCardInput, setPriceInput, type OrgKind, type PgReadinessKey, type PolicyKind } from '@o4o-retail/shared';
 import { desc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -6,6 +6,7 @@ import { audit } from '../audit.js';
 import { RETRY_DAYS, type Billing } from '../billing/service.js';
 import { organizations, subscriptionPrices, subscriptions, subsidyRecords } from '../db/schema/index.js';
 import { requireOrg, requirePlatformAdmin, type RequestContext } from '../http/context.js';
+import { hasPermission } from '../http/permissions.js';
 import { csvRows, kstText, sendCsv } from '../http/csv.js';
 import { badRequest, notFound } from '../http/errors.js';
 import { notify } from '../notify.js';
@@ -25,7 +26,7 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
       ...overview,
       clientKey: tossClientKey,
       // customerKey 는 카드 등록창에 필요하므로 경영자에게만 준다.
-      subscription: { ...overview.subscription, customerKey: scope.role === 'owner' ? overview.subscription.customerKey : null },
+      subscription: { ...overview.subscription, customerKey: hasPermission(scope.org.kind, scope.role, 'billing.manage') ? overview.subscription.customerKey : null },
     };
   });
 
@@ -243,13 +244,12 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
       order by coalesce(a.actions, 0) desc
       limit 2000`);
     if (q.format === 'csv') {
-      const kindLabel: Record<string, string> = { store: '매장', supplier: '공급자', cooperative: '협동조합' };
       return sendCsv(
         reply,
         `usage-${from}-${to}.csv`,
         csvRows(
           ['사업체', '종류', '업무 기록', '이용한 날', '마지막 이용', '발주', '상품', '거래장', '콘텐츠·QR', '협력', '외부 AI 쓰기', '업무 AI 요청', 'PC 업무'],
-          res.rows.map((r) => [r.name, kindLabel[r.kind] ?? r.kind, r.actions, r.active_days, r.last_at ? kstText(new Date(r.last_at)) : '', r.orders, r.products, r.ledger, r.content, r.cooperation, r.mcp_writes, r.ai_requests, r.pc_tasks]),
+          res.rows.map((r) => [r.name, orgKindLabel[r.kind as OrgKind] ?? r.kind, r.actions, r.active_days, r.last_at ? kstText(new Date(r.last_at)) : '', r.orders, r.products, r.ledger, r.content, r.cooperation, r.mcp_writes, r.ai_requests, r.pc_tasks]),
         ),
       );
     }

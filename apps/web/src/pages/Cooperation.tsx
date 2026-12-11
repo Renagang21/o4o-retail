@@ -1,6 +1,6 @@
 import { CAMPAIGN_NOTICE, FUNDING_NOTICE } from '@o4o-retail/shared';
 import { useState } from 'react';
-import { api, type MembershipView } from '../api';
+import { api, can, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, formatWon, useAction, useLoad } from '../ui';
 
 /*
@@ -48,7 +48,7 @@ export function StoreRecruitments({ m }: { m: MembershipView }) {
   }, [m.orgId, applied]);
   const action = useAction();
   const [applying, setApplying] = useState<{ id: string; message: string } | null>(null);
-  const isOwner = m.role === 'owner';
+  const isOwner = can(m, 'recruitments.apply');
   const apply = () =>
     action.run(async () => {
       if (!applying) return;
@@ -162,7 +162,7 @@ const emptyRecruitment = { productId: '', title: '', description: '', supplyPric
 
 export function SupplierRecruitments({ m }: { m: MembershipView }) {
   const list = useLoad(() => api<SupplierRecruitment[]>('/api/org/recruitments', { org: m.orgId }), [m.orgId]);
-  const canManage = m.role !== 'staff';
+  const canManage = can(m, 'recruitments.manage');
   const apps = useLoad(
     () => (canManage ? api<Application[]>('/api/org/recruitment-applications', { org: m.orgId }) : Promise.resolve([])),
     [m.orgId, canManage],
@@ -425,7 +425,7 @@ export function StoreFundings({ m }: { m: MembershipView }) {
   const list = useLoad(() => api<StoreFunding[]>('/api/org/fundings', { org: m.orgId }), [m.orgId]);
   const action = useAction();
   const [joining, setJoining] = useState<{ id: string; pledge: string; agreed: boolean } | null>(null);
-  const isOwner = m.role === 'owner';
+  const isOwner = can(m, 'fundings.join');
   const join = () =>
     action.run(async () => {
       if (!joining) return;

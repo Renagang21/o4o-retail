@@ -58,7 +58,7 @@ const NOT_EXPORTED: Record<string, string> = {
 };
 
 const orgTables = () =>
-  Object.values(schema)
+  (Object.values(schema) as unknown[])
     .filter((v): v is PgTable => v instanceof PgTable)
     .map((t) => getTableConfig(t))
     .filter((c) => c.columns.some((col) => /(^|_)org_id$/.test(col.name) && col.name !== 'source_org_id'))

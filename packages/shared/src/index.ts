@@ -34,6 +34,10 @@ export type OrgStatus = (typeof orgStatuses)[number];
 export const memberRoles = ['owner', 'manager', 'staff'] as const;
 export type MemberRole = (typeof memberRoles)[number];
 
+/** 사업체 종류·역할 이름(화면·메일·AI 안내 공통). 협동조합·상인회 등은 모두 '협업체'(coop.ts 협업체 유형) */
+export const orgKindLabel: Record<OrgKind, string> = { store: '매장', supplier: '공급자', cooperative: '협업체' };
+export const memberRoleLabel: Record<MemberRole, string> = { owner: '경영자', manager: '관리자', staff: '직원' };
+
 /** 직원은 초대 → 수락(pending_approval) → 경영자 최종 승인(active) 순서로만 접근권을 얻는다. */
 export const memberStatuses = ['pending_approval', 'active', 'revoked'] as const;
 export type MemberStatus = (typeof memberStatuses)[number];
@@ -254,3 +258,4 @@ export const storePurposeLabel: Record<StorePurpose, string> = {
 };
 export const storePurposesInput = z.object({ purposes: z.array(z.enum(storePurposes)).max(storePurposes.length) });
 export * from './sheet-layouts.js';
+export * from './permissions.js';
