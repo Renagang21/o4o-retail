@@ -27,13 +27,12 @@ const CHANNELS = ['app.ts', 'server.ts', 'mcp.ts', 'mcp/', 'mcp-reference.ts', '
  */
 export const MODULE_LINKS = {
   catalog: ['ordering'], // 발주 초안·목록(내장 AI 와 화면이 같은 함수)
-  content: ['ledger'], // 이미지 형식 확인
   ledger: ['product-data'], // 거래장 확정 때 없는 상품을 공통 상품 요청으로
   ops: ['ops-alerts'], // 운영자 알림 화면·카카오 시험 발송
   'ops-alerts': ['support'], // 운영자 할 일 요약
   coop: ['community'], // 협업체 게시판 만들기
   cooperation: ['content'], // 캠페인 결과물을 콘텐츠로 저장
-  'data-bundle': ['ordering', 'content', 'support', 'store-data', 'coop'], // 자료 묶음 ZIP 이 CSV 를 재사용
+  'data-bundle': ['ordering', 'support', 'store-data', 'coop'], // 자료 묶음 ZIP 이 CSV 를 재사용
   ordering: ['coop'], // 협업체 공급 조건·행사 한도
   'public-pages': ['content', 'store-channels'], // 공개 화면이 자료·직원 호출을 씀
   site: ['content', 'public-pages'], // 홈페이지 미리보기

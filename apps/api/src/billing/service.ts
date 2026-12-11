@@ -8,6 +8,7 @@ import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { notify } from '../notify.js';
 import type { SecretBox } from './crypto.js';
 import { TossError, type TossClient, type TossPayment } from './toss.js';
+import { kstDate } from '../time.js';
 
 export interface BillingDeps {
   db: Db;
@@ -56,7 +57,6 @@ export function safeReceipt(res: TossPayment): string | null {
   }
 }
 
-const kstDate = (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
 
 export function createBilling(deps: BillingDeps) {
   const { db } = deps;

@@ -46,6 +46,7 @@ import { requireOrg, type OrgScope, type RequestContext } from '../http/context.
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { listNotifications, markNotificationsSeen, notify } from '../notify.js';
 import { activeCoopTerms, checkEventLimits } from './coop.js';
+import { kstDate } from '../time.js';
 
 /*
  * 매장 → 공급자 발주 (약국 O4O 공급 상품·발주 작업대·주문·공급자 처리 계승).
@@ -888,7 +889,7 @@ const analysisQuery = z
   .object({ from: z.iso.date().optional(), to: z.iso.date().optional() })
   .refine((q) => !q.from || !q.to || q.from <= q.to, { message: '시작일이 끝일보다 늦습니다.' });
 
-const kstDay = (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
+const kstDay = kstDate;
 const shiftDay = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /**

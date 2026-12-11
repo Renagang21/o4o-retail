@@ -44,6 +44,8 @@ export const permissions = {
   /** 콘텐츠: 매장 자기 자료, 공급자·협업체 원본(협업체 자료는 승인된 회원 매장에만 공유) */
   'content.read': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager', 'staff'] },
   'content.write': { kinds: ['store', 'supplier', 'cooperative'], roles: ['owner', 'manager'] },
+  /** 공급자·협업체 공유 콘텐츠 둘러보기·가져오기(사본). 매장만 */
+  'content.import': { kinds: ['store'], roles: ['owner', 'manager'] },
   /** 공개 채널(QR·화면·홈페이지)은 매장 경영자·관리자가 켠다 */
   'channels.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
   'channels.manage': { kinds: ['store'], roles: ['owner', 'manager'] },

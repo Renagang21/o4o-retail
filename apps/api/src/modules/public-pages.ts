@@ -21,7 +21,8 @@ import {
   publicViewsDaily,
   memberships,
 } from '../db/schema/index.js';
-import { readAssetBytes, type PreviewPage } from './content.js';
+import type { PreviewPage } from './content.js';
+import { readAssetBytes } from '../storage.js';
 import type { SiteDoc } from '../db/schema/content.js';
 import { requestConsult } from './store-channels.js';
 import { getActor, type RequestContext } from '../http/context.js';

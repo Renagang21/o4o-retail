@@ -28,6 +28,7 @@ import {
 import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { csvRows, sendCsv } from '../http/csv.js';
 import { AppError, notFound } from '../http/errors.js';
+import { kstToday } from '../time.js';
 
 /*
  * 매장 판매·재고 수집 (대표자 결정 12 A). POS 가 원본이고, 여기는 POS 가 내보낸 자료의 날짜별 사본이다.
@@ -37,7 +38,6 @@ import { AppError, notFound } from '../http/errors.js';
  * - 발주 추천은 '평균 판매량 × 갖출 일수 − 현재 재고' 계산값일 뿐이다. 발주는 사람이 발주 화면에서 한다.
  */
 
-const kstToday = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const nameKeySql = sql`regexp_replace(lower(${products.name}), '\\s+', '', 'g')`;
 const lockKey = (orgId: string) => sql`select pg_advisory_xact_lock(hashtext(${`store-data:${orgId}`}))`;

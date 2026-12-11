@@ -21,6 +21,7 @@ import { workGuides, workGuideTopics } from './knowledge.js';
 import { storeDataRecommendations, storeDataSummary } from '../modules/store-data.js';
 import type { MCP_SCOPES } from '../auth.js';
 import { AppError, notFound } from '../http/errors.js';
+import { kstToday } from '../time.js';
 
 /** AI 로 남기는 문의: 탈퇴 요청은 받지 않는다(계정 화면에서 본인이 직접) */
 export const improvementRequestInput = z.object({
@@ -55,7 +56,6 @@ export const can = (scope: OrgScope, p: Permission) =>
   !scope.serviceLimited &&
   (permissions[p].kinds as readonly string[]).includes(scope.org.kind) && (permissions[p].roles as readonly string[]).includes(scope.role);
 
-const kstToday = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
 
 /** 매장·공급자 운영 요약: 이 사람 역할로 볼 수 있는 것만 모은다 */
 export async function workSummary(db: Db, scope: OrgScope) {

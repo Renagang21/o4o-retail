@@ -672,9 +672,9 @@
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/org/shared-contents` | 사업체 권한 `content.write` | modules/content.ts |
-| GET | `/api/org/shared-contents/:id/preview` | 사업체 권한 `content.write` | modules/content.ts |
-| POST | `/api/org/shared-contents/import` | 사업체 권한 `content.write` | modules/content.ts |
+| GET | `/api/org/shared-contents` | 사업체 권한 `content.import` | modules/content.ts |
+| GET | `/api/org/shared-contents/:id/preview` | 사업체 권한 `content.import` | modules/content.ts |
+| POST | `/api/org/shared-contents/import` | 사업체 권한 `content.import` | modules/content.ts |
 
 ## /api/org/sheet-layouts
 

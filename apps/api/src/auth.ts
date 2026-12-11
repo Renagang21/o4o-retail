@@ -7,7 +7,7 @@ import { audit } from './audit.js';
 import { unlinkKakaoUser } from './kakao-api.js';
 import type { Db } from './db/client.js';
 import * as schema from './db/schema/index.js';
-import type { Env } from './env.js';
+import { webOrigin, type Env } from './env.js';
 import { CLIENT_IP_HEADER } from './http/web.js';
 import { appOrigins } from './http/spaces.js';
 import type { Mailer } from './mail/mailer.js';
@@ -229,4 +229,4 @@ function socialProviders(env: Env): NonNullable<BetterAuthOptions['socialProvide
 export const MCP_SCOPES = ['retail:read', 'retail:write', 'ledger:read', 'ledger:write', 'content:read', 'content:write', 'pc:use'] as const;
 /** MCP 리소스 서버 식별자(토큰 audience) */
 export const mcpResource = (env: Env) => `${env.BETTER_AUTH_URL.replace(/\/$/, '')}/mcp`;
-export const webOrigin = (env: Env) => env.WEB_ORIGINS.split(',')[0]!.trim();
+export { webOrigin };

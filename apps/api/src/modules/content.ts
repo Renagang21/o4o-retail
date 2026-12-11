@@ -38,11 +38,10 @@ import {
   storeListings,
   storeSites,
 } from '../db/schema/index.js';
-import { requireActor, requireOrg, requirePlatformAdmin, resolveOrgScope, type OrgScope, type RequestContext } from '../http/context.js';
+import { orgFromQuery, requireActor, requireOrg, requirePlatformAdmin, resolveOrgScope, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import type { Permission } from '../http/permissions.js';
-import { sniffImage } from './ledger.js';
-import { contentAssetKey, putThenRecord, type FileStore } from '../storage.js';
+import { contentAssetKey, putThenRecord, readAssetBytes, sniffImage, storageUnavailable, type FileStore } from '../storage.js';
 
 /*
  * 콘텐츠 자료함·채널 (업무 02, IR 2장·5장).
@@ -57,18 +56,6 @@ const lock = (orgId: string) => sql`select pg_advisory_xact_lock(hashtext(${`con
 const token = (bytes: number) => randomBytes(bytes).toString('base64url');
 
 type Row = typeof contentItems.$inferSelect;
-
-const storageUnavailable = () =>
-  new AppError(503, 'MEDIA_STORAGE_UNAVAILABLE', '이미지 저장소에 연결하지 못했습니다.', '잠시 후 다시 시도하세요. 계속되면 운영자에게 알려 주세요.');
-
-/** 이미지 원본 바이트: 저장소에 있으면 저장소에서, 옮기기 전 행이면 DB 에서 */
-export async function readAssetBytes(files: FileStore | null, a: { bytes: Buffer | null; storageKey: string | null }) {
-  if (a.storageKey) {
-    if (!files) throw storageUnavailable();
-    return files.get('public', a.storageKey);
-  }
-  return a.bytes;
-}
 
 async function productsOf(db: DbOrTx, ids: string[]) {
   if (!ids.length) return new Map<string, string[]>();
@@ -543,13 +530,6 @@ async function assertScreenItems(db: DbOrTx, scope: OrgScope, v: ScreenInput) {
 
 // ── 라우트 ───────────────────────────────────────
 
-/** 새 창·iframe 은 헤더를 못 붙이므로 ?org= 로 사업체를 받는다. 검증은 같은 함수가 한다. */
-export async function orgFromQuery(ctx: RequestContext, request: FastifyRequest, permission: Permission) {
-  const actor = await requireActor(ctx, request);
-  const { org } = z.object({ org: z.uuid().optional() }).parse(request.query);
-  return resolveOrgScope(ctx.db, actor, org, permission);
-}
-
 export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: { publicOrigin: string; renderPreview: RenderPreview }) {
   const { db } = ctx;
   const idParam = z.object({ id: z.uuid() });
@@ -656,19 +636,16 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
 
   // 공급자 원본 둘러보기·가져오기 (매장)
   app.get('/api/org/shared-contents', async (request) => {
-    const scope = await requireOrg(ctx, request, 'content.write');
-    if (scope.org.kind !== 'store') throw badRequest('FORBIDDEN', '매장만 공급자 콘텐츠를 가져올 수 있습니다.');
+    const scope = await requireOrg(ctx, request, 'content.import');
     return listSharedContents(db, scope);
   });
   app.get('/api/org/shared-contents/:id/preview', async (request, reply) => {
-    const scope = await orgFromQuery(ctx, request, 'content.write');
-    if (scope.org.kind !== 'store') throw badRequest('FORBIDDEN', '매장만 볼 수 있습니다.');
+    const scope = await orgFromQuery(ctx, request, 'content.import');
     const { c } = await getSharedContent(db, idParam.parse(request.params).id, scope.org.id);
     return opts.renderPreview(reply, { title: c.title, summary: c.summary, body: c.body, kind: 'preview' });
   });
   app.post('/api/org/shared-contents/import', async (request) => {
-    const scope = await requireOrg(ctx, request, 'content.write');
-    if (scope.org.kind !== 'store') throw badRequest('FORBIDDEN', '매장만 공급자 콘텐츠를 가져올 수 있습니다.');
+    const scope = await requireOrg(ctx, request, 'content.import');
     return importContent(db, ctx.files, scope, importContentInput.parse(request.body), 'web');
   });
 

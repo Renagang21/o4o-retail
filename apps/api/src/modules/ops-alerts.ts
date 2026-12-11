@@ -7,6 +7,7 @@ import { sendDirect } from '../mail/outbox.js';
 import { opsAlertMail } from '../mail/templates.js';
 import { adminOverview } from './support.js';
 import { KakaoGatewayError, memoText, type GrantBox, type KakaoGateway } from '../ops-kakao.js';
+import { kstDate, kstHour } from '../time.js';
 
 /*
  * 운영자 알림(대표자 결정 2026-12-09: 관리자 대시보드 · 이메일 · 운영자 카카오톡).
@@ -58,8 +59,7 @@ export interface OpsAlertDeps {
   now?: Date;
 }
 
-const kstDay = (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
-const kstHour = (d: Date) => new Date(d.getTime() + 9 * 3600_000).getUTCHours();
+const kstDay = kstDate;
 
 /** 알림을 판단해 보낸다. 결과는 건수만(주소·내용 없음) */
 export async function runOpsAlerts(db: Db, deps: OpsAlertDeps) {

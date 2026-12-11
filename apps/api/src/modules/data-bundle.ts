@@ -4,14 +4,14 @@ import type { FastifyInstance } from 'fastify';
 import { Readable } from 'node:stream';
 import { audit } from '../audit.js';
 import { contentAssets, tradeDocumentPhotos, tradeDocuments } from '../db/schema/index.js';
-import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
+import { orgFromQuery, requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError } from '../http/errors.js';
 import { ZIP_MAX_BYTES, ZIP_MAX_FILES, zipNamer, zipStream, type ZipEntry } from '../http/zip.js';
 import { coopOrdersCsv } from './coop.js';
 import { orderLines } from './ordering.js';
 import { storeDataCsv } from './store-data.js';
-import { orgFromQuery } from './content.js';
 import { coopMembersCsv, coopNoticesCsv, contentsCsv, listingsCsv, offersCsv, tradeLedgerCsv } from './support.js';
+import { kstToday } from '../time.js';
 
 /*
  * 자료 묶음 내려받기(계약 해지 자료 반환·평소 보관용).
@@ -135,7 +135,7 @@ export function dataBundleRoutes(app: FastifyInstance, ctx: RequestContext) {
       yield { name: '읽어주세요.txt', data: Buffer.from(BOM + lines.join('\r\n'), 'utf8'), compress: true };
     }
 
-    const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+    const today = kstToday();
     return reply
       .header('content-type', 'application/zip')
       .header('content-disposition', `attachment; filename="o4o-data-${today}.zip"; filename*=UTF-8''${encodeURIComponent(`${scope.org.name}-자료-${today}.zip`)}`)

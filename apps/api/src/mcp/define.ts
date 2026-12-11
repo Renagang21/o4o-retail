@@ -34,6 +34,8 @@ export interface McpTool<S extends ZodRawShape = ZodRawShape> {
   /** orgId 를 뺀 입력. orgId 는 등록할 때 붙인다 */
   input: S;
   hints: ToolHints;
+  /** 'screen': 요청만 만들고 사람이 화면에서 확인해야 실행된다(문서의 '위험' 표시). 설명 글이 아니라 이 칸으로 정한다 */
+  confirm?: 'screen';
   handle: (ctx: ToolCtx, input: z.infer<z.ZodObject<S>>) => Promise<unknown>;
 }
 

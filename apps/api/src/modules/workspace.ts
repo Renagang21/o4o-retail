@@ -32,6 +32,7 @@ import { hasPermission, type Permission } from '../http/permissions.js';
 import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { audit } from '../audit.js';
 import { supplierSummary } from './ordering.js';
+import { kstToday } from '../time.js';
 
 /**
  * 사업체 첫 화면 ‘처리할 일’ 신호와 경영자용 활동 기록.
@@ -89,53 +90,50 @@ export async function homeSignals(db: Db, scope: OrgScope): Promise<HomeSignal[]
       'members',
     );
   }
-  if (org.kind === 'store') {
-    if (can('orders.submit')) {
-      push('orders.draft', '보내지 않은 발주 초안', await count(db.select({ n }).from(orders).where(and(eq(orders.storeOrgId, org.id), eq(orders.status, 'draft')))), 'orders');
-    }
-    if (can('orders.read')) {
-      push('orders.shipped', '출고되어 받음 확인할 발주', await count(db.select({ n }).from(orders).where(and(eq(orders.storeOrgId, org.id), eq(orders.status, 'shipped')))), 'orders');
-    }
-    if (can('ledger.read')) {
-      push('ledger.draft', '확정하지 않은 거래명세서', await count(db.select({ n }).from(tradeDocuments).where(and(eq(tradeDocuments.orgId, org.id), eq(tradeDocuments.state, 'draft')))), 'ledger');
-    }
-    if (can('sales.read')) {
-      // 판매 수집을 켰는데 3일 넘게 판매 자료가 들어오지 않았으면(POS 내보내기·PC 연결 확인)
-      const [st] = await db
-        .select({ enabled: storeDataSettings.enabled, last: sql<string | null>`(select max(${storeSalesDaily.day})::text from ${storeSalesDaily} where ${storeSalesDaily.orgId} = ${org.id})` })
-        .from(storeDataSettings)
-        .where(eq(storeDataSettings.orgId, org.id));
-      const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
-      const staleDays = st?.enabled && st.last ? Math.floor((Date.parse(today) - Date.parse(st.last)) / 86_400_000) : 0;
-      if (staleDays > 3) out.push({ key: 'sales.stale', label: `판매 자료가 ${staleDays}일째 들어오지 않음`, count: staleDays, tab: 'sales' });
-    }
-    if (can('consult.handle')) {
-      push('consult.open', '처리하지 않은 매장 상담 요청', await count(db.select({ n }).from(consultRequests).where(and(eq(consultRequests.orgId, org.id), eq(consultRequests.status, 'open')))), 'channels');
-    }
+  // 종류는 권한 표가 이미 담고 있다(can 이 그 종류에서만 참). 따로 종류를 검사하지 않는다
+  if (can('orders.submit')) {
+    push('orders.draft', '보내지 않은 발주 초안', await count(db.select({ n }).from(orders).where(and(eq(orders.storeOrgId, org.id), eq(orders.status, 'draft')))), 'orders');
   }
-  if (org.kind === 'supplier') {
-    if (can('supplier_orders.read')) {
-      const s = await supplierSummary(db, scope);
-      push('supplier.toAccept', '접수할 발주', s.toAccept, 'supplier-orders');
-      push('supplier.toShip', '출고할 발주', s.toShip, 'supplier-orders');
-      push('supplier.lowStock', '재고 적음·품절 공급 상품', s.lowStock + s.outOfStock, 'offers');
-    }
-    if (can('recruitments.manage')) {
-      push(
-        'recruitment.pending',
-        '판매 매장 신청 결정 대기',
-        await count(
-          db
-            .select({ n })
-            .from(recruitmentApplications)
-            .innerJoin(recruitments, eq(recruitments.id, recruitmentApplications.recruitmentId))
-            .where(and(eq(recruitments.supplierOrgId, org.id), eq(recruitmentApplications.status, 'pending'))),
-        ),
-        'supplier-recruitments',
-      );
-    }
+  if (can('orders.read')) {
+    push('orders.shipped', '출고되어 받음 확인할 발주', await count(db.select({ n }).from(orders).where(and(eq(orders.storeOrgId, org.id), eq(orders.status, 'shipped')))), 'orders');
   }
-  if ((org.kind === 'store' || org.kind === 'supplier') && can('pc.use')) {
+  if (can('ledger.read')) {
+    push('ledger.draft', '확정하지 않은 거래명세서', await count(db.select({ n }).from(tradeDocuments).where(and(eq(tradeDocuments.orgId, org.id), eq(tradeDocuments.state, 'draft')))), 'ledger');
+  }
+  if (can('sales.read')) {
+    // 판매 수집을 켰는데 3일 넘게 판매 자료가 들어오지 않았으면(POS 내보내기·PC 연결 확인)
+    const [st] = await db
+      .select({ enabled: storeDataSettings.enabled, last: sql<string | null>`(select max(${storeSalesDaily.day})::text from ${storeSalesDaily} where ${storeSalesDaily.orgId} = ${org.id})` })
+      .from(storeDataSettings)
+      .where(eq(storeDataSettings.orgId, org.id));
+    const today = kstToday();
+    const staleDays = st?.enabled && st.last ? Math.floor((Date.parse(today) - Date.parse(st.last)) / 86_400_000) : 0;
+    if (staleDays > 3) out.push({ key: 'sales.stale', label: `판매 자료가 ${staleDays}일째 들어오지 않음`, count: staleDays, tab: 'sales' });
+  }
+  if (can('consult.handle')) {
+    push('consult.open', '처리하지 않은 매장 상담 요청', await count(db.select({ n }).from(consultRequests).where(and(eq(consultRequests.orgId, org.id), eq(consultRequests.status, 'open')))), 'channels');
+  }
+  if (can('supplier_orders.read')) {
+    const s = await supplierSummary(db, scope);
+    push('supplier.toAccept', '접수할 발주', s.toAccept, 'supplier-orders');
+    push('supplier.toShip', '출고할 발주', s.toShip, 'supplier-orders');
+    push('supplier.lowStock', '재고 적음·품절 공급 상품', s.lowStock + s.outOfStock, 'offers');
+  }
+  if (can('recruitments.manage')) {
+    push(
+      'recruitment.pending',
+      '판매 매장 신청 결정 대기',
+      await count(
+        db
+          .select({ n })
+          .from(recruitmentApplications)
+          .innerJoin(recruitments, eq(recruitments.id, recruitmentApplications.recruitmentId))
+          .where(and(eq(recruitments.supplierOrgId, org.id), eq(recruitmentApplications.status, 'pending'))),
+      ),
+      'supplier-recruitments',
+    );
+  }
+  if (can('pc.use')) {
     push(
       'pc.review',
       'PC 에서 실제 실행 여부를 확인할 작업',
@@ -143,7 +141,7 @@ export async function homeSignals(db: Db, scope: OrgScope): Promise<HomeSignal[]
       'pc',
     );
   }
-  if (org.kind === 'cooperative' && can('coop_proposals.decide')) {
+  if (can('coop_proposals.decide')) {
     push(
       'coop.proposals',
       '공급 제안 결정 대기',
@@ -151,7 +149,7 @@ export async function homeSignals(db: Db, scope: OrgScope): Promise<HomeSignal[]
       'coop-proposals',
     );
   }
-  if (org.kind === 'cooperative' && can('cooperatives.decide')) {
+  if (can('cooperatives.decide')) {
     push(
       'coop.applied',
       '참여 신청 결정 대기',

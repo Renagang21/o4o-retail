@@ -13,6 +13,7 @@ import { toGeminiSchema, type GeminiClient, type GeminiContent, type GeminiPart 
 import { recoveryFor, workGuides } from '../ai/knowledge.js';
 import { bizTools, can, runBizTool, toolByName } from '../ai/tools.js';
 import type { VoiceClient } from '../ai/voice.js';
+import { kstMonth, kstMonthStart } from '../time.js';
 
 /*
  * 내장 업무 AI (Google Gemini). 약국 O4O Runtime 정책 계승:
@@ -32,10 +33,7 @@ export async function loadAiSettings(db: Db): Promise<AiSettings> {
   return parsed.success ? parsed.data : aiDefaultSettings;
 }
 
-const monthStartKst = (d = new Date()) => {
-  const k = new Date(d.getTime() + 9 * 3600_000);
-  return new Date(Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), 1) - 9 * 3600_000);
-};
+const monthStartKst = (d = new Date()) => kstMonthStart(d);
 
 const costOf = (s: AiSettings, model: string, input: number, output: number) => {
   const p = s.pricing[model];
@@ -274,7 +272,7 @@ export function aiRoutes(app: FastifyInstance, ctx: RequestContext, deps: { gemi
       .orderBy(organizations.name);
     const withWon = rows.map((r) => ({ ...r, costMicroUsd: r.costMicroUsd == null ? null : Number(r.costMicroUsd), costWon: r.costMicroUsd == null ? null : Math.round((Number(r.costMicroUsd) / 1e6) * s.usdKrw) }));
     return {
-      month: new Date(from.getTime() + 9 * 3600_000).toISOString().slice(0, 7),
+      month: kstMonth(from),
       rows: withWon,
       totals: {
         requests: withWon.reduce((n, r) => n + r.requests, 0),

@@ -1,4 +1,4 @@
-import { webOrigin } from '../auth.js';
+import { webOrigin } from '../env.js';
 import { createDb } from '../db/client.js';
 import { loadEnv } from '../env.js';
 import { recordJobRun } from '../jobs.js';

@@ -57,6 +57,7 @@ import { requireActor, requireOrg, requirePlatformAdmin, type Actor, type OrgSco
 import { AppError, conflict, notFound } from '../http/errors.js';
 import { saveContent } from './content.js';
 import { recordResponses, requireParticipationConsent } from '../policy.js';
+import { kstToday } from '../time.js';
 
 /*
  * 협력 업무 (업무 02, 약국 O4O 계승).
@@ -72,7 +73,7 @@ const stateError = (what: string) =>
   new AppError(409, 'STATE_CHANGED', `${what}의 상태가 바뀌어 처리할 수 없습니다.`, '목록을 새로 불러온 뒤 다시 시도하세요.');
 
 /** 한국 날짜(YYYY-MM-DD). 펀딩 기간은 날짜 단위다. */
-export const todayKst = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+export const todayKst = () => kstToday();
 
 async function assertOfferedProduct(db: DbOrTx, supplierOrgId: string, productId: string) {
   const offer = await db.query.supplierOffers.findFirst({

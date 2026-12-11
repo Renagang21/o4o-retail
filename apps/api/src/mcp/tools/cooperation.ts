@@ -34,6 +34,7 @@ export const cooperationTools = [
   }),
   tool({
     name: 'decide_recruitment_application',
+    confirm: 'screen',
     consent: 'retail:write',
     permission: 'recruitments.manage',
     description:

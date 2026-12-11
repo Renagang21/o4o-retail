@@ -6,6 +6,7 @@ import { organizations, subscriptions } from './db/schema/index.js';
 import { badRequest, conflict, notFound } from './http/errors.js';
 import { notify } from './notify.js';
 import { addDays, kstToday } from './policy.js';
+import { kstDate } from './time.js';
 
 /*
  * 이용계약 해지 (구독 해지와 다르다).
@@ -19,7 +20,6 @@ import { addDays, kstToday } from './policy.js';
 
 type Org = typeof organizations.$inferSelect;
 
-const kstDate = (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
 
 /** 종류별로 내려받을 수 있는 자료 (화면에서 바로 받는 주소) */
 export const exportsByKind: Record<OrgKind, { label: string; path: string }[]> = {

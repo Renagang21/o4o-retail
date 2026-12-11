@@ -33,7 +33,8 @@ import {
 } from "../http/context.js";
 import { AppError, badRequest, conflict, notFound } from "../http/errors.js";
 import { requestProductsInTx } from "./product-data.js";
-import { putThenRecord, tradePhotoKey } from "../storage.js";
+import { putThenRecord, sniffImage, tradePhotoKey } from "../storage.js";
+import { kstDate } from "../time.js";
 
 /*
  * 사진 거래장 (약국 O4O "사진 거래장" 계승, IR 3장 카메라 거래명세서).
@@ -561,7 +562,7 @@ export async function tradeStats(
     bySeller.set(seller, s);
     if (!r.issuedOn) undated++;
     const month = (
-      r.issuedOn ?? new Date(r.confirmedAt!.getTime() + 9 * 3600_000).toISOString().slice(0, 10)
+      r.issuedOn ?? kstDate(r.confirmedAt!)
     ).slice(0, 7);
     const m = byMonth.get(month) ?? { month, count: 0, net: 0n };
     m.count++;
@@ -587,25 +588,6 @@ export async function tradeStats(
 }
 
 // ── 사진 ─────────────────────────────────────────
-
-export function sniffImage(b: Buffer): string | null {
-  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff)
-    return "image/jpeg";
-  if (
-    b.length > 8 &&
-    b
-      .subarray(0, 8)
-      .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
-  )
-    return "image/png";
-  if (
-    b.length > 12 &&
-    b.toString("ascii", 0, 4) === "RIFF" &&
-    b.toString("ascii", 8, 12) === "WEBP"
-  )
-    return "image/webp";
-  return null;
-}
 
 const uploadPhotoInput = z.object({
   expectedVersion: z.number().int().min(1),

@@ -4,7 +4,7 @@ import { normalizeGtin } from '@o4o-retail/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { auditLogs } from '../src/db/schema/index.js';
-import { encodeToolResult, MCP_RESULT_MAX_CHARS, mcpToolPermissions } from '../src/mcp.js';
+import { encodeToolResult, MCP_RESULT_MAX_CHARS, mcpToolCatalog, mcpToolPermissions } from '../src/mcp.js';
 import { mcpTools } from '../src/mcp/tools/index.js';
 import { MCP_SCOPES } from '../src/auth.js';
 import { permissions } from '../src/http/permissions.js';
@@ -522,6 +522,8 @@ describe('MCP 공용 업무 도구 (MCP SDK 클라이언트로 확인)', () => {
     const client = new McpClient({ name: 'o4o-test-client', version: '1.0.0' });
     await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', base), { requestInit: { headers: { authorization: `Bearer ${accessToken}` } } }));
     const tools = await client.listTools();
+    // 문서·시험용 목록(mcpToolCatalog)이 실제 등록과 같다: 이름·설명·표시
+    expect(tools.tools.map((x) => [x.name, x.description, x.annotations])).toEqual(mcpToolCatalog().map((x) => [x.name, x.description, x.annotations]));
     expect(tools.tools.find((x) => x.name === 'get_work_summary')?.inputSchema.properties).toHaveProperty('orgId');
     const text = (r: unknown) => JSON.parse(((r as { content: { text: string }[] }).content[0]!).text);
     const summary = text(await client.callTool({ name: 'get_work_summary', arguments: { orgId: storeId } }));
