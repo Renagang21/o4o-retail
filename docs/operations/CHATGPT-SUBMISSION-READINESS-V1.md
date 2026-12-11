@@ -1,5 +1,7 @@
 # ChatGPT 플러그인 심사 제출 준비 보고 V1 (2026-12-09)
 
+> **2026-12-11 V2로 대체:** 실제 연결·심사 기준은 [IR-O4O-RETAIL-CHATGPT-PLUGIN-ADOPTION-V2](../investigations/IR-O4O-RETAIL-CHATGPT-PLUGIN-ADOPTION-V2.md)·[CHATGPT-PLUGIN-CONNECTION-AND-REVIEW-V2](CHATGPT-PLUGIN-CONNECTION-AND-REVIEW-V2.md)를 따른다. 이 문서에는 코드와 다른 문장이 있다(V2 IR 2-1, 도구 영역 개수·표시·동의 화면 설명 등). 기록용으로 남긴다.
+>
 > 대상 WO: WO-O4O-RETAIL-CHATGPT-SUBMISSION-READINESS-V1 · 작성: 개발 세션 · 제출: 대표자
 >
 > 이 문서 하나에 도구 목록·분류·제거 결과·다중 협업체 결과·OAuth/MCP 결과·심사 환경·제출 준비·남은 일·대표자 할 일을 모은다.
