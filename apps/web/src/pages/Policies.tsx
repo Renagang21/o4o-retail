@@ -234,6 +234,12 @@ export function Contract({ m }: { m: MembershipView }) {
         )}
       </Section>
       <Section title="자료 내려받기 (자료 반환)">
+        <p>
+          <a className="btn btn-primary btn-sm" href={`/api/org/data-bundle?org=${encodeURIComponent(m.orgId)}`} download={`o4o-자료-${new Date().toISOString().slice(0, 10)}.zip`}>
+            자료 모두 한 번에 받기(ZIP)
+          </a>{' '}
+          <span className="small muted">아래 CSV 전부와 사진·이미지 원본을 묶습니다. 자료가 많으면 시간이 걸립니다.</span>
+        </p>
         {v.exports.length ? (
           <div className="actions-left">
             {v.exports.map((e) => (
@@ -245,7 +251,7 @@ export function Contract({ m }: { m: MembershipView }) {
         ) : (
           <p className="muted">내려받을 자료 목록은 고객센터로 요청해 주세요. 계약 종료일 전까지 전달합니다.</p>
         )}
-        <p className="small muted">사진·첨부 파일 원본이 필요하면 계약 종료일 전에 고객센터로 요청해 주세요.</p>
+        <p className="small muted">ZIP 을 받지 못하면(자료가 아주 많을 때 등) 계약 종료일 전에 고객센터로 요청해 주세요.</p>
       </Section>
       <Section title="종료 뒤 보관·파기">
         <p className="small">사진·첨부 파일은 파기 예정일에 지웁니다. 다음 기록은 법령에 따라 정해진 기간 보관한 뒤 파기합니다.</p>

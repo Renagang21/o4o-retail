@@ -1,5 +1,6 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { ADMIN, BASE, PASSWORD, activeOrg, call, signIn, signUp, supplierWithOffers, openWork } from './helpers';
 
 /**
@@ -387,4 +388,19 @@ test('매장: 취급상품 가격표를 골라 인쇄 주소를 만들고, 공�
   await openWork(page, '취급상품');
   await expect(page.getByText('고친 브랜드').first()).toBeVisible();
   await sup.dispose();
+});
+
+test('경영자: 계약·해지 화면에서 자료를 ZIP 하나로 내려받는다', async ({ page }) => {
+  await signUp(page.request, 'e2ezip');
+  const store = await activeOrg(page.request, admin, 'store', '묶음시험 매장');
+  await page.goto(`/?org=${store}`);
+  await openWork(page, '계약·해지');
+  const wait = page.waitForEvent('download');
+  await page.getByRole('link', { name: '자료 모두 한 번에 받기(ZIP)' }).click();
+  const dl = await wait;
+  expect(await dl.failure()).toBeNull();
+  // 내용이 ZIP(PK 머리)이고 매장 CSV 가 들어 있다(파일 이름은 실제 브라우저가 응답 머리글로 정한다)
+  const bytes = readFileSync((await dl.path())!);
+  expect(bytes.subarray(0, 2).toString()).toBe('PK');
+  expect(bytes.includes(Buffer.from('매장상품.csv'))).toBe(true);
 });

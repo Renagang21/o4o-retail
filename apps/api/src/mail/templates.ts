@@ -109,6 +109,24 @@ export function policyNoticeMail(
   };
 }
 
+/** 개정 안내를 보낸 판의 게시를 시행 전에 취소했을 때(앞서 보낸 개정 안내를 바로잡는 법적 고지) */
+export function policyWithdrawnMail(to: string, p: { title: string; kindLabel: string; effectiveDate: string; currentVersion: number | null }, url: string) {
+  return {
+    to,
+    subject: oneLine(`[O4O Retail] ${p.kindLabel} 개정 취소 안내 (${p.effectiveDate} 시행 예정이던 판)`),
+    ...layout(
+      `${p.kindLabel} 개정 취소 안내`,
+      [
+        `앞서 안내드린 ${p.kindLabel} 개정(${p.effectiveDate} 시행 예정)을 시행 전에 취소했습니다. 이 개정은 시행되지 않습니다.`,
+        p.currentVersion ? `지금 시행 중인 ${p.currentVersion}판이 그대로 적용됩니다.` : '지금 시행 중인 약관이 그대로 적용됩니다.',
+        '이 개정에 대해 동의·거절을 이미 선택하셨더라도 따로 하실 일은 없습니다.',
+      ],
+      { label: '약관 확인하기', url },
+      '이 메일은 약관 개정에 관한 법적 고지로, 알림 메일 수신 설정과 관계없이 발송됩니다.',
+    ),
+  };
+}
+
 /** 필수 고지(자동결제·이용료 변경·계약 해지) 메일 바닥글 */
 export const REQUIRED_NOTICE_FOOTER = '이 메일은 결제·계약에 관한 필수 고지로, 알림 메일 수신 설정과 관계없이 발송됩니다.';
 

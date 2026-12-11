@@ -15,7 +15,7 @@ import type { DbOrTx } from './db/client.js';
 import { creatorProfiles, mailOutbox, memberships, organizations, policyAcceptances, policyDocuments, policyNotices, user } from './db/schema/index.js';
 import { badRequest, conflict, notFound } from './http/errors.js';
 import { appLink, hint, mailEnabled } from './mail/outbox.js';
-import { policyNoticeMail } from './mail/templates.js';
+import { policyNoticeMail, policyWithdrawnMail } from './mail/templates.js';
 
 /*
  * 약관 판 수명주기 (국내 표준약관·약관규제법 기준).
@@ -306,7 +306,29 @@ export async function withdrawPolicy(db: DbOrTx, id: string, today = kstToday())
     .set({ effectiveTo: null, updatedAt: new Date() })
     .where(and(scopeOf(doc.kind, doc.audience), eq(policyDocuments.status, 'published'), eq(policyDocuments.effectiveTo, prevTo), sql`${policyDocuments.version} < ${doc.version}`))
     .returning({ id: policyDocuments.id, version: policyDocuments.version });
-  return { doc, previous: prev ?? null };
+
+  // 개정 안내 메일을 받은 사람에게 취소를 알린다(메일이 꺼져 있으면 화면에서 판이 사라지는 것으로 갈음)
+  let mailed = 0;
+  if (mailEnabled()) {
+    const got = await db
+      .select({ id: user.id, email: user.email })
+      .from(policyNotices)
+      .innerJoin(user, eq(user.id, policyNotices.userId))
+      .where(and(eq(policyNotices.documentId, id), eq(policyNotices.emailQueued, true)));
+    const url = appLink('/account');
+    for (let i = 0; i < got.length; i += 500) {
+      const chunk = got.slice(i, i + 500);
+      await db.insert(mailOutbox).values(
+        chunk.map((r) => {
+          const m = policyWithdrawnMail(r.email, { title: doc.title, kindLabel: policyKindLabel[doc.kind], effectiveDate: doc.effectiveDate, currentVersion: prev?.version ?? null }, url);
+          return { kind: 'policy:withdrawn', toEmail: r.email, userId: r.id, subject: m.subject, bodyText: m.text, bodyHtml: m.html };
+        }),
+      );
+      mailed += chunk.length;
+    }
+    if (mailed) hint.pending = true;
+  }
+  return { doc, previous: prev ?? null, mailed };
 }
 
 /** 같은 범위의 바로 앞 게시 판 (신구 비교 기준) */
