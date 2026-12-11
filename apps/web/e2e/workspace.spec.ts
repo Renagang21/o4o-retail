@@ -112,4 +112,15 @@ test('공급자·협업체도 같은 틀: 영역과 관리 보조 메뉴가 업�
   await page.goto(`/?org=${coop}`);
   await expect(page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab')).toHaveText(['협업체 홈', '공급·발주', '회원 매장', '자료·공지', 'AI 업무'], { useInnerText: true });
   await expect(page.getByRole('button', { name: '⚙ 협업체 관리 ▾' })).toBeVisible();
+  // 제공 기능에서 공지·자료를 끄면 그 메뉴가 사라진다(저장 즉시, 대표자 결정 8-1)
+  const subTabs = () => page.getByRole('tablist', { name: /세부 업무/ }).getByRole('tab');
+  await page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab', { name: '자료·공지', exact: true }).click();
+  await expect(subTabs()).toHaveText(['자료', '공지', '협업체 소개'], { useInnerText: true });
+  await subTabs().filter({ hasText: '협업체 소개' }).click();
+  await page.getByLabel('공개 주소').fill(`ws-coop-${Date.now() % 1_000_000}`);
+  await page.getByLabel('조합 소개').fill('영역시험 조합 소개');
+  await page.getByRole('checkbox', { name: '공지', exact: true }).uncheck();
+  await page.getByRole('checkbox', { name: '자료 공유', exact: true }).uncheck();
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(subTabs()).toHaveText(['협업체 소개'], { useInnerText: true });
 });
