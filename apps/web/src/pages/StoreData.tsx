@@ -1,5 +1,5 @@
 import { STORE_DATA_ROWS_MAX, storeDataKindLabel, type StoreDataKind, type StoreDataRow } from '@o4o-retail/shared';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, downloadFile, type MembershipView } from '../api';
 import { LABELS, barcodeText, columnLetter, guessColumn, readSpreadsheet, takePcSheet, textOf, type Cell, type SheetFile } from '../sheet';
 import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, formatWon, useAction, useLoad } from '../ui';
@@ -24,12 +24,18 @@ interface Summary {
   latestSalesDay: string | null;
   latestStockDay: string | null;
 }
+/** 추천 상품을 공급하는 곳(공급가 낮은 순) */
+interface Offer {
+  supplierOrgId: string;
+  supplierName: string;
+  supplyPriceWon: number;
+}
 interface Recommendation {
   stockDay: string | null;
   salesFrom?: string;
   salesTo: string | null;
   notes: string[];
-  items: { itemKey: string; name: string | null; barcode: string | null; productId: string | null; stock: number; sold: number; avgDaily: number; daysLeft: number | null; suggestQty: number; supplyOffers: number }[];
+  items: { itemKey: string; name: string | null; barcode: string | null; productId: string | null; stock: number; sold: number; avgDaily: number; daysLeft: number | null; suggestQty: number; supplyOffers: number; offers: Offer[] }[];
 }
 interface ImportRow {
   id: string;
@@ -406,10 +412,47 @@ function RecommendCard({ m, version }: { m: MembershipView; version: number }) {
   const [days, setDays] = useState(28);
   const r = useLoad(() => api<Recommendation>(`/api/org/store-data/recommendations?days=${days}&coverDays=${coverDays}`, { org: m.orgId }), [m.orgId, days, coverDays, version]);
   const d = r.data;
+  // 발주 초안에 담을 추천 상품: itemKey → 고른 공급자·수량
+  const [pick, setPick] = useState<Record<string, { supplierOrgId: string; qty: string }>>({});
+  const [made, setMade] = useState<number | null>(null);
+  const requestIds = useRef<Record<string, string>>({});
+  const draft = useAction();
+  const picked = (d?.items ?? []).filter((x) => pick[x.itemKey] && x.productId);
+  // 공급자별로 묶고, 같은 공통 상품이 두 줄이면 수량을 합친다
+  const bySupplier = new Map<string, Map<string, number>>();
+  for (const x of picked) {
+    const p = pick[x.itemKey]!;
+    const items = bySupplier.get(p.supplierOrgId) ?? new Map<string, number>();
+    items.set(x.productId!, (items.get(x.productId!) ?? 0) + (Number(p.qty) || 0));
+    bySupplier.set(p.supplierOrgId, items);
+  }
+  const badQty = picked.some((x) => !(Number(pick[x.itemKey]!.qty) >= 1));
+  const makeDrafts = () =>
+    draft.run(async () => {
+      let count = 0;
+      for (const [supplierOrgId, items] of bySupplier) {
+        requestIds.current[supplierOrgId] ??= crypto.randomUUID();
+        await api('/api/org/orders', {
+          method: 'POST',
+          org: m.orgId,
+          body: {
+            requestId: requestIds.current[supplierOrgId],
+            supplierOrgId,
+            memo: '발주 추천에서 만듦',
+            items: [...items].map(([productId, quantity]) => ({ productId, quantity })),
+          },
+        });
+        delete requestIds.current[supplierOrgId];
+        count += 1;
+        // 만든 공급자 몫은 바로 빼서, 뒤에서 실패해 다시 눌러도 같은 초안이 두 번 생기지 않게
+        setPick((cur) => Object.fromEntries(Object.entries(cur).filter(([, v]) => v.supplierOrgId !== supplierOrgId)));
+      }
+      setMade(count);
+    });
   return (
     <Section title="발주 추천">
       <p className="small muted">
-        최근 {days}일 평균 판매량으로 {coverDays}일치를 갖추려면 더 필요한 수량입니다(평균 × 일수 − 최근 재고). 계산값이므로 행사·계절을 보고 사람이 정하고, 발주는 ‘발주’ 화면에서 합니다.
+        최근 {days}일 평균 판매량으로 {coverDays}일치를 갖추려면 더 필요한 수량입니다(평균 × 일수 − 최근 재고). 계산값이므로 행사·계절을 보고 사람이 정하세요. 공급 상품이 있는 줄은 골라서 공급자별 발주 초안을 바로 만들 수 있고, 보내기는 ‘발주’ 화면에서 확인한 뒤 합니다.
       </p>
       <div className="row-actions">
         <label className="field">
@@ -443,7 +486,7 @@ function RecommendCard({ m, version }: { m: MembershipView; version: number }) {
                 <th className="num">하루 평균</th>
                 <th className="num">남은 일수</th>
                 <th className="num">추천 수량</th>
-                <th>공급 상품</th>
+                <th>발주 초안에 담기</th>
               </tr>
             </thead>
             <tbody>
@@ -460,10 +503,48 @@ function RecommendCard({ m, version }: { m: MembershipView; version: number }) {
                     <strong>{num(x.suggestQty)}</strong>
                   </td>
                   <td>
-                    {x.supplyOffers > 0 ? (
-                      <button className="btn btn-sm" onClick={() => window.dispatchEvent(new CustomEvent('o4o:tab', { detail: 'orders' }))}>
-                        공급자 {x.supplyOffers}곳 · 발주 화면
-                      </button>
+                    {x.offers.length > 0 ? (
+                      <div className="form-inline">
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={!!pick[x.itemKey]}
+                            onChange={(e) =>
+                              setPick((cur) => {
+                                const next = { ...cur };
+                                if (e.target.checked) next[x.itemKey] = { supplierOrgId: x.offers[0]!.supplierOrgId, qty: String(x.suggestQty) };
+                                else delete next[x.itemKey];
+                                return next;
+                              })
+                            }
+                          />{' '}
+                          담기
+                        </label>
+                        {pick[x.itemKey] && (
+                          <>
+                            <select
+                              aria-label={`${x.name ?? x.barcode ?? '상품'} 공급자`}
+                              value={pick[x.itemKey]!.supplierOrgId}
+                              onChange={(e) => setPick((cur) => ({ ...cur, [x.itemKey]: { ...cur[x.itemKey]!, supplierOrgId: e.target.value } }))}
+                            >
+                              {x.offers.map((o) => (
+                                <option key={o.supplierOrgId} value={o.supplierOrgId}>
+                                  {o.supplierName} · {formatWon(o.supplyPriceWon)}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="number"
+                              className="input-qty"
+                              min={1}
+                              max={100000}
+                              aria-label={`${x.name ?? x.barcode ?? '상품'} 발주 수량`}
+                              value={pick[x.itemKey]!.qty}
+                              onChange={(e) => setPick((cur) => ({ ...cur, [x.itemKey]: { ...cur[x.itemKey]!, qty: e.target.value } }))}
+                            />
+                          </>
+                        )}
+                      </div>
                     ) : (
                       <span className="small muted">{x.productId ? '공급 상품 없음' : '공통 상품 미연결'}</span>
                     )}
@@ -473,6 +554,26 @@ function RecommendCard({ m, version }: { m: MembershipView; version: number }) {
             </tbody>
           </table>
         </div>
+      )}
+      {picked.length > 0 && (
+        <div className="bulk-bar" role="region" aria-label="발주 초안 만들기">
+          <strong>
+            {picked.length}개 상품 · 공급자 {bySupplier.size}곳
+          </strong>
+          <button className="btn btn-primary btn-sm" disabled={draft.busy || badQty} onClick={makeDrafts}>
+            발주 초안 만들기
+          </button>
+          {badQty && <span className="small text-warn">수량은 1 이상으로 적어 주세요.</span>}
+        </div>
+      )}
+      <ErrorNote error={draft.error} />
+      {made !== null && (
+        <p className="note note-ok" role="status">
+          발주 초안 {made}건을 만들었습니다. 아직 공급자에게 보내지 않았습니다.{' '}
+          <button className="btn btn-sm" onClick={() => window.dispatchEvent(new CustomEvent('o4o:tab', { detail: 'orders' }))}>
+            발주 화면에서 확인·보내기
+          </button>
+        </p>
       )}
     </Section>
   );

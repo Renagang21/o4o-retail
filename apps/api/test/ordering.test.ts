@@ -276,3 +276,43 @@ describe('매장 → 공급자 발주', () => {
     expect((await staff.request('GET', '/api/org/notifications', { org: coop })).status).toBe(403);
   });
 });
+
+describe('발주 분석', () => {
+  it('매장은 공급자·상품별, 공급자는 매장·상품별로 보낸 발주를 모은다(취소·초안 제외)', async () => {
+    const sup = await supplierWithOffers('ana');
+    const owner = await signUp(t, 'ana-store');
+    const store = await activeOrg(admin, owner, 'store', '분석 매장');
+    const [cream, wash] = sup.products;
+    const send = async (items: { productId: string; quantity: number }[]) => {
+      const d = await owner.request('POST', '/api/org/orders', { org: store, body: { requestId: randomUUID(), supplierOrgId: sup.org, items } });
+      expect((await owner.request('POST', `/api/org/orders/${d.body.id}/submit`, { org: store })).status).toBe(200);
+      return d.body.id as string;
+    };
+    await send([{ productId: cream, quantity: 2 }, { productId: wash, quantity: 1 }]);
+    await send([{ productId: wash, quantity: 2 }]);
+    const cancelled = await send([{ productId: cream, quantity: 1 }]);
+    expect((await owner.request('POST', `/api/org/orders/${cancelled}/cancel`, { org: store, body: {} })).status).toBe(200);
+    // 초안은 세지 않는다
+    await owner.request('POST', '/api/org/orders', { org: store, body: { requestId: randomUUID(), supplierOrgId: sup.org, items: [{ productId: cream, quantity: 9 }] } });
+
+    const mine = await owner.request('GET', '/api/org/orders/analysis', { org: store });
+    expect(mine.status).toBe(200);
+    expect(mine.body.totals).toEqual({ orders: 2, quantity: 5, amountWon: 2 * 1200 + 3 * 3000 });
+    expect(mine.body.byCounterpart).toEqual([{ orgId: sup.org, name: 'ana 유통', orders: 2, quantity: 5, amountWon: 11400 }]);
+    expect(mine.body.byProduct.map((p: { productId: string; quantity: number }) => [p.productId, p.quantity])).toEqual([
+      [wash, 3],
+      [cream, 2],
+    ]);
+    expect(mine.body.byDay).toHaveLength(1);
+
+    const theirs = await sup.owner.request('GET', '/api/org/supplier-orders/analysis', { org: sup.org });
+    expect(theirs.body.byCounterpart).toEqual([{ orgId: store, name: '분석 매장', orders: 2, quantity: 5, amountWon: 11400 }]);
+
+    // 기간 밖·잘못된 기간
+    const old = await owner.request('GET', '/api/org/orders/analysis?from=2020-01-01&to=2020-01-31', { org: store });
+    expect(old.body.totals).toEqual({ orders: 0, quantity: 0, amountWon: 0 });
+    expect((await owner.request('GET', '/api/org/orders/analysis?from=2026-02-01&to=2026-01-01', { org: store })).status).toBe(400);
+    // 매장은 공급자 분석을 볼 수 없다
+    expect((await owner.request('GET', '/api/org/supplier-orders/analysis', { org: store })).status).toBe(403);
+  });
+});

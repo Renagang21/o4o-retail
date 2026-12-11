@@ -7,6 +7,7 @@ import { AdminBilling } from './AdminBilling';
 import { AdminCampaigns, AdminFundings } from './AdminCooperation';
 import { AdminLegal } from './AdminLegal';
 import { AdminProductEdit } from './AdminProductEdit';
+import { AdminProductCorrections } from './ProductCorrection';
 import { AdminProductInfo } from './AdminProductInfo';
 import { Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
 import { AdminInquiries, AdminOverview, AdminPublicInquiries } from './AdminSupport';
@@ -26,6 +27,7 @@ export const adminNav: [string, string][] = [
   ['orgs', '사업체'],
   ['productInfo', '상품 정보'],
   ['productEdit', '상품 고치기'],
+  ['productCorrections', '정정 요청'],
   ['qr', 'QR'],
   ['cooperation', '펀딩·캠페인'],
   ['community', '커뮤니티'],
@@ -163,6 +165,9 @@ export function AdminPage() {
         </Anchor>
         <Anchor id="productEdit">
           <AdminProductEdit />
+        </Anchor>
+        <Anchor id="productCorrections">
+          <AdminProductCorrections />
         </Anchor>
         <Anchor id="qr">
           <QrBlock />

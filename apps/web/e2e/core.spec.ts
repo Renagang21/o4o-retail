@@ -1,5 +1,6 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { ADMIN, BASE, PASSWORD, activeOrg, call, signIn, signUp, supplierWithOffers, openWork } from './helpers';
 
 /**
@@ -334,4 +335,97 @@ test('소셜 설정이 하나만 켜지면 그 버튼만 보인다', async ({ pa
   await page.goto('/login');
   await expect(page.getByRole('button', { name: 'Google 계정으로 로그인' })).toBeVisible();
   await expect(page.getByRole('button', { name: '카카오 로그인' })).toHaveCount(0);
+});
+
+test('매장: 취급상품 가격표를 골라 인쇄 주소를 만들고, 공통 상품 정보 정정을 요청하면 운영자가 반영한다', async ({ page, browser }) => {
+  const sup = await request.newContext({ baseURL: BASE });
+  await signUp(sup, 'e2esup5');
+  const supOrg = await activeOrg(sup, admin, 'supplier', '정정시험 유통');
+  const [cream, hand] = await supplierWithOffers(sup, admin, supOrg, 'fx');
+
+  await signUp(page.request, 'e2estore5');
+  const store = await activeOrg(page.request, admin, 'store', '정정시험 매장');
+  await call(page.request, 'POST', '/api/org/listings', { org: store, body: { productId: cream } });
+  await call(page.request, 'POST', '/api/org/listings', { org: store, body: { productId: hand } });
+
+  await page.goto(`/?org=${store}`);
+  await openWork(page, '취급상품');
+  // 가격표: 두 상품을 모두 고르면 인쇄 주소에 두 취급상품이 담긴다
+  await page.getByRole('checkbox', { name: '취급상품 모두 고르기' }).check();
+  await expect(page.getByText('2개 고름')).toBeVisible();
+  const big = page.getByRole('link', { name: /가격표 인쇄\(크게/ });
+  const href = (await big.getAttribute('href'))!;
+  expect(href).toContain('size=large');
+  expect(decodeURIComponent(href.split('ids=')[1]).split(',')).toHaveLength(2);
+  const sheet = await page.request.get(href);
+  expect(sheet.status()).toBe(200);
+  expect(await sheet.text()).toContain('class="tags large"');
+
+  // 정보 정정 요청
+  await page.getByRole('button', { name: '정보 정정' }).first().click();
+  const form = page.getByRole('form', { name: /정보 정정 요청/ });
+  await form.getByLabel('브랜드').fill('고친 브랜드');
+  await form.getByLabel('이유').fill('포장 표기와 다릅니다.');
+  await form.getByRole('button', { name: '정정 요청 보내기' }).click();
+  await expect(page.getByText('정정 요청을 보냈습니다.')).toBeVisible();
+  await page.getByRole('button', { name: '닫기' }).click();
+  await expect(page.getByRole('heading', { name: '보낸 정보 정정 요청' })).toBeVisible();
+
+  // 운영자 화면에서 반영
+  const ctx = await browser.newContext({ baseURL: BASE });
+  await signIn(ctx.request, ADMIN.email, ADMIN.password);
+  const ap = await ctx.newPage();
+  await ap.goto('/admin');
+  const sec = ap.locator('section', { has: ap.getByRole('heading', { name: '공통 상품 정정 요청' }) });
+  await expect(sec).toContainText('정정시험 매장');
+  await sec.getByRole('button', { name: '반영' }).first().click();
+  const dialog = ap.getByRole('dialog');
+  await dialog.getByRole('button', { name: '반영' }).click();
+  await expect(sec).not.toContainText('정정시험 매장');
+  await ctx.close();
+
+  await page.reload();
+  await openWork(page, '취급상품');
+  await expect(page.getByText('고친 브랜드').first()).toBeVisible();
+  await sup.dispose();
+});
+
+test('경영자: 계약·해지 화면에서 자료를 ZIP 하나로 내려받는다', async ({ page }) => {
+  await signUp(page.request, 'e2ezip');
+  const store = await activeOrg(page.request, admin, 'store', '묶음시험 매장');
+  await page.goto(`/?org=${store}`);
+  await openWork(page, '계약·해지');
+  const wait = page.waitForEvent('download');
+  await page.getByRole('link', { name: '자료 모두 한 번에 받기(ZIP)' }).click();
+  const dl = await wait;
+  expect(await dl.failure()).toBeNull();
+  // 내용이 ZIP(PK 머리)이고 매장 CSV 가 들어 있다(파일 이름은 실제 브라우저가 응답 머리글로 정한다)
+  const bytes = readFileSync((await dl.path())!);
+  expect(bytes.subarray(0, 2).toString()).toBe('PK');
+  expect(bytes.includes(Buffer.from('매장상품.csv'))).toBe(true);
+});
+
+test('매장: 발주 분석에서 보낸 발주를 공급자·상품별로 보고, 콘텐츠를 틀에서 시작한다', async ({ page }) => {
+  const sup = await request.newContext({ baseURL: BASE });
+  await signUp(sup, 'e2esup6');
+  const supOrg = await activeOrg(sup, admin, 'supplier', '분석시험 유통');
+  const [cream] = await supplierWithOffers(sup, admin, supOrg, 'an');
+  await signUp(page.request, 'e2estore6');
+  const store = await activeOrg(page.request, admin, 'store', '분석시험 매장');
+  const d = await call<{ id: string }>(page.request, 'POST', '/api/org/orders', { org: store, body: { requestId: randomUUID(), supplierOrgId: supOrg, items: [{ productId: cream, quantity: 3 }] } });
+  await call(page.request, 'POST', `/api/org/orders/${d.id}/submit`, { org: store, body: {} });
+
+  await page.goto(`/?org=${store}`);
+  await openWork(page, '발주');
+  const sec = page.locator('section', { has: page.getByRole('heading', { name: '발주 분석' }) });
+  await expect(sec.getByRole('table', { name: '공급자별 발주' })).toContainText('분석시험 유통');
+  await expect(sec.getByRole('table', { name: '상품별 발주' })).toContainText('3');
+  await sec.getByRole('button', { name: '최근 7일' }).click();
+  await expect(page).toHaveURL(/oana\.days=7|days=7/);
+
+  await openWork(page, '우리 자료함');
+  await page.getByRole('button', { name: '새 콘텐츠' }).click();
+  await page.getByLabel('틀에서 시작').selectOption({ label: '행사·할인 안내' });
+  await expect(page.getByRole('textbox', { name: /제목/ }).first()).toHaveValue('[행사 이름] 안내');
+  await sup.dispose();
 });

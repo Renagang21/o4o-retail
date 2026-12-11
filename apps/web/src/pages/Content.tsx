@@ -1,8 +1,9 @@
-import { CONTENT_HTML_RULES, type ContentOrigin, type ContentStatus } from '@o4o-retail/shared';
+import { CONTENT_HTML_RULES, contentTemplatesFor, type ContentOrigin, type ContentStatus, type ContentTemplate } from '@o4o-retail/shared';
 import { useRef, useState } from 'react';
 import { api, type MembershipView, type Product } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
 import { toUploadBase64 } from './Ledger';
+import { Field } from '../parts/Field';
 
 export interface ContentSummary {
   id: string;
@@ -334,6 +335,11 @@ function ContentEditor({
       await api(`/api/org/contents/${d!.id}/delete`, { method: 'POST', org: m.orgId, body: { expectedVersion: d!.version } });
       onClose();
     });
+  const applyTemplate = async (t: ContentTemplate) => {
+    if (!form) return;
+    if ((form.title || form.summary || form.body) && !(await confirmDialog(`‘${t.label}’ 틀로 바꿀까요? 지금 적은 제목·요약·본문은 지워집니다.`, { confirmLabel: '틀로 바꾸기' }))) return;
+    setForm({ ...form, title: t.title, summary: t.summary, body: t.body });
+  };
   const insert = (html: string) => {
     if (!form) return;
     const el = bodyRef.current;
@@ -369,6 +375,24 @@ function ContentEditor({
         <div className="content-layout">
           <Section title={d ? '내용' : '새 콘텐츠'}>
             <div className="form">
+              {!d && canWrite && (
+                <Field label="틀에서 시작" hint="고르면 제목·요약·본문이 채워집니다. [ ] 자리를 고쳐 쓰세요.">
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const t = contentTemplatesFor(m.kind).find((x) => x.id === e.target.value);
+                      if (t) void applyTemplate(t);
+                    }}
+                  >
+                    <option value="">틀 고르기…</option>
+                    {contentTemplatesFor(m.kind).map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
               <label>
                 제목
                 <input value={form.title} maxLength={120} disabled={!canWrite} onChange={(e) => setForm({ ...form, title: e.target.value })} />

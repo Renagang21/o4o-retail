@@ -270,18 +270,44 @@ export async function storeDataRecommendations(db: Db, orgId: string, q: { days:
     .filter((r) => r.suggestQty > 0)
     .sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0))
     .slice(0, 200);
-  // 발주 화면에서 바로 찾을 수 있는 공급 상품이 있는가
+  // 바로 발주할 수 있는 공급 상품(검수된 상품·이용 중 공급자), 공급가 낮은 순 5곳까지
   const ids = [...new Set(items.flatMap((i) => (i.productId ? [i.productId] : [])))];
   const offered = ids.length
     ? await db
-        .select({ productId: supplierOffers.productId, offers: sql<number>`count(*)::int` })
+        .select({
+          productId: supplierOffers.productId,
+          supplierOrgId: supplierOffers.supplierOrgId,
+          supplierName: organizations.name,
+          supplyPriceWon: supplierOffers.supplyPriceWon,
+        })
         .from(supplierOffers)
         .innerJoin(organizations, eq(organizations.id, supplierOffers.supplierOrgId))
-        .where(and(inArray(supplierOffers.productId, ids), eq(supplierOffers.active, true), eq(organizations.status, 'active')))
-        .groupBy(supplierOffers.productId)
+        .innerJoin(products, eq(products.id, supplierOffers.productId))
+        .where(
+          and(
+            inArray(supplierOffers.productId, ids),
+            eq(supplierOffers.active, true),
+            eq(products.status, 'verified'),
+            eq(organizations.status, 'active'),
+            eq(organizations.kind, 'supplier'),
+          ),
+        )
+        .orderBy(supplierOffers.supplyPriceWon, organizations.name)
     : [];
-  const offerCount = new Map(offered.map((o) => [o.productId, o.offers]));
-  return { ...base, salesFrom, items: items.map((i) => ({ ...i, supplyOffers: (i.productId && offerCount.get(i.productId)) || 0 })) };
+  const offersBy = new Map<string, { supplierOrgId: string; supplierName: string; supplyPriceWon: number }[]>();
+  for (const { productId, ...o } of offered) {
+    const list = offersBy.get(productId) ?? [];
+    if (list.length < 5) list.push(o);
+    offersBy.set(productId, list);
+  }
+  return {
+    ...base,
+    salesFrom,
+    items: items.map((i) => {
+      const offers = (i.productId && offersBy.get(i.productId)) || [];
+      return { ...i, supplyOffers: offers.length, offers };
+    }),
+  };
 }
 
 export async function listStoreDataImports(db: Db, orgId: string) {

@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 338개
+전체 346개
 
 ## /.well-known
 
@@ -175,6 +175,13 @@
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | GET | `/api/admin/policy-members` | 플랫폼 운영자 | modules/legal.ts |
+
+## /api/admin/product-corrections
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/admin/product-corrections` | 플랫폼 운영자 | modules/catalog.ts |
+| POST | `/api/admin/product-corrections/:id/resolve` | 플랫폼 운영자 | modules/catalog.ts |
 
 ## /api/admin/product-info
 
@@ -467,6 +474,12 @@
 | POST | `/api/org/cooperatives` | 사업체 권한 `cooperatives.apply` | modules/cooperatives.ts |
 | POST | `/api/org/cooperatives/:cooperativeOrgId/leave` | 사업체 권한 `cooperatives.apply` | modules/cooperatives.ts |
 
+## /api/org/data-bundle
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/data-bundle` | 사업체 권한 `contract.read` | modules/data-bundle.ts |
+
 ## /api/org/funding-notices
 
 | 방식 | 주소 | 접근 | 코드 |
@@ -513,6 +526,7 @@
 | POST | `/api/org/listings/:productId/video` | 사업체 권한 `channels.manage` | modules/store-channels.ts |
 | POST | `/api/org/listings/bulk` | 사업체 권한 `listings.write` | modules/product-data.ts |
 | GET | `/api/org/listings/export` | 사업체 권한 `listings.read` | modules/support.ts |
+| GET | `/api/org/listings/tags` | 사업체 권한 `listings.read` | modules/content.ts |
 
 ## /api/org/members
 
@@ -556,6 +570,7 @@
 | POST | `/api/org/orders/:id/items` | 사업체 권한 `orders.write` | modules/ordering.ts |
 | POST | `/api/org/orders/:id/received` | 사업체 권한 `orders.submit` | modules/ordering.ts |
 | POST | `/api/org/orders/:id/submit` | 사업체 권한 `orders.submit` | modules/ordering.ts |
+| GET | `/api/org/orders/analysis` | 사업체 권한 `orders.read` | modules/ordering.ts |
 | GET | `/api/org/orders/export` | 사업체 권한 `orders.read` | modules/ordering.ts |
 
 ## /api/org/pc
@@ -582,6 +597,12 @@
 | POST | `/api/org/pc/runs/:id/cancel` | 사업체 권한 `pc.use` | modules/pc.ts |
 | POST | `/api/org/pc/runs/:id/confirm` | 사업체 권한 `pc.use` | modules/pc.ts |
 
+## /api/org/product-corrections
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/product-corrections` | 사업체 권한 `org.read` | modules/catalog.ts |
+
 ## /api/org/product-info
 
 | 방식 | 주소 | 접근 | 코드 |
@@ -594,6 +615,7 @@
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | POST | `/api/org/products` | 사업체 권한 `products.submit` | modules/catalog.ts |
+| POST | `/api/org/products/:id/corrections` | 사업체 권한 `org.read` | modules/catalog.ts |
 | POST | `/api/org/products/match` | 사업체 권한 `listings.read` | modules/product-data.ts |
 | POST | `/api/org/products/requests` | 사업체 권한 `products.submit` | modules/product-data.ts |
 
@@ -695,6 +717,7 @@
 | GET | `/api/org/supplier-orders` | 사업체 권한 `supplier_orders.read` | modules/ordering.ts |
 | GET | `/api/org/supplier-orders/:id` | 사업체 권한 `supplier_orders.read` | modules/ordering.ts |
 | POST | `/api/org/supplier-orders/:id` | 사업체 권한 `supplier_orders.manage` | modules/ordering.ts |
+| GET | `/api/org/supplier-orders/analysis` | 사업체 권한 `supplier_orders.read` | modules/ordering.ts |
 | POST | `/api/org/supplier-orders/bulk` | 사업체 권한 `supplier_orders.manage` | modules/ordering.ts |
 | GET | `/api/org/supplier-orders/export` | 사업체 권한 `supplier_orders.read` | modules/ordering.ts |
 | GET | `/api/org/supplier-orders/summary` | 사업체 권한 `supplier_orders.read` | modules/ordering.ts |

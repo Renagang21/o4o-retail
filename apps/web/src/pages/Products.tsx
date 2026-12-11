@@ -10,9 +10,12 @@ import {
   useLoad, confirmDialog } from '../ui';
 import { ProductInfoView, type ProductInfoData } from "./ProductInfo";
 import { ProductGuideEditor } from "./ProductGuide";
+import { CorrectionForm, MyCorrections } from "./ProductCorrection";
 
 /** 서버가 한 번에 돌려주는 취급상품 최대 개수(catalog.ts LISTING_LIMIT) */
 const LISTING_LIMIT = 3000;
+/** 가격표 한 번에 인쇄할 수 있는 최대 개수(content.ts /api/org/listings/tags) */
+const TAGS_MAX = 120;
 
 interface Listing {
   id: string;
@@ -53,6 +56,19 @@ export function Products({ m }: { m: MembershipView }) {
   } | null>(null);
   const action = useAction();
   const [openGuide, setOpenGuide] = useState<string | null>(null);
+  // 공통 상품 정보 정정 요청 양식을 연 상품(목록 줄 키: 'l:'취급상품 / 'r:'찾기 결과)
+  const [openFix, setOpenFix] = useState<string | null>(null);
+  const [fixVersion, setFixVersion] = useState(0);
+  const fixDone = () => {
+    setOpenFix(null);
+    setFixVersion((v) => v + 1);
+  };
+  // 가격표 여러 장 인쇄용으로 고른 취급상품
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const listingIds = listings.data?.map((l) => l.id) ?? [];
+  const allPicked = listingIds.length > 0 && listingIds.every((id) => picked.has(id));
+  const tagUrl = (size: "small" | "large") =>
+    `/api/org/listings/tags?org=${m.orgId}&size=${size}&ids=${[...picked].slice(0, TAGS_MAX).join(",")}`;
   const listedIds = new Set(listings.data?.map((l) => l.product.id));
 
   const search = () =>
@@ -108,10 +124,38 @@ export function Products({ m }: { m: MembershipView }) {
               아직 취급상품이 없습니다. 아래에서 상품을 찾아 추가하세요.
             </Empty>
           )}
+          {picked.size > 0 && (
+            <div className="bulk-bar" role="region" aria-label="고른 취급상품 작업">
+              <strong>{picked.size}개 고름</strong>
+              {picked.size > TAGS_MAX && (
+                <span className="muted small">가격표는 한 번에 {TAGS_MAX}개까지 — 앞 {TAGS_MAX}개만 인쇄됩니다</span>
+              )}
+              <a className="btn btn-sm" href={tagUrl("small")} target="_blank" rel="noopener">
+                가격표 인쇄(작게, A4 24장)
+              </a>
+              <a className="btn btn-sm" href={tagUrl("large")} target="_blank" rel="noopener">
+                가격표 인쇄(크게, A4 8장)
+              </a>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPicked(new Set())}>
+                고르기 풀기
+              </button>
+            </div>
+          )}
           {listings.data && listings.data.length > 0 && (
             <table className="table table-cards">
               <thead>
                 <tr>
+                  <th className="pick">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={allPicked}
+                        aria-label="취급상품 모두 고르기"
+                        onChange={(e) => setPicked(e.target.checked ? new Set(listingIds) : new Set())}
+                      />
+                      <span className="pick-all-text" aria-hidden="true">모두 고르기</span>
+                    </label>
+                  </th>
                   <th>상품</th>
                   <th>바코드</th>
                   <th>상태</th>
@@ -122,7 +166,20 @@ export function Products({ m }: { m: MembershipView }) {
               <tbody>
                 {listings.data.map((l) => (
                   <Fragment key={l.id}>
-                    <tr>
+                    <tr className={picked.has(l.id) ? "is-picked" : undefined}>
+                      <td className="pick">
+                        <input
+                          type="checkbox"
+                          checked={picked.has(l.id)}
+                          aria-label={`${l.product.name} 고르기`}
+                          onChange={(e) => {
+                            const next = new Set(picked);
+                            if (e.target.checked) next.add(l.id);
+                            else next.delete(l.id);
+                            setPicked(next);
+                          }}
+                        />
+                      </td>
                       <td>
                         {l.product.name}
                         {l.product.spec && (
@@ -182,6 +239,13 @@ export function Products({ m }: { m: MembershipView }) {
                         >
                           안내·영상
                         </button>
+                        <button
+                          className="btn btn-sm"
+                          aria-expanded={openFix === `l:${l.id}`}
+                          onClick={() => setOpenFix(openFix === `l:${l.id}` ? null : `l:${l.id}`)}
+                        >
+                          정보 정정
+                        </button>
                         {canWrite && (
                           <button
                             className="btn btn-sm btn-link"
@@ -207,16 +271,23 @@ export function Products({ m }: { m: MembershipView }) {
                         )}
                       </td>
                     </tr>
+                    {openFix === `l:${l.id}` && (
+                      <tr className="info-row">
+                        <td colSpan={6}>
+                          <CorrectionForm m={m} product={l.product} onDone={fixDone} />
+                        </td>
+                      </tr>
+                    )}
                     {openGuide === l.product.id && (
                       <tr className="info-row">
-                        <td colSpan={5}>
+                        <td colSpan={6}>
                           <ProductGuideEditor m={m} productId={l.product.id} />
                         </td>
                       </tr>
                     )}
                     {openInfo?.id === l.product.id && (
                       <tr className="info-row">
-                        <td colSpan={5}>
+                        <td colSpan={6}>
                           {openInfo.info ? (
                             <ProductInfoView info={openInfo.info} />
                           ) : (
@@ -265,7 +336,8 @@ export function Products({ m }: { m: MembershipView }) {
           <table className="table table-stack">
             <tbody>
               {results.map((p) => (
-                <tr key={p.id}>
+                <Fragment key={p.id}>
+                <tr>
                   <td>
                     {p.name}
                     {p.brand && <span className="muted"> · {p.brand}</span>}
@@ -302,12 +374,33 @@ export function Products({ m }: { m: MembershipView }) {
                       )}
                     </td>
                   )}
+                  <td>
+                    {p.status !== "rejected" && (
+                      <button
+                        className="btn btn-sm btn-ghost"
+                        aria-expanded={openFix === `r:${p.id}`}
+                        onClick={() => setOpenFix(openFix === `r:${p.id}` ? null : `r:${p.id}`)}
+                      >
+                        정보 정정
+                      </button>
+                    )}
+                  </td>
                 </tr>
+                {openFix === `r:${p.id}` && (
+                  <tr>
+                    <td colSpan={5}>
+                      <CorrectionForm m={m} product={p} onDone={fixDone} />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>
         )}
       </Section>
+
+      <MyCorrections m={m} version={fixVersion} />
 
       {canWrite && <SubmitProduct m={m} onSubmitted={(p) => setResults([p])} />}
     </div>

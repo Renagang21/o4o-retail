@@ -101,12 +101,15 @@ export function DataTable<T>({
           <tr>
             {select && (
               <th className="pick">
-                <input
-                  type="checkbox"
-                  checked={allPicked}
-                  aria-label="모두 고르기"
-                  onChange={(e) => select.onChange(e.target.checked ? new Set([...select.selected, ...keys]) : new Set([...select.selected].filter((k) => !keys.includes(k))))}
-                />
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={allPicked}
+                    aria-label="모두 고르기"
+                    onChange={(e) => select.onChange(e.target.checked ? new Set([...select.selected, ...keys]) : new Set([...select.selected].filter((k) => !keys.includes(k))))}
+                  />
+                  <span className="pick-all-text" aria-hidden="true">모두 고르기</span>
+                </label>
               </th>
             )}
             {columns.map((c) => {

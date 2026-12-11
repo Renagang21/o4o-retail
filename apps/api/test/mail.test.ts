@@ -210,6 +210,15 @@ describe('메일', () => {
       expect(notice?.subject).toContain('이용약관 개정 안내');
       expect(notice?.bodyText).toContain('책임 범위 변경');
       expect(notice?.bodyText).toContain('수신 설정과 관계없이');
+      // 시행 전에 게시를 취소하면 개정 안내를 받은 사람에게 취소 안내가 간다
+      const wd = await admin.request('POST', `/api/admin/policies/${v2}/withdraw`);
+      expect(wd.status).toBe(200);
+      expect(wd.body.mailed).toBe(pub.body.mailed);
+      const after = await t.db.select().from(mailOutbox).where(eq(mailOutbox.userId, off.userId));
+      const cancel = after.find((r) => r.kind === 'policy:withdrawn');
+      expect(cancel?.subject).toContain('이용약관 개정 취소 안내');
+      expect(cancel?.bodyText).toContain('시행되지 않습니다');
+      expect(cancel?.bodyText).toMatch(/시행 중인 \d+판이 그대로/);
       await settle();
     } finally {
       await t.db.execute(sql`truncate policy_notices, policy_acceptances, policy_documents`);

@@ -302,7 +302,7 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
     return db.transaction(async (tx) => {
       const r = await withdrawPolicy(tx, id, todayKst());
       await audit(tx, { actorUserId: actor.userId, action: 'policy.withdraw', targetType: 'policy_document', targetId: id, detail: { kind: r.doc.kind, audience: r.doc.audience, version: r.doc.version } });
-      return { id, status: 'withdrawn' as const, reopened: r.previous };
+      return { id, status: 'withdrawn' as const, reopened: r.previous, mailed: r.mailed };
     });
   });
 

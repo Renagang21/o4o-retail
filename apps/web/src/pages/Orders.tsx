@@ -11,6 +11,7 @@ import {
   type TaxType,
 } from '@o4o-retail/shared';
 import { useRef, useState } from 'react';
+import { OrderAnalysis } from './OrderAnalysis';
 import { api, downloadFile, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, formatWon, useAction, useListQuery, useLoad } from '../ui';
 import { printOrderSheet } from '../print';
@@ -619,6 +620,7 @@ export function Orders({ m }: { m: MembershipView }) {
         )}
         <ErrorNote error={action.error ?? orders.error} loads={[orders]} />
       </Section>
+      <OrderAnalysis m={m} side="store" />
     </div>
   );
 }

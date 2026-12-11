@@ -48,6 +48,8 @@
 .th-sort-mark { font-size: var(--text-xs); color: var(--muted); }
 [aria-sort='ascending'] .th-sort-mark, [aria-sort='descending'] .th-sort-mark { color: var(--accent); }
 .table .pick { width: 2.5rem; }
+.table .pick label { display: inline-flex; align-items: center; gap: var(--space-1); font-weight: var(--weight-regular); }
+.pick-all-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .table tr.is-picked td { background: var(--accent-soft); }
 .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2h); background: var(--accent-soft); border-radius: var(--radius-md); position: sticky; top: var(--topbar-h); z-index: 2; }
 
@@ -221,6 +223,12 @@ a.chip:hover { background: var(--accent-soft-hover); }
   .table-cards td:first-child, .table-cards td.pick + td { display: block; text-align: left; font-weight: var(--weight-semibold); }
   .table-cards td:first-child::before, .table-cards td.pick + td::before { content: none; }
   .table-cards td.pick { float: right; width: auto; padding: 0 0 0 var(--space-2); }
+  /* 고르기 칸이 있는 카드 표: 머리글 중 '모두 고르기'만 카드 위에 보인다 */
+  .table-cards:has(th.pick) thead { position: static; width: auto; height: auto; overflow: visible; clip: auto; display: block; }
+  .table-cards:has(th.pick) thead tr { display: block; border: 0; background: none; padding: 0; }
+  .table-cards:has(th.pick) thead th { display: none; }
+  .table-cards:has(th.pick) thead th.pick { display: block; width: auto; padding: 0; border: 0; }
+  .table-cards .pick-all-text { position: static; width: auto; height: auto; margin: 0 0 0 var(--space-1); clip: auto; overflow: visible; white-space: normal; }
   .table-cards td.actions { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px; padding-top: var(--space-2); text-align: left; }
   .table-cards td.actions::before { content: none; }
   .table-cards td.actions > * + * { margin-left: 0; }

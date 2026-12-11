@@ -248,7 +248,9 @@ describe('공통 상품 DB와 취급상품', () => {
     expect(p.status).toBe(201);
     expect(p.body.status).toBe('unverified');
     // 검수 전에는 다른 사업체에 보이지 않는다
-    expect((await storeOwner.request('GET', '/api/products?q=수분', { org: store })).body).toEqual([]);
+    // (다른 시험 파일이 같은 DB 에 검수된 '수분크림'을 만들 수 있어, 이 상품이 없는지만 본다)
+    const before = (await storeOwner.request('GET', '/api/products?q=수분', { org: store })).body as { id: string }[];
+    expect(before.some((x) => x.id === p.body.id)).toBe(false);
 
     expect((await admin.request('POST', `/api/admin/products/${p.body.id}/review`, { body: { decision: 'verified' } })).status).toBe(200);
 
