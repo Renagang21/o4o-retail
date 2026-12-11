@@ -4,7 +4,7 @@ import { and, desc, eq, notInArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { Db } from '../db/client.js';
 import { sheetLayouts } from '../db/schema/index.js';
-import { requireOrg, type RequestContext } from '../http/context.js';
+import { requireActor, requireOrg, type RequestContext } from '../http/context.js';
 import type { Permission } from '../http/permissions.js';
 
 /**
@@ -70,6 +70,7 @@ export async function saveSheetLayout(db: Db, orgId: string, userId: string, pur
 export function sheetLayoutRoutes(app: FastifyInstance, ctx: RequestContext) {
   // 머리글이 길어 주소에 넣지 않고 본문으로 보낸다(읽기만 하고 아무것도 바꾸지 않는다)
   app.post('/api/org/sheet-layouts/find', async (request) => {
+    await requireActor(ctx, request); // 다른 경로처럼 로그인 확인을 입력 검사보다 먼저(권한은 용도에 따라 정해져 입력 뒤)
     const input = sheetLayoutFindInput.parse(request.body);
     const scope = await requireOrg(ctx, request, PURPOSE_PERMISSION[input.purpose]);
     const row = await findSheetLayout(ctx.db, scope.org.id, input.purpose, input.header);
@@ -77,6 +78,7 @@ export function sheetLayoutRoutes(app: FastifyInstance, ctx: RequestContext) {
   });
 
   app.post('/api/org/sheet-layouts', async (request) => {
+    await requireActor(ctx, request); // 다른 경로처럼 로그인 확인을 입력 검사보다 먼저(권한은 용도에 따라 정해져 입력 뒤)
     const input = sheetLayoutSaveInput.parse(request.body);
     const scope = await requireOrg(ctx, request, PURPOSE_PERMISSION[input.purpose]);
     return saveSheetLayout(ctx.db, scope.org.id, scope.actor.userId, input.purpose, input.header, input.mapping);

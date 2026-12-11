@@ -1,26 +1,10 @@
 // 외부 AI(MCP) 도구 목록 문서(docs/reference/MCP-TOOLS.md). 손으로 고치지 않고 `pnpm --filter @o4o-retail/api docs:reference` 로 다시 만든다.
 // 시험(test/reference.test.ts)이 문서와 코드가 같은지 확인한다.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { permissions, type Permission } from './http/permissions.js';
 import { mcpToolCatalog } from './mcp.js';
 
 export type ToolArea = '공통' | '매장' | '공급자' | '협업체' | 'PC 업무 자동화';
 export type ToolRisk = '읽기 전용' | '작성·수정' | '위험(사람 확인 후 실행)';
-
-/** 도구마다 필요한 동의 범위(OAuth scope). mcp.ts 의 run('범위', ...) 를 읽는다 */
-function scopesFromSource(srcDir: string): Map<string, string> {
-  const s = readFileSync(join(srcDir, 'mcp.ts'), 'utf8');
-  const out = new Map<string, string>();
-  const re = /registerTool\(\s*'([a-z_]+)'/g;
-  const ms = [...s.matchAll(re)];
-  ms.forEach((m, i) => {
-    const body = s.slice(m.index, ms[i + 1]?.index ?? s.length);
-    const scope = /run\(\s*'([a-z:]+)'/.exec(body)?.[1];
-    if (scope) out.set(m[1]!, scope);
-  });
-  return out;
-}
 
 export function areaOf(permission: Permission | null): ToolArea {
   if (!permission) return '공통';
@@ -41,11 +25,10 @@ export function riskOf(a: Record<string, boolean | undefined>, description: stri
 const hintsOf = (a: Record<string, boolean | undefined>) =>
   [a.readOnlyHint ? '읽기' : '쓰기', a.destructiveHint ? '덮어쓰기·되돌리기 어려움' : null, a.openWorldHint ? '외부 영향' : null].filter(Boolean).join(' · ');
 
-export function mcpToolRows(srcDir: string) {
-  const scopes = scopesFromSource(srcDir);
+export function mcpToolRows(_srcDir?: string) {
   return mcpToolCatalog().map((t) => ({
     ...t,
-    scope: t.bizScope ?? scopes.get(t.name) ?? '',
+    scope: t.consent as string,
     area: areaOf(t.permission),
     risk: riskOf(t.annotations, t.description),
   }));
@@ -62,7 +45,7 @@ export function renderMcpTools(srcDir: string): string {
   const lines = [
     '# 외부 AI(MCP) 도구 목록',
     '',
-    '> 코드(`apps/api/src/mcp.ts`, `ai/tools.ts`, `http/permissions.ts`)에서 만든 문서입니다. 손으로 고치지 말고 `pnpm --filter @o4o-retail/api docs:reference` 로 다시 만드세요.',
+    '> 코드(`apps/api/src/mcp/tools/*`, `ai/tools.ts`, `http/permissions.ts`)에서 만든 문서입니다. 손으로 고치지 말고 `pnpm --filter @o4o-retail/api docs:reference` 로 다시 만드세요.',
     '> 모든 사용자에게 같은 도구 목록이 보이고, 실제 사용 가능 여부는 호출 때마다 서버가 사업체 종류·역할·구독·동의 범위로 확인합니다. 협업체가 늘어도 이 목록은 바뀌지 않습니다.',
     '',
     `도구 ${rows.length}개 — 읽기 전용 ${count((r) => r.risk === '읽기 전용')} · 작성·수정 ${count((r) => r.risk === '작성·수정')} · 위험(사람 확인 후 실행) ${count((r) => r.risk.startsWith('위험'))}. 삭제 도구는 없습니다.`,

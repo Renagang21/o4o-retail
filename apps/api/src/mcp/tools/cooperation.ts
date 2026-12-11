@@ -1,0 +1,50 @@
+import { z } from 'zod';
+import { requestDecideApplication } from '../../ai/pending.js';
+import { applyRecruitment, listApplications, listRecruitments } from '../../modules/cooperation.js';
+import { CREATE, OVERWRITE, READ, tool } from '../define.js';
+
+/** 판매 매장 모집(공급자 ↔ 매장) */
+export const cooperationTools = [
+  tool({
+    name: 'list_recruitments',
+    consent: 'retail:read',
+    permission: 'recruitments.read',
+    description: '판매 매장 모집을 봅니다. 매장은 모집 중인 공급자 모집과 내 신청 상태, 공급자는 내 모집과 신청 수를 봅니다.',
+    input: {},
+    hints: READ,
+    handle: ({ db, scope }) => listRecruitments(db, scope),
+  }),
+  tool({
+    name: 'apply_recruitment',
+    consent: 'retail:write',
+    permission: 'recruitments.apply',
+    description: '매장 경영자가 공급자의 판매 매장 모집에 신청합니다. 공급자가 승인하면 취급상품에 들어갑니다. 주문·결제는 생기지 않습니다.',
+    input: { recruitmentId: z.uuid(), message: z.string().max(500).optional().describe('공급자에게 남길 말') },
+    hints: CREATE(false),
+    handle: ({ db, scope }, { recruitmentId, message }) => applyRecruitment(db, scope, recruitmentId, (message ?? '').trim()),
+  }),
+  tool({
+    name: 'list_recruitment_applications',
+    consent: 'retail:read',
+    permission: 'recruitments.manage',
+    description: '공급자: 내 모집에 들어온 매장 신청을 봅니다.',
+    input: { recruitmentId: z.uuid().optional() },
+    hints: READ,
+    handle: ({ db, scope }, { recruitmentId }) => listApplications(db, scope, recruitmentId),
+  }),
+  tool({
+    name: 'decide_recruitment_application',
+    consent: 'retail:write',
+    permission: 'recruitments.manage',
+    description:
+      '공급자: 매장 신청 승인(approve)·반려(reject, 사유 필수)·승인된 거래 종료(terminate, 사유 필수)를 요청합니다. 바로 실행되지 않고, 사용자가 O4O Retail 화면의 ‘AI 연결 → 확인 대기’에서 확인해야 실행됩니다.',
+    input: {
+      applicationId: z.uuid(),
+      decision: z.enum(['approve', 'reject', 'terminate']),
+      reason: z.string().max(300).optional().describe('반려·종료 사유 (2자 이상)'),
+    },
+    hints: { ...OVERWRITE(false) },
+    // 위험한 결정이라 바로 실행하지 않고 회원이 Retail 화면에서 확인하도록 요청만 만든다
+    handle: ({ db, scope, channel }, input) => requestDecideApplication(db, scope, channel, input),
+  }),
+];

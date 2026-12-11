@@ -72,16 +72,7 @@ export function coopRoutes(app: FastifyInstance, ctx: RequestContext) {
   app.get('/api/org/coop-orders/export', async (request, reply) => {
     const scope = await requireOrg(ctx, request, 'coop_orders.read');
     const q = coopOrderSummaryQuery.parse(request.query);
-    const s = await coopOrderSummary(db, scope.org.id, q);
-    const head = { product: '상품', store: '회원 매장', supplier: '공급자' }[q.by];
-    return sendCsv(
-      reply,
-      `coop-orders-${q.by}.csv`,
-      csvRows(
-        [head, '발주 수', '수량', '금액(원)'],
-        s.rows.map((r) => [r.name, r.orderCount, r.quantity, r.amountWon]),
-      ),
-    );
+    return sendCsv(reply, `coop-orders-${q.by}.csv`, await coopOrdersCsv(db, scope.org.id, q));
   });
 
   // ── 조합 찾기 (로그인한 누구나: 매장 가입·공급자 제안) ──
@@ -670,4 +661,11 @@ export async function coopOrderSummary(db: DbOrTx, cooperativeOrgId: string, q: 
       and (o.submitted_at at time zone 'Asia/Seoul')::date between ${from}::date and ${to}::date`);
   const t = totals.rows[0]!;
   return { from, to, by: q.by, total: { orders: t.orders, stores: t.stores, amountWon: Number(t.amount_won) }, rows };
+}
+
+/** 협업체 발주 집계 CSV(화면 내려받기·자료 묶음 ZIP 이 같이 쓴다) */
+export async function coopOrdersCsv(db: DbOrTx, cooperativeOrgId: string, q: CoopOrderSummaryQuery) {
+  const s = await coopOrderSummary(db, cooperativeOrgId, q);
+  const head = { product: '상품', store: '회원 매장', supplier: '공급자' }[q.by];
+  return csvRows([head, '발주 수', '수량', '금액(원)'], s.rows.map((r) => [r.name, r.orderCount, r.quantity, r.amountWon]));
 }

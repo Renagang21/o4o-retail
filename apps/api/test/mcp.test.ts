@@ -2,9 +2,12 @@ import { and, eq } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { normalizeGtin } from '@o4o-retail/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { auditLogs } from '../src/db/schema/index.js';
-import { mcpToolPermissions } from '../src/mcp.js';
+import { encodeToolResult, MCP_RESULT_MAX_CHARS, mcpToolPermissions } from '../src/mcp.js';
+import { mcpTools } from '../src/mcp/tools/index.js';
+import { MCP_SCOPES } from '../src/auth.js';
+import { permissions } from '../src/http/permissions.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
@@ -199,17 +202,28 @@ describe('MCP 도구', () => {
     );
   });
 
-  it('도구별 권한 표가 실제 도구 목록·mcp.ts 의 권한 확인과 같다', async () => {
+  it('도구별 권한 표가 실제 도구 목록과 같고, 모든 도구가 정의 계약(동의 범위·권한·표시)을 갖춘다', async () => {
     const list = await rpc(rw, 'tools/list');
     const names = list.body.result.tools.map((x: { name: string }) => x.name).filter((n: string) => n !== 'workspace').sort();
     expect(Object.keys(mcpToolPermissions).sort()).toEqual(names);
-    const src = readFileSync(new URL('../src/mcp.ts', import.meta.url), 'utf8');
-    const parts = src.split(/server\.registerTool\(\s*'([a-z_]+)'/);
-    for (let i = 1; i < parts.length; i += 2) {
-      const used = [...new Set([...parts[i + 1]!.matchAll(/scope\([^,]+,\s*'([a-z_.]+)'/g)].map((m) => m[1]))];
-      if (parts[i] === 'workspace') continue;
-      expect(used, parts[i]).toEqual([mcpToolPermissions[parts[i]!]]);
+    for (const t of mcpTools) {
+      expect(MCP_SCOPES, t.name).toContain(t.consent);
+      expect(permissions[t.permission], t.name).toBeDefined();
+      // 읽기 도구는 쓰기 동의 범위를 요구하지 않고, 쓰기 도구는 읽기 범위만으로 쓸 수 없다
+      if (t.hints.readOnlyHint) expect(t.consent, t.name).not.toMatch(/:write$/);
+      else expect(t.consent, t.name).toMatch(/:write$|^pc:use$/);
     }
+    // 도구 파일이 권한을 직접 확인하지 않는다(공통 등록이 선언한 권한으로 확인한 범위만 넘긴다)
+    const dir = new URL('../src/mcp/tools/', import.meta.url);
+    for (const f of readdirSync(dir)) expect(readFileSync(new URL(f, dir), 'utf8'), f).not.toMatch(/resolveOrgScope|requireOrg\(/);
+  });
+
+  it('응답이 한도를 넘으면 잘라 보내지 않고 조건을 좁히라고 알린다', () => {
+    expect(encodeToolResult({ a: 'x'.repeat(10) }, 100).isError).toBeUndefined();
+    const big = encodeToolResult({ a: 'x'.repeat(200) }, 100);
+    expect(big.isError).toBe(true);
+    expect(JSON.parse(big.content[0]!.text).error).toMatchObject({ code: 'RESULT_TOO_LARGE' });
+    expect(MCP_RESULT_MAX_CHARS).toBeGreaterThanOrEqual(1_000_000);
   });
 
   it('사용자 본인의 사업체만 보이고 그 범위에서 업무를 한다', async () => {

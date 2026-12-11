@@ -49,7 +49,7 @@ afterAll(async () => {
 });
 
 describe('자료 묶음 내려받기', () => {
-  it('매장: CSV 4종·거래장 사진·콘텐츠 이미지 원본을 ZIP 하나로 받는다', async () => {
+  it('매장: CSV 6종(판매·재고 기록 포함)·거래장 사진·콘텐츠 이미지 원본을 ZIP 하나로 받는다', async () => {
     const owner = await signUp(t, 'bundle-store');
     const org = await activeOrg(admin, owner, 'store', '묶음 매장');
     const prep = await owner.request('POST', '/api/org/trade-documents', {
@@ -84,10 +84,12 @@ describe('자료 묶음 내려받기', () => {
     expect(String(r.headers['content-disposition'])).toContain('attachment;');
     const files = unzip(r.rawPayload);
     const names = [...files.keys()];
-    expect(names).toEqual(expect.arrayContaining(['매장상품.csv', '사진거래장.csv', '발주내역.csv', '콘텐츠.csv', '거래장사진/2026-12-01_' + String(prep.body.id).slice(0, 8) + '_1.png', '콘텐츠이미지/진열 사진.png', '읽어주세요.txt']));
+    expect(names).toEqual(expect.arrayContaining(['매장상품.csv', '사진거래장.csv', '발주내역.csv', '콘텐츠.csv', '판매기록.csv', '재고기록.csv', '거래장사진/2026-12-01_' + String(prep.body.id).slice(0, 8) + '_1.png', '콘텐츠이미지/진열 사진.png', '읽어주세요.txt']));
     expect(names.some((n) => n.includes('남의'))).toBe(false);
     expect(files.get('콘텐츠이미지/진열 사진.png')!.equals(PNG)).toBe(true);
     expect(files.get('사진거래장.csv')!.toString('utf8')).toMatch(/^\uFEFF기록번호,거래일/); // 확정한 거래만 적힌다(아직 확정 전)
+    expect(files.get('판매기록.csv')!.toString('utf8')).toMatch(/^\uFEFF날짜,바코드\/코드,상품명,수량,금액\(원\)/);
+    expect(files.get('재고기록.csv')!.toString('utf8')).toMatch(/^\uFEFF기준일,/);
     expect(files.get('읽어주세요.txt')!.toString('utf8')).toContain('묶음 매장 자료 묶음');
 
     // 감사 기록
@@ -105,7 +107,7 @@ describe('자료 묶음 내려받기', () => {
     const coop = await signUp(t, 'bundle-coop');
     const coopOrg = await activeOrg(admin, coop, 'cooperative', '묶음 조합');
     const c = await get(coop, coopOrg);
-    expect([...unzip(c.rawPayload).keys()].sort()).toEqual(['읽어주세요.txt', '조합공지.csv', '참여매장.csv'].sort());
+    expect([...unzip(c.rawPayload).keys()].sort()).toEqual(['읽어주세요.txt', '조합공지.csv', '참여매장.csv', '발주집계-상품별.csv', '발주집계-매장별.csv', '발주집계-공급자별.csv'].sort());
 
     // 화면 링크 방식(?org=, 머리글 없음)
     const byLink = await t.app.inject({ method: 'GET', url: `/api/org/data-bundle?org=${supOrg}`, headers: { cookie: sup.cookies } });

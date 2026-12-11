@@ -1,6 +1,6 @@
 # 외부 AI(MCP) 도구 목록
 
-> 코드(`apps/api/src/mcp.ts`, `ai/tools.ts`, `http/permissions.ts`)에서 만든 문서입니다. 손으로 고치지 말고 `pnpm --filter @o4o-retail/api docs:reference` 로 다시 만드세요.
+> 코드(`apps/api/src/mcp/tools/*`, `ai/tools.ts`, `http/permissions.ts`)에서 만든 문서입니다. 손으로 고치지 말고 `pnpm --filter @o4o-retail/api docs:reference` 로 다시 만드세요.
 > 모든 사용자에게 같은 도구 목록이 보이고, 실제 사용 가능 여부는 호출 때마다 서버가 사업체 종류·역할·구독·동의 범위로 확인합니다. 협업체가 늘어도 이 목록은 바뀌지 않습니다.
 
 도구 51개 — 읽기 전용 36 · 작성·수정 12 · 위험(사람 확인 후 실행) 3. 삭제 도구는 없습니다.

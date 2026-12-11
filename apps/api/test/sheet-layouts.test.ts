@@ -40,6 +40,10 @@ describe('양식 기억 API', () => {
     const find = (c: Client, o: string, purpose: string, h: string[]) => c.request('POST', '/api/org/sheet-layouts/find', { org: o, body: { purpose, header: h } });
 
     expect((await find(owner, org, 'sales', header)).body.layout).toBeNull();
+    // 로그인하지 않으면 입력이 틀려도 401(다른 경로와 같이 로그인 확인이 먼저)
+    for (const url of ['/api/org/sheet-layouts/find', '/api/org/sheet-layouts']) {
+      expect((await t.app.inject({ method: 'POST', url, payload: {} })).statusCode, url).toBe(401);
+    }
     const save = await owner.request('POST', '/api/org/sheet-layouts', {
       org,
       body: { purpose: 'sales', header, mapping: { day: '판매일', barcode: '상품코드', qty: '판매수량', name: '없는 칸' } },

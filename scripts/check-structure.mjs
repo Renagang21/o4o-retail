@@ -19,7 +19,7 @@ const api = 'apps/api/src';
 const errors = [];
 
 /** 연결 통로: 경로 등록·외부 AI(MCP)·내장 AI(대화 경로와 도구)·정기 작업·참고 문서 생성. 업무 모듈을 불러 쓰는 쪽 */
-const CHANNELS = ['app.ts', 'server.ts', 'mcp.ts', 'mcp-reference.ts', 'reference.ts', 'ai/tools.ts', 'ai/pending.ts', 'modules/ai.ts', 'scripts/'];
+const CHANNELS = ['app.ts', 'server.ts', 'mcp.ts', 'mcp/', 'mcp-reference.ts', 'reference.ts', 'ai/tools.ts', 'ai/pending.ts', 'modules/ai.ts', 'scripts/'];
 
 /**
  * 업무 모듈끼리 허용한 관계(가져오는 쪽 → 가져오는 대상). 새 관계는 여기에 적고 이유를 PR 에 쓴다.
@@ -33,7 +33,7 @@ export const MODULE_LINKS = {
   'ops-alerts': ['support'], // 운영자 할 일 요약
   coop: ['community'], // 협업체 게시판 만들기
   cooperation: ['content'], // 캠페인 결과물을 콘텐츠로 저장
-  'data-bundle': ['ordering', 'content', 'support'], // 자료 묶음 ZIP 이 CSV 를 재사용
+  'data-bundle': ['ordering', 'content', 'support', 'store-data', 'coop'], // 자료 묶음 ZIP 이 CSV 를 재사용
   ordering: ['coop'], // 협업체 공급 조건·행사 한도
   'public-pages': ['content', 'store-channels'], // 공개 화면이 자료·직원 호출을 씀
   site: ['content', 'public-pages'], // 홈페이지 미리보기

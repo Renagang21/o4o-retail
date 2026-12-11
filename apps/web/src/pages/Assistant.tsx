@@ -44,6 +44,17 @@ const toolLabel: Record<string, string> = {
   request_pc_task: 'PC 업무 요청',
   get_pc_run: 'PC 절차 실행 상태',
   run_pc_procedure: 'PC 절차 실행',
+  get_org_profile: '사업체 정보',
+  get_product_guide: '상품 안내',
+  get_store_sales: '판매·재고 분석',
+  list_consult_requests: '직원 호출',
+  list_cooperative_notices: '협업체 공지',
+  list_my_cooperatives: '가입한 협업체',
+  list_coop_members: '협업체 회원 매장',
+  list_coop_notices: '보낸 협업체 공지',
+  list_coop_supply_proposals: '공급 조건 제안',
+  get_coop_order_summary: '협업체 발주 집계',
+  submit_improvement_request: '개선 요청 남기기',
 };
 
 type SpeechRecognitionLike = { lang: string; interimResults: boolean; onresult: (e: { results: { 0: { transcript: string } }[] }) => void; onend: () => void; onerror: () => void; start: () => void; stop: () => void };

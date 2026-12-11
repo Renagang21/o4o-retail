@@ -14,7 +14,7 @@ apps/api 기반      db · http(context·permissions·service-gate·errors·…)
    ↓
 apps/api 업무 모듈  modules/*.ts (발주·상품·거래장·콘텐츠·협력·협업체·약관 경로 …)
    ↓
-연결 통로          app.ts(경로 등록)·server.ts · mcp.ts(외부 AI) · modules/ai.ts·ai/tools.ts·ai/pending.ts(내장 AI) ·
+연결 통로          app.ts(경로 등록)·server.ts · mcp.ts·mcp/*(외부 AI: 연결·공통 등록·영역별 도구) · modules/ai.ts·ai/tools.ts·ai/pending.ts(내장 AI) ·
                    scripts/*(정기 작업·운영 도구) · reference.ts·mcp-reference.ts(참고 문서 생성)
 ```
 
