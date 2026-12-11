@@ -1,6 +1,7 @@
 import { STORE_DATA_ROWS_MAX, storeDataKindLabel, type StoreDataKind, type StoreDataRow } from '@o4o-retail/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, downloadFile, type MembershipView } from '../api';
+import { recallColumns, rememberColumns, REMEMBERED_NOTE } from '../parts/sheetLayout';
 import { LABELS, barcodeText, columnLetter, guessColumn, readSpreadsheet, takePcSheet, textOf, type Cell, type SheetFile } from '../sheet';
 import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, formatWon, useAction, useLoad } from '../ui';
 
@@ -152,17 +153,24 @@ function ImportCard({ m, settings, onDone }: { m: MembershipView; settings: Sett
   const [notice, setNotice] = useState<string | null>(null);
   const action = useAction();
 
-  const adopt = (s: SheetFile) => {
+  const adopt = async (s: SheetFile) => {
     setSheet(s);
-    const c = {
+    const guess = {
       day: guessColumn(s.header, LABELS.day),
       barcode: guessColumn(s.header, CODE_LABEL),
       name: guessColumn(s.header, LABELS.name),
       qty: guessColumn(s.header, LABELS.qty),
       amount: guessColumn(s.header, LABELS.amount),
     };
-    setCols(c);
-    const days = c.day >= 0 ? s.rows.map((r) => dayOf(r.cells[c.day] ?? null)).filter((d): d is string => !!d).sort() : [];
+    setCols(guess);
+    // 같은 양식(POS 내보내기 등)을 전에 맞춰 두었으면 그 칸을 쓴다
+    const r = await recallColumns(m.orgId, kind, s.header, guess);
+    const c = r.cols;
+    if (r.remembered) {
+      setCols(c);
+      setNotice(REMEMBERED_NOTE);
+    }
+    const days = c.day >= 0 ? s.rows.map((row) => dayOf(row.cells[c.day] ?? null)).filter((d): d is string => !!d).sort() : [];
     if (days.length) {
       setFrom(days[0]!);
       setTo(days[days.length - 1]!);
@@ -171,8 +179,8 @@ function ImportCard({ m, settings, onDone }: { m: MembershipView; settings: Sett
   useEffect(() => {
     const s = takePcSheet('sales');
     if (!s) return;
-    adopt(s);
     setNotice(`매장 PC 에서 읽은 ${s.fileName} 를 불러왔습니다.`);
+    void adopt(s);
   }, []);
 
   const parsed = useMemo(() => {
@@ -211,7 +219,7 @@ function ImportCard({ m, settings, onDone }: { m: MembershipView; settings: Sett
   const open = (file: File) =>
     action.run(async () => {
       setNotice(null);
-      adopt(await readSpreadsheet(file, [LABELS.day, CODE_LABEL, LABELS.name, LABELS.qty, LABELS.amount]));
+      await adopt(await readSpreadsheet(file, [LABELS.day, CODE_LABEL, LABELS.name, LABELS.qty, LABELS.amount]));
     });
   const send = () =>
     action.run(async () => {
@@ -224,6 +232,7 @@ function ImportCard({ m, settings, onDone }: { m: MembershipView; settings: Sett
         org: m.orgId,
         body: { kind, fileName: sheet.fileName.slice(0, 200), from, to: end, rows: parsed.rows, ...(sheet.pcJobId ? { pcJobId: sheet.pcJobId } : {}) },
       });
+      rememberColumns(m.orgId, kind, sheet.header, cols);
       setNotice(`${r.items}개 상품 기록을 저장했습니다(공통 상품 연결 ${r.matched}개${r.replaced ? `, 바뀐 기존 기록 ${r.replaced}줄` : ''}).`);
       setSheet(null);
       onDone();

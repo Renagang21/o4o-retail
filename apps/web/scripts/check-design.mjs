@@ -35,7 +35,11 @@ for (const file of files) {
   const rel = relative(root, file);
   const lines = readFileSync(file, 'utf8').split('\n');
   if (/\.(tsx|ts)$/.test(file)) {
+    // 한글 조합 중 Enter: Enter 로 처리하는 코드가 있으면 같은 파일에서 isImeComposing 으로 걸러야 한다
+    const usesIme = lines.some((l) => /isImeComposing|isComposing/.test(l));
     lines.forEach((l, i) => {
+      if (!usesIme && /key\s*===?\s*['"]Enter['"]|case\s+['"]Enter['"]/.test(l) && rel !== 'a11y.ts')
+        report(file, i + 1, 'Enter 처리는 한글 조합 중 입력을 거르세요(a11y.ts 의 isImeComposing)');
       const code = l.replace(/\/\/.*$/, '');
       if (!HEX_OK_TSX.has(rel) && HEX.test(code)) report(file, i + 1, `화면 코드에 색을 직접 썼습니다: ${code.trim()} → CSS 토큰을 쓰세요`);
       HEX.lastIndex = 0;

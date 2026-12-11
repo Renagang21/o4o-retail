@@ -1,12 +1,12 @@
 import { and, eq, sql } from 'drizzle-orm';
-import type { Db } from './db/client.js';
-import { opsAlertState, operatorKakaoConnections, platformAdmins, user } from './db/schema/index.js';
-import { jobStatus } from './jobs.js';
-import type { Mailer } from './mail/mailer.js';
-import { sendDirect } from './mail/outbox.js';
-import { opsAlertMail } from './mail/templates.js';
-import { adminOverview } from './modules/support.js';
-import { KakaoGatewayError, memoText, type GrantBox, type KakaoGateway } from './ops-kakao.js';
+import type { Db } from '../db/client.js';
+import { opsAlertState, operatorKakaoConnections, platformAdmins, user } from '../db/schema/index.js';
+import { jobStatus } from '../jobs.js';
+import type { Mailer } from '../mail/mailer.js';
+import { sendDirect } from '../mail/outbox.js';
+import { opsAlertMail } from '../mail/templates.js';
+import { adminOverview } from './support.js';
+import { KakaoGatewayError, memoText, type GrantBox, type KakaoGateway } from '../ops-kakao.js';
 
 /*
  * 운영자 알림(대표자 결정 2026-12-09: 관리자 대시보드 · 이메일 · 운영자 카카오톡).

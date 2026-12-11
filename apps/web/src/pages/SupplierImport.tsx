@@ -4,6 +4,7 @@ import {
 } from "@o4o-retail/shared";
 import { useState } from "react";
 import { api, type MembershipView } from "../api";
+import { recallColumns, rememberColumns, REMEMBERED_NOTE } from "../parts/sheetLayout";
 import {
   LABELS,
   barcodeText,
@@ -105,6 +106,7 @@ function ImportSection({
   const [checked, setChecked] = useState<CheckRow[] | null>(null);
   const [submitted, setSubmitted] = useState<SubmitRow[] | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
+  const [remembered, setRemembered] = useState(false);
   const action = useAction();
 
   const open = (file: File) =>
@@ -121,6 +123,9 @@ function ImportSection({
         if (i >= 0) used.add(i);
       }
       setMap(guess);
+      const r = await recallColumns(m.orgId, "offers", s.header, guess);
+      setRemembered(r.remembered);
+      if (r.remembered) setMap(r.cols);
     });
 
   const missing = supplierProductFields.filter(
@@ -179,6 +184,7 @@ function ImportSection({
         setProgress(null);
       }
       setSubmitted(out);
+      if (sheet) rememberColumns(m.orgId, "offers", sheet.header, map);
       onDone();
     });
 
@@ -225,6 +231,7 @@ function ImportSection({
             {sheet.fileName} · {sheet.headerRow}번째 줄을 머리줄로 읽었습니다 ·
             자료 {sheet.rows.length.toLocaleString()}줄
           </p>
+          {remembered && <p className="note note-info" role="status">{REMEMBERED_NOTE}</p>}
           <div className="form grid-3">
             {supplierProductFields.map((f) => (
               <label key={f.key}>

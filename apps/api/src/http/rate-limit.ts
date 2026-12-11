@@ -3,7 +3,6 @@ import { sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Db } from '../db/client.js';
 import { requestLimits } from '../db/schema/index.js';
-import { temporaryErrorPage } from '../modules/public-pages.js';
 
 /**
  * 요청 제한(무작위 대입·비용 남용·과다 호출 방어). 여러 서버 인스턴스가 DB 한 곳에서 함께 센다.
@@ -148,7 +147,10 @@ export function sendLimited(reply: FastifyReply, r: LimitResult) {
     .send({ error: { code: 'RATE_LIMITED', message: r.message, nextAction: `${wait} 뒤에 다시 시도하세요.`, details: { rule: r.rule, retryAfterSeconds: r.retryAfter } } });
 }
 
-export function registerRateLimits(app: FastifyInstance, limiter: Limiter) {
+/** 공개 화면 안내 페이지를 그리는 함수(업무 모듈 public-pages 가 준다. 기반 계층은 업무 모듈을 가져오지 않는다) */
+export type PublicLimitPage = (reply: FastifyReply, url: string, status: number, retrySeconds: number) => unknown;
+
+export function registerRateLimits(app: FastifyInstance, limiter: Limiter, publicPage?: PublicLimitPage) {
   const auto = limiter.rules.filter((r) => r.path && r.by !== 'subject');
   app.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) => {
     const path = request.url.split('?')[0]!;
@@ -157,7 +159,7 @@ export function registerRateLimits(app: FastifyInstance, limiter: Limiter) {
       const r = await limiter.hit(rule.name, request.ip, request.log);
       if (!r) continue;
       // 공개 화면(손님 휴대폰·매장 TV)은 JSON 대신 안내 화면으로, TV 는 스스로 다시 연다
-      if (path.startsWith('/pub/')) return temporaryErrorPage(reply, request.url, 429, Math.min(r.retryAfter, 300));
+      if (publicPage && path.startsWith('/pub/')) return publicPage(reply, request.url, 429, Math.min(r.retryAfter, 300));
       return sendLimited(reply, r);
     }
   });

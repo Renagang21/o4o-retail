@@ -49,5 +49,12 @@
 - 서버 공개 화면·메일 색은 `apps/api/src/design/tokens.ts`(웹 토큰과 같은 값, 시험으로 확인)만 쓴다.
 - 규칙은 `apps/web/scripts/check-design.mjs`(CI, 표 휴대폰 보기·색 대비 포함)가 검사한다. 기준을 바꿀 때는 기준서·점검 스크립트·시험을 함께 고친다.
 
+## 구조 규칙 (Core + Extension, 2026-12-11)
+- 기준: `docs/architecture/RETAIL-CORE-REGISTRY-V1.md`(Core 목록·계층·변경 등급). 약국과 Retail 은 저장소·운영을 나누고 설계·성과만 서로 들인다(PLAN-O4O-CORE-EXTENSION-CROSS-PLATFORM-EVOLUTION-V1, 통합 TODO 는 CHECK 9장).
+- 계층은 `packages/shared → 기반 → modules/* → 통로(app.ts·mcp.ts·내장 AI·scripts)` 아래로만. 업무 모듈끼리는 `scripts/check-structure.mjs` 의 `MODULE_LINKS` 에 적은 관계만. CI 'Structure check' 가 막는다.
+- Core 경로(`scripts/core-paths.mjs`)의 **계약**(표 구조·API 응답·권한 의미·함수 모양)을 바꾸면 PR·CHECK 에 'Core 계약 변경'과 소비처 표(가져오는 파일·API 주소·화면)를 적고 소비처 두 곳 이상을 확인한다. 표 구조는 넓히기 → 옮기기 → 좁히기로 나눈다.
+- 업무 모듈 안에 특정 회사·업종 이름으로 갈리는 예외를 두지 않는다. 차이는 사업체 종류·역할 표, 구독 상태, 협업체 기능 설정 같은 설정으로 둔다.
+- 공통화를 위한 공통화는 하지 않는다. 이름에 core 가 붙은 약국 패키지를 그대로 가져오지 않고, 실제로 쓰이는 계약만 Retail 안에 독립적으로 만든다(약국 저장소·DB·인증에 실행 중 의존 금지).
+
 ## 확정 정책
 - B2B 발주 대금은 O4O 밖에서 매장·공급자가 직접 주고받는다. O4O 는 발주 대금을 받거나 정산하지 않는다(대표자 결정 2026-12-07).

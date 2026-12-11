@@ -316,6 +316,32 @@ test('매장: 판매·재고 수집을 켜고 POS 판매·재고 CSV 를 가져�
   await expect(page.locator('tr').filter({ hasText: 'pos-stock.csv' })).toBeVisible();
 });
 
+test('매장: 자동으로 못 맞춘 칸을 한 번 고르면 같은 양식 파일은 다음에 그 칸을 불러온다', async ({ page }) => {
+  await signUp(page.request, 'e2elayout');
+  const store = await activeOrg(page.request, admin, 'store', '양식 기억 매장');
+  const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+  await page.goto(`/?org=${store}`);
+  await openWork(page, '판매·재고');
+  await page.getByLabel('수집 사용').check();
+  await expect(page.getByText('수집 중')).toBeVisible();
+
+  // '나간 개수'는 자동으로 수량 칸으로 알아보지 못한다 → 직접 고른다
+  const first = `판매일자,상품코드,상품명,나간 개수\n${today},P-200,가상 보리차,4\n`;
+  await page.getByLabel('파일 열기').setInputFiles({ name: 'pos-a.csv', mimeType: 'text/csv', buffer: Buffer.from(first, 'utf8') });
+  await expect(page.getByText('보낼 줄 1')).toHaveCount(0);
+  await page.getByLabel('판매 수량 열').selectOption({ label: 'D · 나간 개수' });
+  await page.getByRole('button', { name: '판매 기록 저장' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '확인' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '1개 상품 기록을 저장했습니다' })).toBeVisible();
+
+  // 칸 순서가 바뀐 같은 양식: 지난번 칸 맞춤을 불러온다
+  const second = `나간 개수,상품명,상품코드,판매일자\n6,가상 보리차,P-200,${today}\n`;
+  await page.getByLabel('파일 열기').setInputFiles({ name: 'pos-b.csv', mimeType: 'text/csv', buffer: Buffer.from(second, 'utf8') });
+  await expect(page.getByText('지난번에 맞춘 칸을 불러왔습니다')).toBeVisible();
+  await expect(page.getByLabel('판매 수량 열')).toHaveValue('0');
+  await expect(page.getByText('보낼 줄 1')).toBeVisible();
+});
+
 test('소셜 로그인이 켜져 있으면 소셜 버튼이 먼저 보이고, 이메일 로그인은 펼쳐서 쓴다', async ({ page }) => {
   // 시험 서버에는 소셜 설정이 없으므로 켜진 기능 응답만 바꿔서 화면 배치를 확인한다
   await page.route('**/api/public/features', (route) => route.fulfill({ json: { mail: true, social: ['kakao', 'google'] } }));

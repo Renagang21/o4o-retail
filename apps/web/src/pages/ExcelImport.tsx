@@ -19,6 +19,7 @@ import {
   type SheetFile,
 } from "../sheet";
 import { Badge, Empty, ErrorNote, Section, useAction } from "../ui";
+import { recallColumns, rememberColumns, REMEMBERED_NOTE } from "../parts/sheetLayout";
 import { ProductInfoUpload } from "./ProductInfo";
 
 interface Candidate extends Product {
@@ -97,10 +98,16 @@ export function ExcelImport({ m }: { m: MembershipView }) {
       setNotice(null);
       const s = await readSpreadsheet(file, [LABELS.barcode, LABELS.name]);
       setSheet(s);
-      setCols({
+      const guess = {
         barcode: guessColumn(s.header, LABELS.barcode),
         name: guessColumn(s.header, LABELS.name),
-      });
+      };
+      setCols(guess);
+      const r = await recallColumns(m.orgId, "listings", s.header, guess);
+      if (r.remembered) {
+        setCols(r.cols);
+        setNotice(REMEMBERED_NOTE);
+      }
     });
 
   const doMatch = async (rows: number[]) => {
@@ -133,6 +140,8 @@ export function ExcelImport({ m }: { m: MembershipView }) {
       }
       setFailedRows(failed);
       setProgress(null);
+      // 대조가 된 칸 맞춤을 기억한다(같은 양식을 다음에 올리면 불러온다)
+      if (sheet && failed.length < rows.length) rememberColumns(m.orgId, "listings", sheet.header, cols);
     }
   };
   const match = (rows: number[]) =>

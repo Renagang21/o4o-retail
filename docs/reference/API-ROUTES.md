@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 346개
+전체 348개
 
 ## /.well-known
 
@@ -675,6 +675,13 @@
 | GET | `/api/org/shared-contents` | 사업체 권한 `content.write` | modules/content.ts |
 | GET | `/api/org/shared-contents/:id/preview` | 사업체 권한 `content.write` | modules/content.ts |
 | POST | `/api/org/shared-contents/import` | 사업체 권한 `content.write` | modules/content.ts |
+
+## /api/org/sheet-layouts
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| POST | `/api/org/sheet-layouts` | 사업체 권한(용도별 `PURPOSE_PERMISSION`) | modules/sheet-layouts.ts |
+| POST | `/api/org/sheet-layouts/find` | 사업체 권한(용도별 `PURPOSE_PERMISSION`) | modules/sheet-layouts.ts |
 
 ## /api/org/site
 

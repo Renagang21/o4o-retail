@@ -34,9 +34,13 @@ export function collectRoutes(srcDir: string): Route[] {
     ms.forEach((m, i) => {
       const body = s.slice(m.index, ms[i + 1]?.index ?? s.length);
       const perm = /(?:requireOrg|orgFromQuery)\(\s*\w+,\s*\w+,\s*['"]([\w.]+)['"]/.exec(body)?.[1];
+      // 용도별 권한 표로 고르는 경우(예: 양식 기억 PURPOSE_PERMISSION[용도])
+      const permTable = /requireOrg\(\s*\w+,\s*\w+,\s*([A-Z_]+)\[/.exec(body)?.[1];
       const access = perm
         ? `사업체 권한 \`${perm}\``
-        : /requirePlatformAdmin\(/.test(body)
+        : permTable
+          ? `사업체 권한(용도별 \`${permTable}\`)`
+          : /requirePlatformAdmin\(/.test(body)
           ? '플랫폼 운영자'
           : /requireActor\(|requireProfile\(|requireParticipationConsent\(/.test(body)
             ? '로그인'

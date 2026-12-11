@@ -105,6 +105,8 @@
 - 확인창은 `<dialog>` 라 포커스가 창 안에 갇히고, 닫히면 연 단추로 돌아간다.
 - 토스트(잠깐 뜨는 알림)는 쓰지 않는다. 결과는 화면 안 안내(`role=status`)로 보여준다.
 - 휴대폰 하단 메뉴는 쓰지 않는다. 업무 공간은 영역 탭, 상단 바에 My Home 이 있다.
+- **Enter 로 보내기·저장**: 한글 조합 중 Enter 는 무시한다(`a11y.ts` 의 `isImeComposing(e)`). 조합 중 처리하면 마지막 글자가 빠지거나 두 번 보내진다. 자동 점검이 같은 파일에서 거르는지 본다.
+- **아이콘**: 글자 없이 아이콘만 쓰지 않는다. 아이콘은 꾸밈(`aria-hidden="true"`)이고 뜻은 옆 글자나 `aria-label` 로 준다. 그림 글자(이모지)는 메뉴 단추(☰)처럼 이미 쓰는 곳만, 새 아이콘 묶음은 들이지 않는다.
 
 ## 6. 화면 구성
 
@@ -113,14 +115,14 @@
 - **정렬**: 화면에 다 받은 목록(최근 100명 등)에만 머리글 정렬을 둔다. 서버가 나눠 주는 목록(발주처럼 '더 보기')은 서버 순서를 그대로 쓴다(일부만 정렬하면 헷갈림).
 - **휴대폰 목록**: 표는 카드(머리글 있으면 `table-cards`, 없으면 `table-stack`), 누르는 목록 줄(`.row-btn`)은 좁으면 다음 줄로 넘긴다.
 - **운영 관리**: PC 는 왼쪽 메뉴(묶음 바로가기), 1023px 이하는 위쪽 줄의 '☰ 메뉴' 단추로 여는 서랍(열면 첫 메뉴로 포커스, Esc·바깥 누름으로 닫고 단추로 복귀, 메뉴를 고르면 그 묶음으로 옮기고 포커스).
-- **홈 순서**: 상태 → 처리할 일 → 지표 → 바로가기.
+- **홈 순서**: (이용 제한 등 상태 안내가 있으면 맨 위) → 처리할 일 → 처음 해 둘 일 → 요약 지표 → 바로가기. 상태 안내가 없을 때는 처리할 일부터 시작한다(업무 홈 `WorkspaceHome` 실제 순서와 같음, 2026-12-11 정리).
 - **위험한 작업**: `btn-danger`(`--bad`) + `confirmDialog({ danger: true })`.
 
 ## 7. 자동 점검
 
 | 점검 | 위치 | 내용 |
 | --- | --- | --- |
-| 디자인 규칙 | `apps/web/scripts/check-design.mjs` (`pnpm test`) | `.ts/.tsx` 의 hex 색 금지(소셜 로그인·인쇄 예외), `alert/confirm/prompt` 금지(`ui.tsx` 예외), CSS hex 는 `tokens.css` 에만(소셜 로그인 줄 예외), 미디어 쿼리 폭은 639·767·1023 만, `z-index` 는 `var(--z-*)` 또는 1·2, 모든 `.table` 에 `table-cards`·`table-stack`(옆으로 넘기는 편집 표 `match-table`·`ledger-rows` 만 예외) |
+| 디자인 규칙 | `apps/web/scripts/check-design.mjs` (`pnpm test`) | Enter 처리 파일은 `isImeComposing` 사용, `.ts/.tsx` 의 hex 색 금지(소셜 로그인·인쇄 예외), `alert/confirm/prompt` 금지(`ui.tsx` 예외), CSS hex 는 `tokens.css` 에만(소셜 로그인 줄 예외), 미디어 쿼리 폭은 639·767·1023 만, `z-index` 는 `var(--z-*)` 또는 1·2, 모든 `.table` 에 `table-cards`·`table-stack`(옆으로 넘기는 편집 표 `match-table`·`ledger-rows` 만 예외) |
 | 색 대비 | `check-design.mjs` | `tokens.css` 값으로 글자·배경 35쌍의 대비 계산: 본문 글자 4.5:1, 입력칸 테두리·별 3:1 이상(WCAG AA) |
 | 서버 공개 화면 | `apps/api/test/design-tokens.test.ts`, `e2e/design.spec.ts` | API 토큰 값 = 웹 `tokens.css`, 공개 페이지·메일 서식에 hex 없음, TV 다시 읽기 간격(30→300초), 오류 화면 다시 시도. 매장 홈페이지·끈 QR·없는 QR·끈 TV × 1280·390·320 폭과 상태 안내 |
 | 입력칸 이름 | `e2e/design.spec.ts` | 매장 업무 모든 세부 화면·관리 메뉴·운영 관리에서 보이는 입력칸이 모두 이름(label·aria-label 등)을 가진다 |
