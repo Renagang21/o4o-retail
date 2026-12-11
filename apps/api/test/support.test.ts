@@ -76,6 +76,10 @@ describe('협동조합 공지', () => {
     expect((await coopOwner.request('POST', `/api/org/coop-notices/${n.body.id}/archive`, { org: coop })).status).toBe(409);
     const after = await aOwner.request('GET', '/api/org/cooperative-notices', { org: a });
     expect(after.body.map((x: { id: string }) => x.id)).toEqual([plain.body.id]);
+
+    // 정지된 협업체의 공지는 회원 매장에 보이지 않는다(다시 운영하면 다시 보임)
+    expect((await admin.request('POST', `/api/admin/organizations/${coop}/suspend`)).status).toBe(200);
+    expect((await aOwner.request('GET', '/api/org/cooperative-notices', { org: a })).body).toHaveLength(0);
   });
 });
 

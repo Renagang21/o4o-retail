@@ -304,7 +304,8 @@ export async function listStoreCoopNotices(db: DbOrTx, scope: OrgScope) {
         eq(cooperativeMemberships.status, 'approved'),
       ),
     )
-    .innerJoin(organizations, eq(organizations.id, cooperativeNotices.cooperativeOrgId))
+    // 정지·종료된 협업체 공지는 보이지 않는다(공유 자료·공급 조건과 같은 기준)
+    .innerJoin(organizations, and(eq(organizations.id, cooperativeNotices.cooperativeOrgId), eq(organizations.status, 'active')))
     .where(isNull(cooperativeNotices.archivedAt))
     .orderBy(desc(cooperativeNotices.createdAt))
     .limit(100);

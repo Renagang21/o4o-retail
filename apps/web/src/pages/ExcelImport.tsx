@@ -86,8 +86,16 @@ export function ExcelImport({ m }: { m: MembershipView }) {
     const s = takePcSheet();
     if (!s) return;
     setSheet(s);
-    setCols({ barcode: guessColumn(s.header, LABELS.barcode), name: guessColumn(s.header, LABELS.name) });
+    const guess = { barcode: guessColumn(s.header, LABELS.barcode), name: guessColumn(s.header, LABELS.name) };
+    setCols(guess);
     setNotice(`매장 PC 에서 읽은 ${s.fileName} 를 불러왔습니다.`);
+    // 파일로 열 때와 같이 지난번 칸 맞춤을 불러온다(판매·재고 화면과 같은 동작)
+    void recallColumns(m.orgId, 'listings', s.header, guess).then((r) => {
+      if (!r.remembered) return;
+      setCols(r.cols);
+      setNotice(`매장 PC 에서 읽은 ${s.fileName} 를 불러왔습니다. ${REMEMBERED_NOTE}`);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const open = (file: File) =>
