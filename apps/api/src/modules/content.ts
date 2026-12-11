@@ -630,6 +630,30 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
     return opts.renderPreview(reply, { title: row.title, summary: row.summary, body: row.body, kind: 'pop', layout: q.layout, price, qrSvg });
   });
 
+  /** 취급상품 가격표 여러 장 인쇄(새 창). ids 는 취급상품 id, 쉼표로 최대 120개 */
+  app.get('/api/org/listings/tags', async (request, reply) => {
+    const scope = await orgFromQuery(ctx, request, 'listings.read');
+    const q = z
+      .object({
+        size: z.enum(['small', 'large']).default('small'),
+        ids: z
+          .string()
+          .transform((v) => [...new Set(v.split(',').filter(Boolean))])
+          .pipe(z.array(z.uuid()).min(1).max(120)),
+      })
+      .parse(request.query);
+    const rows = await db
+      .select({ id: storeListings.id, name: products.name, brand: products.brand, spec: products.spec, priceWon: storeListings.priceWon })
+      .from(storeListings)
+      .innerJoin(products, eq(products.id, storeListings.productId))
+      .where(and(eq(storeListings.storeOrgId, scope.org.id), inArray(storeListings.id, q.ids)));
+    if (!rows.length) throw notFound('취급상품');
+    // 고른 순서대로
+    const order = new Map(q.ids.map((id, i) => [id, i]));
+    rows.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+    return opts.renderPreview(reply, { title: `가격표 ${rows.length}장`, summary: null, body: '', kind: 'tags', layout: q.size, tags: rows });
+  });
+
   // 공급자 원본 둘러보기·가져오기 (매장)
   app.get('/api/org/shared-contents', async (request) => {
     const scope = await requireOrg(ctx, request, 'content.write');
@@ -875,8 +899,10 @@ export interface PreviewPage {
   title: string;
   summary: string | null;
   body: string;
-  kind: 'preview' | 'pop';
-  layout?: 'a4' | 'a5' | 'card';
+  kind: 'preview' | 'pop' | 'tags';
+  layout?: 'a4' | 'a5' | 'card' | 'small' | 'large';
+  /** kind 'tags': 취급상품 가격표 여러 장 */
+  tags?: { name: string; brand: string | null; spec: string | null; priceWon: number | null }[];
   price?: { name: string; priceWon: number | null } | undefined;
   qrSvg?: string | undefined;
 }

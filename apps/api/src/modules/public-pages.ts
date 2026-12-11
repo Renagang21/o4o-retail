@@ -81,6 +81,11 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:28px 0}footer{margin-top
 .pop main{max-width:none}.pop.a4 main{width:190mm}.pop.a5 main{width:128mm}.pop.card main{width:85mm;font-size:.8rem}
 .pop h1{font-size:2rem}.pop.card h1{font-size:1.2rem}.pop .qr{width:32mm;float:right;margin:0 0 4mm 6mm}.pop.card .qr{width:22mm}
 .pop .pname{font-size:1.1rem;font-weight:600;margin:.2em 0 0}.pop .price{font-size:2.4rem;color:var(--bad);margin:0 0 .4em}.pop.card .price{font-size:1.4rem}
+.tags main{max-width:none;width:190mm;padding:0}.tags .sheet{display:grid;gap:3mm}.tags.small .sheet{grid-template-columns:repeat(3,minmax(0,1fr))}.tags.large .sheet{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tag{border:1px dashed var(--line-strong);border-radius:var(--radius-sm);padding:3mm 4mm;break-inside:avoid;display:flex;flex-direction:column;justify-content:space-between}
+.tags.small .tag{height:33mm}.tags.large .tag{height:64mm}.tag .tn{font-weight:600;line-height:1.3;margin:0}.tags.large .tag .tn{font-size:1.3rem}
+.tag .ts{color:var(--muted);font-size:.75rem;margin:0}.tag .tp{font-size:1.5rem;font-weight:700;color:var(--bad);margin:0;text-align:right}.tags.large .tag .tp{font-size:2.6rem}
+.tag .tp.none{color:var(--muted);font-size:.9rem;font-weight:400}.tags .hint{color:var(--muted);font-size:.85rem;margin:0 0 4mm}@media print{.tags .hint{display:none}}
 `;
 
 /*
@@ -199,6 +204,21 @@ function contentBlock(c: { title: string; summary: string | null; body: string; 
 /** 화면 미리보기·POP 인쇄 (로그인 사용자용, 같은 격리) */
 export function renderPreview(reply: FastifyReply, p: PreviewPage) {
   if (p.kind === 'preview') return page(reply, 'preview', { title: p.title, html: contentBlock(p) });
+  if (p.kind === 'tags') {
+    // 가격표 여러 장: A4 한 장에 작은 표 24장(3×8) 또는 큰 표 8장(2×4), 자르는 선은 점선
+    const tags = (p.tags ?? [])
+      .map((t) => {
+        const sub = [t.brand, t.spec].filter(Boolean).join(' · ');
+        const price = t.priceWon != null ? `<p class="tp">${t.priceWon.toLocaleString('ko-KR')}원</p>` : '<p class="tp none">판매가 미입력</p>';
+        return `<div class="tag"><div><p class="tn">${esc(t.name)}</p>${sub ? `<p class="ts">${esc(sub)}</p>` : ''}</div>${price}</div>`;
+      })
+      .join('');
+    return page(reply, 'print', {
+      title: p.title,
+      bodyClass: `tags ${p.layout === 'large' ? 'large' : 'small'}`,
+      html: `<p class="hint">브라우저 인쇄(Ctrl+P)로 A4 에 인쇄하세요. 여백은 '기본', 배율은 100%.</p><div class="sheet">${tags}</div>`,
+    });
+  }
   const price = p.price
     ? `<p class="pname">${esc(p.price.name)}</p>${p.price.priceWon != null ? `<p class="price">${p.price.priceWon.toLocaleString('ko-KR')}원</p>` : ''}`
     : '';

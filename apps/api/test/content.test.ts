@@ -310,6 +310,22 @@ describe('공개 채널', () => {
     });
     expect(leak.statusCode).toBe(400);
     expect(leak.body).not.toContain('남의 미검수 상품');
+
+    // 가격표 여러 장(5차 보완): 내 취급상품만, 고른 순서대로, 같은 격리. 남의 취급상품 id 는 빠진다
+    const mine = (await s.owner.request('GET', '/api/org/listings', { org: s.id })).body as { id: string }[];
+    await other.owner.request('POST', '/api/org/products', { org: other.id, body: { name: '남의 가격표 상품' } });
+    const otherProducts = (await other.owner.request('GET', '/api/products?q=남의 가격표', { org: other.id })).body as { id: string }[];
+    const ol = await other.owner.request('POST', '/api/org/listings', { org: other.id, body: { productId: otherProducts[0]!.id, priceWon: 777 } });
+    const tags = (ids: string[], size = 'large') =>
+      t.app.inject({ method: 'GET', url: `/api/org/listings/tags?org=${s.id}&size=${size}&ids=${ids.join(',')}`, headers: { cookie: s.owner.cookies } });
+    const sheet = await tags([mine[0]!.id, ol.body.id]);
+    expect(sheet.statusCode).toBe(200);
+    expect(sheet.body).toContain('class="tags large"');
+    expect(sheet.body).toContain('15,900원');
+    expect(sheet.body).not.toContain('777원');
+    expect(sheet.headers['content-security-policy']).toContain('sandbox');
+    expect((await tags([ol.body.id])).statusCode).toBe(404);
+    expect((await tags(['not-a-uuid'])).statusCode).toBe(400);
   });
 });
 

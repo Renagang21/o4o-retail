@@ -128,6 +128,37 @@ export const adminEditProductInput = z
     reason: z.string().trim().min(2).max(300),
   })
   .refine((v) => [v.name, v.brand, v.barcode, v.category, v.spec, v.taxType].some((x) => x !== undefined), { message: '고칠 항목이 없습니다.' });
+export type AdminEditProductInput = z.infer<typeof adminEditProductInput>;
+
+/**
+ * 공통 상품 정보 정정 요청(매장·공급자 → 운영자 검토). 바꾸자는 칸만 보낸다(빈 문자열 = 비우기).
+ * 운영자가 반영하면 운영자 고치기와 같은 경로(바코드 검사·감사 기록)로 바뀐다.
+ */
+export const productCorrectionFields = z
+  .object({
+    name: z.string().trim().min(1).max(200).optional(),
+    brand: z.string().trim().max(100).optional(),
+    barcode: z.string().trim().max(14).optional(),
+    category: z.enum(productCategories).optional(),
+    spec: z.string().trim().max(60).optional(),
+    taxType: z.enum(taxTypes).optional(),
+  })
+  .strict();
+export type ProductCorrectionFields = z.infer<typeof productCorrectionFields>;
+export const productCorrectionInput = z.object({
+  fields: productCorrectionFields.refine((v) => Object.values(v).some((x) => x !== undefined), { message: '바꿀 항목을 하나 이상 적어 주세요.' }),
+  /** 왜 틀렸는지(포장 사진에 적힌 규격 등) */
+  note: z.string().trim().min(2).max(500),
+});
+export type ProductCorrectionInput = z.infer<typeof productCorrectionInput>;
+export const resolveProductCorrectionInput = z.object({
+  decision: z.enum(['apply', 'reject']),
+  /** 반영 때는 실제로 반영할 칸(요청 그대로가 아니어도 됨), 없으면 요청 그대로 */
+  fields: productCorrectionFields.optional(),
+  /** 요청한 사업체에 보이는 답변. 반려 때는 필수 */
+  resolution: z.string().trim().max(300).optional(),
+});
+export type ResolveProductCorrectionInput = z.infer<typeof resolveProductCorrectionInput>;
 
 export const createListingInput = z.object({
   productId: z.uuid(),

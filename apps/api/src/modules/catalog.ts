@@ -5,6 +5,11 @@ import {
   normalizeGtin,
   reviewProductInput,
   adminEditProductInput,
+  type AdminEditProductInput,
+  productCorrectionFields,
+  productCorrectionInput,
+  resolveProductCorrectionInput,
+  type ProductCorrectionFields,
   storeOrderQuery,
   type CreateListingInput,
   updateListingInput,
@@ -18,8 +23,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import { notify } from '../notify.js';
-import { orderItems, orders, organizations, products, storeListings } from '../db/schema/index.js';
-import type { Db } from '../db/client.js';
+import { orderItems, orders, organizations, productCorrections, products, storeListings } from '../db/schema/index.js';
+import type { Db, DbOrTx } from '../db/client.js';
 import { requireOrg, requirePlatformAdmin, type OrgScope, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
 import { checkDraftItems, listStoreOrders, loadStoreOrder } from './ordering.js';
@@ -120,38 +125,137 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
     const actor = await requirePlatformAdmin(ctx, request);
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
     const input = adminEditProductInput.parse(request.body);
-    let barcode: string | null | undefined = input.barcode;
-    if (barcode) {
-      barcode = normalizeGtin(barcode);
-      if (!barcode) throw badRequest('INVALID_BARCODE', '바코드 형식(체크숫자)이 맞지 않습니다.');
-    } else if (barcode === '') barcode = null;
+    return db.transaction((tx) => applyProductEdit(tx, actor.userId, id, input));
+  });
+
+  // ── 공통 상품 정보 정정 요청 (매장·공급자 → 운영자) ──
+
+  /** 정정 요청 보내기. 검수된 상품이나 내가 등록한 상품만, 같은 상품에 검토 대기 요청은 사업체당 한 건 */
+  app.post('/api/org/products/:id/corrections', async (request, reply) => {
+    const scope = await requireOrg(ctx, request, 'org.read');
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    const input = productCorrectionInput.parse(request.body);
+    const product = await db.query.products.findFirst({ where: eq(products.id, id) });
+    const visible = product && (product.status === 'verified' || product.submittedByOrgId === scope.org.id);
+    if (!visible) throw notFound('상품');
+    if (input.fields.barcode && !normalizeGtin(input.fields.barcode))
+      throw badRequest('INVALID_BARCODE', '바코드 형식(체크숫자)이 맞지 않습니다.', '포장에 적힌 숫자를 다시 확인하세요.');
+    const created = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(productCorrections)
+        .values({ productId: id, orgId: scope.org.id, requestedBy: scope.actor.userId, fields: input.fields, note: input.note })
+        .onConflictDoNothing()
+        .returning({ id: productCorrections.id });
+      if (!row)
+        throw conflict('CORRECTION_PENDING', '이 상품에 검토를 기다리는 정정 요청이 이미 있습니다.', '운영자 답변을 받은 뒤 다시 보내세요.');
+      await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'product.correction_request', targetType: 'product', targetId: id, detail: { correctionId: row.id, fields: Object.keys(input.fields) } });
+      return row;
+    });
+    return reply.status(201).send({ id: created.id, status: 'pending' });
+  });
+
+  /** 우리 사업체가 보낸 정정 요청과 처리 결과(최근 100건) */
+  app.get('/api/org/product-corrections', async (request) => {
+    const scope = await requireOrg(ctx, request, 'org.read');
+    return db
+      .select({
+        id: productCorrections.id,
+        product: { id: products.id, name: products.name, barcode: products.barcode },
+        fields: productCorrections.fields,
+        note: productCorrections.note,
+        status: productCorrections.status,
+        appliedFields: productCorrections.appliedFields,
+        resolution: productCorrections.resolution,
+        createdAt: productCorrections.createdAt,
+        resolvedAt: productCorrections.resolvedAt,
+      })
+      .from(productCorrections)
+      .innerJoin(products, eq(products.id, productCorrections.productId))
+      .where(eq(productCorrections.orgId, scope.org.id))
+      .orderBy(desc(productCorrections.createdAt))
+      .limit(100);
+  });
+
+  /** 운영자: 정정 요청 목록(기본 검토 대기, 오래된 것부터) */
+  app.get('/api/admin/product-corrections', async (request) => {
+    await requirePlatformAdmin(ctx, request);
+    const { status } = z.object({ status: z.enum(['pending', 'applied', 'rejected']).default('pending') }).parse(request.query);
+    return db
+      .select({
+        id: productCorrections.id,
+        product: productColumns,
+        org: { id: organizations.id, name: organizations.name, kind: organizations.kind },
+        fields: productCorrections.fields,
+        note: productCorrections.note,
+        status: productCorrections.status,
+        appliedFields: productCorrections.appliedFields,
+        resolution: productCorrections.resolution,
+        createdAt: productCorrections.createdAt,
+        resolvedAt: productCorrections.resolvedAt,
+      })
+      .from(productCorrections)
+      .innerJoin(products, eq(products.id, productCorrections.productId))
+      .innerJoin(organizations, eq(organizations.id, productCorrections.orgId))
+      .where(eq(productCorrections.status, status))
+      .orderBy(status === 'pending' ? productCorrections.createdAt : desc(productCorrections.resolvedAt))
+      .limit(200);
+  });
+
+  /**
+   * 운영자: 반영 또는 반려. 반영은 운영자 고치기와 같은 경로(바코드 검사·감사 앞뒤 기록)로 바꾸고,
+   * 요청한 사업체 관리자에게 알림을 보낸다. 반려에는 답변이 필요하다.
+   */
+  app.post('/api/admin/product-corrections/:id/resolve', async (request) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    const input = resolveProductCorrectionInput.parse(request.body);
+    if (input.decision === 'reject' && !(input.resolution && input.resolution.length >= 2))
+      throw badRequest('REASON_REQUIRED', '반려 이유를 적어 주세요.', '요청한 사업체에 그대로 보입니다.');
     return db.transaction(async (tx) => {
-      const [before] = await tx.select().from(products).where(eq(products.id, id)).for('update');
-      if (!before) throw notFound('상품');
-      if (barcode && before.status === 'verified' && barcode !== before.barcode) {
-        const dup = await tx.query.products.findFirst({
-          where: and(eq(products.barcode, barcode), eq(products.status, 'verified'), ne(products.id, id)),
-          columns: { id: true },
-        });
-        if (dup) throw conflict('PRODUCT_EXISTS', '같은 바코드의 검수 상품이 이미 있습니다.', '중복 상품이면 한쪽을 반려하세요.');
+      const [row] = await tx.select().from(productCorrections).where(eq(productCorrections.id, id)).for('update');
+      if (!row) throw notFound('정정 요청');
+      if (row.status !== 'pending') throw conflict('CORRECTION_RESOLVED', '이미 처리한 요청입니다.');
+      let applied: ProductCorrectionFields | null = null;
+      let productName = '';
+      if (input.decision === 'apply') {
+        applied = input.fields ?? productCorrectionFields.parse(row.fields);
+        if (!Object.values(applied).some((v) => v !== undefined)) throw badRequest('NOTHING_TO_APPLY', '반영할 항목이 없습니다.');
+        const updated = await applyProductEdit(
+          tx,
+          actor.userId,
+          row.productId,
+          { ...applied, reason: `정정 요청 반영: ${row.note}`.slice(0, 300) },
+          { correctionId: row.id, requestedByOrgId: row.orgId },
+        );
+        productName = updated.name;
+      } else {
+        const [p] = await tx.select({ name: products.name }).from(products).where(eq(products.id, row.productId));
+        productName = p?.name ?? '';
       }
-      const set: Partial<typeof products.$inferInsert> = { updatedAt: new Date() };
-      if (input.name !== undefined) set.name = input.name;
-      if (input.brand !== undefined) set.brand = input.brand || null;
-      if (barcode !== undefined) set.barcode = barcode;
-      if (input.category !== undefined) set.category = input.category;
-      if (input.spec !== undefined) set.spec = input.spec || null;
-      if (input.taxType !== undefined) set.taxType = input.taxType;
-      const [updated] = await tx.update(products).set(set).where(eq(products.id, id)).returning(productColumns);
-      await audit(tx, {
-        actorUserId: actor.userId,
-        orgId: before.submittedByOrgId,
-        action: 'product.edit',
+      const [done] = await tx
+        .update(productCorrections)
+        .set({
+          status: input.decision === 'apply' ? 'applied' : 'rejected',
+          appliedFields: applied,
+          resolution: input.resolution || null,
+          resolvedBy: actor.userId,
+          resolvedAt: new Date(),
+        })
+        .where(eq(productCorrections.id, id))
+        .returning();
+      await audit(tx, { actorUserId: actor.userId, orgId: row.orgId, action: `product.correction_${input.decision}`, targetType: 'product', targetId: row.productId, detail: { correctionId: row.id } });
+      await notify(tx, {
+        orgId: row.orgId,
+        kind: 'product.reviewed',
+        audience: 'managers',
+        message:
+          input.decision === 'apply'
+            ? `보낸 정정 요청을 반영했습니다: 「${productName}」.${input.resolution ? ` ${input.resolution}` : ''}`
+            : `보낸 정정 요청을 반영하지 않았습니다: 「${productName}」. ${input.resolution}`,
         targetType: 'product',
-        targetId: id,
-        detail: { reason: input.reason, before: { name: before.name, brand: before.brand, barcode: before.barcode, category: before.category, spec: before.spec, taxType: before.taxType }, after: { name: updated!.name, brand: updated!.brand, barcode: updated!.barcode, category: updated!.category, spec: updated!.spec, taxType: updated!.taxType } },
+        targetId: row.productId,
       });
-      return updated;
+      return done;
     });
   });
 
@@ -447,4 +551,43 @@ export async function createOrderDraft(db: Db, scope: OrgScope, input: CreateOrd
     );
   }
   return { created: false, order };
+}
+
+/**
+ * 공통 상품 고치기 본체(운영자 직접 고치기·정정 요청 반영이 같이 쓴다). 호출하는 쪽의 트랜잭션 안에서 돈다.
+ * 바코드는 체크숫자 검사, 검수 상품끼리 바코드가 겹치면 거절, 고친 앞뒤를 감사 기록에 남긴다.
+ */
+export async function applyProductEdit(tx: DbOrTx, actorUserId: string, id: string, input: AdminEditProductInput, detail: Record<string, unknown> = {}) {
+  let barcode: string | null | undefined = input.barcode;
+  if (barcode) {
+    barcode = normalizeGtin(barcode);
+    if (!barcode) throw badRequest('INVALID_BARCODE', '바코드 형식(체크숫자)이 맞지 않습니다.');
+  } else if (barcode === '') barcode = null;
+  const [before] = await tx.select().from(products).where(eq(products.id, id)).for('update');
+  if (!before) throw notFound('상품');
+  if (barcode && before.status === 'verified' && barcode !== before.barcode) {
+    const dup = await tx.query.products.findFirst({
+      where: and(eq(products.barcode, barcode), eq(products.status, 'verified'), ne(products.id, id)),
+      columns: { id: true },
+    });
+    if (dup) throw conflict('PRODUCT_EXISTS', '같은 바코드의 검수 상품이 이미 있습니다.', '중복 상품이면 한쪽을 반려하세요.');
+  }
+  const set: Partial<typeof products.$inferInsert> = { updatedAt: new Date() };
+  if (input.name !== undefined) set.name = input.name;
+  if (input.brand !== undefined) set.brand = input.brand || null;
+  if (barcode !== undefined) set.barcode = barcode;
+  if (input.category !== undefined) set.category = input.category;
+  if (input.spec !== undefined) set.spec = input.spec || null;
+  if (input.taxType !== undefined) set.taxType = input.taxType;
+  const [updated] = await tx.update(products).set(set).where(eq(products.id, id)).returning(productColumns);
+  const pick = (p: typeof before | NonNullable<typeof updated>) => ({ name: p.name, brand: p.brand, barcode: p.barcode, category: p.category, spec: p.spec, taxType: p.taxType });
+  await audit(tx, {
+    actorUserId,
+    orgId: before.submittedByOrgId,
+    action: 'product.edit',
+    targetType: 'product',
+    targetId: id,
+    detail: { reason: input.reason, before: pick(before), after: pick(updated!), ...detail },
+  });
+  return updated!;
 }

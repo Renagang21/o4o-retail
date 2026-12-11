@@ -114,6 +114,14 @@ describe('매장 판매·재고 수집', () => {
     expect(rec.items.map((i: { name: string }) => i.name)).toEqual(['자체 반찬', '보리차 500ml']);
     expect(rec.items[0]).toMatchObject({ stock: 0, avgDaily: 1, suggestQty: 14, daysLeft: 0, supplyOffers: 0 });
     expect(rec.items[1]).toMatchObject({ stock: 1, suggestQty: 5, productId, supplyOffers: 1 });
+    // 추천에 공급자·공급가가 함께 오고, 그 공급자로 발주 초안을 바로 만든다(5차 보완)
+    expect(rec.items[1].offers).toEqual([{ supplierOrgId: supOrg, supplierName: '가상 유통', supplyPriceWon: 900 }]);
+    const fromRec = await manager.request('POST', '/api/org/orders', {
+      org,
+      body: { requestId: randomUUID(), supplierOrgId: rec.items[1].offers[0].supplierOrgId, memo: '발주 추천에서 만듦', items: [{ productId, quantity: rec.items[1].suggestQty }] },
+    });
+    expect(fromRec.status).toBe(201);
+    expect(fromRec.body).toMatchObject({ status: 'draft', supplierOrgId: supOrg });
 
     // CSV
     const csv = await t.app.inject({ method: 'GET', url: `/api/org/store-data/export?kind=sales&from=${d1}&to=${d0}`, headers: { cookie: manager.cookies, 'x-org-id': org } });
