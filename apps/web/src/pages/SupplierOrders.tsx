@@ -1,5 +1,6 @@
 import { orderStatusLabel, type OrderStatus } from '@o4o-retail/shared';
 import { useState } from 'react';
+import { OrderAnalysis } from './OrderAnalysis';
 import { api, downloadFile, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, formatWon, useAction, useListQuery, useLoad } from '../ui';
 import { orderTone } from './Orders';
@@ -477,6 +478,7 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
         )}
         <ErrorNote error={action.error ?? list.error} loads={[list]} />
       </Section>
+      <OrderAnalysis m={m} side="supplier" />
     </div>
   );
 }

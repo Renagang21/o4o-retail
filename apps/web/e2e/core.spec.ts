@@ -404,3 +404,28 @@ test('경영자: 계약·해지 화면에서 자료를 ZIP 하나로 내려받�
   expect(bytes.subarray(0, 2).toString()).toBe('PK');
   expect(bytes.includes(Buffer.from('매장상품.csv'))).toBe(true);
 });
+
+test('매장: 발주 분석에서 보낸 발주를 공급자·상품별로 보고, 콘텐츠를 틀에서 시작한다', async ({ page }) => {
+  const sup = await request.newContext({ baseURL: BASE });
+  await signUp(sup, 'e2esup6');
+  const supOrg = await activeOrg(sup, admin, 'supplier', '분석시험 유통');
+  const [cream] = await supplierWithOffers(sup, admin, supOrg, 'an');
+  await signUp(page.request, 'e2estore6');
+  const store = await activeOrg(page.request, admin, 'store', '분석시험 매장');
+  const d = await call<{ id: string }>(page.request, 'POST', '/api/org/orders', { org: store, body: { requestId: randomUUID(), supplierOrgId: supOrg, items: [{ productId: cream, quantity: 3 }] } });
+  await call(page.request, 'POST', `/api/org/orders/${d.id}/submit`, { org: store, body: {} });
+
+  await page.goto(`/?org=${store}`);
+  await openWork(page, '발주');
+  const sec = page.locator('section', { has: page.getByRole('heading', { name: '발주 분석' }) });
+  await expect(sec.getByRole('table', { name: '공급자별 발주' })).toContainText('분석시험 유통');
+  await expect(sec.getByRole('table', { name: '상품별 발주' })).toContainText('3');
+  await sec.getByRole('button', { name: '최근 7일' }).click();
+  await expect(page).toHaveURL(/oana\.days=7|days=7/);
+
+  await openWork(page, '우리 자료함');
+  await page.getByRole('button', { name: '새 콘텐츠' }).click();
+  await page.getByLabel('틀에서 시작').selectOption({ label: '행사·할인 안내' });
+  await expect(page.getByRole('textbox', { name: /제목/ }).first()).toHaveValue('[행사 이름] 안내');
+  await sup.dispose();
+});

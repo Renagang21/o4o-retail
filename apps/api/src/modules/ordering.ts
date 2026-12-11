@@ -114,6 +114,14 @@ export function orderingRoutes(app: FastifyInstance, ctx: RequestContext) {
     const scope = await requireOrg(ctx, request, 'supplier_orders.read');
     return supplierSummary(db, scope);
   });
+  app.get('/api/org/orders/analysis', async (request) => {
+    const scope = await requireOrg(ctx, request, 'orders.read');
+    return orderAnalysis(db, { storeOrgId: scope.org.id }, analysisQuery.parse(request.query), ctx.now?.() ?? new Date());
+  });
+  app.get('/api/org/supplier-orders/analysis', async (request) => {
+    const scope = await requireOrg(ctx, request, 'supplier_orders.read');
+    return orderAnalysis(db, { supplierOrgId: scope.org.id }, analysisQuery.parse(request.query), ctx.now?.() ?? new Date());
+  });
   app.get('/api/org/supplier-orders/export', async (request, reply) => {
     const scope = await requireOrg(ctx, request, 'supplier_orders.read');
     const q = supplierOrderQuery.parse(request.query);
@@ -873,4 +881,74 @@ async function shipToOf(db: DbOrTx, storeOrgId: string) {
     .from(organizations)
     .where(eq(organizations.id, storeOrgId));
   return { name: o!.name, address: o!.address, phone: o!.phone };
+}
+
+/** 발주 분석 기간: 비우면 최근 30일(한국 날짜), 최대 1년 */
+const analysisQuery = z
+  .object({ from: z.iso.date().optional(), to: z.iso.date().optional() })
+  .refine((q) => !q.from || !q.to || q.from <= q.to, { message: '시작일이 끝일보다 늦습니다.' });
+
+const kstDay = (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
+const shiftDay = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * 발주 분석(매장: 공급자·상품별 / 공급자: 매장·상품별) + 날짜별 흐름.
+ * 보낸 발주 중 거절·취소를 뺀 것(접수·출고·완료·접수 대기)을 보낸 날 기준으로 센다. 금액 = 보낼 때 고정한 공급가 × 수량.
+ */
+export async function orderAnalysis(db: DbOrTx, by: { storeOrgId?: string; supplierOrgId?: string }, q: z.infer<typeof analysisQuery>, now: Date) {
+  const to = q.to ?? kstDay(now);
+  let from = q.from ?? shiftDay(to, -29);
+  if (from < shiftDay(to, -365)) from = shiftDay(to, -365);
+  const counter = by.storeOrgId ? supplierOrg : storeOrg;
+  const where = and(
+    by.storeOrgId ? eq(orders.storeOrgId, by.storeOrgId) : undefined,
+    by.supplierOrgId ? eq(orders.supplierOrgId, by.supplierOrgId) : undefined,
+    inArray(orders.status, ['submitted', 'accepted', 'shipped', 'delivered']),
+    gte(orders.submittedAt, kstStart(from)),
+    lt(orders.submittedAt, kstEnd(to)),
+  );
+  const amount = sql<number>`coalesce(sum(${orderItems.quantity}::bigint * ${orderItems.unitPriceWon}), 0)::bigint`;
+  const qty = sql<number>`coalesce(sum(${orderItems.quantity}), 0)::bigint`;
+  const orderCount = sql<number>`count(distinct ${orders.id})::int`;
+
+  const [totals] = await db
+    .select({ orders: orderCount, quantity: qty, amountWon: amount })
+    .from(orders)
+    .leftJoin(orderItems, eq(orderItems.orderId, orders.id))
+    .where(where);
+  const byCounterpart = await db
+    .select({ orgId: counter.id, name: counter.name, orders: orderCount, quantity: qty, amountWon: amount })
+    .from(orders)
+    .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
+    .innerJoin(counter, eq(counter.id, by.storeOrgId ? orders.supplierOrgId : orders.storeOrgId))
+    .where(where)
+    .groupBy(counter.id, counter.name)
+    .orderBy(desc(amount))
+    .limit(50);
+  const byProduct = await db
+    .select({ productId: products.id, name: products.name, barcode: products.barcode, orders: orderCount, quantity: qty, amountWon: amount })
+    .from(orders)
+    .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
+    .innerJoin(products, eq(products.id, orderItems.productId))
+    .where(where)
+    .groupBy(products.id, products.name, products.barcode)
+    .orderBy(desc(amount), products.name)
+    .limit(50);
+  const dayExpr = sql<string>`to_char(${orders.submittedAt} at time zone 'Asia/Seoul', 'YYYY-MM-DD')`;
+  const byDay = await db
+    .select({ day: dayExpr, orders: orderCount, amountWon: amount })
+    .from(orders)
+    .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
+    .where(where)
+    .groupBy(dayExpr)
+    .orderBy(dayExpr);
+  const n = (v: unknown) => Number(v ?? 0);
+  return {
+    from,
+    to,
+    totals: { orders: n(totals?.orders), quantity: n(totals?.quantity), amountWon: n(totals?.amountWon) },
+    byCounterpart: byCounterpart.map((r) => ({ ...r, quantity: n(r.quantity), amountWon: n(r.amountWon) })),
+    byProduct: byProduct.map((r) => ({ ...r, quantity: n(r.quantity), amountWon: n(r.amountWon) })),
+    byDay: byDay.map((r) => ({ ...r, amountWon: n(r.amountWon) })),
+  };
 }

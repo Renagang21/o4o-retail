@@ -5,6 +5,7 @@ import { gtin } from './products.js';
 export * from './products.js';
 export * from './ledger.js';
 export * from './content.js';
+export * from './content-templates.js';
 export * from './site.js';
 export * from './cooperation.js';
 export * from './legal.js';
