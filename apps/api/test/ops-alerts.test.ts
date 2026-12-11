@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { operatorKakaoConnections, opsAlertState } from '../src/db/schema/index.js';
 import type { Mailer, MailMessage } from '../src/mail/mailer.js';
-import { runOpsAlerts } from '../src/ops-alerts.js';
+import { runOpsAlerts } from '../src/modules/ops-alerts.js';
 import { createGrantBox, KakaoGatewayError, type Grant, type KakaoGateway } from '../src/ops-kakao.js';
 import { createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 

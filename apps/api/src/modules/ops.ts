@@ -5,7 +5,7 @@ import { audit } from '../audit.js';
 import { operatorKakaoConnections } from '../db/schema/index.js';
 import { requirePlatformAdmin, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
-import { operatorAlerts, sendOperatorKakao } from '../ops-alerts.js';
+import { operatorAlerts, sendOperatorKakao } from './ops-alerts.js';
 import { KakaoGatewayError, memoText, type GrantBox, type KakaoGateway } from '../ops-kakao.js';
 
 /**

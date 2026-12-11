@@ -3,7 +3,7 @@
 > 이 문서는 `apps/api/src/reference.ts` 가 drizzle 스키마(`apps/api/src/db/schema`)를 읽어 만든다. 손으로 고치지 않는다.
 > 다시 만들기: `pnpm --filter @o4o-retail/api docs:reference`.
 
-테이블 102개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
+테이블 103개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
 
 ```mermaid
 erDiagram
@@ -98,6 +98,7 @@ erDiagram
   auth_user ||--o{ recruitment_applications : "decided_by"
   auth_user ||--o{ recruitments : "created_by"
   auth_user ||--o{ screens : "created_by"
+  auth_user ||--o{ sheet_layouts : "updated_by"
   auth_user ||--o{ store_data_imports : "created_by"
   auth_user ||--o{ store_data_settings : "updated_by"
   auth_user ||--o{ store_listings : "created_by"
@@ -186,6 +187,7 @@ erDiagram
   organizations ||--o{ recruitment_applications : "store_org_id"
   organizations ||--o{ recruitments : "supplier_org_id"
   organizations ||--o{ screens : "org_id"
+  organizations ||--o{ sheet_layouts : "org_id"
   organizations ||--o{ store_data_imports : "org_id"
   organizations ||--o{ store_data_settings : "org_id"
   organizations ||--o{ store_listings : "store_org_id"
@@ -1686,6 +1688,17 @@ erDiagram
 | updated_at | timestamp with time zone |  | `sql` |  |
 
 색인: `screens_org_idx`
+
+## sheet_layouts
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| org_id | uuid |  |  | organizations.id (삭제 시 cascade) |
+| purpose | text |  |  |  |
+| fingerprint | text |  |  |  |
+| mapping | jsonb |  |  |  |
+| updated_by | text | 예 |  | auth_user.id (삭제 시 set null) |
+| updated_at | timestamp with time zone |  | `sql` |  |
 
 ## store_data_imports
 

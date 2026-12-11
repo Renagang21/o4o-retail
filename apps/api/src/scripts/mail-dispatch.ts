@@ -4,7 +4,7 @@ import { loadEnv } from '../env.js';
 import { recordJobRun } from '../jobs.js';
 import { createSmtpMailer } from '../mail/mailer.js';
 import { configureMail, dispatchMail } from '../mail/outbox.js';
-import { runOpsAlerts } from '../ops-alerts.js';
+import { runOpsAlerts } from '../modules/ops-alerts.js';
 import { createGrantBox, kakaoFromEnv } from '../ops-kakao.js';
 
 /**

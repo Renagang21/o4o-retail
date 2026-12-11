@@ -53,6 +53,10 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Structure check
+        # 계층 방향·Core 등록부(docs/architecture/RETAIL-CORE-REGISTRY-V1.md). PR 이면 바뀐 Core 경로를 요약에 표시
+        run: node scripts/check-structure.mjs ${{ github.event_name == 'pull_request' && format('--base origin/{0}', github.base_ref) || '' }}
+
       - name: Migration consistency
         run: pnpm db:check
 

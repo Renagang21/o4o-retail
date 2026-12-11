@@ -46,3 +46,10 @@ export function installKeyboardHelpers(doc: Document = document) {
 export function revealSelectedTabs(root: ParentNode = document) {
   root.querySelectorAll<HTMLElement>('[role="tablist"] [role="tab"][aria-selected="true"]').forEach(reveal);
 }
+
+/**
+ * 한글 입력 중(글자 조합 중)인 키 입력인지. Enter 로 보내기·저장하는 입력칸은 이것이 참이면 무시한다.
+ * 조합 중 Enter 를 처리하면 마지막 글자가 빠지거나 두 번 보내진다(디자인 기준서 5장).
+ */
+export const isImeComposing = (e: { nativeEvent?: { isComposing?: boolean }; isComposing?: boolean; keyCode?: number }) =>
+  Boolean(e.nativeEvent?.isComposing ?? e.isComposing) || e.keyCode === 229;

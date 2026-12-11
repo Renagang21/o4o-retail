@@ -1,4 +1,4 @@
-import { and, eq, ilike, inArray, ne, or } from 'drizzle-orm';
+import { and, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import { audit } from './audit.js';
 import { unlinkKakaoUser } from './kakao-api.js';
 import type { Db, DbOrTx } from './db/client.js';
@@ -10,6 +10,7 @@ import {
   mailOutbox,
   memberships,
   oauthAccessToken,
+  organizations,
   oauthConsent,
   oauthRefreshToken,
   platformAdmins,
@@ -24,7 +25,6 @@ import {
   communityForumRequests,
 } from './db/schema/index.js';
 import { conflict, notFound } from './http/errors.js';
-import { soleOwnedOrgs } from './modules/support.js';
 import { kstToday } from './policy.js';
 
 /*
@@ -115,4 +115,21 @@ export async function findWithdrawn(db: DbOrTx, actorUserId: string, email: stri
   const rows = await db.select().from(withdrawnAccounts).where(ilike(withdrawnAccounts.email, `%${email.replace(/[\\%_]/g, '\\$&')}%`)).limit(20);
   await audit(db, { actorUserId, action: 'account.withdrawn_lookup', targetType: 'withdrawn_accounts', targetId: 'lookup', detail: { query: email, found: rows.length } });
   return rows;
+}
+
+/** 이 사용자가 마지막 경영자로 남아 있는(아직 해지되지 않은) 사업체 */
+export async function soleOwnedOrgs(db: DbOrTx, userId: string) {
+  return db
+    .select({ id: organizations.id, name: organizations.name })
+    .from(memberships)
+    .innerJoin(organizations, eq(organizations.id, memberships.orgId))
+    .where(
+      and(
+        eq(memberships.userId, userId),
+        eq(memberships.role, 'owner'),
+        eq(memberships.status, 'active'),
+        ne(organizations.status, 'closed'),
+        sql`not exists (select 1 from ${memberships} o where o.org_id = ${memberships.orgId} and o.role = 'owner' and o.status = 'active' and o.user_id <> ${userId})`,
+      ),
+    );
 }
