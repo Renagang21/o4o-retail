@@ -21,7 +21,6 @@ import { z } from "zod";
 import { audit } from "../audit.js";
 import type { Db, DbOrTx } from "../db/client.js";
 import {
-  importRequests,
   tradeDocumentPhotos,
   tradeDocumentRevisions,
   tradeDocuments,
@@ -35,6 +34,7 @@ import { AppError, badRequest, conflict, notFound } from "../http/errors.js";
 import { requestProductsInTx } from "./product-data.js";
 import { putThenRecord, sniffImage, tradePhotoKey } from "../storage.js";
 import { kstDate } from "../time.js";
+import { priorRequest, recordRequest, requestFingerprint } from "../http/idempotency.js";
 
 /*
  * 사진 거래장 (약국 O4O "사진 거래장" 계승, IR 3장 카메라 거래명세서).
@@ -207,33 +207,20 @@ export async function prepareTradeDocument(
   input: PrepareTradeDocumentInput,
   channel: string,
 ) {
-  const fp = sha([
-    "trade-prepare",
+  const fp = requestFingerprint("trade.prepare", [
     input.document,
     input.documentId ?? null,
     input.expectedVersion ?? null,
   ]);
   const result = await db.transaction(async (tx) => {
     await tx.execute(lockKey(scope.org.id));
-    const [prior] = await tx
-      .select()
-      .from(importRequests)
-      .where(
-        and(
-          eq(importRequests.orgId, scope.org.id),
-          eq(importRequests.requestId, input.requestId),
-        ),
-      );
-    if (prior) {
-      if (prior.fingerprint !== fp) {
-        throw conflict(
-          "REQUEST_ID_REUSED",
-          "같은 요청 ID로 다른 내용이 이미 처리되었습니다.",
-          "새 요청이면 새 requestId를 쓰세요.",
-        );
-      }
-      return { id: (prior.result as { id: string }).id, replayed: true };
-    }
+    const prior = await priorRequest<{ id: string }>(
+      tx,
+      scope.org.id,
+      input.requestId,
+      fp,
+    );
+    if (prior) return { id: prior.id, replayed: true };
     const userId = scope.actor.userId;
     const now = new Date();
     let row: Row;
@@ -269,15 +256,13 @@ export async function prepareTradeDocument(
         .returning()) as [Row];
       await saveRevision(tx, row, [], channel, userId);
     }
-    await tx
-      .insert(importRequests)
-      .values({
-        orgId: scope.org.id,
-        requestId: input.requestId,
-        fingerprint: fp,
-        result: { id: row.id },
-        createdBy: userId,
-      });
+    await recordRequest(tx, {
+      orgId: scope.org.id,
+      requestId: input.requestId,
+      fingerprint: fp,
+      result: { id: row.id },
+      userId,
+    });
     await audit(tx, {
       actorUserId: userId,
       orgId: scope.org.id,

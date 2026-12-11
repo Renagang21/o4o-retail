@@ -18,7 +18,7 @@ import {
   type ScreenInput,
 } from '@o4o-retail/shared';
 import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import QRCode from 'qrcode';
 import { z } from 'zod';
@@ -30,7 +30,6 @@ import {
   contentItems,
   cooperativeMemberships,
   contentProducts,
-  importRequests,
   organizations,
   products,
   qrCodes,
@@ -38,10 +37,10 @@ import {
   storeListings,
   storeSites,
 } from '../db/schema/index.js';
-import { orgFromQuery, requireActor, requireOrg, requirePlatformAdmin, resolveOrgScope, type OrgScope, type RequestContext } from '../http/context.js';
+import { orgFromQuery, requireOrg, requirePlatformAdmin, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
-import type { Permission } from '../http/permissions.js';
 import { contentAssetKey, putThenRecord, readAssetBytes, sniffImage, storageUnavailable, type FileStore } from '../storage.js';
+import { priorRequest, recordRequest, requestFingerprint } from '../http/idempotency.js';
 
 /*
  * 콘텐츠 자료함·채널 (업무 02, IR 2장·5장).
@@ -195,21 +194,11 @@ export async function getContent(db: DbOrTx, scope: OrgScope, id: string) {
   };
 }
 
-async function replay(tx: DbOrTx, scope: OrgScope, requestId: string, fp: string) {
-  const [prior] = await tx
-    .select()
-    .from(importRequests)
-    .where(and(eq(importRequests.orgId, scope.org.id), eq(importRequests.requestId, requestId)));
-  if (!prior) return null;
-  if (prior.fingerprint !== fp) {
-    throw conflict('REQUEST_ID_REUSED', '같은 요청 ID로 다른 내용이 이미 처리되었습니다.', '새 요청이면 새 requestId를 쓰세요.');
-  }
-  return prior.result as { id: string; removed: string[] };
-}
+const replay = (tx: DbOrTx, scope: OrgScope, requestId: string, fp: string) => priorRequest<{ id: string; removed: string[] }>(tx, scope.org.id, requestId, fp);
 
 /** 만들기·고치기. 외부 AI 경로(mcp:*)는 draft 만 고칠 수 있다. */
 export async function saveContent(db: DbOrTx, scope: OrgScope, input: SaveContentInput, channel: string) {
-  const fp = sha(['content.save', input]);
+  const fp = requestFingerprint('content.save', input);
   const result = await db.transaction(async (tx) => {
     await tx.execute(lock(scope.org.id));
     const prior = await replay(tx, scope, input.requestId, fp);
@@ -247,7 +236,7 @@ export async function saveContent(db: DbOrTx, scope: OrgScope, input: SaveConten
     if (productIds.length) await tx.insert(contentProducts).values(productIds.map((productId) => ({ contentId: row.id, productId })));
 
     const out = { id: row.id, version: row.version, removed };
-    await tx.insert(importRequests).values({ orgId: scope.org.id, requestId: input.requestId, fingerprint: fp, result: out, createdBy: userId });
+    await recordRequest(tx, { orgId: scope.org.id, requestId: input.requestId, fingerprint: fp, result: out, userId });
     await audit(tx, {
       actorUserId: userId,
       orgId: scope.org.id,
@@ -360,7 +349,7 @@ export async function getSharedContent(db: DbOrTx, id: string, storeOrgId: strin
 }
 
 export async function importContent(db: Db, files: FileStore | null, scope: OrgScope, input: z.infer<typeof importContentInput>, channel: string) {
-  const fp = sha(['content.import', input]);
+  const fp = requestFingerprint('content.import', input);
   // 저장소에 새로 쓴 사본 키. 기록이 실패하면 지운다.
   const written: string[] = [];
   const id = await db.transaction(async (tx) => {
@@ -437,7 +426,7 @@ export async function importContent(db: Db, files: FileStore | null, scope: OrgS
       .returning({ id: contentItems.id });
     const productIds = (await productsOf(tx, [src.id])).get(src.id) ?? [];
     if (productIds.length) await tx.insert(contentProducts).values(productIds.map((productId) => ({ contentId: row!.id, productId })));
-    await tx.insert(importRequests).values({ orgId: scope.org.id, requestId: input.requestId, fingerprint: fp, result: { id: row!.id, removed: [] }, createdBy: userId });
+    await recordRequest(tx, { orgId: scope.org.id, requestId: input.requestId, fingerprint: fp, result: { id: row!.id, removed: [] }, userId });
     await audit(tx, {
       actorUserId: userId,
       orgId: scope.org.id,

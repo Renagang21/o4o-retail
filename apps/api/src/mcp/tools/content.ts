@@ -12,7 +12,6 @@ import {
   SITE_PAGES_MAX,
 } from '@o4o-retail/shared';
 import { z } from 'zod';
-import { AppError } from '../../http/errors.js';
 import { getContent, getSharedContent, listContents, listSharedContents, saveContent } from '../../modules/content.js';
 import { saveSiteDraft, siteKit } from '../../modules/site.js';
 import { saveProductGuide } from '../../modules/store-channels.js';
