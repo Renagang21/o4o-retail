@@ -1,0 +1,47 @@
+import type { ZodRawShape, z } from 'zod';
+import type { MCP_SCOPES } from '../auth.js';
+import type { Db } from '../db/client.js';
+import type { Actor, OrgScope } from '../http/context.js';
+import type { Permission } from '../http/permissions.js';
+
+/**
+ * 외부 AI(MCP) 도구 정의 계약 (Core + Extension WO-B).
+ * - 도구 파일(tools/*)은 이 모양으로 정의만 하고, 인증·동의 범위·사업체 권한·구독 확인·쓰기 감사·응답 크기 한도는
+ *   등록 한 곳(mcp.ts buildServer)이 맡는다. 도구는 이미 확인된 사업체 범위(ctx.scope)만 받으므로 권한 확인을 빠뜨릴 수 없다.
+ * - 도구 목록·이름·입력·응답(외부 계약)은 영역 파일이 늘어도 이 모양으로만 바뀐다.
+ */
+export type McpScope = (typeof MCP_SCOPES)[number];
+
+export type ToolHints = { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint?: boolean; openWorldHint: boolean };
+
+export interface ToolCtx {
+  db: Db;
+  actor: Actor;
+  /** 감사·기록에 남기는 경로(mcp:클라이언트) */
+  channel: string;
+  publicOrigin: string;
+  /** 도구가 선언한 permission 으로 서버가 확인한 사업체 범위 */
+  scope: OrgScope;
+}
+
+export interface McpTool<S extends ZodRawShape = ZodRawShape> {
+  name: string;
+  /** OAuth 동의 범위 */
+  consent: McpScope;
+  /** 사업체 권한(사업체 종류·역할). workspace 의 '쓸 수 있는 도구'도 이 값으로 만든다 */
+  permission: Permission;
+  description: string;
+  /** orgId 를 뺀 입력. orgId 는 등록할 때 붙인다 */
+  input: S;
+  hints: ToolHints;
+  handle: (ctx: ToolCtx, input: z.infer<z.ZodObject<S>>) => Promise<unknown>;
+}
+
+/** 입력 타입 추론을 살리려고 도구마다 이 함수로 감싼다 */
+export const tool = <S extends ZodRawShape>(t: McpTool<S>): McpTool => t as unknown as McpTool;
+
+export const READ: ToolHints = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+/** 새로 만들기(덮어쓰지 않음) */
+export const CREATE = (idempotent: boolean): ToolHints => ({ readOnlyHint: false, destructiveHint: false, idempotentHint: idempotent, openWorldHint: false });
+/** 기존 값을 고치거나 덮어씀 → ChatGPT 가 실행 전에 사용자 확인 */
+export const OVERWRITE = (idempotent: boolean, openWorld = false): ToolHints => ({ readOnlyHint: false, destructiveHint: true, idempotentHint: idempotent, openWorldHint: openWorld });

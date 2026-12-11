@@ -763,7 +763,7 @@
 | STAGE 1 | 약국 Core·Extension 전체 조사 [IR-PHARMACY-FULL-AUDIT](../investigations/IR-O4O-PHARMACY-CORE-EXTENSION-FULL-AUDIT-V1.md) | 완료(약국 `6660979b`) | — | WO-A PR | 대기 | — | — |
 | STAGE 2 | Retail 적용 적합성(6분류·단계별 WO) [IR-RETAIL-ADOPTION](../investigations/IR-O4O-RETAIL-CORE-EXTENSION-ADOPTION-V1.md) | 완료 | — | WO-A PR | 대기 | — | — |
 | STAGE 3 WO-A | Core 등록부·계층 자동 점검(CI 'Structure check')·역의존 3곳 정리·엑셀 양식 기억(표 `sheet_layouts`, 마이그레이션 0033)·디자인 잔여(한글 입력 Enter·본문 폭 1280)·AGENTS.md | — | 완료, 자동 시험 통과 | 이번 PR | 대기 | 대기 | 4-2 에 쌓음(양식 기억 실제 POS 파일) |
-| STAGE 3 WO-B | 외부 AI(MCP) 도구 공통층: 도구 등록 계약·영역별 도구 파일·응답 크기 한도 | 완료 | 예정 | 다음 PR | — | — | — |
+| STAGE 3 WO-B | 외부 AI(MCP) 도구 공통층: 도구 정의 계약(`mcp/define.ts`: 이름·동의 범위·사업체 권한·표시·입력·처리), 영역별 도구 파일 8개(`mcp/tools/*`), 공통 등록 한 곳(동의 범위→권한·구독→업무→응답 크기 100만 자 한도→쓰기 감사), 도구 파일은 권한을 직접 확인하지 않음(시험). 도구 51개의 이름·입력·동의 범위·권한·표시는 그대로(참고 문서 머리말만 바뀜) | 완료 | 완료, API 시험 328개 통과 | 다음 PR | — | — | — |
 | STAGE 3 WO-C | AI 업무 확장 계약 | 완료 | 첫 단발 AI 업무 기능과 함께(조건부) | — | — | — | — |
 | STAGE 4 | Retail 자체 재조사(15개 관점) → 보고서만, 대표자 검토 요청 | WO-A·B 병합 뒤 | — | — | — | — | — |
 | STAGE 5 | 대표자 검토 뒤 Retail 개선 | 대표자 검토 뒤 | — | — | — | — | — |
