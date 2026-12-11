@@ -19,6 +19,7 @@ import { audit } from '../audit.js';
 import { invitations, memberships, organizations, platformAdmins, user } from '../db/schema/index.js';
 import type { Db } from '../db/client.js';
 import { storeServiceLimited } from '../http/service-gate.js';
+import { coopFeatures } from '../http/coop-access.js';
 import { requireActor, requireOrg, requirePlatformAdmin, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../http/errors.js';
 
@@ -39,7 +40,14 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
       isPlatformAdmin: Boolean(admin),
       // 매장 구독이 없거나 끝나 업무가 제한된 사업체(화면 안내용. 요청마다 서버가 다시 확인한다)
       memberships: await Promise.all(
-        rows.map(async (m) => (m.kind === 'store' && m.orgStatus === 'active' ? { ...m, serviceLimited: await storeServiceLimited(db, m.orgId) } : m)),
+        rows.map(async (m) =>
+          m.kind === 'store' && m.orgStatus === 'active'
+            ? { ...m, serviceLimited: await storeServiceLimited(db, m.orgId) }
+            : // 협업체 제공 기능(끈 기능의 운영진 메뉴를 숨긴다. 요청마다 서버가 다시 확인한다)
+              m.kind === 'cooperative'
+              ? { ...m, coopFeatures: await coopFeatures(db, m.orgId) }
+              : m,
+        ),
       ),
       noticesUnread: await unreadUserNotices(db, actor.userId),
       mcpUrl: opts.mcpUrl,

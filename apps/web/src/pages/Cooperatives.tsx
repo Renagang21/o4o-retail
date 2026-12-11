@@ -195,6 +195,8 @@ export function CoopProfile({ m }: { m: MembershipView }) {
           ) {
             setForm(null);
             await loaded.reload();
+            // 끈 제공 기능(공지·자료)의 메뉴를 바로 숨긴다
+            window.dispatchEvent(new Event('o4o:me'));
           }
         }}
       >
@@ -239,6 +241,7 @@ export function CoopProfile({ m }: { m: MembershipView }) {
         {rulesChanged && <p className="note note-warn small">가입기준·운영 규칙이 바뀌어 저장하면 {current!.version + 1}판이 됩니다.</p>}
         <fieldset className="choice-list">
           <legend>제공 기능</legend>
+          <p className="small muted">끄면 참여 매장 화면과 이 협업체 메뉴에서 숨깁니다. 이미 올린 공지·자료는 지우지 않습니다. 공급 조건을 끄면 새 제안만 받지 않고, 이미 승인한 조건은 끝날 때까지 유지됩니다.</p>
           {coopFeatureKeys.map((k) => (
             <label key={k} className="check">
               <input type="checkbox" checked={v.features[k]} onChange={(e) => set({ features: { ...v.features, [k]: e.target.checked } })} /> {coopFeatureLabel[k]}

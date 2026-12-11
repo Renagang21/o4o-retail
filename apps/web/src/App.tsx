@@ -177,6 +177,13 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
     return q.get('org') ?? localStorage.getItem(ORG_KEY);
   });
 
+  // 소속 정보가 바뀌는 저장(예: 협업체 제공 기능) 뒤에 메뉴를 다시 그린다
+  useEffect(() => {
+    const reload = () => void me.reload();
+    window.addEventListener('o4o:me', reload);
+    return () => window.removeEventListener('o4o:me', reload);
+  }, []);
+
   const all = me.data?.memberships ?? [];
   const kinds = spaceKinds[space] ?? [];
   const memberships = all.filter((m) => kinds.includes(m.kind) && m.memberStatus !== 'revoked');

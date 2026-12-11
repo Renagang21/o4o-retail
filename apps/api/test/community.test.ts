@@ -18,7 +18,7 @@ afterAll(async () => {
   await t.app.close();
 });
 
-const features = { notices: true, activities: true, materials: true, community: true, recruitments: true, supply: true };
+const features = { notices: true, materials: true, community: true, supply: true };
 
 describe('커뮤니티', () => {
   it('공개 포럼: 글·댓글·답글·좋아요·검색, 작성자만 고침, 신고 → 운영자 숨김', async () => {

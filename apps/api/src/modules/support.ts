@@ -27,6 +27,7 @@ import {
 } from '../db/schema/index.js';
 import { requireActor, requireOrg, requirePlatformAdmin, type Actor, type OrgScope, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../http/errors.js';
+import { coopFeatureEnabled, featureOff, isMemberCoop } from '../http/coop-access.js';
 import { soleOwnedOrgs } from '../account.js';
 import { notify } from '../notify.js';
 
@@ -128,6 +129,7 @@ export function supportRoutes(app: FastifyInstance, ctx: RequestContext) {
 // ── 협동조합 공지 ──
 
 export async function createCoopNotice(db: Db, scope: OrgScope, input: z.infer<typeof createCoopNoticeInput>) {
+  if (!(await coopFeatureEnabled(db, scope.org.id, 'notices'))) throw featureOff('공지');
   return db.transaction(async (tx) => {
     const [notice] = await tx
       .insert(cooperativeNotices)
@@ -191,7 +193,7 @@ export async function archiveCoopNotice(db: Db, scope: OrgScope, id: string) {
   });
 }
 
-/** 매장: 참여 승인된 협동조합의 게시 중 공지(공지 전달만, 확인 여부는 추적하지 않는다 2026-12-09) */
+/** 매장: 참여 승인된 협업체의 게시 중 공지(공지 전달만, 확인 여부는 추적하지 않는다 2026-12-09) */
 export async function listStoreCoopNotices(db: DbOrTx, scope: OrgScope) {
   return db
     .select({
@@ -203,17 +205,9 @@ export async function listStoreCoopNotices(db: DbOrTx, scope: OrgScope) {
       createdAt: cooperativeNotices.createdAt,
     })
     .from(cooperativeNotices)
-    .innerJoin(
-      cooperativeMemberships,
-      and(
-        eq(cooperativeMemberships.cooperativeOrgId, cooperativeNotices.cooperativeOrgId),
-        eq(cooperativeMemberships.storeOrgId, scope.org.id),
-        eq(cooperativeMemberships.status, 'approved'),
-      ),
-    )
-    // 정지·종료된 협업체 공지는 보이지 않는다(공유 자료·공급 조건과 같은 기준)
-    .innerJoin(organizations, and(eq(organizations.id, cooperativeNotices.cooperativeOrgId), eq(organizations.status, 'active')))
-    .where(isNull(cooperativeNotices.archivedAt))
+    .innerJoin(organizations, eq(organizations.id, cooperativeNotices.cooperativeOrgId))
+    // 승인된 회원 + 운영 중 협업체 + 공지 기능 켜짐(끈 협업체 공지는 지우지 않고 숨긴다)
+    .where(and(isNull(cooperativeNotices.archivedAt), isMemberCoop(cooperativeNotices.cooperativeOrgId, scope.org.id, 'notices')))
     .orderBy(desc(cooperativeNotices.createdAt))
     .limit(100);
 }

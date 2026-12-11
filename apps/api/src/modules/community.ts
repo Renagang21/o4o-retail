@@ -26,14 +26,13 @@ import {
   communityLikes,
   communityPosts,
   communityReports,
-  cooperativeMemberships,
-  cooperativeProfiles,
   memberships,
   organizations,
   user,
 } from '../db/schema/index.js';
 import { requireActor, requirePlatformAdmin, type Actor, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../http/errors.js';
+import { coopFeatureEnabled, coopFeatureOn, memberCoops } from '../http/coop-access.js';
 
 /*
  * 커뮤니티 (약국 forum-core 계승, Retail 회원 구조에 맞춤).
@@ -58,9 +57,9 @@ async function coopIdsOf(db: DbOrTx, userId: string) {
     select m.org_id as id from ${memberships} m join ${organizations} o on o.id = m.org_id
       where m.user_id = ${userId} and m.status = 'active' and o.kind = 'cooperative' and o.status = 'active'
     union
-    select cm.cooperative_org_id as id from ${memberships} m
-      join ${cooperativeMemberships} cm on cm.store_org_id = m.org_id and cm.status = 'approved'
+    select x.id from ${memberships} m
       join ${organizations} s on s.id = m.org_id and s.status = 'active'
+      cross join lateral (${memberCoops(sql`m.org_id`, 'community')}) x(id)
       where m.user_id = ${userId} and m.status = 'active'`);
   return new Set(rows.rows.map((r) => r.id));
 }
@@ -88,8 +87,7 @@ async function forumAccess(db: DbOrTx, actor: Actor, forum: Forum): Promise<Acce
     return { read: !!m, manage: false };
   }
   // coop
-  const [p] = await db.select({ features: cooperativeProfiles.features }).from(cooperativeProfiles).where(eq(cooperativeProfiles.orgId, forum.cooperativeOrgId!));
-  if (!p?.features.community) return { read: false, manage: false };
+  if (!(await coopFeatureEnabled(db, forum.cooperativeOrgId!, 'community'))) return { read: false, manage: false };
   const ids = await coopIdsOf(db, actor.userId);
   if (!ids.has(forum.cooperativeOrgId!)) return { read: false, manage: false };
   return { read: true, manage: await managesCoop(db, actor.userId, forum.cooperativeOrgId!) };
@@ -142,7 +140,6 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
         lastPostAt: sql<string | null>`(select max(p.created_at) from ${communityPosts} p where p.forum_id = ${communityForums.id} and p.status = 'published')`,
       })
       .from(communityForums)
-      .leftJoin(cooperativeProfiles, eq(cooperativeProfiles.orgId, communityForums.cooperativeOrgId))
       .where(
         and(
           eq(communityForums.archived, false),
@@ -151,7 +148,7 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
             eq(communityForums.ownerUserId, actor.userId),
             sql`exists (select 1 from ${communityForumMembers} fm where fm.forum_id = ${communityForums.id} and fm.user_id = ${actor.userId})`,
             coopIds.length
-              ? and(inArray(communityForums.cooperativeOrgId, coopIds), sql`(${cooperativeProfiles.features} ->> 'community')::boolean`)
+              ? and(inArray(communityForums.cooperativeOrgId, coopIds), coopFeatureOn(communityForums.cooperativeOrgId, 'community'))
               : sql`false`,
           ),
         ),

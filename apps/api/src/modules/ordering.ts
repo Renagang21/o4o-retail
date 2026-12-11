@@ -30,7 +30,6 @@ import { z } from 'zod';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import {
-  cooperativeMemberships,
   coopSupplyProposalItems,
   coopSupplyProposals,
   orderItems,
@@ -42,6 +41,7 @@ import {
 } from '../db/schema/index.js';
 import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
+import { isMemberCoop } from '../http/coop-access.js';
 import { listNotifications, markNotificationsSeen, notify } from '../notify.js';
 import { activeCoopTerms, checkEventLimits } from './coop.js';
 import { kstDate } from '../time.js';
@@ -184,9 +184,8 @@ export async function searchSupplyOffers(db: DbOrTx, scope: OrgScope, q: SupplyO
         from ${coopSupplyProposalItems} pi
         join ${coopSupplyProposals} p on p.id = pi.proposal_id and p.status = 'approved'
           and (p.kind = 'regular' or (now() at time zone 'Asia/Seoul')::date between p.event_starts_on and p.event_ends_on)
-        join ${cooperativeMemberships} m on m.cooperative_org_id = p.cooperative_org_id and m.store_org_id = ${scope.org.id} and m.status = 'approved'
-        join ${organizations} co on co.id = p.cooperative_org_id and co.status = 'active'
-        where pi.offer_id = ${supplierOffers.id}), '[]'::json)`,
+        join ${organizations} co on co.id = p.cooperative_org_id
+        where pi.offer_id = ${supplierOffers.id} and ${isMemberCoop(sql`p.cooperative_org_id`, scope.org.id)}), '[]'::json)`,
     })
     .from(supplierOffers)
     .innerJoin(products, eq(products.id, supplierOffers.productId))

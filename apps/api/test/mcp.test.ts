@@ -636,7 +636,7 @@ describe('외부 AI: 다중 협업체 공통 도구와 격리', () => {
         industry: 'food',
         region: '서울',
         eligibility: '소매 매장',
-        features: { notices: true, activities: true, materials: true, community: false, recruitments: true, supply: true },
+        features: { notices: true, materials: true, community: false, supply: true },
         published: true,
       },
     });

@@ -28,7 +28,6 @@ import type { Db, DbOrTx } from '../db/client.js';
 import {
   contentAssets,
   contentItems,
-  cooperativeMemberships,
   contentProducts,
   organizations,
   products,
@@ -39,6 +38,7 @@ import {
 } from '../db/schema/index.js';
 import { orgFromQuery, requireOrg, requirePlatformAdmin, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
+import { isMemberCoop } from '../http/coop-access.js';
 import { contentAssetKey, putThenRecord, readAssetBytes, sniffImage, storageUnavailable, type FileStore } from '../storage.js';
 import { priorRequest, recordRequest, requestFingerprint } from '../http/idempotency.js';
 
@@ -274,7 +274,7 @@ export async function setContentStatus(db: Db, scope: OrgScope, id: string, expe
 
 /**
  * 매장이 볼 수 있는 원본: 공급자 원본(모든 매장), 협업체 자료(그 협업체에 승인된 회원 매장만).
- * 다른 협업체 자료나 탈퇴·제명 뒤의 자료는 보이지 않는다.
+ * 다른 협업체 자료나 탈퇴·제명 뒤의 자료, 자료 공유를 끈 협업체 자료는 보이지 않는다.
  */
 const sharedWhere = (storeOrgId: string) =>
   and(
@@ -285,7 +285,7 @@ const sharedWhere = (storeOrgId: string) =>
       eq(organizations.kind, 'supplier'),
       and(
         eq(organizations.kind, 'cooperative'),
-        sql`exists (select 1 from ${cooperativeMemberships} m where m.cooperative_org_id = ${organizations.id} and m.store_org_id = ${storeOrgId} and m.status = 'approved')`,
+        isMemberCoop(organizations.id, storeOrgId, 'materials'),
       ),
     ),
   );

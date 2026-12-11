@@ -1,4 +1,4 @@
-import { hasPermission, ORG_HEADER, policyPath, type Permission, type ApiError, type ProductCategory, type TaxType, type MemberRole, type MemberStatus, type OrgKind, type OrgStatus, type PolicyAudience, type PolicyChangeType, type PolicyKind, type PolicyPhase, type PolicyResponseState } from '@o4o-retail/shared';
+import { hasPermission, ORG_HEADER, policyPath, type Permission, type ApiError, type CoopFeatures, type ProductCategory, type TaxType, type MemberRole, type MemberStatus, type OrgKind, type OrgStatus, type PolicyAudience, type PolicyChangeType, type PolicyKind, type PolicyPhase, type PolicyResponseState } from '@o4o-retail/shared';
 import { oauthProviderClient } from '@better-auth/oauth-provider/client';
 import { createAuthClient } from 'better-auth/react';
 
@@ -49,6 +49,8 @@ export interface MembershipView {
   memberStatus: MemberStatus;
   /** 매장 구독이 없거나 끝나 업무가 제한됨(조회·내보내기·재구독은 된다) */
   serviceLimited?: boolean;
+  /** 협업체 제공 기능(협업체 소속만). 끈 기능의 운영진 메뉴를 숨긴다 */
+  coopFeatures?: CoopFeatures;
 }
 
 export interface Me {

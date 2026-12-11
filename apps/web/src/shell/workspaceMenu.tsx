@@ -1,4 +1,4 @@
-import { hasPermission, type OrgKind, type Permission, type SpaceKey, type WorkItemId } from '@o4o-retail/shared';
+import { hasPermission, type CoopFeatureKey, type OrgKind, type Permission, type SpaceKey, type WorkItemId } from '@o4o-retail/shared';
 import type { ReactNode } from 'react';
 import type { MembershipView } from '../api';
 import { Activity } from '../pages/Activity';
@@ -35,6 +35,8 @@ export interface MenuItem {
   perm: Permission;
   /** 다른 공간에서 하는 업무: 그 공간으로 이동한다(펀딩·크리에이터 캠페인, 중복 화면 없음) */
   space?: Extract<SpaceKey, 'funding' | 'campaign'>;
+  /** 협업체가 이 제공 기능을 끄면 숨긴다(이미 쓴 글·자료는 남는다. 대표자 결정 2026-12-11, 8-1) */
+  coopFeature?: CoopFeatureKey;
   render: (m: MembershipView) => ReactNode;
 }
 
@@ -68,8 +70,8 @@ const ITEMS: MenuItem[] = [
   { id: 'coop-proposals', label: '공급 제안', perm: 'coop_proposals.read', render: (m) => <CoopProposals m={m} /> },
   { id: 'coop-orders', label: '발주 집계', perm: 'coop_orders.read', render: (m) => <CoopOrders m={m} /> },
   { id: 'coop-members', label: '참여 매장', perm: 'cooperatives.decide', render: (m) => <CoopApplications m={m} /> },
-  { id: 'coop-materials', label: '자료', perm: 'content.read', render: (m) => <Contents m={m} /> },
-  { id: 'coop-notices', label: '공지', perm: 'coop_notices.manage', render: (m) => <CoopNotices m={m} /> },
+  { id: 'coop-materials', label: '자료', perm: 'content.read', coopFeature: 'materials', render: (m) => <Contents m={m} /> },
+  { id: 'coop-notices', label: '공지', perm: 'coop_notices.manage', coopFeature: 'notices', render: (m) => <CoopNotices m={m} /> },
   { id: 'coop-profile', label: '협업체 소개', perm: 'coop.profile', render: (m) => <CoopProfile m={m} /> },
   // 공통
   { id: 'assistant', label: '업무 AI', perm: 'ai.use', render: (m) => <Assistant m={m} /> },
@@ -134,9 +136,10 @@ const MENUS: Record<OrgKind, KindMenu> = {
 const byId = new Map(ITEMS.map((i) => [i.id, i]));
 
 /** 이 소속(종류·역할)으로 볼 수 있는 메뉴. 항목이 하나도 없는 영역은 뺀다 */
-export function menuFor(m: Pick<MembershipView, 'kind' | 'role'>) {
+export function menuFor(m: Pick<MembershipView, 'kind' | 'role' | 'coopFeatures'>) {
   const menu = MENUS[m.kind];
-  const pick = (ids: WorkItemId[]) => ids.map((id) => byId.get(id)).filter((i): i is MenuItem => !!i && hasPermission(m.kind, m.role, i.perm));
+  const shown = (i: MenuItem) => hasPermission(m.kind, m.role, i.perm) && (!i.coopFeature || m.coopFeatures?.[i.coopFeature] !== false);
+  const pick = (ids: WorkItemId[]) => ids.map((id) => byId.get(id)).filter((i): i is MenuItem => !!i && shown(i));
   const areas = menu.areas.map((a) => ({ ...a, list: pick(a.items) })).filter((a) => a.list.length > 0);
   const manage = { ...menu.manage, list: pick(menu.manage.items) };
   return { home: menu.home, areas, manage, items: [...areas.flatMap((a) => a.list), ...manage.list] };
@@ -150,6 +153,6 @@ export function areaOf(menu: Menu, itemId: string): string | null {
 }
 
 /** 펀딩·캠페인 공간에서 보이는 항목: 그 공간의 업무만 */
-export function spaceItems(m: Pick<MembershipView, 'kind' | 'role'>, space: 'funding' | 'campaign') {
+export function spaceItems(m: Pick<MembershipView, 'kind' | 'role' | 'coopFeatures'>, space: 'funding' | 'campaign') {
   return menuFor(m).items.filter((i) => i.space === space);
 }
