@@ -9,6 +9,8 @@
 | 날짜 | 범위 | 요약 |
 | --- | --- | --- |
 | 2026-12-12 | 처음 사용자 안내·연결 상태 관리 최종 완료 보고(1-17, 개발 2) | #72·#77 운영 배포 확인, 사용자 관점 남은 결함 없음(심사 전 필수 기준), 미검증·심사 후 개선 구분, 시연 영상 안내(개발 1 용) 추가, 1-16 후속 TODO 2건 등록 |
+| 2026-12-12 | 최종 인계(1-13): [CHATGPT-SUBMISSION-FINAL-HANDOVER-V1](../operations/CHATGPT-SUBMISSION-FINAL-HANDOVER-V1.md)(제출 자료 위치·버전, 실제 ChatGPT 시험 문장 A~G 와 판정 기준, 시연 영상 대본, 개발·배포·운영 검증·미검증·대표자 확인·신청 전 필수·심사 이후 구분), [PRIVACY-POLICY-V2-FINAL-DRAFT](../legal-review/PRIVACY-POLICY-V2-FINAL-DRAFT.md)(게시본 제1판 대조, 제2판 전문, 대표자 값·전문가 검토 목록, 게시 일정). 새 기능 개발 없음. 문서만 |
+| 2026-12-12 | 2차 전수 조사 갱신(1-13-1, AUDIT-2 5-1) | #72(R2-9·AI 연결 상태 화면)로 P1-14 해결, P1 21건 모두 해결. **#77 로그인 복귀 주소 검증 보강**(개발 2, 공통 `safeRedirectTarget`)과 개발 1 교차 검토(로그인·OAuth 복귀 계약 호환 문제 없음)를 보고서에 기록. #73·#76 정리. 문서만 |
 | 2026-12-12 | 로그인 뒤 복귀 주소 검증 보강(1-16, WO-O4O-RETAIL-SAFE-REDIRECT-SECURITY-FIX-V1, 개발 2, **심사 신청 전 필수**) | 웹 `safeNext` 가 일부 형식의 값을 같은 사이트 경로로 잘못 받던 결함을 고침. 검사를 공통 함수 `safeRedirectTarget`(packages/shared)로 옮겨 브라우저와 같은 규칙으로 풀어 본 최종 주소가 같은 출처(또는 허용한 공간 주소)일 때만 받고, 아니면 기본 경로. 회귀 시험(단위 34·e2e 2). 마이그레이션·환경변수 없음 |
 | 2026-12-12 | 처음 사용자 안내 후속 검증(1-15, WO-O4O-RETAIL-ONBOARDING-FOLLOWUP-AND-VALIDATION-V1, 개발 2) | 역할 5종(일반·매장 경영자·직원·공급자·협업체)×PC 1280·휴대폰 390 화면 점검. 고침: 로그인 뒤 `/signup?next=` 무시, 끝난 항목의 나중에·해당 없음 단추, **직원에게 사업체 홈 안내가 한 번도 안 보이던 것**(필수 없음 = 처음부터 완료), 직원에게 보낼 수 없는 '첫 발주 보내기', 사업체 없는 회원의 ChatGPT 안내, AI 연결 안내의 범위 표기→역할 표기·협업체 업무 추가·문제 해결 2건, PC 점검의 업무 실패·확인 필요·해제 안내, AI 연결 상태(지금)·마지막 이용 기록 분리. 시험 추가(매뉴얼 관리자·퇴사, 다른 기기, PC 상태 흉내). 시연 순서 문서, AI 연결 화면 제목 중복 정리, **#71 AI 연결 상태 API 화면 연결**(연결 상태와 마지막 이용 기록 분리·6상태 시험·관리자 집계, 해제 뒤 배지가 남던 결함, PC 표 줄바꿈). 시험 API 493·e2e 81. 마이그레이션·환경변수 없음 |
 | 2026-12-12 | 심사 환경 운영 생성(1-11 10번·1-13 1단계, 병합·배포 세션·대표자 승인) | 옛 심사 자료 정리 후 재생성 완료, check(sandbox 5·notSandbox 0)·isolation-check(leaks 0) 통과. 만든 자료: 상품 4·취급 2·발주 2(보낸 1·초안 1)·거래명세서 3·협업체 공지 2·모집 1·신청 1·홈페이지 1·QR 1·화면 1·열린 직원 호출 1·판매 30일. 남은 일: ChatGPT 연결 새로 고침, 실제 연결 시험 T1~T13, 처리방침 외부 AI 항목(제2판 게시), 도메인 확인 값. 문서만 |
@@ -534,10 +536,10 @@ Core 계약 변경(넓히기): `organizations` 표에 칸 추가, `OrgScope.org.
 | 1 심사 환경 정상화 | **완료(2026-12-12)** #65·#66 배포 뒤 cleanup-preview 48956005426 → cleanup 48956106323(백업 뒤 옛 [심사용] 4곳·계정 3개 탈퇴, 남은 자료 0) → preview 48956461947 → apply 48956555957(백업 뒤 생성). check·isolation-check 통과. 남은 것: ChatGPT 연결 새로 고침(R1·R2 도구 반영), 도메인 확인 값 |
 | 2 전수 조사 | **완료**(이 절) |
 | 3 보완 개발 | **R1·R2 구현 완료**(WO 'R1 결과'·'R2 결과', 로컬 시험 통과·운영 미검증). R2-9 웹 안내·첫 사용 화면은 개발 2 |
-| 3' 개인정보처리방침 제2판 | 문안 초안 완료([DRAFT-PRIVACY-POLICY-V2-EXTERNAL-AI](../legal-review/DRAFT-PRIVACY-POLICY-V2-EXTERNAL-AI.md)) — 값 채우기(P1~P4)·전문가 검토(E1~E4)·게시는 대표자 |
+| 3' 개인정보처리방침 제2판 | **최종안 완료**([PRIVACY-POLICY-V2-FINAL-DRAFT](../legal-review/PRIVACY-POLICY-V2-FINAL-DRAFT.md): 게시본 대조·전문·값 목록) — 공통 값 5·V1~V23 확정, E1~E6 정리, 게시·시행은 대표자 |
 | 3'' 보안: 로그인 뒤 복귀 주소 검증 | **해결·배포(2026-12-12)** #77(f391e0f, 배포 run 48964141195), 개발 1 교차 검토 호환성 문제 없음. 운영 읽기 확인(새 검사 배포됨·외부 이동 없음). 로그인 뒤 실제 복귀는 심사용 계정으로 확인(4-2) |
 | 4 실제 ChatGPT 이용 시험 | **운영 미검증**(4-2) |
-| 5~8 제출 자료·자동 검사·최종 판정·신청 | 대기 |
+| 5~8 제출 자료·자동 검사·최종 판정·신청 | **최종 인계 완료**([CHATGPT-SUBMISSION-FINAL-HANDOVER-V1](../operations/CHATGPT-SUBMISSION-FINAL-HANDOVER-V1.md): 자료 위치·버전, 시험 문장 A~G, 영상 대본, 구분별 상태). 신청은 대표자 항목(인계 문서 5-6) 뒤 |
 
 최종 도구 목록(R2 뒤): **ChatGPT 55개** = 전체 60개(R2-10 `add_listings` 추가) − PC 5개(`get_pc_connection`·`request_pc_task`·`get_pc_task`·`run_pc_procedure`·`get_pc_run`; 범용 PC 실행기라 첫 제출에서 제외, 후속 [IR-O4O-RETAIL-CHATGPT-PC-TOOLS-V1](../investigations/IR-O4O-RETAIL-CHATGPT-PC-TOOLS-V1.md)). **Claude 등 일반 연결 60개**. 표는 `docs/reference/MCP-TOOLS.md`('ChatGPT' 칸)·`CHATGPT-SUBMISSION-TOOLS.md`.
 상품 취급 정책: [PRODUCT-HANDLING-POLICY-V1](../operations/PRODUCT-HANDLING-POLICY-V1.md).
@@ -557,7 +559,7 @@ TODO(개발 2)
 
 ### 1-13-1. 2차 전수 조사 (2026-12-12)
 
-[IR-O4O-RETAIL-CHATGPT-PRE-SUBMISSION-AUDIT-2-V1](../investigations/IR-O4O-RETAIL-CHATGPT-PRE-SUBMISSION-AUDIT-2-V1.md). P0 코드 6건·P1 20건 해결 완료, P1-14(R2-9)는 개발 2 #72 병합 대기, P1-19·P0-10 은 운영 심사 자료 생성 전(부분 해결). 미해결은 대표자·운영 항목(P0-7~9·11). 신청 순서·심사 세션 인계·대표자 할 일은 IR 6~8장.
+[IR-O4O-RETAIL-CHATGPT-PRE-SUBMISSION-AUDIT-2-V1](../investigations/IR-O4O-RETAIL-CHATGPT-PRE-SUBMISSION-AUDIT-2-V1.md). P0 코드 6건·P1 21건 해결 완료(P1-14 는 #72, 이후 #77 복귀 주소 보강 포함), 심사 환경 생성 완료, P0-10 은 도메인 확인 값만 남음. 미해결은 대표자·운영 항목(P0-7~9·11). 신청 순서·심사 세션 인계·대표자 할 일은 IR 6~8장.
 
 ## 1-14. 처음 사용자 환경·연결 안내 (WO-O4O-RETAIL-USER-ONBOARDING-AND-CONNECTION-V1, 2026-12-12, 개발 2)
 
@@ -814,7 +816,7 @@ TODO(개발 2)
 | 가입 동의 분리·만 14세 확인·이용료 인상 동의 (2026-12-10 구현) | 운영 가입 화면에서 세 항목 표시·만 14세 확인 없이 가입 막힘, 소셜 가입·기존 회원의 첫 동의 화면(나이 확인 1회), 운영 가격 인상 때 결제일 전 30일 안 동의 요청 메일·화면·무응답 종료, 지원사업 종료 후 유료 전환 동의 | 운영 배포(마이그레이션 0031), 토스 키·월 이용료(인상 동의는 가격 변경 때만 동작) |
 | 구독·결제 상용 운영 | 운영 월 이용료 등록, 토스 실제 결제창·첫 결제·웹훅·환불, 구독 만료 제한(토스 키를 넣으면 자동으로 켜짐), 갱신 결제 작업 Scheduler 등록 | 대표자(가격·가맹), 병합·배포 세션([COMMERCIAL-READINESS-REPORT-V1](../operations/COMMERCIAL-READINESS-REPORT-V1.md) D) |
 | 환불 정책과 구현 일치 | 제4조 1항(결제 실패 상태 해지 예약 거부), 제5조 2항(운영자 화면 7일 뒤 일할 환불 기본값), 제6조 1항(장애 보상 기간 연장 없음) | 대표자 결정 → 개발(REPORT T2 D2~D4) |
-| ChatGPT 앱 제출 | 실제 ChatGPT 연결 시 요청 범위, 동의 화면 범위 선택 없음(문서와 다름), 시연 영상, `OPENAI_APPS_CHALLENGE` | 대표자·개발(REPORT C) |
+| ChatGPT 앱 제출 | 실제 ChatGPT 연결 시 요청 범위, 동의 화면 범위 선택 없음(문서와 다름), 시연 영상, `OPENAI_APPS_CHALLENGE`. **시험 문장·판정 기준·기록표는 [최종 인계](../operations/CHATGPT-SUBMISSION-FINAL-HANDOVER-V1.md) 2·7장**(연결 A·정상 B·권한 C·격리 D·취급 제외 E·잘못된 요청 F·휴대폰 G) | 대표자·개발(REPORT C) |
 | 약관 4종·개인정보처리방침 (2026-12-10 게시) | 사업 참여 약관 대상 문제 해결 후 공개 화면·신청 동의 확인, 방침 개정판(위탁·국외 이전·보호책임자·보유기간·누락 항목) 게시 후 공개 화면, Google 브랜드 확인·ChatGPT 심사 통과 | 대표자 결정·전문가 검토([PRIVACY-POLICY-AUDIT-V1](../operations/PRIVACY-POLICY-AUDIT-V1.md) 9장) |
 | 운영 DB 약관·참여·결제 건수(읽기 전용) | `docs/operations/sql/policy-scope-counts-readonly.sql` 실행 결과(건수만): 외부 후보 회원, 약관별 동의·거절, 사업 참여 신청·승인, 사업 참여 동의 없는 신청, 구독·결제·계약. 병합·배포 세션은 운영 DB 접근 권한이 없음 | 대표자 PC 세션(Cloud SQL 접속) |
 | 보존기간 자동 삭제 켜기 | 운영 작업 로그의 지울 건수 확인 → `RETENTION_PURGE_ENABLED=true` → 다음 날 `retention.purged` 확인 | 대표자 기간 확정, 대표자 PC 세션(GCP)·병합·배포 세션 |
