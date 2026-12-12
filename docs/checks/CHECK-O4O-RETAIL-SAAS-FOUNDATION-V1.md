@@ -8,6 +8,7 @@
 
 | 날짜 | 범위 | 요약 |
 | --- | --- | --- |
+| 2026-12-12 | 개인정보 단순화 조사 — 관리자 화면·운영 절차(IR-O4O-RETAIL-PRIVACY-SIMPLIFICATION-V1, 개발 2, 읽기 전용) | [IR-…-ADMIN](../investigations/IR-O4O-RETAIL-PRIVACY-SIMPLIFICATION-V1-ADMIN.md). 대표자 원칙('보유하지 않음이 먼저') 적용: 화면 14개 대상 보유 판정(제거 후보·일시 처리·법정 분리·유지), 개선 후보 R1~R12, 심사 영향(시험용 삭제·심사 계정 탈퇴만 금지). 코드·자료 변경 없음, 개발 지시 대기 |
 | 2026-12-12 | AI 업무 지식 구조 조사 [IR-O4O-AI-MARKDOWN-WORKFLOW-ARCHITECTURE-V1](../investigations/IR-O4O-AI-MARKDOWN-WORKFLOW-ARCHITECTURE-V1.md) | 조사·설계 제안만(코드·DB·MCP 계약·심사 패키지 변경 없음). 권장: 혼합형(얇은 Skill·512자 instructions + 서버가 도구 결과로 보내는 Markdown 업무 지식, OpenAI 공식상 결과 변경은 재심사 불필요). 결함 4건(ChatGPT 채널 `pc` 주제 노출, 자체 AI 프롬프트 모순, 변경 등급표 instructions 정정, CIMD 후속) 기록. PoC·후속 WO 는 대표자 결정 대기(9장 STAGE AI-MD) |
 | 2026-12-12 | 최종 인계 문서 3장 영상 대본에 개발 2 웹 장면(#78, A~I)·피할 표현 통합(장면 12개), 실제 시험 A-7 로그인 뒤 복귀(`/login?next=/my/ai`, 1-16 운영 확인) 추가. 문서만 |
 | 2026-12-12 | 처음 사용자 안내·연결 상태 관리 최종 완료 보고(1-17, 개발 2) | #72·#77 운영 배포 확인, 사용자 관점 남은 결함 없음(심사 전 필수 기준), 미검증·심사 후 개선 구분, 시연 영상 안내(개발 1 용) 추가, 1-16 후속 TODO 2건 등록 |
