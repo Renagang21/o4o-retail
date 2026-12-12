@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { organizations, subscriptions, supplierOffers } from '../src/db/schema/index.js';
-import { REVIEW_PREFIX, reviewGtin, seedReviewEnvironment, checkReviewEnvironment, type ReviewSeedResult } from '../src/scripts/review-seed.js';
+import { REVIEW_PREFIX, reviewGtin, seedReviewEnvironment, checkReviewEnvironment, checkIsolation, type ReviewSeedResult } from '../src/scripts/review-seed.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
@@ -165,6 +165,29 @@ describe('심사 계정도 실제 회원 자료를 보지 못한다', () => {
       const accept = await asReviewer('POST', '/api/invitations/accept', { body: { token } });
       expect(accept.status).toBe(409);
       expect(accept.body.error.code).toBe('SANDBOX_MIXED');
+    }
+  });
+});
+
+describe('운영 격리 점검(--isolation-check, 읽기 전용)', () => {
+  it('심사 환경과 실제 회원 자료가 함께 있어도 섞인 자료는 0건이다', async () => {
+    const out = await checkIsolation(t.db);
+    expect(out.leaks).toEqual(Object.fromEntries(Object.keys(out.leaks).map((k) => [k, 0])));
+    expect(out.ok).toBe(true);
+    expect(out.info.sandboxOrgs).toBeGreaterThan(0);
+  });
+
+  it('실제 매장이 심사 상품을 취급하는 행이 생기면 잡아낸다', async () => {
+    const review = (await t.db.execute<{ id: string }>(
+      sql`select p.id from products p join organizations o on o.id = p.submitted_by_org_id where o.sandbox limit 1`,
+    )).rows[0]!;
+    await t.db.execute(sql`insert into store_listings (store_org_id, product_id, price_won, created_by) values (${realStore}, ${review.id}, 5000, ${realOwner.userId})`);
+    try {
+      const out = await checkIsolation(t.db);
+      expect(out.ok).toBe(false);
+      expect(out.leaks.listings).toBe(1);
+    } finally {
+      await t.db.execute(sql`delete from store_listings where store_org_id = ${realStore} and product_id = ${review.id}`);
     }
   });
 });
