@@ -20,7 +20,7 @@ import { invitations, memberships, organizations, platformAdmins, user } from '.
 import type { Db } from '../db/client.js';
 import { storeServiceLimited } from '../http/service-gate.js';
 import { coopFeatures } from '../http/coop-access.js';
-import { requireActor, requireOrg, requirePlatformAdmin, type RequestContext } from '../http/context.js';
+import { loadAdminGrant, requireActor, requireOrg, requireAdminWork, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../http/errors.js';
 
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -34,10 +34,11 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
   app.get('/api/me', async (request) => {
     const actor = await requireActor(ctx, request);
     const rows = await listMemberships(db, actor.userId);
-    const admin = await db.query.platformAdmins.findFirst({ where: eq(platformAdmins.userId, actor.userId) });
+    const admin = await loadAdminGrant(db, actor.userId);
     return {
       user: actor,
       isPlatformAdmin: Boolean(admin),
+      adminRole: admin?.role ?? null,
       // 매장 구독이 없거나 끝나 업무가 제한된 사업체(화면 안내용. 요청마다 서버가 다시 확인한다)
       memberships: await Promise.all(
         rows.map(async (m) =>
@@ -100,7 +101,7 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
 
   /** 참여 승인 대기 사업체 목록 (플랫폼 운영자) */
   app.get('/api/admin/organizations', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'members.orgs.read');
     const { status } = z
       .object({ status: z.enum(['pending', 'active', 'suspended', 'closed']).default('pending') })
       .parse(request.query);
@@ -116,7 +117,7 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
    * 승인 뒤 실제 거래가 생긴 사업체를 숨기거나, 시험 자료를 실제 회원 쪽에 드러내지 않게 하려는 것.
    */
   app.post('/api/admin/organizations/:id/sandbox', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'admin.orgs.sandbox');
     const id = z.object({ id: z.uuid() }).parse(request.params).id;
     const { sandbox } = z.object({ sandbox: z.boolean() }).parse(request.body);
     return db.transaction(async (tx) => {
@@ -139,7 +140,7 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
   });
 
   app.post('/api/admin/organizations/:id/:decision', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, (request.params as { decision?: string }).decision === 'close' ? 'admin.orgs.termination' : 'members.orgs.review');
     const { id, decision } = z
       .object({ id: z.uuid(), decision: z.enum(['approve', 'suspend', 'reactivate', 'close']) })
       .parse(request.params);

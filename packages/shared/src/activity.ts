@@ -24,6 +24,7 @@ const targetLabel: Record<string, string> = {
   organization: '사업체',
   cooperative: '협업체',
   admin: '운영자',
+  staff: '관리자·운영자',
   community: '커뮤니티',
   coop: '협업체',
   ops: '운영 알림',
@@ -163,6 +164,12 @@ const verbLabel: Record<string, string> = {
   name_changed: '이름 변경',
   password_changed: '비밀번호 변경',
   sandbox: '시험·심사용 지정 변경',
+  invited: '초대',
+  invite_revoked: '초대 취소',
+  accepted: '초대 수락',
+  revoked: '지정 해제',
+  updated: '역할·담당 변경',
+  bootstrap: '첫 관리자 지정',
 };
 
 export function activityLabel(action: string): string {

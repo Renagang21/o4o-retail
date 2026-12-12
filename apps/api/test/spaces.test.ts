@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { account, platformAdmins, session } from '../src/db/schema/index.js';
 import { createTestApp } from './helpers.js';
 
@@ -199,6 +199,75 @@ describe('관리자(admin.): Google 전용·12시간', () => {
     await t.db.insert(account).values({ id: randomUUID(), accountId: gid, providerId: 'google', userId: member.userId, createdAt: new Date(), updatedAt: new Date() });
     const denied = await googleSignIn(gid);
     expect(denied.statusCode).toBe(403);
+  });
+});
+
+describe('관리자 로그인 유지(유휴 12시간·절대 24시간)', () => {
+  async function adminLogin(label: string) {
+    const u = await signUpAtApex(label);
+    await t.db.insert(platformAdmins).values({ userId: u.userId });
+    const gid = `g-${randomUUID()}`;
+    googleUsers.set(gid, { email: u.email, name: '운영자' });
+    await t.db.insert(account).values({ id: randomUUID(), accountId: gid, providerId: 'google', userId: u.userId, createdAt: new Date(), updatedAt: new Date() });
+    const res = await t.app.inject({ method: 'POST', url: '/api/admin-auth/sign-in/social', headers: { host: host('admin'), origin: origin('admin') }, payload: { provider: 'google', idToken: { token: gid } } });
+    expect(res.statusCode).toBe(200);
+    return cookiesOf(res);
+  }
+  const newCookieOf = (res: { headers: Record<string, unknown> }) =>
+    [res.headers['set-cookie'] ?? []].flat().map(String).find((c) => /o4o-admin\.session_token=[^;]/.test(c));
+
+  it('쓰는 동안에는 브라우저 쿠키도 함께 뒤로 밀려, 로그인 13시간 뒤에도 그대로 쓴다', async () => {
+    let cookie = await adminLogin('stay');
+    const base = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      let refreshed = 0;
+      // 13시간 동안 30분마다 쓴다
+      for (let min = 30; min <= 13 * 60; min += 30) {
+        vi.setSystemTime(base + min * 60_000);
+        const res = await get('admin', '/api/admin/session', cookie);
+        expect(res.statusCode, `${min}분`).toBe(200);
+        const fresh = newCookieOf(res);
+        if (fresh) {
+          refreshed++;
+          expect(fresh).toMatch(/Max-Age=43200/);
+          cookie = fresh.split(';')[0]!;
+        }
+      }
+      expect(refreshed).toBeGreaterThan(20);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('12시간 넘게 쓰지 않으면 끝나고, 계속 써도 로그인 24시간 뒤에는 다시 로그인한다', async () => {
+    const idle = await adminLogin('idle');
+    let cookie = await adminLogin('absolute');
+    const base = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(base + 12 * 3600_000 + 60_000);
+      expect((await get('admin', '/api/admin/session', idle)).statusCode).toBe(401);
+      for (let h = 1; h <= 23; h++) {
+        vi.setSystemTime(base + h * 3600_000);
+        const res = await get('admin', '/api/admin/session', cookie);
+        expect(res.statusCode, `${h}시간`).toBe(200);
+        cookie = newCookieOf(res)?.split(';')[0] ?? cookie;
+      }
+      vi.setSystemTime(base + 24 * 3600_000 + 60_000);
+      const late = await get('admin', '/api/admin/session', cookie);
+      expect(late.statusCode).toBe(401);
+      expect(JSON.parse(late.body).error.code).toBe('ADMIN_SESSION_EXPIRED');
+      expect((await get('admin', '/api/admin/session', cookie)).statusCode).toBe(401);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('로그인 상태 확인은 유휴·절대 만료 시간을 알려 준다', async () => {
+    const cookie = await adminLogin('hours');
+    const me = await get('admin', '/api/admin/session', cookie);
+    expect(JSON.parse(me.body)).toMatchObject({ sessionHours: 12, absoluteHours: 24 });
   });
 });
 

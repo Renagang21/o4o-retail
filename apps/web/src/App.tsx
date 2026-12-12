@@ -41,6 +41,9 @@ const isApexPath = (path: string) =>
   path.startsWith('/start/') ||
   (Object.values(policyPath) as string[]).includes(path);
 
+/** 운영 관리 화면 주소(전체 관리자 /admin…, 업무 운영 /operations…) */
+const isAdminPath = (p: string) => p === '/admin' || p.startsWith('/admin/') || p === '/operations' || p.startsWith('/operations/');
+
 /**
  * 운영 관리 화면은 admin. 의 AdminApp 하나뿐이다(관리자 전용 Google 로그인).
  * 대표 주소·업무 공간에는 운영 관리 화면이 없고, 대표 주소의 /admin 은 admin. 으로 보낸다.
@@ -48,7 +51,7 @@ const isApexPath = (path: string) =>
  */
 export function App() {
   const space = currentSpace();
-  if (space === 'admin' || (space === 'single' && window.location.pathname === '/admin')) return <AdminApp />;
+  if (space === 'admin' || (space === 'single' && isAdminPath(window.location.pathname))) return <AdminApp />;
   return <MainApp space={space} />;
 }
 
@@ -94,9 +97,9 @@ function MainApp({ space }: { space: ReturnType<typeof currentSpace> }) {
     if (needLogin) window.location.replace(workSpace ? loginHref() : `/login?next=${encodeURIComponent(path + window.location.search)}`);
   }, [needLogin, workSpace, path]);
   // 운영 관리는 admin. 에서만: 대표 주소의 /admin(운영자 알림 메일 링크 등)은 admin. 으로 보낸다
-  const toAdmin = space === 'apex' && path === '/admin';
+  const toAdmin = space === 'apex' && isAdminPath(path);
   useEffect(() => {
-    if (toAdmin) window.location.replace(spaceHref('admin', `/${window.location.hash}`));
+    if (toAdmin) window.location.replace(spaceHref('admin', `${path}${window.location.search}${window.location.hash}`));
   }, [toAdmin]);
   if (session.isPending || toApex || needLogin || toAdmin || legacy) return <div className="boot">불러오는 중…</div>;
 

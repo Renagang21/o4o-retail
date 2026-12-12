@@ -73,7 +73,7 @@ test('운영 관리(admin.)는 Google 로그인만 있고, 들어오면 운영 �
   const res = await post(page, '/api/admin-auth/sign-in/social', { provider: 'google', idToken: { token: 'e2e-google-admin' } });
   expect(res.status, res.body).toBe(200);
   await page.reload();
-  await expect(page.locator('.space-name', { hasText: '운영 관리' })).toBeVisible();
+  await expect(page.locator('.space-name', { hasText: /전체 관리자|업무 운영/ })).toBeVisible();
   await expect(page.getByRole('button', { name: '로그아웃' })).toBeVisible();
   // 관리자 세션으로 업무 공간 API 는 쓰지 못한다
   await page.goto(`${at('store')}/`);

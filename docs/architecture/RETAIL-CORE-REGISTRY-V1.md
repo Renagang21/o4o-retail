@@ -42,7 +42,7 @@ apps/api 업무 모듈  modules/*.ts (발주·상품·거래장·콘텐츠·협�
 | 영역 | 경로 | 계약 |
 | --- | --- | --- |
 | identity | `apps/api/src/auth.ts`, `apps/api/src/admin-auth.ts`, `apps/api/src/http/session-cookies.ts`, `apps/api/src/account.ts` | 로그인(Better Auth)·소셜 연결·관리자 12시간 로그인·쿠키 범위·탈퇴 익명화·마지막 경영자 확인 |
-| organization | `apps/api/src/http/context.ts`, `apps/api/src/http/permissions.ts`(다시 내보내기), `packages/shared/src/permissions.ts`(권한 표 원본, 웹 메뉴·단추도 씀), `apps/api/src/http/service-gate.ts`, `apps/api/src/http/coop-access.ts`(협업체 회원 자격·제공 기능 판정), `packages/shared/src/spaces.ts`(주소 공간·업무 항목 id) | 사업체 범위(`requireOrg`·`orgFromQuery`)·역할별 권한 표·구독 상태 제한·협업체 회원 자격(승인 회원 + 운영 중 + 기능 켜짐)·주소 공간 |
+| organization | `apps/api/src/http/context.ts`, `apps/api/src/http/permissions.ts`(다시 내보내기), `packages/shared/src/permissions.ts`(권한 표 원본, 웹 메뉴·단추도 씀), `apps/api/src/http/service-gate.ts`, `apps/api/src/http/coop-access.ts`(협업체 회원 자격·제공 기능 판정), `packages/shared/src/spaces.ts`(주소 공간·업무 항목 id), `packages/shared/src/admin-work.ts`(관리자 업무·화면 등록부: 전체 관리자·업무 운영자 판정, `requireAdminWork`) | 사업체 범위(`requireOrg`·`orgFromQuery`)·역할별 권한 표·구독 상태 제한·협업체 회원 자격(승인 회원 + 운영 중 + 기능 켜짐)·주소 공간·관리자 업무 권한 |
 | policy | `apps/api/src/policy.ts`, `apps/api/src/contract.ts`, `packages/shared/src/legal.ts` | 약관 판 수명주기·동의 기록(추가만)·개정 통지·이용계약 해지 |
 | billing | `apps/api/src/billing/` | 구독·결제·환불·결제수단 암호화 |
 | record | `apps/api/src/audit.ts`, `apps/api/src/notify.ts`, `apps/api/src/mail/outbox.ts`, `apps/api/src/jobs.ts` | 감사 기록·알림(업무 처리 단위)·메일 보낼 함·정기 작업 실행 기록 |

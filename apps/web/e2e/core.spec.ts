@@ -118,10 +118,15 @@ test('운영자: 정기 작업 표와 도입 문의 목록이 보인다', async 
   const ctx = await browser.newContext({ baseURL: BASE });
   await signIn(ctx.request, ADMIN.email, ADMIN.password);
   const page = await ctx.newPage();
-  // 한 주소 방식(시험)에서는 운영 관리가 /admin 경로의 관리자 전용 화면이다
+  // 한 주소 방식(시험)에서는 운영 관리가 /admin·/operations 경로의 관리자 전용 화면이다
   await page.goto('/admin');
-  await expect(page.getByRole('heading', { name: '도입·제휴 문의(로그인 전)' })).toBeVisible();
   await expect(page.getByRole('cell', { name: /자동결제·계약 처리\(하루 1번\)/ })).toBeVisible();
+  await page.goto('/operations/support/inquiries');
+  await expect(page.getByRole('heading', { name: '도입·제휴 문의(로그인 전)' })).toBeVisible();
+  // 옛 한 페이지 주소(알림 메일의 #admin-구역)는 새 화면으로 간다
+  await page.goto('/admin#admin-approvals');
+  await expect(page).toHaveURL(/\/operations\/members\/approvals$/);
+  await expect(page.getByRole('heading', { name: '사업 참여 승인 대기' })).toBeVisible();
   await ctx.close();
 });
 
@@ -401,7 +406,7 @@ test('매장: 취급상품 가격표를 골라 인쇄 주소를 만들고, 공�
   const ctx = await browser.newContext({ baseURL: BASE });
   await signIn(ctx.request, ADMIN.email, ADMIN.password);
   const ap = await ctx.newPage();
-  await ap.goto('/admin');
+  await ap.goto('/operations/products/corrections');
   const sec = ap.locator('section', { has: ap.getByRole('heading', { name: '공통 상품 정정 요청' }) });
   await expect(sec).toContainText('정정시험 매장');
   await sec.getByRole('button', { name: '반영' }).first().click();
@@ -454,4 +459,41 @@ test('매장: 발주 분석에서 보낸 발주를 공급자·상품별로 보�
   await page.getByLabel('틀에서 시작').selectOption({ label: '행사·할인 안내' });
   await expect(page.getByRole('textbox', { name: /제목/ }).first()).toHaveValue('[행사 이름] 안내');
   await sup.dispose();
+});
+
+test('전체 관리자: 운영자 초대는 담당 업무를 직접 고른다(기본 미선택·전체 선택·전체 해제), 초대를 취소할 수 있다', async ({ browser }) => {
+  const ctx = await browser.newContext({ baseURL: BASE });
+  await signIn(ctx.request, ADMIN.email, ADMIN.password);
+  const page = await ctx.newPage();
+  await page.goto('/admin/staff');
+  await expect(page.getByRole('heading', { level: 1, name: '관리자·운영자' })).toBeVisible();
+  // 자기 자신은 목록에 '나'로 보이고 바꾸기·해제 단추가 없다
+  const staff = page.getByRole('table', { name: '관리자·운영자 목록' });
+  const meRow = staff.locator('tr', { hasText: ADMIN.email });
+  await expect(meRow).toContainText('나');
+  await expect(meRow.getByRole('button')).toHaveCount(0);
+
+  const email = `op-${Date.now()}@example.test`;
+  await page.getByLabel('이메일').fill(email);
+  const duties = page.getByRole('group', { name: /맡길 업무/ });
+  const boxes = duties.getByRole('checkbox');
+  await expect(boxes).toHaveCount(6);
+  for (const b of await boxes.all()) await expect(b).not.toBeChecked();
+  const send = page.getByRole('button', { name: '초대 보내기' });
+  await expect(send).toBeDisabled();
+  await duties.getByRole('button', { name: '전체 선택' }).click();
+  for (const b of await boxes.all()) await expect(b).toBeChecked();
+  await duties.getByRole('button', { name: '전체 해제' }).click();
+  for (const b of await boxes.all()) await expect(b).not.toBeChecked();
+  await duties.getByRole('checkbox', { name: /고객 지원/ }).check();
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect(page.getByText(`${email} 에게 초대 메일을 보냈습니다.`)).toBeVisible();
+  const invites = page.getByRole('table', { name: '수락 전 초대' });
+  const row = invites.locator('tr', { hasText: email });
+  await expect(row).toContainText('고객 지원');
+  await row.getByRole('button', { name: '초대 취소' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '확인' }).click();
+  await expect(invites.locator('tr', { hasText: email })).toHaveCount(0);
+  await ctx.close();
 });

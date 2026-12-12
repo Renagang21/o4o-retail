@@ -1,4 +1,4 @@
-import { and, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { audit } from './audit.js';
 import { unlinkKakaoUser } from './kakao-api.js';
 import type { Db, DbOrTx } from './db/client.js';
@@ -50,8 +50,8 @@ export async function withdrawAccount(
   const u = await db.query.user.findFirst({ where: eq(user.id, userId) });
   if (!u) throw notFound('회원');
   if (u.withdrawnAt) throw conflict('ALREADY_WITHDRAWN', '이미 탈퇴한 회원입니다.');
-  const admin = await db.query.platformAdmins.findFirst({ where: eq(platformAdmins.userId, userId) });
-  if (admin) throw conflict('ADMIN_ACCOUNT', '운영자 계정은 탈퇴할 수 없습니다.', '다른 운영자를 지정하고 운영자 권한을 먼저 해제하세요.');
+  const admin = await db.query.platformAdmins.findFirst({ where: and(eq(platformAdmins.userId, userId), isNull(platformAdmins.revokedAt)) });
+  if (admin) throw conflict('ADMIN_ACCOUNT', '관리자·운영자 계정은 탈퇴할 수 없습니다.', '관리자 화면에서 관리자·운영자 지정을 먼저 해제하세요.');
   const sole = await soleOwnedOrgs(db, userId);
   if (sole.length > 0) {
     throw conflict(

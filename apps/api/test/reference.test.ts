@@ -1,3 +1,4 @@
+import { adminWorks } from '@o4o-retail/shared';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -33,7 +34,23 @@ describe('코드에서 만든 참고 문서', () => {
   });
 
   it('사업체·운영자 주소는 모두 권한 확인을 거친다', () => {
-    const loose = collectRoutes(src).filter((r) => (r.path.startsWith('/api/org/') || r.path.startsWith('/api/admin/')) && !r.access.startsWith('사업체 권한') && r.access !== '플랫폼 운영자');
+    const loose = collectRoutes(src).filter(
+      (r) => (r.path.startsWith('/api/org/') || r.path.startsWith('/api/admin/')) && !r.access.startsWith('사업체 권한') && !r.access.startsWith('관리 업무'),
+    );
     expect(loose.map((r) => `${r.method} ${r.path}`)).toEqual([]);
+  });
+
+  it('관리 주소는 모두 관리 업무 등록부의 key 로 판정한다(fail closed)', () => {
+    const routes = collectRoutes(src).filter((r) => r.path.startsWith('/api/admin/'));
+    expect(routes.length).toBeGreaterThan(70);
+    for (const r of routes) {
+      const key = /관리 업무 `([\w.]+)`/.exec(r.access)?.[1];
+      // 처리 코드에서 key 를 고르는 경로(사업체 결정)는 등록부 key 만 쓰는지 따로 본다
+      if (!key) {
+        expect(r.access, `${r.method} ${r.path}`).toBe('관리 업무(처리 코드에서 고름)');
+        continue;
+      }
+      expect(Object.keys(adminWorks), `${r.method} ${r.path}`).toContain(key);
+    }
   });
 });

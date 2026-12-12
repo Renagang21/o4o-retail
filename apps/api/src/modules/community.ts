@@ -31,7 +31,7 @@ import {
   organizations,
   user,
 } from '../db/schema/index.js';
-import { requireActor, requirePlatformAdmin, type Actor, type RequestContext } from '../http/context.js';
+import { requireActor, requireAdminWork, type Actor, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../http/errors.js';
 import { coopFeatureEnabled, coopFeatureOn, memberCoops } from '../http/coop-access.js';
 
@@ -453,7 +453,7 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   // ── 플랫폼 운영자 ──
   app.get('/api/admin/community/reports', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'content.community');
     const { status } = z.object({ status: z.enum(['open', 'resolved']).default('open') }).parse(request.query);
     return db.execute(sql`
       select r.id, r.target_type as "targetType", r.target_id as "targetId", r.reason, r.status, r.resolution, r.created_at as "createdAt",
@@ -469,7 +469,7 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
       order by r.created_at desc limit 200`).then((r) => r.rows);
   });
   app.post('/api/admin/community/reports/:id/resolve', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'content.community');
     const id = idParam(request.params);
     const { action, note } = reportResolveInput.parse(request.body);
     const [r] = await db.select().from(communityReports).where(eq(communityReports.id, id));
@@ -489,7 +489,7 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   /** 운영자: 최근 글(숨긴 글 포함) — 고정·숨김을 admin. 에서 처리한다 */
   app.get('/api/admin/community/posts', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'content.community');
     const { status } = z.object({ status: z.enum(['all', 'hidden']).default('all') }).parse(request.query);
     return db
       .select({
@@ -511,7 +511,7 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
   });
   /** 운영자: 가린 댓글 */
   app.get('/api/admin/community/comments', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'content.community');
     return db
       .select({ id: communityComments.id, body: sql<string>`left(${communityComments.body}, 120)`, postId: communityComments.postId, postTitle: communityPosts.title, authorName: user.name, createdAt: communityComments.createdAt })
       .from(communityComments)
@@ -522,7 +522,7 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
       .limit(100);
   });
   app.post('/api/admin/community/posts/:id/moderate', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'content.community');
     const id = idParam(request.params);
     const { action, reason } = moderateInput.parse(request.body);
     const [post] = await db.select().from(communityPosts).where(eq(communityPosts.id, id));
@@ -533,7 +533,7 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
     return row;
   });
   app.post('/api/admin/community/comments/:id/moderate', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'content.community');
     const id = idParam(request.params);
     const { action, reason } = moderateInput.parse(request.body);
     if (action !== 'hide' && action !== 'unhide') throw badRequest('ACTION', '댓글은 가리기·되돌리기만 할 수 있습니다.');
@@ -545,7 +545,7 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
   });
 
   app.get('/api/admin/community/forum-requests', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'content.community');
     return db
       .select({ request: communityForumRequests, requesterName: user.name, requesterEmail: user.email })
       .from(communityForumRequests)
@@ -555,7 +555,7 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
       .then((rows) => rows.map((r) => ({ ...r.request, requesterName: r.requesterName, requesterEmail: r.requesterEmail })));
   });
   app.post('/api/admin/community/forum-requests/:id/:decision', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'content.community');
     const { id, decision } = z.object({ id: z.uuid(), decision: z.enum(['approve', 'reject']) }).parse(request.params);
     const { comment } = forumRequestDecision.parse(request.body ?? {});
     return db.transaction(async (tx) => {
@@ -582,14 +582,14 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   /** 운영자가 공개 포럼을 직접 만들거나 닫는다 */
   app.post('/api/admin/community/forums', async (request, reply) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'admin.community.forums');
     const input = forumRequestInput.parse(request.body);
     const [row] = await db.insert(communityForums).values({ slug: input.slug, name: input.name, description: input.description, kind: input.kind, ownerUserId: input.kind === 'private' ? actor.userId : null }).returning();
     await audit(db, { actorUserId: actor.userId, action: 'community.forum_create', targetType: 'community_forum', targetId: row!.id });
     return reply.status(201).send(row);
   });
   app.post('/api/admin/community/forums/:id/archive', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'admin.community.forums');
     const id = idParam(request.params);
     const { archived } = z.object({ archived: z.boolean() }).parse(request.body);
     const [row] = await db.update(communityForums).set({ archived }).where(eq(communityForums.id, id)).returning();
@@ -599,18 +599,18 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
   });
 
   app.get('/api/admin/community/articles', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'content.community');
     return db.select().from(communityArticles).orderBy(desc(communityArticles.updatedAt)).limit(200);
   });
   app.post('/api/admin/community/articles', async (request, reply) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'content.community');
     const { published, ...input } = articleInput.parse(request.body);
     const [row] = await db.insert(communityArticles).values({ ...input, publishedAt: published ? new Date() : null, createdBy: actor.userId }).returning();
     await audit(db, { actorUserId: actor.userId, action: 'community.article_create', targetType: 'community_article', targetId: row!.id, detail: { kind: input.kind as ArticleKind, published } });
     return reply.status(201).send(row);
   });
   app.post('/api/admin/community/articles/:id', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'content.community');
     const id = idParam(request.params);
     const { published, ...input } = articleInput.parse(request.body);
     const [cur] = await db.select().from(communityArticles).where(eq(communityArticles.id, id));

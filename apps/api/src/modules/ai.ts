@@ -6,7 +6,7 @@ import { z, ZodError } from 'zod';
 import { audit } from '../audit.js';
 import type { Db } from '../db/client.js';
 import { aiActionLogs, aiSettings, aiUsageLogs, organizations } from '../db/schema/index.js';
-import { requireActor, requireOrg, requirePlatformAdmin, type OrgScope, type RequestContext } from '../http/context.js';
+import { requireActor, requireOrg, requireAdminWork, type OrgScope, type RequestContext } from '../http/context.js';
 import { decidePendingAction, listPendingActions } from '../ai/pending.js';
 import { AppError, fromDbError } from '../http/errors.js';
 import { toGeminiSchema, type GeminiClient, type GeminiContent, type GeminiPart } from '../ai/gemini.js';
@@ -226,11 +226,11 @@ export function aiRoutes(app: FastifyInstance, ctx: RequestContext, deps: { gemi
 
   // 운영자: 제공자·모델·음성·한도·단가, 사용량·비용
   app.get('/api/admin/ai/settings', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'admin.ai');
     return { settings: await loadAiSettings(db), keyConfigured: !!deps.gemini, voiceConfigured: !!deps.voice };
   });
   app.post('/api/admin/ai/settings', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'admin.ai');
     const body = request.body as { modu?: { enabled?: unknown } } | null;
     if (body?.modu?.enabled === true) {
       throw new AppError(400, 'AI_PROVIDER_NOT_AVAILABLE', '모두의 AI 는 공식 연결 규격을 확인하기 전이라 켤 수 없습니다.', '규격이 확인되면 개발 후 이 설정에서 병용을 켭니다.');
@@ -244,7 +244,7 @@ export function aiRoutes(app: FastifyInstance, ctx: RequestContext, deps: { gemi
     return data;
   });
   app.get('/api/admin/ai/usage', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'usage.ai');
     const { month } = z.object({ month: z.string().regex(/^\d{4}-\d{2}$/).optional() }).parse(request.query);
     const base = month ? new Date(`${month}-15T00:00:00+09:00`) : new Date();
     const from = monthStartKst(base);

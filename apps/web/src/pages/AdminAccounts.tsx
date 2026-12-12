@@ -1,3 +1,4 @@
+import { useCan } from './adminNav';
 import { useState } from 'react';
 import { api } from '../api';
 import { Badge, DataTable, Empty, ErrorNote, Section, formatDate, useAction, useListQuery, useLoad } from '../ui';
@@ -30,6 +31,7 @@ interface WithdrawnRow {
  * 탈퇴는 익명화(행은 남김)이고, 보존 정보 조회는 감사 기록에 남는다.
  */
 export function AdminUsers() {
+  const can = useCan();
   // 검색어·탈퇴 회원 조건은 주소(?users.q=·users.withdrawn=)에 남는다
   const [filter, setFilter] = useListQuery('users', { q: '', withdrawn: 'exclude' });
   const [q, setQ] = useState(filter.q);
@@ -96,6 +98,7 @@ export function AdminUsers() {
               header: '',
               className: 'actions',
               cell: (u) =>
+                can('admin.users.withdraw') &&
                 !u.withdrawnAt &&
                 !u.isAdmin && (
                   <button className="btn btn-sm btn-danger" onClick={() => setTarget(u)}>
@@ -134,6 +137,7 @@ export function AdminUsers() {
           </div>
         </form>
       )}
+      {can('admin.users.withdrawn') && (
       <form
         className="form-inline"
         onSubmit={async (e) => {
@@ -145,6 +149,7 @@ export function AdminUsers() {
         <button className="btn btn-sm">보존 정보 조회</button>
         <span className="muted small">조회 기록이 남습니다.</span>
       </form>
+      )}
       {found && found.length === 0 && <Empty>보존 중인 탈퇴 회원이 없습니다.</Empty>}
       {!!found?.length && (
         <table className="table table-stack">
@@ -205,6 +210,7 @@ const won = (n: number) => `${n.toLocaleString('ko-KR')}원`;
  * 환불 정책: 결제 후 7일 이내 전액, 그 뒤 중도 해지는 남은 기간 일할, 위약금 없음. 고객센터 요청을 확인한 뒤 실행한다.
  */
 export function AdminPayments() {
+  const can = useCan();
   const list = useLoad(() => api<AdminPayment[]>('/api/admin/billing/payments'), []);
   const [quote, setQuote] = useState<RefundQuote | null>(null);
   const [basis, setBasis] = useState<'full' | 'prorated' | 'custom'>('prorated');
@@ -254,7 +260,7 @@ export function AdminPayments() {
                   {p.pendingRefund && <Badge tone="warn">환불 확인 필요</Badge>}
                 </td>
                 <td className="actions">
-                  {['done', 'partial_canceled'].includes(p.status) && (
+                  {can('admin.billing.refund') && ['done', 'partial_canceled'].includes(p.status) && (
                     <button className="btn btn-sm" disabled={action.busy} onClick={() => void open(p.id)}>
                       환불
                     </button>

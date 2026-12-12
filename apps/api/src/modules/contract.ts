@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { cancelTermination, contractView, requestTermination, scheduleTerminationByAdmin } from '../contract.js';
 import { organizations } from '../db/schema/index.js';
-import { requireOrg, requirePlatformAdmin, type RequestContext } from '../http/context.js';
+import { requireOrg, requireAdminWork, type RequestContext } from '../http/context.js';
 import { notFound } from '../http/errors.js';
 import { kstToday } from '../policy.js';
 
@@ -40,7 +40,7 @@ export function contractRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   // 운영자
   app.get('/api/admin/contracts', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'usage.contracts');
     return db
       .select({
         id: organizations.id,
@@ -62,14 +62,14 @@ export function contractRoutes(app: FastifyInstance, ctx: RequestContext) {
   });
 
   app.post('/api/admin/organizations/:id/termination', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'admin.orgs.termination');
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
     const input = adminTerminationInput.parse(request.body);
     return db.transaction((tx) => scheduleTerminationByAdmin(tx, id, actor.userId, input, kstToday(now()), now()));
   });
 
   app.post('/api/admin/organizations/:id/termination/cancel', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'admin.orgs.termination');
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
     return db.transaction((tx) => cancelTermination(tx, id, actor.userId, kstToday(now()), now(), true));
   });

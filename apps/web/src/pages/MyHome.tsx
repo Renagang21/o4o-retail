@@ -1,3 +1,4 @@
+import { StaffInviteAccept } from './StaffInviteAccept';
 import { useEffect, useState } from 'react';
 import { api, kindLabel, roleLabel, type Me } from '../api';
 import { Link, WorkFooter } from '../public/PublicSite';
@@ -33,6 +34,8 @@ export const isMyPath = (p: string): p is MyPath => MY_VIEWS.some((v) => v.path 
 
 export function MyHome({ path }: { path: MyPath }) {
   const me = useLoad(() => api<Me>('/api/me'), []);
+  // 운영 관리 초대 링크(/my?staffInvite=…): 어느 My Home 화면에서든 위에 수락 안내를 띄운다
+  const [staffInvite, setStaffInvite] = useState(() => new URLSearchParams(window.location.search).get('staffInvite'));
   const title = MY_VIEWS.find((v) => v.path === path)!.label;
   useEffect(() => {
     document.title = `${title} · My Home · O4O Retail`;
@@ -60,6 +63,7 @@ export function MyHome({ path }: { path: MyPath }) {
             <h1>{title}</h1>
           </header>
           <ErrorNote error={me.error} loads={[me]} />
+          {me.data && staffInvite && <StaffInviteAccept token={staffInvite} email={me.data.user.email} onClose={() => setStaffInvite(null)} />}
           {me.data && <PolicyChangeBanner changes={me.data.policyChanges ?? []} onDone={me.reload} />}
           {me.data && <MyView path={path} me={me.data} reload={me.reload} />}
           {!me.data && me.loading && <p className="muted">불러오는 중…</p>}

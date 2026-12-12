@@ -26,7 +26,7 @@ import { notify } from '../notify.js';
 import { orderItems, orders, organizations, productCorrections, products, storeListings } from '../db/schema/index.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import { sameSandboxOrg, verifiedProductFor } from '../db/sandbox.js';
-import { requireOrg, requirePlatformAdmin, type OrgScope, type RequestContext } from '../http/context.js';
+import { requireOrg, requireAdminWork, type OrgScope, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
 import { checkDraftItems, listStoreOrders, loadStoreOrder } from './ordering.js';
 
@@ -99,7 +99,7 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   /** 운영자 검수 대기 목록 */
   app.get('/api/admin/products', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'products.read');
     const { status, q } = z
       .object({
         status: z.enum(['unverified', 'verified', 'rejected']).default('unverified'),
@@ -123,7 +123,7 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   /** 운영자 공통 상품 고치기(이름·브랜드·바코드). 고친 앞뒤를 감사 기록에 남긴다 */
   app.post('/api/admin/products/:id', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'admin.products.edit');
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
     const input = adminEditProductInput.parse(request.body);
     return db.transaction((tx) => applyProductEdit(tx, actor.userId, id, input));
@@ -180,7 +180,7 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   /** 운영자: 정정 요청 목록(기본 검토 대기, 오래된 것부터) */
   app.get('/api/admin/product-corrections', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'products.corrections');
     const { status } = z.object({ status: z.enum(['pending', 'applied', 'rejected']).default('pending') }).parse(request.query);
     return db
       .select({
@@ -208,7 +208,7 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
    * 요청한 사업체 관리자에게 알림을 보낸다. 반려에는 답변이 필요하다.
    */
   app.post('/api/admin/product-corrections/:id/resolve', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'products.corrections');
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
     const input = resolveProductCorrectionInput.parse(request.body);
     if (input.decision === 'reject' && !(input.resolution && input.resolution.length >= 2))
@@ -263,7 +263,7 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   /** 잘못 반려한 상품을 검수 대기로 되돌린다 */
   app.post('/api/admin/products/:id/reopen', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'products.review');
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
     return db.transaction(async (tx) => {
       const [updated] = await tx
@@ -278,7 +278,7 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
   });
 
   app.post('/api/admin/products/:id/review', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'products.review');
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
     const { decision } = reviewProductInput.parse(request.body);
     return db.transaction(async (tx) => {

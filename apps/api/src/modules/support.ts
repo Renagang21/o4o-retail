@@ -1,5 +1,9 @@
 import {
   answerInquiryInput,
+  adminOverviewItems,
+  canDoAdminWork,
+  type AdminGrant,
+  type AdminWorkKey,
   createCoopNoticeInput,
   createInquiryInput,
   createPublicInquiryInput,
@@ -25,7 +29,7 @@ import {
   publicInquiries,
   user,
 } from '../db/schema/index.js';
-import { requireActor, requireOrg, requirePlatformAdmin, type Actor, type OrgScope, type RequestContext } from '../http/context.js';
+import { requireActor, requireOrg, requireAdminWork, type Actor, type OrgScope, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../http/errors.js';
 import { coopFeatureEnabled, featureOff, isMemberCoop } from '../http/coop-access.js';
 import { soleOwnedOrgs } from '../account.js';
@@ -61,12 +65,12 @@ export function supportRoutes(app: FastifyInstance, ctx: RequestContext) {
     return reply.status(201).send(await createInquiry(db, actor, createInquiryInput.parse(request.body)));
   });
   app.get('/api/admin/inquiries', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'support.inquiries');
     const { status } = z.object({ status: z.enum(inquiryStatuses).optional() }).parse(request.query);
     return listAdminInquiries(db, status);
   });
   app.post('/api/admin/inquiries/:id/answer', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'support.inquiries');
     return answerInquiry(db, actor, idParam.parse(request.params).id, answerInquiryInput.parse(request.body));
   });
   // ── 로그인 전 공개 문의 ──
@@ -90,7 +94,7 @@ export function supportRoutes(app: FastifyInstance, ctx: RequestContext) {
     return reply.status(201).send({ ok: true });
   });
   app.get('/api/admin/public-inquiries', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'support.inquiries');
     const { status } = z.object({ status: z.enum(['open', 'answered', 'closed']).optional() }).parse(request.query);
     return db
       .select()
@@ -100,7 +104,7 @@ export function supportRoutes(app: FastifyInstance, ctx: RequestContext) {
       .limit(200);
   });
   app.post('/api/admin/public-inquiries/:id', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'support.inquiries');
     const { id } = idParam.parse(request.params);
     const input = handlePublicInquiryInput.parse(request.body);
     const [row] = await db
@@ -114,8 +118,9 @@ export function supportRoutes(app: FastifyInstance, ctx: RequestContext) {
   });
 
   app.get('/api/admin/overview', async (request) => {
-    await requirePlatformAdmin(ctx, request);
-    return adminOverview(db);
+    const worker = await requireAdminWork(ctx, request, 'home.overview');
+    // 담당 업무 밖의 건수는 보내지 않는다(운영자 홈은 자기 일만)
+    return overviewFor(await adminOverview(db), worker.grant);
   });
 
   // ── 경영자 넘기기 ──
@@ -304,6 +309,17 @@ export async function adminOverview(db: DbOrTx) {
     n(db.select({ n: count() }).from(publicInquiries).where(eq(publicInquiries.status, 'open'))),
   ]);
   return { orgsPending, productsUnverified, productInfoPending, fundingsSubmitted, fundingAccountsPending, inquiriesOpen, withdrawalsOpen, publicInquiriesOpen };
+}
+
+export type AdminOverview = Awaited<ReturnType<typeof adminOverview>>;
+
+/** 오늘 할 일 건수 → 처리 업무·화면(공유 등록부) */
+export const overviewWork: Record<keyof AdminOverview, { work: AdminWorkKey; screen: string; label: string }> = adminOverviewItems;
+
+export function overviewFor(o: AdminOverview, grant: AdminGrant): Partial<AdminOverview> {
+  const out: Partial<AdminOverview> = {};
+  for (const k of Object.keys(o) as (keyof AdminOverview)[]) if (canDoAdminWork(grant, overviewWork[k].work)) out[k] = o[k];
+  return out;
 }
 
 // ── 경영자 넘기기 ──

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { audit } from '../audit.js';
 import { RETRY_DAYS, type Billing } from '../billing/service.js';
 import { organizations, subscriptionPrices, subscriptions, subsidyRecords } from '../db/schema/index.js';
-import { requireOrg, requirePlatformAdmin, type RequestContext } from '../http/context.js';
+import { requireOrg, requireAdminWork, type RequestContext } from '../http/context.js';
 import { hasPermission } from '../http/permissions.js';
 import { csvRows, kstText, sendCsv } from '../http/csv.js';
 import { badRequest, notFound } from '../http/errors.js';
@@ -78,7 +78,7 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
   // ── 운영자 ─────────────────────────────────────────
   /** PG(토스페이먼츠) 신청 전 점검: 공개 화면에 있어야 할 정보가 채워졌는지 */
   app.get('/api/admin/pg-readiness', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'admin.billing.pg');
     const [profileRow, published, price] = await Promise.all([
       db.query.legalProfile.findFirst(),
       livePolicies(db, { audience: 'all' }),
@@ -101,7 +101,7 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
 
 
   app.get('/api/admin/billing', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'usage.billing');
     const [price, history, subs] = await Promise.all([
       billing.currentPrice(),
       db.query.subscriptionPrices.findMany({ orderBy: desc(subscriptionPrices.effectiveFrom), limit: 20 }),
@@ -111,25 +111,25 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
   });
 
   app.get('/api/admin/billing/payments', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'usage.billing');
     const { orgId } = z.object({ orgId: z.uuid().optional() }).parse(request.query);
     return billing.adminPayments(orgId);
   });
 
   app.get('/api/admin/payments/:id/refund-quote', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'admin.billing.refund');
     return billing.refundQuote(z.object({ id: z.uuid() }).parse(request.params).id);
   });
 
   /** 고객센터 환불 요청을 확인한 뒤 실행한다(해지·환불 정책 제6~9조). 결제 대금은 SaaS 이용료만 */
   app.post('/api/admin/payments/:id/refund', async (request) => {
-    const admin = await requirePlatformAdmin(ctx, request);
+    const admin = await requireAdminWork(ctx, request, 'admin.billing.refund');
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
     return billing.refund(id, admin.userId, refundPaymentInput.parse(request.body));
   });
 
   app.post('/api/admin/billing/price', async (request, reply) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'admin.billing.price');
     const input = setPriceInput.parse(request.body);
     const effectiveFrom = input.effectiveFrom ? new Date(input.effectiveFrom) : new Date();
     const before = await billing.currentPrice(effectiveFrom);
@@ -170,7 +170,7 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
   });
 
   app.get('/api/admin/subsidies', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'usage.billing');
     return db
       .select({
         id: subsidyRecords.id,
@@ -187,7 +187,7 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
   });
 
   app.post('/api/admin/subsidies', async (request, reply) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'admin.billing.price');
     const input = createSubsidyInput.parse(request.body);
     const org = await db.query.organizations.findFirst({ where: eq(organizations.id, input.orgId) });
     if (!org || org.kind !== 'store') throw notFound('매장');
@@ -204,7 +204,7 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
    * 외부 AI 의 조회 호출은 기록하지 않아 세지 않는다(쓰기 호출은 mcpWrites).
    */
   app.get('/api/admin/usage', async (request, reply) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'usage.report');
     const q = z
       .object({
         days: z.coerce.number().int().min(1).max(365).default(30),
