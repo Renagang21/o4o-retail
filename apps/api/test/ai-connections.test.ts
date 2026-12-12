@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { aiConnectionUsage, oauthClient, oauthConsent, oauthRefreshToken, organizations, platformAdmins } from '../src/db/schema/index.js';
-import { errorKindOf, normalizeErrorCode, summarizeAiConnections, usageRecorder, AI_SUMMARY_MIN_GROUP } from '../src/modules/ai-connections.js';
+import { errorKindOf, normalizeErrorCode, summarizeAiConnections, usageRecorder, usageWriteLimit, AI_SUMMARY_MIN_GROUP } from '../src/modules/ai-connections.js';
 import { runRetention } from '../src/retention.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 import { mcpClient } from './mcp-client.js';
@@ -221,6 +221,32 @@ describe('MCP 최근 호출 기록', () => {
     release();
     await capped.flush();
     expect(capped.stats.written).toBe(2);
+  });
+
+  it('DB 연결 묶음이 바쁘면 기록을 기다리지 않고 건너뛰고, 상한은 풀 크기에 맞춘다', async () => {
+    expect(usageWriteLimit(5)).toBe(1);
+    expect(usageWriteLimit(9)).toBe(1);
+    expect(usageWriteLimit(10)).toBe(2);
+    let writes = 0;
+    const counting = {
+      insert: () => ({ values: () => ({ onConflictDoUpdate: () => ((writes++), Promise.resolve()) }) }),
+    } as unknown as Parameters<typeof usageRecorder>[0];
+    let busy = true;
+    const rec = usageRecorder(counting, { poolBusy: () => busy });
+    rec.record('u', 'c', { ok: true });
+    await rec.flush();
+    expect(writes).toBe(0);
+    expect(rec.stats.dropped).toBe(1);
+    // 건너뛴 결과는 기억하지 않으므로 풀이 풀리면 다음 호출에 바로 쓴다
+    busy = false;
+    rec.record('u', 'c', { ok: true });
+    await rec.flush();
+    expect(writes).toBe(1);
+    // 확인 함수가 실패하면 바쁜 것으로 본다
+    const throwing = usageRecorder(counting, { poolBusy: () => { throw new Error('x'); } });
+    throwing.record('u2', 'c', { ok: true });
+    await throwing.flush();
+    expect(writes).toBe(1);
   });
 
   it('많은 연결의 동시 기록: 실제 DB 에 연결마다 한 줄, 늦게 온 옛 결과가 새 결과를 덮지 않는다', async () => {
