@@ -13,7 +13,8 @@ const dir = resolve(__dirname, '../../../integrations/chatgpt-plugin');
 const plugin = JSON.parse(readFileSync(resolve(dir, 'plugin.json'), 'utf8'));
 const mcp = JSON.parse(readFileSync(resolve(dir, 'mcp.json'), 'utf8'));
 const ext = plugin.extensions['com.openai'];
-const tools = new Set(mcpToolCatalog().map((t) => t.name));
+// 제출 패키지가 가리키는 도구는 ChatGPT 연결에 실제로 등록되는 묶음(PC 5개 제외)에 있어야 한다
+const tools = new Set(mcpToolCatalog('chatgpt').map((t) => t.name));
 
 describe('ChatGPT 플러그인 제출 패키지', () => {
   it('목록 문구 길이·필수 주소', () => {
