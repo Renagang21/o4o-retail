@@ -11,8 +11,26 @@ const orderListRow = (r: unknown) => {
   return Object.fromEntries(Object.entries(r as Row).filter(([k]) => !ORDER_LIST_DROP.includes(k)));
 };
 
+/** 발주 상세: 배송지·공급자 연락처·송장번호는 외부 AI 에 보내지 않는다(화면에서 본다) */
+const ORDER_DETAIL_DROP = ['shipTo', 'supplierContact', 'trackingNumber'];
+const orderDetail = (out: unknown) => {
+  if (!out || typeof out !== 'object' || Array.isArray(out)) return out;
+  return Object.fromEntries(Object.entries(out as Row).filter(([k]) => !ORDER_DETAIL_DROP.includes(k)));
+};
+
+/** 홈페이지 자료: 매장 주소·전화·영업시간은 {{필드}} 자리표시로 들어가므로 값은 보내지 않는다 */
+const siteKit = (out: unknown) => {
+  if (!out || typeof out !== 'object' || Array.isArray(out)) return out;
+  const o = out as Row;
+  const store = o.store && typeof o.store === 'object' ? (o.store as Row) : null;
+  return store ? { ...o, store: { name: store.name, siteTitle: store.siteTitle, siteIntro: store.siteIntro } } : o;
+};
+
 export const AI_VIEWS: Record<string, (out: unknown) => unknown> = {
   list_orders: (out) => (Array.isArray(out) ? out.map(orderListRow) : out),
+  get_order: orderDetail,
+  get_supplier_order: orderDetail,
+  get_site_kit: siteKit,
   list_supplier_orders: (out) => {
     if (!out || typeof out !== 'object' || Array.isArray(out)) return out;
     const o = out as Row;

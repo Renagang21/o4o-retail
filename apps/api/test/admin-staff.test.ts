@@ -49,7 +49,7 @@ describe('업무 등록부', () => {
   it('대표자 결정 D2: 전체 관리자 전용 업무', () => {
     const adminOnly = Object.entries(adminWorks).filter(([, w]) => w.level === 'admin').map(([k]) => k);
     expect(adminOnly).toEqual(
-      expect.arrayContaining(['admin.billing.refund', 'admin.billing.price', 'admin.orgs.termination', 'admin.legal', 'admin.users.withdraw', 'admin.users.withdrawn', 'admin.purge', 'admin.ai', 'admin.staff', 'admin.products.edit']),
+      expect.arrayContaining(['admin.billing.refund', 'admin.billing.price', 'admin.orgs.termination', 'admin.legal', 'admin.users.withdraw', 'admin.purge', 'admin.ai', 'admin.staff', 'admin.products.edit']),
     );
   });
 });

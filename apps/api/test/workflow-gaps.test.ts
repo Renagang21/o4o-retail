@@ -269,7 +269,7 @@ describe('로그인 전 공개 문의', () => {
       .insert(publicInquiries)
       .values({ kind: 'other', companyName: '오래된 문의', contactName: '김', email: 'old@example.test', message: '오래된 문의입니다', agreedAt: new Date(), createdAt: new Date(Date.now() - 400 * 86_400_000) })
       .returning();
-    const report = await runRetention(t.db, { purge: true });
+    const report = await runRetention(t.db);
     expect(report.counts.publicInquiries).toBeGreaterThanOrEqual(1);
     expect(await t.db.select().from(publicInquiries).where(eq(publicInquiries.id, old!.id))).toHaveLength(0);
   });

@@ -85,7 +85,6 @@ export const adminWorks = {
   'admin.orgs.sandbox': admin('시험·심사용 지정'),
   'admin.orgs.termination': admin('사업체 해지 지정·취소·즉시 해지'),
   'admin.users.withdraw': admin('회원 탈퇴 처리'),
-  'admin.users.withdrawn': admin('탈퇴 보존 정보 조회'),
   'admin.security': admin('로그인·보안 기록'),
   'admin.products.edit': admin('공통 상품 원장 고치기'),
   'admin.billing.refund': admin('환불'),

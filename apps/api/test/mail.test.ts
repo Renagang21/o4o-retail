@@ -142,6 +142,12 @@ describe('메일', () => {
     expect(linkIn(notice!)).toBe(`http://localhost:5173/?org=${org}`);
     // 인증 안 한 수신자(직원 본인)는 업무 메일을 받지 않는다
     expect(fake.sent.some((m) => m.to === staffEmail && m.subject.includes('구성원'))).toBe(false);
+    // 일반 알림 메일은 안내 문구만(내용은 로그인해서 본다), 보낸 뒤 본문을 남기지 않는다
+    expect(notice!.text).toContain('새 알림이 있습니다');
+    expect(notice!.text).not.toContain(staffEmail);
+    const sentRows = await t.db.select().from(mailOutbox).where(eq(mailOutbox.toEmail, owner.email));
+    expect(sentRows.filter((r) => r.status === 'sent').length).toBeGreaterThan(0);
+    for (const r of sentRows.filter((x) => x.status === 'sent')) expect([r.bodyText, r.bodyHtml]).toEqual([null, null]);
   });
 
   it('알림 메일을 끄면 쌓이지 않는다', async () => {

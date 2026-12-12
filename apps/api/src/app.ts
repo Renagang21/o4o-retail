@@ -224,7 +224,6 @@ export async function buildApp(
       ai: !!(opts.gemini ?? env.GEMINI_API_KEY),
       kakaoLogin: !!env.KAKAO_CLIENT_ID,
       adminGoogleOnly: !!adminAuth,
-      retentionPurge: env.RETENTION_PURGE_ENABLED === 'true',
     },
   });
   storeChannelRoutes(app, ctx);

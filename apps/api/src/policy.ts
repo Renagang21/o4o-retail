@@ -174,7 +174,7 @@ export async function confirmAge(db: DbOrTx, userId: string, at = new Date()) {
 /** 응답 기록 (쌓기만 한다) */
 export async function recordResponses(
   db: DbOrTx,
-  input: { userId: string; docs: PolicyDoc[]; decision: 'accepted' | 'rejected'; method: 'signup' | 'notice' | 'participation'; orgId?: string | null; ip?: string | null; userAgent?: string | null },
+  input: { userId: string; docs: PolicyDoc[]; decision: 'accepted' | 'rejected'; method: 'signup' | 'notice' | 'participation'; orgId?: string | null },
 ) {
   if (!input.docs.length) return;
   await db.insert(policyAcceptances).values(
@@ -188,8 +188,6 @@ export async function recordResponses(
       decision: input.decision,
       method: input.method,
       orgId: input.orgId ?? null,
-      ip: input.ip?.slice(0, 64) ?? null,
-      userAgent: input.userAgent?.slice(0, 300) ?? null,
     })),
   );
 }

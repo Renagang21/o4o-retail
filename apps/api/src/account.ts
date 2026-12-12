@@ -1,4 +1,4 @@
-import { and, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { audit } from './audit.js';
 import { unlinkKakaoUser } from './kakao-api.js';
 import type { Db, DbOrTx } from './db/client.js';
@@ -21,31 +21,27 @@ import {
   userPreferences,
   userNotices,
   verification,
-  withdrawnAccounts,
   communityForumMembers,
   communityForumRequests,
 } from './db/schema/index.js';
 import { conflict, notFound } from './http/errors.js';
-import { kstToday } from './policy.js';
 
 /*
  * 회원 탈퇴 (사업체 이용계약 해지·구독 해지와 다르다).
  * - 회원 행은 지우지 않고 익명화한다: 이름·이메일을 바꾸고 로그인 수단·세션·외부 AI 연결을 모두 지운다.
  *   회원 행을 지우면 약관 동의 기록·발주·거래·감사 기록이 함께 사라지거나 끊기기 때문이다.
- * - 원래 이메일·이름은 법정 보존을 위해 withdrawn_accounts 에만 분리 보관한다(운영자만 조회, 감사 기록).
- *   보존기한(탈퇴일 + 5년, 계약·동의 기록 기준)이 지나면 보존기간 정리 작업이 지운다.
+ * - 원래 이메일·이름은 어디에도 남기지 않는다(개인정보를 가지지 않는 원칙, 2026-12-12).
+ *   업무 기록(발주·거래·결제)은 사업체 기준으로, 동의 기록은 회원 번호로 그대로 남는다.
  * - 혼자 경영자인 사업체가 있으면 탈퇴할 수 없다(경영자 넘기기 또는 계약 해지 먼저).
  */
-export const WITHDRAWN_RETAIN_YEARS = 5;
 export const WITHDRAW_CONFIRM = '탈퇴';
 
-const addYears = (day: string, n: number) => `${Number(day.slice(0, 4)) + n}${day.slice(4)}`;
 export const anonymizedEmail = (userId: string) => `withdrawn-${userId.toLowerCase().replace(/[^a-z0-9]/g, '')}@withdrawn.invalid`;
 
 export async function withdrawAccount(
   db: Db,
   userId: string,
-  input: { reason: string; processedBy: string; actorUserId: string; kakaoAdminKey?: string | null },
+  input: { processedBy: string; actorUserId: string; reason?: string; kakaoAdminKey?: string | null },
   now = new Date(),
 ) {
   const u = await db.query.user.findFirst({ where: eq(user.id, userId) });
@@ -61,7 +57,6 @@ export async function withdrawAccount(
       '구성원 화면에서 경영자를 넘기거나, ‘계약·해지’에서 이용계약 해지를 먼저 신청하세요.',
     );
   }
-  const retainUntil = addYears(kstToday(now), WITHDRAWN_RETAIN_YEARS);
   let kakaoIds: string[] = [];
   await db.transaction(async (tx) => {
     // 경영자 넘기기와 겹치지 않게 이 회원이 속한 사업체의 구성원 행을 잠근 뒤 다시 확인한다(넘기기도 같은 행을 잠근다)
@@ -71,7 +66,6 @@ export async function withdrawAccount(
     if (soleNow.length > 0) {
       throw conflict('LAST_OWNER', `혼자 경영자로 있는 사업체가 있어 탈퇴할 수 없습니다: ${soleNow.map((o) => o.name).join(', ')}`, '구성원 화면에서 경영자를 넘기거나, ‘계약·해지’에서 이용계약 해지를 먼저 신청하세요.');
     }
-    await tx.insert(withdrawnAccounts).values({ userId, email: u.email, name: u.name, reason: input.reason, processedBy: input.processedBy, withdrawnAt: now, retainUntil });
     await tx
       .update(user)
       .set({ name: '탈퇴 회원', email: anonymizedEmail(userId), emailVerified: false, image: null, withdrawnAt: now, updatedAt: now })
@@ -102,21 +96,14 @@ export async function withdrawAccount(
     await tx.delete(communityForumMembers).where(eq(communityForumMembers.userId, userId));
     await tx.update(communityForumRequests).set({ status: 'rejected', reviewComment: '회원 탈퇴' }).where(and(eq(communityForumRequests.requesterId, userId), eq(communityForumRequests.status, 'pending')));
     // 아직 안 보낸 메일은 보내지 않는다. 보낸 기록의 받는 주소도 익명 주소로 바꾼다
-    await tx.update(mailOutbox).set({ status: 'skipped', lastError: '회원 탈퇴' }).where(and(eq(mailOutbox.userId, userId), eq(mailOutbox.status, 'pending')));
+    await tx.update(mailOutbox).set({ status: 'skipped', lastError: '회원 탈퇴', bodyText: null, bodyHtml: null }).where(and(eq(mailOutbox.userId, userId), eq(mailOutbox.status, 'pending')));
     await tx.update(mailOutbox).set({ toEmail: anonymizedEmail(userId) }).where(eq(mailOutbox.userId, userId));
     await tx.update(inquiries).set({ status: 'closed' }).where(and(eq(inquiries.userId, userId), eq(inquiries.category, 'withdrawal'), inArray(inquiries.status, ['open', 'answered'])));
-    await audit(tx, { actorUserId: input.actorUserId, action: 'account.withdrawn', targetType: 'user', targetId: userId, detail: { processedBy: input.processedBy, retainUntil } });
+    await audit(tx, { actorUserId: input.actorUserId, action: 'account.withdrawn', targetType: 'user', targetId: userId, detail: { processedBy: input.processedBy, ...(input.reason ? { reason: input.reason } : {}) } });
   });
   // 탈퇴가 확정된 뒤 카카오 쪽 앱 연결도 끊는다(카카오 정책: 서비스 탈퇴 시 연결 끊기). 실패해도 탈퇴는 그대로이고 감사 기록에 남는다
   for (const kakaoUserId of kakaoIds) await unlinkKakaoUser(db, input.kakaoAdminKey, { kakaoUserId, userId, reason: 'withdraw' });
-  return { withdrawn: true, retainUntil };
-}
-
-/** 운영자: 탈퇴 회원 보존 정보 조회(이메일 일부로). 조회 자체를 감사 기록에 남긴다 */
-export async function findWithdrawn(db: DbOrTx, actorUserId: string, email: string) {
-  const rows = await db.select().from(withdrawnAccounts).where(ilike(withdrawnAccounts.email, `%${email.replace(/[\\%_]/g, '\\$&')}%`)).limit(20);
-  await audit(db, { actorUserId, action: 'account.withdrawn_lookup', targetType: 'withdrawn_accounts', targetId: 'lookup', detail: { query: email, found: rows.length } });
-  return rows;
+  return { withdrawn: true };
 }
 
 /** 이 사용자가 마지막 경영자로 남아 있는(아직 해지되지 않은) 사업체 */

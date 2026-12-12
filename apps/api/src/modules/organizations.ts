@@ -87,8 +87,6 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
         decision: 'accepted',
         method: 'participation',
         orgId: created.id,
-        ip: request.ip,
-        userAgent: String(request.headers['user-agent'] ?? '') || null,
       });
       await audit(tx, {
         actorUserId: actor.userId,

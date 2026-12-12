@@ -352,7 +352,7 @@ export function storeDataRoutes(app: FastifyInstance, ctx: RequestContext) {
         .insert(storeDataSettings)
         .values({ orgId: scope.org.id, ...input, updatedBy: scope.actor.userId })
         .onConflictDoUpdate({ target: storeDataSettings.orgId, set: { ...input, updatedBy: scope.actor.userId, updatedAt: new Date() } });
-      await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'store_data.settings', targetType: 'org', targetId: scope.org.id, detail: input });
+      await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'store_data.settings', targetType: 'org', targetId: scope.org.id, detail: { changed: Object.keys(input) } });
       return input;
     });
   });

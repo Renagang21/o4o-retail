@@ -100,6 +100,10 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
       },
     },
     databaseHooks: {
+      // 회원 세션에는 접속 IP·브라우저를 남기지 않는다(쓰는 기능이 없음). 로그인 시도 제한은 요청의 IP 로 따로 센다
+      session: {
+        create: { before: async (data) => ({ data: { ...data, ipAddress: null, userAgent: null } }) },
+      },
       account: {
         // 소셜 제공자의 토큰은 쓰지 않으므로 저장하지 않는다(로그인 확인에만 쓰고 버림).
         create: {
@@ -211,7 +215,7 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
     ],
     advanced: {
       database: { generateId: () => crypto.randomUUID() },
-      // 로그인 시도 제한·세션 기록용 접속자 IP (toWebRequest 가 신뢰할 수 있는 값만 넣는다)
+      // 로그인 시도 제한용 접속자 IP (toWebRequest 가 신뢰할 수 있는 값만 넣는다). 세션에는 저장하지 않는다(위 session 훅)
       ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
       // 주소 공간이 켜져 있으면 한 번 로그인으로 대표 주소와 store.·supplier.·coop. 등 모든 공간을 쓴다.
       // 관리자(admin.)는 따로 로그인한다(admin-auth.ts, 이 쿠키를 읽지 않는다).
@@ -238,7 +242,7 @@ export const redirectAllowlist = (env: Pick<Env, 'OAUTH_REDIRECT_ALLOWLIST'>) =>
 export const redirectAllowed = (allow: string[], uri: string) =>
   allow.some((a) => (a.endsWith('*') ? uri.startsWith(a.slice(0, -1)) : uri === a));
 
-/** 그 사용자의 동의 하나에 딸린 AI 연결 토큰(갱신·접근)을 지운다. 다른 AI 연결에는 영향이 없다 */
+/** 그 사용자의 동의 하나에 딸린 AI 연결 토큰(갱신·접근)과 호출 상태를 지운다. 다른 AI 연결에는 영향이 없다 */
 export async function revokeConsentTokens(db: Db, userId: string, consentId: string) {
   const [c] = await db
     .select({ clientId: schema.oauthConsent.clientId })
@@ -247,6 +251,8 @@ export async function revokeConsentTokens(db: Db, userId: string, consentId: str
   if (!c) return;
   await db.delete(schema.oauthRefreshToken).where(and(eq(schema.oauthRefreshToken.clientId, c.clientId), eq(schema.oauthRefreshToken.userId, userId)));
   await db.delete(schema.oauthAccessToken).where(and(eq(schema.oauthAccessToken.clientId, c.clientId), eq(schema.oauthAccessToken.userId, userId)));
+  // 연결을 끊으면 그 연결의 최근 호출 상태도 쓸 곳이 없다(화면·집계 모두 연결이 있는 것만 본다)
+  await db.delete(schema.aiConnectionUsage).where(and(eq(schema.aiConnectionUsage.clientId, c.clientId), eq(schema.aiConnectionUsage.userId, userId)));
   await audit(db, { actorUserId: userId, action: 'ai.connection_revoked', targetType: 'oauth_client', targetId: c.clientId });
 }
 
