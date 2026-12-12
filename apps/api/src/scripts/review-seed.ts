@@ -29,6 +29,7 @@ import { planCleanup } from './cleanup-test-data.js';
  *   REVIEW_PASSWORD=... [REVIEW_ISOLATION_PASSWORD=...] node dist/scripts/review-seed.js --reviewer <심사 계정 이메일> [--isolation <격리 확인 계정 이메일>] [--apply]
  *     --apply 가 없으면 미리 보기만 한다. 같은 이메일이 이미 있으면 아무것도 만들지 않는다(다시 만들려면 --cleanup 뒤 실행).
  *   node dist/scripts/review-seed.js --check [--reviewer <이메일>] [--isolation <이메일>]
+ *   node dist/scripts/review-seed.js --isolation-check   (읽기 전용: 실제↔심사 섞인 자료 수, 0 이 아니면 종료 코드 1)
  *     남아 있는 심사 자료(이름이 [심사용]으로 시작하는 사업체와 딸린 자료 수, 심사·내부 계정 수)를 보여 준다.
  *   node dist/scripts/review-seed.js --cleanup [--reviewer <이메일>] [--isolation <이메일>] [--apply]
  *     지울 것을 미리 보여 주고, --apply 를 붙이면 한 트랜잭션으로 지운 뒤 심사·내부 계정을 탈퇴 처리(익명화)한다.
@@ -605,6 +606,63 @@ export async function cleanupReviewEnvironment(db: Db, opts: ReviewCleanupOption
   return { mode: 'applied' as const, ...plan, withdrawn };
 }
 
+// ── 운영 격리 점검(읽기 전용) ─────────────────────────────
+
+/**
+ * 실제 회원 쪽과 시험·심사용 쪽이 섞인 자료가 있는지 센다. 아무것도 바꾸지 않는다.
+ * 목록 화면은 보는 사람의 쪽으로 거르므로(db/sandbox.ts), 섞인 연결 행과 실제 사업체 소유의 [심사용] 자료가 0 이면
+ * 실제 회원 화면에 [심사용] 자료가 나오지 않는다. 이메일·이름은 출력하지 않는다.
+ */
+export async function checkIsolation(db: Db) {
+  const side = (orgCol: SQL) => sql`coalesce((select o.sandbox from organizations o where o.id = ${orgCol}), false)`;
+  const userSide = (userCol: SQL) =>
+    sql`exists (select 1 from memberships m join organizations o on o.id = m.org_id where m.user_id = ${userCol} and m.status = 'active' and o.sandbox)`;
+  const n = (q: SQL) => countOf(db, sql`select count(*)::int as n from ${q}`);
+  const prefix = `${REVIEW_PREFIX}%`;
+  const leaks = {
+    reviewOrgsNotSandbox: await n(sql`organizations where left(name, ${REVIEW_PREFIX.length}) = ${REVIEW_PREFIX} and not sandbox`),
+    usersOnBothSides: await n(sql`(
+      select m.user_id from memberships m join organizations o on o.id = m.org_id where m.status = 'active'
+      group by m.user_id having bool_or(o.sandbox) and bool_or(not o.sandbox)) x`),
+    listings: await n(sql`store_listings x join products p on p.id = x.product_id where ${side(sql`x.store_org_id`)} <> ${side(sql`p.submitted_by_org_id`)}`),
+    offers: await n(sql`supplier_offers x join products p on p.id = x.product_id where ${side(sql`x.supplier_org_id`)} <> ${side(sql`p.submitted_by_org_id`)}`),
+    orders: await n(sql`orders x where ${side(sql`x.store_org_id`)} <> ${side(sql`x.supplier_org_id`)}`),
+    cooperativeMemberships: await n(sql`cooperative_memberships x where ${side(sql`x.cooperative_org_id`)} <> ${side(sql`x.store_org_id`)}`),
+    supplyProposals: await n(sql`coop_supply_proposals x where ${side(sql`x.cooperative_org_id`)} <> ${side(sql`x.supplier_org_id`)}`),
+    recruitmentApplications: await n(
+      sql`recruitment_applications x join recruitments r on r.id = x.recruitment_id where ${side(sql`x.store_org_id`)} <> ${side(sql`r.supplier_org_id`)}`,
+    ),
+    fundingParticipants: await n(
+      sql`funding_participants x join fundings f on f.id = x.funding_id where ${side(sql`x.store_org_id`)} <> ${side(sql`f.supplier_org_id`)}`,
+    ),
+    campaignParticipations: await n(
+      sql`campaign_participations x join campaigns c on c.id = x.campaign_id where ${userSide(sql`x.user_id`)} <> ${side(sql`c.supplier_org_id`)}`,
+    ),
+    importedContents: await n(sql`content_items x where x.source_org_id is not null and ${side(sql`x.org_id`)} <> ${side(sql`x.source_org_id`)}`),
+    openForumPostsBySandbox: await n(
+      sql`community_posts x join community_forums f on f.id = x.forum_id where f.kind = 'open' and ${userSide(sql`x.author_id`)}`,
+    ),
+    openForumCommentsBySandbox: await n(
+      sql`community_comments x join community_posts p on p.id = x.post_id join community_forums f on f.id = p.forum_id where f.kind = 'open' and ${userSide(sql`x.author_id`)}`,
+    ),
+    privateForumsMixed: await n(sql`(
+      select fm.forum_id from community_forum_members fm group by fm.forum_id
+      having bool_or(${userSide(sql`fm.user_id`)}) and bool_or(not ${userSide(sql`fm.user_id`)})) x`),
+    reviewNamedOwnedByReal: await n(sql`(
+      select id from products where name like ${prefix} and not ${side(sql`submitted_by_org_id`)}
+      union all select id from recruitments where title like ${prefix} and not ${side(sql`supplier_org_id`)}
+      union all select id from fundings where title like ${prefix} and not ${side(sql`supplier_org_id`)}
+      union all select id from campaigns where title like ${prefix} and not ${side(sql`supplier_org_id`)}
+      union all select id from content_items where title like ${prefix} and not ${side(sql`org_id`)}) x`),
+  };
+  const info = {
+    sandboxOrgs: await n(sql`organizations where sandbox`),
+    sandboxOrgsWithoutReviewName: await n(sql`organizations where sandbox and left(name, ${REVIEW_PREFIX.length}) <> ${REVIEW_PREFIX}`),
+  };
+  const total = Object.values(leaks).reduce((a, b) => a + b, 0);
+  return { mode: 'isolation-check' as const, ok: total === 0, total, leaks, info };
+}
+
 function argValue(args: string[], name: string) {
   const at = args.indexOf(name);
   return at >= 0 ? args[at + 1] : undefined;
@@ -619,13 +677,13 @@ async function main() {
   const emailOk = (e?: string) => !!e && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
   const usage =
     '사용법: REVIEW_PASSWORD=... [REVIEW_ISOLATION_PASSWORD=...] node dist/scripts/review-seed.js --reviewer <이메일> [--isolation <이메일>] [--apply]\n' +
-    '       node dist/scripts/review-seed.js --check | --cleanup [--apply] [--reviewer <이메일>] [--isolation <이메일>]';
+    '       node dist/scripts/review-seed.js --check | --isolation-check | --cleanup [--apply] [--reviewer <이메일>] [--isolation <이메일>]';
   if ((reviewerEmail && !emailOk(reviewerEmail)) || (isolationEmail && !emailOk(isolationEmail))) {
     console.error(usage);
     process.exit(1);
   }
 
-  if (args.includes('--check') || args.includes('--cleanup')) {
+  if (args.includes('--check') || args.includes('--cleanup') || args.includes('--isolation-check')) {
     const url = process.env.DATABASE_URL;
     if (!url) throw new Error('DATABASE_URL 이 없습니다.');
     const { createDb } = await import('../db/client.js');
@@ -633,8 +691,15 @@ async function main() {
     try {
       const opts = { emails: [reviewerEmail, isolationEmail].filter((e): e is string => !!e), internalDomain };
       // 사업체 이름·건수·계정 ID 만 출력한다(이메일·비밀값 없음)
+      if (args.includes('--isolation-check')) {
+        const out = await checkIsolation(db);
+        console.log(JSON.stringify(out, null, 2));
+        if (!out.ok) process.exitCode = 1;
+        return;
+      }
       const out = args.includes('--check') ? { mode: 'check', ...(await checkReviewEnvironment(db, opts)) } : await cleanupReviewEnvironment(db, { ...opts, apply });
       console.log(JSON.stringify(out, null, 2));
+      if (args.includes('--check') && 'notSandbox' in out && out.notSandbox > 0) process.exitCode = 1;
       if (!apply && 'blocks' in out && out.blocks.length) process.exitCode = 2;
     } finally {
       await pool.end();
