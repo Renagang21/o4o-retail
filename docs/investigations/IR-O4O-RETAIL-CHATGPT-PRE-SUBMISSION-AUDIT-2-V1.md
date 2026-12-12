@@ -8,6 +8,8 @@
 
 ## 0. 결론
 
+> **갱신(2026-12-12, 병합·배포 세션 보고):** 심사 환경을 운영에 다시 만들었다(cleanup 48956106323 → apply 48956555957, check: 사업체 5곳 sandbox·notSandbox 0, isolation-check leaks 0). 막는 항목은 아래 5개 중 '심사 환경'이 빠지고 도메인 확인만 남았다.
+
 **지금은 심사 신청 불가.** 개발팀이 고칠 코드 차단 항목은 모두 해결했다(P0 코드 6건, P1 21건 중 20건, 남은 1건 R2-9 는 개발 2 #72 병합 대기). 신청을 막는 것은 **대표자·운영 항목 5개**다.
 
 | 막는 항목 | 근거 | 담당 |
@@ -15,7 +17,7 @@
 | 개인정보처리방침 제2판 게시 | 운영 `/api/public/policies/privacy` 제1판 본문에 임시 문구 2곳(제6조 수탁업체, 제15조 보호책임자), ChatGPT·OpenAI(국외 이전) 고지 없음 | 대표자(값 P1~P4·전문가 검토 E1~E4) → 게시 |
 | 시연 영상 주소 | `build-chatgpt-plugin-zip.mjs --submit` 이 `review.demo_recording_url` 하나로만 실패 | 대표자 녹화 → 개발 1 반영 |
 | OpenAI 개발자(사업자) 인증 | 확인 기록 없음 | 대표자 |
-| 심사 환경 생성·도메인 확인 | 운영 심사 자료 apply 미실행(최근 review-env 는 policy-scan·cleanup-preview 읽기 전용), `/.well-known/openai-apps-challenge` 404(`OPENAI_APPS_CHALLENGE` 미설정) | 대표자 승인 → 병합·배포 세션 |
+| 도메인 확인 | **심사 환경은 생성 완료(2026-12-12, 아래 갱신)**. `/.well-known/openai-apps-challenge` 404(`OPENAI_APPS_CHALLENGE` 미설정) | 대표자(제출 화면 값) → 병합·배포 세션 |
 | 실제 ChatGPT 연결 시험 T1~T13·사례 8개 | 실행 기록 없음 | 대표자 + 개발 1 |
 
 위 다섯이 끝나고 실제 시험이 통과하면 신청할 수 있다. 순서는 6장.
@@ -30,7 +32,7 @@
 | OAuth·토큰 갱신 | DCR·PKCE·보호 자원 메타데이터 운영 200, `/mcp` 401 + `WWW-Authenticate resource_metadata`, 갱신 회전 재사용 30초·같은 토큰 동시 갱신 순서화·토큰 한도 | 해결 완료(코드) / 실제 ChatGPT 1시간 뒤 갱신(T7)은 미검증 | `oauth-refresh-pool`·`presubmit-r1` 시험, 운영 `.well-known` 4종 직접 조회 |
 | ChatGPT·Claude 도구 구분 | OAuth 클라이언트 콜백(`chatgpt.com`)·CIMD 로 판정, ChatGPT 는 PC 5개를 목록·호출 모두 제외, 안내문에서도 PC 항목 제외 | 해결 완료 | 시험 통과. **이번 보완:** 안내 번호가 ChatGPT 에서 11 이 비던 것 → 차례 번호 |
 | 시험·심사용 사업체 격리 | `organizations.sandbox` 로 공용 목록·운영자 집계 제외 | 해결 완료(코드) / 운영 isolation-check 는 심사 자료 생성 뒤 다시 | `review-sandbox`·`review-seed*` 시험 |
-| 심사 환경 정상 동작 | 생성·되돌리기·검사 스크립트 준비, 운영 생성 전 | **미해결(운영)** | review-env 최근 실행은 읽기 전용 모드 |
+| 심사 환경 정상 동작 | 운영 생성 완료, check·isolation-check 통과 | 해결 완료(갱신) | apply run 48956555957, sandbox 5·leaks 0 |
 | 제출 패키지 = 실제 도구 | SKILL·양성 사례 5개의 도구 이름이 모두 ChatGPT 55개 안 | 해결 완료 | **이번 보완:** 패키지 시험이 일반 60개 기준이라 PC 도구가 들어가도 통과했음 → ChatGPT 묶음 기준으로 강화 |
 | 개인정보처리방침 제2판 | 초안(`docs/legal-review/DRAFT-PRIVACY-POLICY-V2-EXTERNAL-AI.md`)만, 미게시 | **미해결(대표자)** | 운영 제1판 임시 문구 2곳 |
 | 실제 ChatGPT 연결 시험 준비 | 시험 항목 T1~T13·사례 8개·시연 순서(개발 2 `CHATGPT-REVIEW-DEMO-USER-FLOW-V1`, #72) 준비, 실행 전 | **미해결(실행)** | CHECK 4-2 |
@@ -49,7 +51,7 @@
 | P0-7 | 방침 제2판 게시 | **미해결(대표자)** | 1장 |
 | P0-8 | 시연 영상 | **미해결(대표자)** | `--submit` 실패 사유 1건 |
 | P0-9 | 개발자 인증 | **미해결(대표자)** | — |
-| P0-10 | 심사 환경·도메인·스캔 | **부분 해결** | 코드(#65·#66·R2-11) 완료, 운영 생성·`OPENAI_APPS_CHALLENGE` 남음 |
+| P0-10 | 심사 환경·도메인·스캔 | **부분 해결** | 심사 환경 운영 생성 완료(갱신). `OPENAI_APPS_CHALLENGE`·포털 스캔 남음 |
 | P0-11 | 실제 연결 시험 | **미해결** | — |
 
 ## 3. 1차 IR P1 대조
@@ -74,7 +76,7 @@
 | P1-16 갱신 토큰 재사용 | 해결 완료 | R1-10 |
 | P1-17 토큰 한도 | 해결 완료(코드) / 운영 429 0건은 공개 뒤 확인 | R1-10, CHECK 4-2 |
 | P1-18 금지 품목 | 해결 완료 | R1-12, 운영 조사 0건 |
-| P1-19 심사 자료 빈 결과 | **부분 해결** | R2-11 코드·되돌리기 완료, 운영 생성 전 |
+| P1-19 심사 자료 빈 결과 | 해결 완료(갱신) | R2-11 자료로 운영 생성(홈페이지·모집·확정 명세서·판매 30일 등) |
 | P1-20 일괄 추가 | 해결 완료 | R2-10 `add_listings` |
 | P1-21 commerce 설명 | 해결 완료 | R1-13 |
 
@@ -114,7 +116,7 @@
 1. 병합: #73(연결 풀 보호) → 이번 PR → #72(개발 2). 배포.
 2. 대표자: 방침 제2판 값(P1~P4) 확정 → 전문가 검토(E1~E4) → 관리자 화면에서 게시. 게시 뒤 `/api/public/policies/privacy/text` 에서 임시 문구 0 확인.
 3. 대표자: OpenAI 개발자(가능하면 사업자) 인증.
-4. 대표자 승인 → 병합·배포 세션: `review-env` cleanup-preview → cleanup → apply → check → isolation-check.
+4. ~~대표자 승인 → 병합·배포 세션: `review-env` cleanup-preview → cleanup → apply → check → isolation-check.~~ **완료(2026-12-12).** 이어서 ChatGPT 연결 새로 고침(R1·R2 도구 반영).
 5. 대표자: OpenAI 제출 화면에서 도메인 확인 값을 받아 병합·배포 세션에 전달 → `OPENAI_APPS_CHALLENGE` 설정·배포 → 확인 200.
 6. 대표자 + 개발 1: 실제 ChatGPT(개발자 모드) 연결 T1~T13, 양성 5·음성 3 사례 리허설 → CHECK 4-2 기록 → `review-env reset`.
 7. 대표자: 심사 계정으로 시연 영상 녹화 → 주소 전달 → 개발 1 이 `plugin.json` 반영, `--submit` 통과 ZIP.
