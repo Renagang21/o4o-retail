@@ -13,6 +13,8 @@ import { noticeMail, userNoticeMail } from './templates.js';
  *   관리자용 알림(audience=managers)은 경영자·관리자에게만.
  */
 export const MAX_ATTEMPTS = 5;
+/** 발송이 끝나면(보냄·포기·건너뜀) 본문을 지운다. 기록에는 종류·주소·제목·결과만 남는다 */
+const NO_BODY = { bodyText: null, bodyHtml: null };
 
 /** 이 프로세스의 메일 설정(buildApp·작업 스크립트가 정한다). 메일이 꺼져 있으면 대기열에 쌓지 않는다 */
 const config = { enabled: false, appOrigin: 'http://localhost:5173' };
@@ -106,7 +108,8 @@ export async function dispatchMail(db: Db, mailer: Mailer, opts: { limit?: numbe
     }
     try {
       await mailer.send({ to: row.toEmail, subject: row.subject, text: row.bodyText, html: row.bodyHtml });
-      await db.update(mailOutbox).set({ status: 'sent', sentAt: new Date(), lastError: null }).where(eq(mailOutbox.id, row.id));
+      // 보낸 뒤에는 본문을 쓸 곳이 없다: 바로 비운다
+      await db.update(mailOutbox).set({ status: 'sent', sentAt: new Date(), lastError: null, ...NO_BODY }).where(eq(mailOutbox.id, row.id));
       sent++;
     } catch (err) {
       failed++;
@@ -115,7 +118,7 @@ export async function dispatchMail(db: Db, mailer: Mailer, opts: { limit?: numbe
       const delay = 60_000 * 2 ** Math.max(0, row.attempts - 1);
       await db
         .update(mailOutbox)
-        .set({ status: giveUp ? 'failed' : 'pending', lastError: safeMailError(err), nextAttemptAt: new Date(now.getTime() + delay) })
+        .set({ status: giveUp ? 'failed' : 'pending', lastError: safeMailError(err), nextAttemptAt: new Date(now.getTime() + delay), ...(giveUp ? NO_BODY : {}) })
         .where(eq(mailOutbox.id, row.id));
     }
   }

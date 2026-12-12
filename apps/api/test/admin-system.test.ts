@@ -69,23 +69,25 @@ describe('막아 둔 QR', () => {
 });
 
 describe('최종 삭제', () => {
-  it('세 가지 미리 보기를 보이고, 전체 관리자만 쓸 수 있다', async () => {
+  it('두 가지 미리 보기를 보이고, 전체 관리자만 쓸 수 있다(보존기간 정리는 매일 자동)', async () => {
     const r = await boss.request('GET', '/api/admin/purge');
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ confirmText: '최종 삭제', sandbox: expect.any(Object), closed: expect.any(Object), retention: expect.any(Object) });
+    expect(r.body).toMatchObject({ confirmText: '최종 삭제', sandbox: expect.any(Object), closed: expect.any(Object) });
+    expect(r.body).not.toHaveProperty('retention');
     expect(r.body.keeps.map((k: { item: string }) => k.item)).toEqual(expect.arrayContaining(['OAuth 연결 설정(외부 AI 앱 등록)', '결제·환불 기록']));
     expect(r.body.closed).not.toHaveProperty('deletableIds');
     expect((await op.request('GET', '/api/admin/purge')).status).toBe(403);
-    expect((await op.request('POST', '/api/admin/purge/retention', { body: { confirm: 0, confirmText: '최종 삭제', reason: '정리' } })).status).toBe(403);
+    expect((await op.request('POST', '/api/admin/purge/closed', { body: { confirm: 0, confirmText: '최종 삭제', reason: '정리' } })).status).toBe(403);
+    expect((await boss.request('POST', '/api/admin/purge/retention', { body: { confirm: 0, confirmText: '최종 삭제', reason: '정리' } })).status).toBe(400);
   });
 
   it('확인 글이 다르거나 건수가 바뀌었으면 지우지 않는다', async () => {
     const view = (await boss.request('GET', '/api/admin/purge')).body;
-    const wrongText = await boss.request('POST', '/api/admin/purge/retention', { body: { confirm: view.retention.deletable, confirmText: '삭제', reason: '정리' } });
+    const wrongText = await boss.request('POST', '/api/admin/purge/closed', { body: { confirm: view.closed.deletable, confirmText: '삭제', reason: '정리' } });
     expect(wrongText.body.error.code).toBe('CONFIRM_TEXT');
     const changed = await boss.request('POST', '/api/admin/purge/closed', { body: { confirm: view.closed.deletable + 1, confirmText: '최종 삭제', reason: '정리' } });
     expect(changed.body.error.code).toBe('PURGE_CHANGED');
-    expect((await boss.request('POST', '/api/admin/purge/retention', { body: { confirm: 0, confirmText: '최종 삭제', reason: 'x' } })).status).toBe(400); // 사유 2자 이상
+    expect((await boss.request('POST', '/api/admin/purge/closed', { body: { confirm: 0, confirmText: '최종 삭제', reason: 'x' } })).status).toBe(400); // 사유 2자 이상
   });
 
   it('시험용 사업체를 지우되 OAuth 연결 설정은 남기고 감사 기록을 남긴다', async () => {

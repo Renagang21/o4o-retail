@@ -24,7 +24,7 @@
 | 남김 | 사업자 정보(`legal_profile`), 운영 설정(`ai_settings`·`subscription_prices`) | 그대로 둔다 |
 | 남김 | 검수 완료 공통 상품(`products` verified)·상품 안내(`product_guides`) | 지울 사업체가 제출한 상품은 `--move-products-to` 사업체로 옮긴다 |
 | 남김 | 결제·환불(`payments`·`payment_refunds`) | 거래 기록 법정 보존. 이런 기록이 있는 사업체는 스크립트가 막는다. 대표자 확인 전에는 지우지 않는다 |
-| 남김 | 탈퇴 회원 보존 정보(`withdrawn_accounts`), 감사 기록(`audit_logs`) | 보존기간 정리 작업이 기간이 지나면 지운다. 사업체를 지우면 사업체 칸만 비워진다 |
+| 남김 | 감사 기록(`audit_logs`). 탈퇴 회원 보존 표 `withdrawn_accounts` 는 2026-12-12 없앰 | 보존기간 정리 작업이 기간이 지나면 지운다. 사업체를 지우면 사업체 칸만 비워진다 |
 | 남김 | 정기 작업 기록(`job_runs`), 요청 제한(`request_limits`) | 운영 기록이다. 요청 제한은 자동으로 만료된다 |
 | 지움 | 시험 사업체(`organizations`)와 그 사업체에 딸린 업무 자료 | 외래키 CASCADE 로 함께 지운다: 구성원·초대·상품 등록·공급 상품·거래명세서·콘텐츠·채널·PC·협업체·펀딩·모집·캠페인·커뮤니티 글·알림 등 |
 | 지움 | 시험 사업체가 낀 발주(`orders`) | 매장·공급자·협업체 중 하나라도 지울 사업체면 지운다(발주 줄은 CASCADE) |

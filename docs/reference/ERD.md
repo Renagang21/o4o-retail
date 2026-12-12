@@ -3,7 +3,7 @@
 > 이 문서는 `apps/api/src/reference.ts` 가 drizzle 스키마(`apps/api/src/db/schema`)를 읽어 만든다. 손으로 고치지 않는다.
 > 다시 만들기: `pnpm --filter @o4o-retail/api docs:reference`.
 
-테이블 108개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
+테이블 107개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
 
 ```mermaid
 erDiagram
@@ -125,7 +125,6 @@ erDiagram
   auth_user ||--o{ user_mail_prefs : "user_id"
   auth_user ||--o{ user_notices : "user_id"
   auth_user ||--o{ user_preferences : "user_id"
-  auth_user ||--o{ withdrawn_accounts : "user_id"
   campaign_participations ||--o{ campaign_messages : "participation_id"
   campaign_participations ||--o{ creator_notices : "participation_id"
   campaigns ||--o{ campaign_participations : "campaign_id"
@@ -1522,8 +1521,6 @@ erDiagram
 | decision | text |  | `accepted` |  |
 | method | text |  | `signup` |  |
 | org_id | uuid | 예 |  |  |
-| ip | text | 예 |  |  |
-| user_agent | text | 예 |  |  |
 | accepted_at | timestamp with time zone |  | `sql` |  |
 
 색인: `policy_acceptances_doc_user_idx`, `policy_acceptances_user_idx`
@@ -1904,8 +1901,6 @@ erDiagram
 | amount_won | integer |  |  |  |
 | decision | price_consent_decision |  |  |  |
 | decided_by | text |  |  | auth_user.id (삭제 시 no action) |
-| ip | text | 예 |  |  |
-| user_agent | text | 예 |  |  |
 | decided_at | timestamp with time zone |  | `sql` |  |
 
 색인: `subscription_price_consents_sub_idx`
@@ -2067,15 +2062,3 @@ erDiagram
 | home_pinned | jsonb |  | `sql` |  |
 | home_recent | jsonb |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
-
-## withdrawn_accounts
-
-| 열 | 형식 | 비움 | 기본값 | 참조 |
-| --- | --- | --- | --- | --- |
-| user_id 🔑 | text |  |  | auth_user.id (삭제 시 no action) |
-| email | text |  |  |  |
-| name | text |  |  |  |
-| reason | text |  | `` |  |
-| processed_by | text |  |  |  |
-| withdrawn_at | timestamp with time zone |  | `sql` |  |
-| retain_until | date |  |  |  |

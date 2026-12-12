@@ -694,7 +694,7 @@ export function productDataRoutes(app: FastifyInstance, ctx: RequestContext) {
       action: 'offer.update',
       targetType: 'supplier_offer',
       targetId: id,
-      detail: input,
+      detail: { changed: Object.keys(input) },
     });
     return row;
   });

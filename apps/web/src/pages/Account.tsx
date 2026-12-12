@@ -149,7 +149,6 @@ export function InquiriesSection({ memberships }: { memberships: MembershipView[
 function WithdrawSection() {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState('');
-  const [reason, setReason] = useState('');
   const action = useAction();
   return (
     <Section title="회원 탈퇴">
@@ -180,19 +179,17 @@ function WithdrawSection() {
           className="stack-sm"
           onSubmit={async (e) => {
             e.preventDefault();
-            const ok = await action.run(() => api('/api/me/withdraw', { method: 'POST', body: { confirm, ...(reason.trim() ? { reason: reason.trim() } : {}) } }));
+            const ok = await action.run(() => api('/api/me/withdraw', { method: 'POST', body: { confirm } }));
             if (ok) window.location.href = '/';
           }}
         >
           <div className="note note-warn">
             <p>탈퇴하면 바로 로그아웃되고 이 계정으로 다시 로그인할 수 없습니다. 이름·이메일은 지워지고, 사업체 구성원 권한과 외부 AI 연결도 모두 끊깁니다.</p>
             <p>
-              사업체의 거래·발주·결제 기록과 약관 동의 기록은 법으로 정한 기간 동안 남습니다. 연락처는 분쟁 대응을 위해 따로 보관했다가 기간이 지나면 지웁니다
-              (개인정보처리방침 참고).
+              이름·이메일은 따로 보관하지 않고 바로 지웁니다. 사업체의 거래·발주·결제 기록과 약관 동의 기록은 법으로 정한 기간 동안 남습니다(개인정보처리방침 참고).
             </p>
             <p>혼자 경영자로 있는 사업체가 있으면 탈퇴할 수 없습니다. 구성원 화면에서 경영자를 넘기거나 ‘계약·해지’에서 이용계약 해지를 먼저 하세요.</p>
           </div>
-          <input placeholder="탈퇴 이유(선택)" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} aria-label="탈퇴 이유" />
           <input placeholder="확인을 위해 ‘탈퇴’ 라고 입력" value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="탈퇴 확인 문구" />
           <div className="form-inline">
             <button className="btn btn-danger" disabled={action.busy || confirm !== '탈퇴'}>

@@ -41,10 +41,7 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
   app.post('/api/org/billing/price-consent', async (request) => {
     const scope = await requireOrg(ctx, request, 'billing.manage');
     const input = priceConsentInput.parse(request.body);
-    const priceConsent = await billing.decidePriceConsent(scope.org.id, scope.actor.userId, input, {
-      ip: request.ip ?? null,
-      userAgent: String(request.headers['user-agent'] ?? '') || null,
-    });
+    const priceConsent = await billing.decidePriceConsent(scope.org.id, scope.actor.userId, input);
     return { priceConsent };
   });
 

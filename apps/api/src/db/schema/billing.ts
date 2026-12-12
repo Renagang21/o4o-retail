@@ -209,8 +209,6 @@ export const subscriptionPriceConsents = pgTable(
     decidedBy: text('decided_by')
       .notNull()
       .references(() => user.id),
-    ip: text('ip'),
-    userAgent: text('user_agent'),
     decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('subscription_price_consents_sub_idx').on(t.subscriptionId, t.chargeAt)],

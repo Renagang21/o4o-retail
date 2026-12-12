@@ -85,7 +85,6 @@ export const adminWorks = {
   'admin.orgs.sandbox': admin('시험·심사용 지정'),
   'admin.orgs.termination': admin('사업체 해지 지정·취소·즉시 해지'),
   'admin.users.withdraw': admin('회원 탈퇴 처리'),
-  'admin.users.withdrawn': admin('탈퇴 보존 정보 조회'),
   'admin.security': admin('로그인·보안 기록'),
   'admin.products.edit': admin('공통 상품 원장 고치기'),
   'admin.billing.refund': admin('환불'),
@@ -164,7 +163,7 @@ export const adminScreens: readonly AdminScreen[] = [
   // 전체 관리자
   screen('admin.home', 'admin', '/admin', '관리자 홈', '관리자 홈', ['admin.system']),
   screen('admin.staff', 'admin', '/admin/staff', '계정·권한', '관리자·운영자', ['admin.staff']),
-  screen('admin.users', 'admin', '/admin/users', '계정·권한', '회원 탈퇴·보존 정보', ['admin.users.withdraw']),
+  screen('admin.users', 'admin', '/admin/users', '계정·권한', '회원 탈퇴', ['admin.users.withdraw']),
   screen('admin.security', 'admin', '/admin/security', '계정·권한', '로그인·보안 기록', ['admin.security']),
   screen('admin.orgs', 'admin', '/admin/orgs', '사업·정책', '사업체 해지·시험용', ['admin.orgs.termination', 'admin.orgs.sandbox']),
   screen('admin.billing', 'admin', '/admin/billing', '사업·정책', '이용료·환불', ['admin.billing.price', 'admin.billing.refund']),

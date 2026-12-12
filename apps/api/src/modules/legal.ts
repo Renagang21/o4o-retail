@@ -12,7 +12,7 @@ import {
   updatePolicyInput,
 } from '@o4o-retail/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import { legalProfile, policyDocuments, user } from '../db/schema/index.js';
@@ -50,7 +50,6 @@ const kindParam = z.object({ kind: z.enum(policyKinds) });
 const versionParam = z.object({ kind: z.enum(policyKinds), version: z.coerce.number().int().positive() });
 const idParam = z.object({ id: z.uuid() });
 
-const clientMeta = (request: FastifyRequest) => ({ ip: request.ip ?? null, userAgent: String(request.headers['user-agent'] ?? '') || null });
 
 /** 공개 화면용 판(원문 포함) */
 const fullDoc = (d: PolicyDoc, today: string) => ({ ...policyBrief(d, today), content: d.content, comparison: d.comparison, contentHash: d.contentHash });
@@ -189,7 +188,7 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
     }
     if (!docs.length && !ageConfirmed) throw badRequest('NOTHING_TO_ACCEPT', '동의할 약관을 고르세요.');
     await db.transaction(async (tx) => {
-      await recordResponses(tx, { userId: actor.userId, docs, decision: 'accepted', method: 'signup', ...clientMeta(request) });
+      await recordResponses(tx, { userId: actor.userId, docs, decision: 'accepted', method: 'signup' });
       if (ageConfirmed) await confirmAge(tx, actor.userId);
     });
     return { accepted: docs.map((d) => ({ kind: d.kind, version: d.version })), ...(await memberPolicyState(db, actor.userId, today)) };
@@ -204,7 +203,7 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
     const doc = currentAndScheduled(await livePolicies(db, { kinds: consentPolicyKinds, audiences }), today).find((d) => d.id === input.documentId);
     if (!doc) throw conflict('POLICY_NOT_APPLICABLE', '응답할 수 있는 약관이 아닙니다.', '화면을 새로 불러오세요.');
     const orgId = doc.audience === 'all' || doc.audience === 'creator' ? null : (owned.find((o) => o.kind === doc.audience)?.orgId ?? null);
-    await recordResponses(db, { userId: actor.userId, docs: [doc], decision: input.decision, method: 'notice', orgId, ...clientMeta(request) });
+    await recordResponses(db, { userId: actor.userId, docs: [doc], decision: input.decision, method: 'notice', orgId });
     await audit(db, {
       actorUserId: actor.userId,
       orgId,

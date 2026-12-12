@@ -60,8 +60,6 @@ const schema = z.object({
   PC_AGENT_DOWNLOAD_SHA256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   /** 배포판 서명(Ed25519, base64). PC 는 자기에게 고정된 공개키로 확인하고, 맞지 않으면 업데이트하지 않는다 */
   PC_AGENT_DOWNLOAD_SIGNATURE: z.string().regex(/^[A-Za-z0-9+/]{86}==$/).optional(),
-  /** 보존기간이 지난 기록을 실제로 지운다. 끄면(기본) 지울 건수만 보고한다(개인정보처리방침 제3조 기준) */
-  RETENTION_PURGE_ENABLED: z.enum(['true', 'false']).default('false'),
   /**
    * 카카오 알림톡(준비만, 기본 꺼짐). 발송 대행사 계약·발신 프로필·템플릿 승인·휴대전화 수집 동의가 모두 끝난 뒤 켠다.
    * 지금은 'none' 만 받는다. 대행사 키는 Secret Manager 에만 둔다.

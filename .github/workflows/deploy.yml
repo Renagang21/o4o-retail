@@ -37,7 +37,6 @@ jobs:
       # 메일(Gmail SMTP) 계정 주소. 있으면 메일을 켜고 앱 비밀번호는 Secret Manager 의 retail-smtp-pass 를 붙인다.
       SMTP_USER: ${{ vars.SMTP_USER }}
       # 보존기간 정리 실제 삭제(대표자가 보존기간을 확정한 뒤 'true'). 없으면 건수만 보고
-      RETENTION_PURGE_ENABLED: ${{ vars.RETENTION_PURGE_ENABLED }}
       # 요청 제한 비상 해제: 저장소 변수 RATE_LIMITS=off (비우면 운영 기본 켜짐)
       RATE_LIMITS: ${{ vars.RATE_LIMITS }}
       RATE_LIMIT_OVERRIDES: ${{ vars.RATE_LIMIT_OVERRIDES }}
@@ -94,7 +93,6 @@ jobs:
           ENV_VARS="${ENV_VARS},TRUST_PROXY_HOPS=2,DB_POOL_MAX=5,GOOGLE_CLOUD_PROJECT=${PROJECT}"
           ENV_VARS="${ENV_VARS},GCS_PRIVATE_BUCKET=${GCS_PRIVATE_BUCKET},GCS_PUBLIC_BUCKET=${GCS_PUBLIC_BUCKET}"
           if [ -n "$TOSS_CLIENT_KEY" ]; then ENV_VARS="${ENV_VARS},TOSS_CLIENT_KEY=${TOSS_CLIENT_KEY}"; fi
-          if [ "$RETENTION_PURGE_ENABLED" = "true" ]; then ENV_VARS="${ENV_VARS},RETENTION_PURGE_ENABLED=true"; fi
           # 운영은 서비스별 주소 방식만: 한 주소 방식(false)은 대표 주소에서 운영 관리를 일반 로그인으로 열게 되므로 거부한다(개발·시험 전용)
           if [ "$SPACES_ENABLED" != "true" ]; then echo "운영 배포는 SPACES_ENABLED=true 만 됩니다(운영 관리는 admin. 의 Google 로그인으로만). 되돌리기는 직전 배포본으로 하세요" >&2; exit 1; fi
           ENV_VARS="${ENV_VARS},SPACES_ENABLED=true"

@@ -585,7 +585,6 @@ export function createBilling(deps: BillingDeps) {
       orgId: string,
       actorUserId: string,
       input: { chargeAt: string; amountWon: number; decision: 'accepted' | 'rejected' },
-      meta: { ip?: string | null; userAgent?: string | null } = {},
     ) {
       const sub = await ensureSubscription(orgId);
       const state = await priceConsentState(sub);
@@ -604,8 +603,6 @@ export function createBilling(deps: BillingDeps) {
           amountWon: state.amountWon,
           decision: input.decision,
           decidedBy: actorUserId,
-          ip: meta.ip?.slice(0, 64) ?? null,
-          userAgent: meta.userAgent?.slice(0, 300) ?? null,
           decidedAt: now(),
         });
         await audit(tx, {

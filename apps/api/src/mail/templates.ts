@@ -64,13 +64,17 @@ export function inviteMail(to: string, orgName: string, roleLabel: string, url: 
   };
 }
 
+/** 업무 알림 메일에는 알림 내용(사유·메모 등)을 싣지 않는다: 메일함·발신 계정에 사본이 남지 않게. 내용은 로그인 뒤 화면에서 본다 */
+const NOTICE_HINT = '새 알림이 있습니다. O4O Retail 에서 내용을 확인하세요.';
+
+/** 사업체 업무 알림. 법적 고지(required)만 내용을 그대로 싣는다 */
 export function noticeMail(to: string, orgName: string, kindLabel: string, message: string, url: string, required = false) {
   return {
     to,
     subject: oneLine(`[O4O Retail] ${kindLabel} · ${orgName}`),
     ...layout(
       kindLabel,
-      [message, `사업체: ${orgName}`],
+      [required ? message : NOTICE_HINT, `사업체: ${orgName}`],
       { label: '알림 확인하기', url },
       required ? REQUIRED_NOTICE_FOOTER : '업무 알림 메일은 내 계정 화면에서 끌 수 있습니다.',
     ),
@@ -78,11 +82,11 @@ export function noticeMail(to: string, orgName: string, kindLabel: string, messa
 }
 
 /** 내 알림·크리에이터 알림(사업체 범위 밖, 본인에게) */
-export function userNoticeMail(to: string, context: string, kindLabel: string, message: string, url: string) {
+export function userNoticeMail(to: string, context: string, kindLabel: string, _message: string, url: string) {
   return {
     to,
     subject: oneLine(`[O4O Retail] ${kindLabel} · ${context}`),
-    ...layout(kindLabel, [message], { label: '확인하기', url }, '업무 알림 메일은 내 계정 화면에서 끌 수 있습니다.'),
+    ...layout(kindLabel, [NOTICE_HINT], { label: '확인하기', url }, '업무 알림 메일은 내 계정 화면에서 끌 수 있습니다.'),
   };
 }
 

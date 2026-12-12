@@ -787,7 +787,7 @@ export async function updateSupplierSettings(db: Db, scope: OrgScope, input: z.i
   if (input.minOrderWon !== undefined) set.minOrderWon = input.minOrderWon;
   if (input.orderNote !== undefined) set.orderNote = input.orderNote || null;
   await db.update(organizations).set(set).where(eq(organizations.id, scope.org.id));
-  await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'supplier.settings', targetType: 'organization', targetId: scope.org.id, detail: input });
+  await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'supplier.settings', targetType: 'organization', targetId: scope.org.id, detail: { changed: Object.keys(input) } });
   return supplierSummary(db, scope);
 }
 

@@ -16,19 +16,10 @@ interface AdminUser {
 }
 
 const loginLabel: Record<string, string> = { credential: '이메일', kakao: '카카오', google: 'Google' };
-interface WithdrawnRow {
-  userId: string;
-  email: string;
-  name: string;
-  reason: string;
-  processedBy: string;
-  withdrawnAt: string;
-  retainUntil: string;
-}
 
 /**
- * 운영자: 회원 찾기·탈퇴 처리·탈퇴 회원 보존 정보 조회.
- * 탈퇴는 익명화(행은 남김)이고, 보존 정보 조회는 감사 기록에 남는다.
+ * 운영자: 회원 찾기·탈퇴 처리.
+ * 탈퇴하면 이름·이메일을 지운다(익명화, 따로 보관하지 않음).
  */
 export function AdminUsers() {
   const can = useCan();
@@ -40,8 +31,6 @@ export function AdminUsers() {
   const list = useLoad(() => api<AdminUser[]>(`/api/admin/users?withdrawn=${withdrawn}${query ? `&q=${encodeURIComponent(query)}` : ''}`), [query, withdrawn]);
   const [target, setTarget] = useState<AdminUser | null>(null);
   const [reason, setReason] = useState('');
-  const [lookup, setLookup] = useState('');
-  const [found, setFound] = useState<WithdrawnRow[] | null>(null);
   const action = useAction();
 
   return (
@@ -136,36 +125,6 @@ export function AdminUsers() {
             </button>
           </div>
         </form>
-      )}
-      {can('admin.users.withdrawn') && (
-      <form
-        className="form-inline"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          await action.run(async () => setFound(await api<WithdrawnRow[]>(`/api/admin/withdrawn-accounts?email=${encodeURIComponent(lookup.trim())}`)));
-        }}
-      >
-        <input placeholder="탈퇴 회원 원래 이메일(분쟁·법적 요청 때만)" value={lookup} onChange={(e) => setLookup(e.target.value)} minLength={3} aria-label="탈퇴 회원 보존 정보 조회" />
-        <button className="btn btn-sm">보존 정보 조회</button>
-        <span className="muted small">조회 기록이 남습니다.</span>
-      </form>
-      )}
-      {found && found.length === 0 && <Empty>보존 중인 탈퇴 회원이 없습니다.</Empty>}
-      {!!found?.length && (
-        <table className="table table-stack">
-          <tbody>
-            {found.map((w) => (
-              <tr key={w.userId}>
-                <td>{w.name}</td>
-                <td className="small">{w.email}</td>
-                <td className="muted">탈퇴 {formatDate(w.withdrawnAt)}</td>
-                <td className="muted">보존 {w.retainUntil}까지</td>
-                <td className="small">{w.processedBy === 'self' ? '본인' : '운영자'}</td>
-                <td className="small">{w.reason}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
       )}
     </Section>
   );

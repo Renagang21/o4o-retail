@@ -2,22 +2,22 @@ import { adminUserQuery, adminWithdrawInput, withdrawAccountInput } from '@o4o-r
 import { and, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { findWithdrawn, withdrawAccount } from '../account.js';
+import { withdrawAccount } from '../account.js';
 import { account, auditLogs, memberships, platformAdmins, user } from '../db/schema/index.js';
 import { requireActor, requireAdminWork, type RequestContext } from '../http/context.js';
 
 /** 운영자 화면에 보이는 로그인 연결 기록 */
 const AUTH_EVENTS = ['auth.social_linked', 'auth.social_unlinked', 'auth.kakao_unlinked', 'auth.kakao_unlink_api'];
 
-/** 회원 탈퇴(본인·운영자), 운영자 회원 목록·탈퇴 보존 정보 조회 */
+/** 회원 탈퇴(본인·운영자), 운영자 회원 목록 */
 export function accountRoutes(app: FastifyInstance, ctx: RequestContext, opts: { kakaoAdminKey?: string | null } = {}) {
   const { db } = ctx;
   const now = () => ctx.now?.() ?? new Date();
 
   app.post('/api/me/withdraw', async (request) => {
     const actor = await requireActor(ctx, request);
-    const input = withdrawAccountInput.parse(request.body);
-    return withdrawAccount(db, actor.userId, { reason: input.reason, processedBy: 'self', actorUserId: actor.userId, kakaoAdminKey: opts.kakaoAdminKey }, now());
+    withdrawAccountInput.parse(request.body);
+    return withdrawAccount(db, actor.userId, { processedBy: 'self', actorUserId: actor.userId, kakaoAdminKey: opts.kakaoAdminKey }, now());
   });
 
   app.get('/api/admin/users', async (request) => {
@@ -52,7 +52,7 @@ export function accountRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
     const admin = await requireAdminWork(ctx, request, 'admin.users.withdraw');
     const { id } = z.object({ id: z.string().min(1).max(100) }).parse(request.params);
     const input = adminWithdrawInput.parse(request.body);
-    return withdrawAccount(db, id, { reason: input.reason, processedBy: `admin:${admin.userId}`, actorUserId: admin.userId, kakaoAdminKey: opts.kakaoAdminKey }, now());
+    return withdrawAccount(db, id, { reason: input.reason, processedBy: 'admin', actorUserId: admin.userId, kakaoAdminKey: opts.kakaoAdminKey }, now());
   });
 
   /**
@@ -76,11 +76,5 @@ export function accountRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
       .where(inArray(auditLogs.action, AUTH_EVENTS))
       .orderBy(desc(auditLogs.createdAt))
       .limit(50);
-  });
-
-  app.get('/api/admin/withdrawn-accounts', async (request) => {
-    const admin = await requireAdminWork(ctx, request, 'admin.users.withdrawn');
-    const { email } = z.object({ email: z.string().trim().min(3).max(120) }).parse(request.query);
-    return findWithdrawn(db, admin.userId, email);
   });
 }
