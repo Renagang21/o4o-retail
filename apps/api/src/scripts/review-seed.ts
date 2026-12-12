@@ -6,7 +6,8 @@ import { withdrawAccount } from '../account.js';
 import type { Db } from '../db/client.js';
 import { cooperativeProfiles, platformAdmins, subscriptions, user } from '../db/schema/index.js';
 import { kstToday } from '../time.js';
-import { planCleanup } from './cleanup-test-data.js';
+import { deleteSandboxOrgs, planSandboxOrgs, type ReviewBlock } from '../purge.js';
+export type { ReviewBlock };
 
 /*
  * ChatGPT(OpenAI) 플러그인 심사용 환경 (docs/operations/CHATGPT-APP-SUBMISSION-V1.md 5장).
@@ -440,11 +441,6 @@ export interface ReviewCleanupOptions {
   internalDomain?: string;
 }
 
-export interface ReviewBlock {
-  reason: 'PAYMENTS_RETAINED' | 'FILES_PRESENT' | 'SHARED_ORDERS' | 'SHARED_PRODUCTS';
-  message: string;
-}
-
 export interface ReviewReport {
   orgs: { id: string; name: string; kind: string; status: string; sandbox: boolean }[];
   /** [심사용] 이름인데 시험·심사용 지정이 꺼진 사업체 수(0 이어야 실제 회원에게 보이지 않는다) */
@@ -506,45 +502,11 @@ async function planReview(db: Db, opts: ReviewCleanupOptions): Promise<ReviewRep
   let detached: Record<string, number> = {};
   let products = 0;
   if (ids.length) {
-    // 사업체별 딸린 행 수는 기존 정리 스크립트의 계산을 그대로 쓴다(해지·파일 정리 막힘은 아래에서 따로 판단)
-    const plan = await planCleanup(db, ids);
+    const plan = await planSandboxOrgs(db, ids);
     rows = plan.rows;
     detached = plan.detached;
-    const O = idList(ids);
-    products = await countOf(db, sql`select count(*)::int as n from products where submitted_by_org_id in (${O})`);
-    const paid = await countOf(db, sql`select count(*)::int as n from payments where org_id in (${O}) and status in ('done', 'partial_canceled', 'canceled')`);
-    if (paid) blocks.push({ reason: 'PAYMENTS_RETAINED', message: `심사 사업체에 결제·환불 기록 ${paid}건이 있습니다(법정 보존). 대표자 확인 전에는 지우지 않습니다.` });
-    const files =
-      (await countOf(db, sql`select count(*)::int as n from content_assets where org_id in (${O})`)) +
-      (await countOf(db, sql`select count(*)::int as n from trade_document_photos where org_id in (${O})`));
-    if (files) blocks.push({ reason: 'FILES_PRESENT', message: `심사 사업체에 저장소 파일(이미지·사진) ${files}건이 있습니다. 관리자 화면 해지 → 파일 정리 뒤 db:cleanup 으로 지우세요.` });
-    // 심사 사업체와 일반 사업체가 함께 낀 발주는 일반 사업체의 업무 기록이라 지우지 않는다
-    const shared = await countOf(
-      db,
-      sql`select count(*)::int as n from orders
-          where (store_org_id in (${O}) or supplier_org_id in (${O}) or cooperative_org_id in (${O}))
-            and (store_org_id not in (${O}) or supplier_org_id not in (${O}) or (cooperative_org_id is not null and cooperative_org_id not in (${O})))`,
-    );
-    if (shared) blocks.push({ reason: 'SHARED_ORDERS', message: `심사 사업체와 일반 사업체가 함께 낀 발주 ${shared}건이 있습니다. 확인 전에는 지우지 않습니다.` });
-    // 심사 상품을 일반 사업체가 쓰고 있으면(취급·발주·QR·콘텐츠 등) 상품을 지울 수 없다
-    const P = sql`select id from products where submitted_by_org_id in (${O})`;
-    const used = await countOf(
-      db,
-      sql`select (
-          (select count(*) from store_listings x where x.product_id in (${P}) and x.store_org_id not in (${O}))
-        + (select count(*) from supplier_offers x where x.product_id in (${P}) and x.supplier_org_id not in (${O}))
-        + (select count(*) from recruitments x where x.product_id in (${P}) and x.supplier_org_id not in (${O}))
-        + (select count(*) from campaigns x where x.product_id in (${P}) and x.supplier_org_id not in (${O}))
-        + (select count(*) from fundings x where x.product_id in (${P}) and x.supplier_org_id not in (${O}))
-        + (select count(*) from product_guides x where x.product_id in (${P}) and x.store_org_id not in (${O}))
-        + (select count(*) from product_info_submissions x where x.product_id in (${P}) and x.org_id not in (${O}))
-        + (select count(*) from qr_codes x where x.product_id in (${P}) and x.org_id not in (${O}))
-        + (select count(*) from content_products x join content_items c on c.id = x.content_id where x.product_id in (${P}) and c.org_id not in (${O}))
-        + (select count(*) from order_items x join orders o on o.id = x.order_id where x.product_id in (${P})
-             and o.store_org_id not in (${O}) and o.supplier_org_id not in (${O}) and (o.cooperative_org_id is null or o.cooperative_org_id not in (${O})))
-        )::int as n`,
-    );
-    if (used) blocks.push({ reason: 'SHARED_PRODUCTS', message: `심사 상품을 일반 사업체가 쓰는 기록 ${used}건이 있습니다(취급·발주·QR·콘텐츠 등). 확인 전에는 지우지 않습니다.` });
+    products = plan.products;
+    blocks.push(...plan.blocks);
   }
   const users: ReviewReport['users'] = [];
   const keptUsers: ReviewReport['keptUsers'] = [];
@@ -580,22 +542,7 @@ export async function cleanupReviewEnvironment(db: Db, opts: ReviewCleanupOption
   if (plan.blocks.length) throw new Error(`지울 수 없는 사정이 있습니다:\n${plan.blocks.map((b) => `- ${b.message}`).join('\n')}`);
   const ids = plan.orgs.map((o) => o.id);
   if (ids.length) {
-    const O = idList(ids);
-    await db.transaction(async (tx) => {
-      await tx.execute(sql`delete from orders where store_org_id in (${O}) or supplier_org_id in (${O}) or cooperative_org_id in (${O})`);
-      // 상품을 가리키는(지우기 막는) 심사 사업체 행을 먼저 지운다. 사업체를 지우면 어차피 함께 지워지는 행들이다
-      await tx.execute(sql`delete from qr_codes where org_id in (${O})`);
-      await tx.execute(sql`delete from content_items where org_id in (${O})`);
-      await tx.execute(sql`delete from store_listings where store_org_id in (${O})`);
-      await tx.execute(sql`delete from product_guides where store_org_id in (${O})`);
-      await tx.execute(sql`delete from product_info_submissions where org_id in (${O})`);
-      await tx.execute(sql`delete from recruitments where supplier_org_id in (${O})`);
-      await tx.execute(sql`delete from campaigns where supplier_org_id in (${O})`);
-      await tx.execute(sql`delete from fundings where supplier_org_id in (${O})`);
-      await tx.execute(sql`delete from supplier_offers where supplier_org_id in (${O})`);
-      await tx.execute(sql`delete from products where submitted_by_org_id in (${O})`);
-      await tx.execute(sql`delete from organizations where id in (${O})`);
-    });
+    await db.transaction((tx) => deleteSandboxOrgs(tx, ids));
   }
   // 사업체를 지운 뒤 계정 탈퇴 처리(로그인·세션·외부 AI 연결 해제, 동의 증빙·감사 기록은 남김)
   const withdrawn: string[] = [];

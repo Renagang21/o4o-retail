@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 363개
+전체 369개
 
 ## /.well-known
 
@@ -220,11 +220,19 @@
 | GET | `/api/admin/public-inquiries` | 관리 업무 `support.inquiries` | modules/support.ts |
 | POST | `/api/admin/public-inquiries/:id` | 관리 업무 `support.inquiries` | modules/support.ts |
 
+## /api/admin/purge
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/admin/purge` | 관리 업무 `admin.purge` | modules/purge.ts |
+| POST | `/api/admin/purge/:category` | 관리 업무 `admin.purge` | modules/purge.ts |
+
 ## /api/admin/qr-codes
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | POST | `/api/admin/qr-codes/:code/:decision` | 관리 업무 `content.qr` | modules/content.ts |
+| GET | `/api/admin/qr-codes/blocked` | 관리 업무 `content.qr` | modules/content.ts |
 
 ## /api/admin/session
 
@@ -248,6 +256,14 @@
 | --- | --- | --- | --- |
 | GET | `/api/admin/subsidies` | 관리 업무 `usage.billing` | modules/billing.ts |
 | POST | `/api/admin/subsidies` | 관리 업무 `admin.billing.price` | modules/billing.ts |
+| DELETE | `/api/admin/subsidies/:id` | 관리 업무 `admin.billing.price` | modules/billing.ts |
+| PATCH | `/api/admin/subsidies/:id` | 관리 업무 `admin.billing.price` | modules/billing.ts |
+
+## /api/admin/system
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/admin/system` | 관리 업무 `admin.system` | modules/ops.ts |
 
 ## /api/admin/tasks
 

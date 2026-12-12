@@ -215,6 +215,12 @@ export const adminOverviewItems = {
   inquiriesOpen: { work: 'support.inquiries', screen: 'support.inquiries', label: '답변 대기 문의' },
   withdrawalsOpen: { work: 'admin.users.withdraw', screen: 'admin.users', label: '탈퇴 요청' },
   publicInquiriesOpen: { work: 'support.inquiries', screen: 'support.inquiries', label: '공개 문의(협업체·홈페이지)' },
+  // A4 에서 더한 5종
+  productCorrectionsPending: { work: 'products.corrections', screen: 'products.corrections', label: '정보 정정 요청' },
+  communityReportsOpen: { work: 'content.community', screen: 'content.community', label: '커뮤니티 신고' },
+  forumRequestsPending: { work: 'content.community', screen: 'content.community', label: '포럼 개설 요청' },
+  paymentsPastDue: { work: 'usage.billing', screen: 'usage.billing', label: '결제 실패(갱신 미납) 사업체' },
+  terminationsDue: { work: 'usage.contracts', screen: 'usage.contracts', label: '7일 안에 계약 종료' },
 } as const satisfies Record<string, { work: AdminWorkKey; screen: string; label: string }>;
 export type AdminOverviewKey = keyof typeof adminOverviewItems;
 

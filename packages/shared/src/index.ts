@@ -246,6 +246,15 @@ export const createSubsidyInput = z
   })
   .refine((v) => v.endsOn >= v.startsOn, { message: '종료일은 시작일 이후여야 합니다', path: ['endsOn'] });
 export type CreateSubsidyInput = z.infer<typeof createSubsidyInput>;
+/** 지원사업 기간 고치기(사업체는 바꾸지 않는다) */
+export const updateSubsidyInput = z
+  .object({
+    programName: z.string().trim().min(1).max(120),
+    startsOn: isoDate,
+    endsOn: isoDate,
+    note: z.string().trim().max(500).optional(),
+  })
+  .refine((v) => v.endsOn >= v.startsOn, { message: '종료일은 시작일 이후여야 합니다', path: ['endsOn'] });
 
 /** 오류 응답 형식. 외부 AI도 같은 형식을 받아 다음 조치를 안내한다. */
 export interface ApiError {

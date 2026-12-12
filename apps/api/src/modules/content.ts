@@ -17,7 +17,7 @@ import {
   type SaveQrInput,
   type ScreenInput,
 } from '@o4o-retail/shared';
-import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import QRCode from 'qrcode';
@@ -790,6 +790,28 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
       .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'")
       .header('cache-control', 'private, no-store')
       .send(svg);
+  });
+
+  /** 운영자: 막아 둔 QR 목록(최근 막은 것부터). 풀기 전에 대상·사유를 본다 */
+  app.get('/api/admin/qr-codes/blocked', async (request) => {
+    await requireAdminWork(ctx, request, 'content.qr');
+    return db
+      .select({
+        code: qrCodes.code,
+        label: qrCodes.label,
+        targetType: qrCodes.targetType,
+        url: qrCodes.url,
+        active: qrCodes.active,
+        blockedAt: qrCodes.blockedAt,
+        blockedReason: qrCodes.blockedReason,
+        orgId: qrCodes.orgId,
+        orgName: organizations.name,
+      })
+      .from(qrCodes)
+      .innerJoin(organizations, eq(organizations.id, qrCodes.orgId))
+      .where(isNotNull(qrCodes.blockedAt))
+      .orderBy(desc(qrCodes.blockedAt))
+      .limit(200);
   });
 
   /** 운영자: 신고된 QR 막기·풀기 (주소 코드로 찾는다) */

@@ -19,6 +19,9 @@ import { AdminCommunity } from './AdminCommunity';
 import { AdminAlerts } from './AdminOps';
 import { AdminStaff } from './AdminStaff';
 import { useCan } from './adminNav';
+import { isImeComposing } from '../a11y';
+import { AdminAudit, MyHandled } from './AdminHistory';
+import { AdminPurge, AdminSystem } from './AdminSystem';
 
 /**
  * 관리자 화면 하나(화면 등록부 id → 내용). 보고 있는 화면의 자료만 불러온다.
@@ -31,6 +34,7 @@ export function AdminScreenView({ id }: { id: string }): ReactNode {
         <>
           <AdminOverview />
           <AdminAlerts />
+          <MyHandled />
         </>
       );
     case 'members.approvals':
@@ -107,6 +111,17 @@ export function AdminScreenView({ id }: { id: string }): ReactNode {
       return <AdminProductEdit />;
     case 'admin.ai':
       return <AdminAi />;
+    case 'admin.system':
+      return (
+        <>
+          <AdminSystem />
+          <AdminJobs />
+        </>
+      );
+    case 'admin.audit':
+      return <AdminAudit />;
+    case 'admin.purge':
+      return <AdminPurge />;
     default:
       return <Empty>화면을 찾지 못했습니다.</Empty>;
   }
@@ -194,7 +209,7 @@ function OrgApprovals() {
       title="사업 참여 승인"
       aside={
         <div className="row-actions">
-          <input type="search" aria-label="사업체 이름·사업자번호 검색" placeholder="이름·사업자번호" defaultValue={q.q} onKeyDown={(e) => e.key === 'Enter' && setQ({ q: e.currentTarget.value.trim(), page: '1' })} />
+          <input type="search" aria-label="사업체 이름·사업자번호 검색" placeholder="이름·사업자번호" defaultValue={q.q} onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && setQ({ q: e.currentTarget.value.trim(), page: '1' })} />
           <TaskFilterSelect value={q.state as TaskFilter} onChange={(v) => setQ({ state: v })} />
         </div>
       }
@@ -459,39 +474,76 @@ function ProductReview() {
   );
 }
 
-/** 신고된 QR 막기: 공개 주소(/pub/q/코드)의 코드로 찾는다. 막힌 QR 은 매장이 다시 켤 수 없다. */
+interface BlockedQr {
+  code: string;
+  label: string;
+  targetType: string;
+  url: string | null;
+  blockedAt: string;
+  blockedReason: string | null;
+  orgName: string;
+}
+
+/** 신고된 QR 막기: 공개 주소(/pub/q/코드)의 코드로 찾는다. 막힌 QR 은 매장이 다시 켤 수 없다. 아래에 막아 둔 QR 목록 */
 function QrBlock() {
   const [code, setCode] = useState('');
   const [reason, setReason] = useState('');
   const [done, setDone] = useState<string | null>(null);
   const action = useAction();
+  const blocked = useLoad(() => api<BlockedQr[]>('/api/admin/qr-codes/blocked'), []);
   const parsed = code.trim().split('/').pop() ?? '';
-  const run = (decision: 'block' | 'unblock') =>
+  const run = (target: string, decision: 'block' | 'unblock', why = reason) =>
     action.run(async () => {
-      await api(`/api/admin/qr-codes/${encodeURIComponent(parsed)}/${decision}`, { method: 'POST', body: decision === 'block' ? { reason } : {} });
-      setDone(decision === 'block' ? `${parsed} 을(를) 막았습니다.` : `${parsed} 막기를 풀었습니다.`);
+      await api(`/api/admin/qr-codes/${encodeURIComponent(target)}/${decision}`, { method: 'POST', body: decision === 'block' ? { reason: why } : {} });
+      setDone(decision === 'block' ? `${target} 을(를) 막았습니다.` : `${target} 막기를 풀었습니다.`);
+      await blocked.reload();
     });
-  return (
-    <Section title="신고된 QR 막기">
-      <div className="form form-inline">
-        <label>
-          QR 주소 또는 코드
-          <input value={code} placeholder="https://…/pub/q/AbCd1234" onChange={(e) => setCode(e.target.value)} />
-        </label>
-        <label>
-          이유
-          <input value={reason} maxLength={200} placeholder="피싱 신고" onChange={(e) => setReason(e.target.value)} />
-        </label>
-        <button className="btn btn-primary" disabled={action.busy || !parsed || reason.trim().length < 2} onClick={() => void run('block')}>
-          막기
-        </button>
-        <button className="btn" disabled={action.busy || !parsed} onClick={() => void run('unblock')}>
+  const unblock = async (q: BlockedQr) => {
+    if (!(await confirmDialog(`${q.orgName} 의 QR 「${q.label}」(${q.code}) 막기를 풉니다. 매장이 다시 켤 수 있게 됩니다. 계속할까요?`))) return;
+    await run(q.code, 'unblock');
+  };
+  const columns: Column<BlockedQr>[] = [
+    { key: 'org', header: '사업체', cell: (q) => q.orgName },
+    { key: 'label', header: 'QR', cell: (q) => <>{q.label} <span className="muted small">{q.code}</span></> },
+    { key: 'reason', header: '막은 이유', cell: (q) => q.blockedReason ?? '—' },
+    { key: 'at', header: '막은 때', cell: (q) => formatDate(q.blockedAt) },
+    {
+      key: 'act',
+      header: '',
+      cell: (q) => (
+        <button className="btn btn-sm" disabled={action.busy} onClick={() => void unblock(q)}>
           풀기
         </button>
-      </div>
-      <ErrorNote error={action.error} />
-      {done && <p className="small muted">{done}</p>}
-    </Section>
+      ),
+    },
+  ];
+  return (
+    <>
+      <Section title="신고된 QR 막기">
+        <div className="form form-inline">
+          <label>
+            QR 주소 또는 코드
+            <input value={code} placeholder="https://…/pub/q/AbCd1234" onChange={(e) => setCode(e.target.value)} />
+          </label>
+          <label>
+            이유
+            <input value={reason} maxLength={200} placeholder="피싱 신고" onChange={(e) => setReason(e.target.value)} />
+          </label>
+          <button className="btn btn-primary" disabled={action.busy || !parsed || reason.trim().length < 2} onClick={() => void run(parsed, 'block')}>
+            막기
+          </button>
+          <button className="btn" disabled={action.busy || !parsed} onClick={() => void run(parsed, 'unblock')}>
+            풀기
+          </button>
+        </div>
+        <ErrorNote error={action.error} />
+        {done && <p className="small muted">{done}</p>}
+      </Section>
+      <Section title="막아 둔 QR" aside={blocked.data && <span className="muted small">{blocked.data.length}개</span>}>
+        <ErrorNote error={blocked.error} loads={[blocked]} />
+        {blocked.data && <DataTable rows={blocked.data} columns={columns} rowKey={(q) => q.code} caption="막아 둔 QR" empty={<Empty>막아 둔 QR 이 없습니다.</Empty>} />}
+      </Section>
+    </>
   );
 }
 
@@ -551,7 +603,7 @@ function OrgStatusAdmin() {
       title="참여 사업체"
       aside={
         <div className="row-actions">
-          <input type="search" aria-label="사업체 이름·사업자번호 검색" placeholder="이름·사업자번호" defaultValue={q.q} onKeyDown={(e) => e.key === 'Enter' && setQ({ q: e.currentTarget.value.trim(), page: '1' })} />
+          <input type="search" aria-label="사업체 이름·사업자번호 검색" placeholder="이름·사업자번호" defaultValue={q.q} onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && setQ({ q: e.currentTarget.value.trim(), page: '1' })} />
           <select aria-label="사업체 상태" value={status} onChange={(e) => setQ({ status: e.target.value, page: '1' })}>
             <option value="active">이용 중</option>
             <option value="suspended">정지</option>
