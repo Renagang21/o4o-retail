@@ -17,6 +17,7 @@ import { memberships, oauthClient, oauthConsent, onboardingMarks, organizations,
 import { requireActor, requireAdminWork, requireOrg, resolveOrgScope, type Actor, type OrgScope, type RequestContext } from '../http/context.js';
 import { badRequest } from '../http/errors.js';
 import { kstText } from '../http/csv.js';
+import { listAiConnections, summarizeAiConnections } from './ai-connections.js';
 import { countProgramManuals } from './program-manuals.js';
 import { onboardingSteps } from './workspace.js';
 
@@ -56,7 +57,7 @@ const item = (s: Omit<StartItem, 'detail' | 'tab' | 'href' | 'marks'> & Partial<
 const isComplete = (items: StartItem[]) =>
   items.every((i) => i.state !== 'recheck') && items.filter((i) => !i.optional).every((i) => i.state === 'done' || i.state === 'na');
 
-async function personalItems(db: Db, actor: Actor, rows: MembershipRow[]): Promise<StartItem[]> {
+async function personalItems(db: Db, actor: Actor, rows: MembershipRow[], now: Date): Promise<StartItem[]> {
   const live = rows.filter((r) => r.memberStatus !== 'revoked' && r.orgStatus !== 'closed');
   const working = live.filter((r) => r.memberStatus === 'active' && r.orgStatus === 'active');
   const waiting = live.filter((r) => r.memberStatus === 'pending_approval' || r.orgStatus === 'pending');
@@ -71,23 +72,27 @@ async function personalItems(db: Db, actor: Actor, rows: MembershipRow[]): Promi
     marks: working.length || waiting.length ? [] : ['later', 'na'],
   });
 
-  // 외부 AI 연결: 동의(연결) 기록만 본다. 클라이언트가 막힌 연결만 있으면 재점검
-  const consents = await db
-    .select({ disabled: oauthClient.disabled })
-    .from(oauthConsent)
-    .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
-    .where(eq(oauthConsent.userId, actor.userId));
-  const usable = consents.filter((c) => !c.disabled).length;
+  // 외부 AI 연결: 연결(동의)·토큰은 지금 상태, 실제 이용은 마지막 호출 기록(ai-connections.ts, 일부 생략·최대 1분 늦음)
+  const conns = await listAiConnections(db, actor.userId, now);
+  const usable = conns.filter((c) => !c.clientDisabled && c.tokenState !== 'expired' && c.tokenState !== 'revoked');
+  const used = usable.filter((c) => c.lastCallOk === true || c.lastSuccessAt);
+  const failing = usable.filter((c) => c.lastCallOk === false && c.lastErrorKind !== 'request');
   const ai = item({
     key: 'ai',
     label: 'ChatGPT 등 외부 AI 연결',
     hint: '연결하면 AI 대화로 업무를 조회하고 초안을 만듭니다. 마무리(보내기·공개·확정)는 웹에서 합니다. 하지 않아도 O4O 를 모두 쓸 수 있습니다.',
-    state: usable ? 'done' : consents.length ? 'recheck' : 'todo',
+    state: usable.length ? 'done' : conns.length ? 'recheck' : 'todo',
     optional: true,
-    detail: usable
-      ? `연결 동의 ${usable}개. 실제 이용 상태는 AI 연결 화면에서 확인합니다.`
-      : consents.length
-        ? '연결된 AI 가 운영자에 의해 막혔습니다. AI 연결 화면에서 해제하고 다시 연결하세요.'
+    detail: usable.length
+      ? `연결 ${usable.length}개 · ${
+          failing.length
+            ? '최근 이용 오류가 있습니다. AI 연결 화면에서 확인하세요.'
+            : used.length
+              ? '최근 정상 이용 기록이 있습니다.'
+              : '아직 이용 기록이 없습니다(실제 이용 미확인). 자세한 상태는 AI 연결 화면에서 봅니다.'
+        }`
+      : conns.length
+        ? '연결된 AI 를 지금 쓸 수 없습니다(연결 해제·토큰 만료·운영자 차단). AI 연결 화면에서 확인하고 다시 연결하세요.'
         : working.length
           ? null
           : '참여 사업체가 없으면 ChatGPT 로 할 수 있는 업무가 없습니다. 매장·공급자·협업체 승인을 받은 뒤 연결하세요.',
@@ -183,7 +188,7 @@ export async function gettingStarted(db: Db, actor: Actor, now = new Date()): Pr
     .orderBy(organizations.name)) as MembershipRow[];
   const marks = await loadMarks(db, actor.userId);
 
-  const personal = (await personalItems(db, actor, rows)).map((i) => applyMark(i, marks, 'me'));
+  const personal = (await personalItems(db, actor, rows, now)).map((i) => applyMark(i, marks, 'me'));
   const orgs: StartOrg[] = [];
   const waiting: GettingStarted['waiting'] = [];
   for (const r of rows) {
@@ -254,7 +259,7 @@ export function gettingStartedRoutes(app: FastifyInstance, ctx: RequestContext, 
     const stale = new Date(now.getTime() - PC_STALE_MS);
     const n = sql<number>`count(*)::int`;
     const one = async (q: Promise<{ n: number }[]>) => (await q)[0]?.n ?? 0;
-    const [aiUsers, aiConnections, aiBlocked, pcActive, pcNeverSeen, pcRecent, pcStale, manuals, orgsPending, membersPending] = await Promise.all([
+    const [aiUsers, aiConnections, aiBlocked, pcActive, pcNeverSeen, pcRecent, pcStale, manuals, orgsPending, membersPending, callStatus] = await Promise.all([
       one(db.select({ n: sql<number>`count(distinct ${oauthConsent.userId})::int` }).from(oauthConsent)),
       one(db.select({ n }).from(oauthConsent)),
       one(db.select({ n }).from(oauthConsent).innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId)).where(eq(oauthClient.disabled, true))),
@@ -265,6 +270,8 @@ export function gettingStartedRoutes(app: FastifyInstance, ctx: RequestContext, 
       one(db.select({ n }).from(programManuals).where(isNull(programManuals.archivedAt))),
       one(db.select({ n }).from(organizations).where(eq(organizations.status, 'pending'))),
       one(db.select({ n }).from(memberships).where(eq(memberships.status, 'pending_approval'))),
+      // 연결 종류별·토큰 못 씀·최근 7일 호출 오류(시험·심사용 회원 제외, 작은 수 숨김. modules/ai-connections.ts)
+      summarizeAiConnections(db, now),
     ]);
     // 가입했지만 참여 사업체가 없는 회원(일반 회원 포함, 탈퇴 제외)
     const noOrg = (
@@ -282,7 +289,7 @@ export function gettingStartedRoutes(app: FastifyInstance, ctx: RequestContext, 
       .groupBy(onboardingMarks.itemKey, onboardingMarks.mark);
     return {
       checkedAt: now.toISOString(),
-      ai: { users: aiUsers, connections: aiConnections, blocked: aiBlocked, callStatus: null as null },
+      ai: { users: aiUsers, connections: aiConnections, blocked: aiBlocked, callStatus },
       pc: { active: pcActive, neverSeen: pcNeverSeen, seen24h: pcRecent, stale7d: pcStale },
       manuals,
       start: { noOrg, orgsPending, membersPending, marked },

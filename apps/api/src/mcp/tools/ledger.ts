@@ -24,10 +24,10 @@ export const ledgerTools = [
       document: tradeDocument,
     },
     hints: OVERWRITE(true),
-    output: { fields: { id: '거래장 ID', state: '상태(draft)', version: '버전', document: '읽은 거래명세서', inspection: '점검 결과', nextAction: '다음에 할 일' } },
-    handle: async ({ db, scope, channel }, input) => {
+    output: { fields: { id: '거래장 ID', state: '상태(draft)', version: '버전', document: '읽은 거래명세서', inspection: '점검 결과', screenUrl: '마무리할 화면 주소', nextAction: '다음에 할 일' } },
+    handle: async ({ db, scope, channel, screenUrl }, input) => {
       const doc = await prepareTradeDocument(db, scope, input, channel);
-      return { ...doc, nextAction: '사용자에게 화면의 거래장에서 사진과 대조해 확인·확정하도록 안내하세요.' };
+      return { ...doc, screenUrl: screenUrl('ledger'), nextAction: `사용자에게 화면의 거래장에서 사진과 대조해 확인·확정하도록 안내하세요: ${screenUrl('ledger')}` };
     },
   }),
   tool({

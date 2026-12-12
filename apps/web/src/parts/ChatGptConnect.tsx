@@ -1,4 +1,4 @@
-import type { AiConnectConfig } from '@o4o-retail/shared';
+import type { AiConnectConfig, AiConnectionStatus } from '@o4o-retail/shared';
 import { api, ApiFailure, authClient } from '../api';
 import { chatgptGuide } from '../pages/chatgpt-guide';
 import { apexHref } from '../site';
@@ -22,18 +22,6 @@ export interface AiConsent {
   scopes: string[];
   createdAt: string;
   name: string;
-}
-
-/** 연결 상태 API(개발 1 계약 요청: GET /api/me/ai-connections). 아직 없으면 null */
-export interface AiConnectionStatus {
-  consentId: string;
-  channel: 'chatgpt' | 'claude' | 'other';
-  clientDisabled: boolean;
-  tokenState: 'active' | 'expired' | 'revoked' | 'none';
-  lastTokenAt: string | null;
-  lastCallAt: string | null;
-  lastCallOk: boolean | null;
-  lastErrorCode: string | null;
 }
 
 /** 내 외부 AI 연결 목록(기존 OAuth 동의 API) + 이용 상태(있으면) */
@@ -61,21 +49,31 @@ export function useAiConnections() {
 
 type Account = 'none' | 'connected' | 'problem' | 'unknown';
 
+type Tone = 'ok' | 'warn' | 'bad' | 'neutral';
+
 /**
- * 연결 하나의 이용 상태 문구(WO 6가지: 연결되지 않음은 목록에 없음, 연결 해제는 목록에서 사라짐).
- * 확인 수단이 없으면 정상이라고 하지 않는다.
- *  - 상태 API 없음 → 확인 준비 중 / 호출 기록 없음 → 연결됨·실제 이용 미확인
- *  - 최근 호출 성공 → 정상 이용 확인 / 실패 → 최근 이용 오류(코드)
- *  - 토큰 만료·클라이언트 차단 → 연결 사용 불가 / 동의 철회 → 연결 해제됨
+ * 외부 AI 연결 하나의 상태(GET /api/me/ai-connections, 계약 docs/operations/AI-CONNECTION-STATUS-V1.md)를 두 가지로 나눠 보인다.
+ *  1) 연결 상태(지금): 동의·토큰·차단은 화면을 열 때마다 DB 에서 확인한 현재 값 — 연결됨 · 토큰 만료 · 연결 해제됨 · 사용 불가
+ *  2) 마지막 이용 기록: MCP 도구 호출의 마지막 결과. DB 연결 보호로 일부 기록이 빠지고 최대 1분 늦을 수 있다
+ *     — 이용 미확인(기록 없음, 정상이 아님) · 최근 정상 이용 · 최근 오류. 'request'(입력 문제)는 연결 오류로 보지 않는다.
  */
-export function usageOf(s: AiConnectionStatus | undefined): { tone: 'ok' | 'warn' | 'bad' | 'neutral'; label: string } {
-  if (!s) return { tone: 'neutral', label: '이용 상태 확인 준비 중' };
-  if (s.tokenState === 'revoked') return { tone: 'warn', label: '연결 해제됨 — 다시 연결 필요' };
-  if (s.clientDisabled) return { tone: 'bad', label: '연결 사용 불가(차단됨)' };
-  if (s.tokenState === 'expired') return { tone: 'warn', label: '토큰 만료 — 다시 연결 필요' };
-  if (s.lastCallOk === false) return { tone: 'warn', label: `최근 이용 오류${s.lastErrorCode ? ` (${s.lastErrorCode})` : ''}` };
-  if (s.lastCallOk === true) return { tone: 'ok', label: '정상 이용 확인' };
-  return { tone: 'neutral', label: '연결됨 · 실제 이용 미확인' };
+export function connectionOf(s: AiConnectionStatus | undefined): { tone: Tone; label: string; note: string | null } {
+  if (!s) return { tone: 'neutral', label: '확인하지 못함', note: '연결 상태를 불러오지 못했습니다. ‘다시 확인’을 누르세요.' };
+  if (s.clientDisabled) return { tone: 'bad', label: '사용 불가(차단됨)', note: '운영자가 이 AI 연결을 막았습니다. 해제한 뒤 고객센터에 문의하세요.' };
+  if (s.tokenState === 'revoked') return { tone: 'warn', label: '연결 해제됨', note: '이 연결은 더 쓸 수 없습니다. AI 쪽에서 O4O Retail 연결을 끊고 다시 연결하세요.' };
+  if (s.tokenState === 'expired') return { tone: 'warn', label: '토큰 만료', note: '오래 쓰지 않아 연결이 끝났습니다. AI 쪽에서 다시 연결하세요.' };
+  if (s.tokenState === 'none') return { tone: 'neutral', label: '연결됨', note: '로그인 유지 토큰이 아직 없습니다. 쓰다가 끊기면 다시 연결할 때 로그인 유지에 동의하세요.' };
+  return { tone: 'ok', label: '연결됨', note: null };
+}
+
+export function lastUseOf(s: AiConnectionStatus | undefined): { tone: Tone; label: string; note: string | null } {
+  if (!s || s.lastCallOk === null) return { tone: 'neutral', label: '이용 미확인', note: '아직 이용 기록이 없습니다. 정상이라는 뜻은 아닙니다. ChatGPT 에서 “O4O 에서 오늘 할 일 알려 줘”라고 요청해 보세요.' };
+  if (s.lastCallOk) return { tone: 'ok', label: '최근 정상 이용', note: null };
+  if (s.lastErrorKind === 'request') {
+    return { tone: s.lastSuccessAt ? 'ok' : 'neutral', label: s.lastSuccessAt ? '최근 정상 이용' : '이용 미확인', note: '마지막 요청은 입력·자료가 맞지 않았습니다(연결 문제 아님).' };
+  }
+  const why = s.lastErrorKind === 'access' ? '권한·구독·동의' : s.lastErrorKind === 'limit' ? '요청이 너무 많음' : '서버 오류';
+  return { tone: 'warn', label: `최근 오류 · ${why}${s.lastErrorCode ? ` (${s.lastErrorCode})` : ''}`, note: '아래 ‘연결이 안 될 때’에서 오류 코드를 찾아보세요.' };
 }
 
 function accountState(data: ReturnType<typeof useAiConnections>['data'], error: unknown): Account {
@@ -83,14 +81,14 @@ function accountState(data: ReturnType<typeof useAiConnections>['data'], error: 
   if (!data) return 'unknown';
   if (!data.consents.length) return 'none';
   const st = data.status;
-  if (st && data.consents.every((c) => ['bad', 'warn'].includes(usageOf(st.find((x) => x.consentId === c.id)).tone))) return 'problem';
+  if (st && data.consents.every((c) => ['bad', 'warn'].includes(connectionOf(st.find((x) => x.consentId === c.id)).tone))) return 'problem';
   return 'connected';
 }
 
 const accountLabel: Record<Account, { tone: 'ok' | 'warn' | 'bad' | 'neutral'; label: string }> = {
   none: { tone: 'neutral', label: 'O4O 계정 미연결' },
   connected: { tone: 'ok', label: 'O4O 계정 연결함' },
-  problem: { tone: 'warn', label: '연결 오류·해제 — 다시 연결 필요' },
+  problem: { tone: 'warn', label: '연결 해제·만료 — 다시 연결 필요' },
   unknown: { tone: 'neutral', label: '연결 상태 확인 중' },
 };
 
@@ -100,11 +98,14 @@ const accountLabel: Record<Account, { tone: 'ok' | 'warn' | 'bad' | 'neutral'; l
  * - full: My Home AI 연결·처음 시작하기(연결 순서·시험 연결 포함)
  * - brief: 사업체 홈 한 줄 안내
  */
-export function ChatGptConnect({ variant, signedIn }: { variant: 'public' | 'full' | 'brief'; signedIn: boolean }) {
+type Conns = ReturnType<typeof useAiConnections>;
+
+/** conns: 같은 화면의 연결 목록(해제하면 배지도 바로 바뀌게). 없으면 배지가 따로 불러온다 */
+export function ChatGptConnect({ variant, signedIn, conns: shared }: { variant: 'public' | 'full' | 'brief'; signedIn: boolean; conns?: Conns }) {
   const cfg = useAiConnectConfig();
   const published = !!cfg.data?.chatgptAppUrl;
   const g = chatgptGuide;
-  const conns = signedIn && variant !== 'public' ? <AccountBadge /> : null;
+  const conns = signedIn && variant !== 'public' ? shared ? <AccountState conns={shared} /> : <AccountBadge /> : null;
 
   if (variant === 'brief') {
     return (
@@ -170,7 +171,10 @@ export function ChatGptConnect({ variant, signedIn }: { variant: 'public' | 'ful
 }
 
 function AccountBadge() {
-  const conns = useAiConnections();
+  return <AccountState conns={useAiConnections()} />;
+}
+
+function AccountState({ conns }: { conns: Conns }) {
   const st = accountLabel[accountState(conns.data, conns.error)];
   return <Badge tone={st.tone}>{st.label}</Badge>;
 }

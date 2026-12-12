@@ -55,4 +55,70 @@ test('동의 화면: 연결 계정·범위 설명·다른 계정으로 로그인
   await expect(page).toHaveURL(new RegExp(`/login\\?.*client_id=${clientId}`));
   const after = await page.request.get('/api/me');
   expect(after.status()).toBe(401);
+  // AI 연결 중 로그인: 이메일 칸이 처음부터 펼쳐져 있고 영어 보조 표기가 있다(R1-11, 심사자용)
+  await expect(page.getByText('Sign in with your O4O Retail account')).toBeVisible();
+  await expect(page.getByLabel(/이메일 \(Email\)/)).toBeVisible();
+  await expect(page.getByLabel(/비밀번호 \(Password\)/)).toBeVisible();
+  await expect(page.getByRole('button', { name: '로그인 (Sign in)' })).toBeVisible();
+  if (process.env.E2E_CAPTURE_DIR) {
+    for (const [w, h, n] of [[1280, 900, 'pc'], [390, 844, 'phone']] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.screenshot({ path: `${process.env.E2E_CAPTURE_DIR}/login-oauth-${n}.png`, fullPage: true });
+    }
+  }
+});
+
+/**
+ * R2-12: 처음 쓰는 사용자가 AI 연결 도중 이메일로 가입하면 동의 화면으로 돌아온다(연결 요청 값을 잃지 않음).
+ * 로그인하지 않은 상태로 인가 주소를 열면 로그인 화면 → 회원가입 탭 → 가입 → 동의 화면 → 허용 → ChatGPT 복귀 주소(code·state).
+ */
+test('AI 연결 중 이메일 가입 → 동의 화면으로 복귀 → 허용하면 ChatGPT 로 돌아간다', async ({ page }) => {
+  const reg = await page.request.post('/api/auth/oauth2/register', {
+    headers: { origin: BASE },
+    data: {
+      redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'],
+      token_endpoint_auth_method: 'none',
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      client_name: 'ChatGPT',
+    },
+  });
+  expect(reg.status(), await reg.text()).toBe(201);
+  const clientId = (await reg.json()).client_id as string;
+  const q = new URLSearchParams({
+    response_type: 'code',
+    client_id: clientId,
+    redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect',
+    scope: 'retail:read offline_access',
+    state: 'r2-12',
+    code_challenge: createHash('sha256').update(randomBytes(32).toString('base64url')).digest('base64url'),
+    code_challenge_method: 'S256',
+  });
+  await page.goto(`/api/auth/oauth2/authorize?${q}`);
+  await expect(page).toHaveURL(new RegExp(`/login\\?.*client_id=${clientId}`));
+
+  await page.getByRole('tab', { name: '회원가입' }).click();
+  const email = `r2-12-${randomBytes(4).toString('hex')}@example.test`;
+  await page.getByLabel(/이름 \(Name\)/).fill('가입 시험');
+  await page.getByLabel(/이메일 \(Email\)/).fill(email);
+  await page.getByLabel(/비밀번호 \(Password\)/).fill(PASSWORD);
+  for (const box of await page.locator('#email-auth input[type="checkbox"]').all()) await box.check();
+  await page.getByRole('button', { name: '가입하기 (Sign up)' }).click();
+
+  // 가입하면 같은 연결 요청의 동의 화면으로 돌아온다
+  await expect(page).toHaveURL(new RegExp(`/consent\\?.*client_id=${clientId}`));
+  await expect(page.getByRole('heading', { name: '‘ChatGPT’ 연결 요청' })).toBeVisible();
+  await expect(page.locator('.consent-account')).toContainText(email);
+  // 가입 화면에서 한 만 14세 이상 확인이 동의 화면으로 넘어가기 전에 기록됐다
+  const policies = await page.request.get('/api/me/policies');
+  expect(policies.status()).toBe(200);
+  expect((await policies.json()).ageConfirmRequired).toBe(false);
+
+  // 허용하면 ChatGPT 복귀 주소로 code·state 를 들고 간다(외부 주소라 요청만 가로채 확인)
+  const back = page.waitForRequest((r) => r.url().startsWith('https://chatgpt.com/connector_platform_oauth_redirect'));
+  await page.route('https://chatgpt.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' }));
+  await page.getByRole('button', { name: '허용' }).click();
+  const url = new URL((await back).url());
+  expect(url.searchParams.get('code')).toBeTruthy();
+  expect(url.searchParams.get('state')).toBe('r2-12');
 });

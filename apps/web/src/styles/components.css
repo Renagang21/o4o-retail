@@ -55,7 +55,7 @@
 
 /* 입력칸 한 줄(Field): 이름 · 입력 · 도움말 · 오류 */
 .form-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.form-field > label { font-size: var(--text-body-sm); font-weight: var(--weight-semibold); }
+.form-field > label, .form .form-field > label { display: block; font-size: var(--text-body-sm); font-weight: var(--weight-semibold); }
 .form-field .req { color: var(--bad); }
 .field-hint { margin: 0; font-size: var(--text-xs); color: var(--muted); }
 .field-error { margin: 0; font-size: var(--text-body-sm); color: var(--bad); }

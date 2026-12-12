@@ -94,6 +94,55 @@ export interface AiConnectConfig {
   mcpUrl: string;
 }
 
+// ── 외부 AI 연결 상태 (GET /api/me/ai-connections, 운영자 집계) ──
+
+/**
+ * 토큰 상태(갱신 토큰 기준). 접근 토큰은 1시간짜리 서명 토큰이라 저장하지 않으므로 갱신 토큰으로 본다.
+ * active: 쓸 수 있는 갱신 토큰이 있음 / expired: 마지막 갱신 토큰이 만료(30일) / revoked: 끊김·재사용으로 무효 /
+ * none: 갱신 토큰을 받은 적 없음(offline_access 미동의 — 1시간 뒤 다시 연결해야 함)
+ */
+export type AiTokenState = 'active' | 'expired' | 'revoked' | 'none';
+/** 실패 종류: request(입력·자료 상태 — AI 가 고쳐 다시 부르면 됨)·access(권한·구독·동의 범위)·limit(요청 제한)·server(서버 오류) */
+export type AiCallErrorKind = 'request' | 'access' | 'limit' | 'server';
+
+/** 내 외부 AI 연결 하나(OAuth 동의 하나). 토큰 본문·IP·질문·도구 입력·결과는 담지 않는다 */
+export interface AiConnectionStatus {
+  /** /oauth2/get-consents 의 id 와 같다(화면이 동의 목록과 맞출 때 씀) */
+  consentId: string;
+  clientName: string;
+  /** 'chatgpt' 또는 'general'(Claude 등 그 밖의 외부 AI). 클라이언트 등록 콜백으로 판정 */
+  channel: 'chatgpt' | 'general';
+  scopes: string[];
+  /** 연결(동의)한 때 */
+  connectedAt: string | null;
+  /** 운영자가 이 AI 클라이언트를 막음 */
+  clientDisabled: boolean;
+  tokenState: AiTokenState;
+  /** 마지막 토큰 발급·갱신 시각(실제 도구 호출과 다름) */
+  lastTokenAt: string | null;
+  /** 이 연결 뒤 마지막 실제 도구 호출(서버 시각, 1분 단위로 덮어씀). 연결 전 호출은 보이지 않는다 */
+  lastCallAt: string | null;
+  /** null: 이 연결로 도구 호출 기록이 아직 없음(정상이라는 뜻이 아님) */
+  lastCallOk: boolean | null;
+  lastErrorCode: string | null;
+  lastErrorKind: AiCallErrorKind | null;
+  lastSuccessAt: string | null;
+}
+
+/** 운영자 집계(GET /api/admin/connections 의 ai.callStatus). 시험·심사용 사업체 회원 제외, 1~4 는 null(작은 무리 숨김) */
+export interface AiConnectionSummary {
+  connections: { chatgpt: number | null; general: number | null };
+  /** 쓸 수 있는 갱신 토큰이 없는 연결(expired·revoked·none) */
+  tokenUnusable: number | null;
+  /** 최근 7일 안 마지막 호출이 실패인 연결 */
+  failing7d: number | null;
+  /** 최근 7일 안 도구 호출이 있었던 연결 */
+  called7d: number | null;
+  /** 이 수 미만(1 이상)은 null 로 숨긴다 */
+  minGroup: number;
+  excludesSandbox: true;
+}
+
 // ── PC 업무 프로그램 매뉴얼 ─────────────────────────
 
 export const MANUAL_BODY_MAX = 30_000;

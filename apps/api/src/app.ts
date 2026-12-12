@@ -29,6 +29,8 @@ import { configureServiceGate } from './http/service-gate.js';
 import { ADMIN_ABSOLUTE_SECONDS, ADMIN_AUTH_BASE_PATH, ADMIN_IDLE_SECONDS, createAdminAuth, type GoogleOverride } from './admin-auth.js';
 import { adminRefreshCookies, requireAdminWork } from './http/context.js';
 import { serveWebApp } from './http/static.js';
+import { keyedQueue } from './http/keyed-queue.js';
+import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { createSecretBox } from './billing/crypto.js';
 import { createBilling } from './billing/service.js';
@@ -41,7 +43,7 @@ import { aiRoutes } from './modules/ai.js';
 import { rateLimitsOn, type Env } from './env.js';
 import type { RequestContext } from './http/context.js';
 import { registerErrorHandler } from './http/errors.js';
-import { applyOverrides, createLimiter, LIMIT_RULES, registerRateLimits } from './http/rate-limit.js';
+import { applyOverrides, createLimiter, LIMIT_RULES, oauthClientIdOf, refreshTokenOf, registerRateLimits, sendLimited } from './http/rate-limit.js';
 import { billingRoutes } from './modules/billing.js';
 import { orderingRoutes } from './modules/ordering.js';
 import { supportRoutes } from './modules/support.js';
@@ -55,6 +57,7 @@ import { organizationRoutes } from './modules/organizations.js';
 import { mailRoutes } from './modules/mail.js';
 import { meRoutes } from './modules/me.js';
 import { gettingStartedRoutes } from './modules/getting-started.js';
+import { aiConnectionRoutes, usageRecorder } from './modules/ai-connections.js';
 import { programManualRoutes } from './modules/program-manuals.js';
 import { kakaoUnlinkRoutes } from './modules/kakao-unlink.js';
 import { opsRoutes } from './modules/ops.js';
@@ -125,6 +128,7 @@ export async function buildApp(
 
   // Better Auth 엔드포인트를 Fastify 요청/응답으로 연결한다.
   // OAuth 토큰 엔드포인트는 폼 본문을 쓴다 (RFC 6749). 폼 처리는 이 경로 안에서만 받는다(나머지 업무 API는 415).
+  const refreshQueue = keyedQueue();
   await app.register(async (authScope) => {
     authScope.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) =>
       done(null, body),
@@ -132,7 +136,29 @@ export async function buildApp(
     authScope.route({
       method: ['GET', 'POST'],
       url: '/api/auth/*',
-      handler: (request, reply) => sendWeb(reply, auth.handler(toWebRequest(request, env.BETTER_AUTH_URL))),
+      handler: async (request, reply) => {
+        const isToken = request.method === 'POST' && request.url.split('?')[0] === '/api/auth/oauth2/token';
+        // 토큰 교환·갱신은 연결(OAuth 클라이언트)마다 센다(공용 IP 한도는 onRequest 규칙 oauth-token)
+        if (limiter && isToken) {
+          const clientId = oauthClientIdOf(request.headers.authorization, request.body);
+          if (clientId) {
+            const r = await limiter.hit('oauth-token-client', clientId, request.log);
+            if (r) return sendLimited(reply, r);
+          }
+        }
+        /*
+         * 같은 갱신 토큰으로 동시에 온 요청(ChatGPT 의 동시 갱신·재시도)은 이 인스턴스 안에서 한 줄로 세운다(R1-10).
+         * 먼저 온 요청이 회전을 끝내면, 다음 요청은 재사용 간격(30초) 안이라 같은 연결을 이어 간다.
+         * DB 잠금을 쓰지 않는다: 잠금 연결을 잡은 채 인증 처리가 두 번째 연결을 기다리면 작은 풀이 교착된다(병합 검토).
+         * 인스턴스 사이의 드문 동시 요청은 재사용 간격이 받는다.
+         */
+        const refreshToken = isToken ? refreshTokenOf(request.body) : null;
+        if (refreshToken) {
+          const key = createHash('sha256').update(refreshToken).digest('hex');
+          return sendWeb(reply, refreshQueue.run(key, () => auth.handler(toWebRequest(request, env.BETTER_AUTH_URL))));
+        }
+        return sendWeb(reply, auth.handler(toWebRequest(request, env.BETTER_AUTH_URL)));
+      },
     });
   });
 
@@ -178,6 +204,7 @@ export async function buildApp(
   communityRoutes(app, ctx);
   meRoutes(app, ctx);
   gettingStartedRoutes(app, ctx, { chatgptAppUrl: env.CHATGPT_APP_URL ?? null, mcpUrl: mcpResource(env) });
+  aiConnectionRoutes(app, ctx);
   programManualRoutes(app, ctx);
   workspaceRoutes(app, ctx);
   catalogRoutes(app, ctx);
@@ -227,9 +254,11 @@ export async function buildApp(
     gemini: opts.gemini !== undefined ? opts.gemini : env.GEMINI_API_KEY ? createGeminiClient(env.GEMINI_API_KEY) : null,
     voice: opts.voice !== undefined ? opts.voice : env.GOOGLE_CLOUD_PROJECT ? createGoogleVoice(env.GOOGLE_CLOUD_PROJECT) : null,
   });
-  mcpRoutes(app, { db, auth, env, limiter });
+  // MCP 도구 호출의 마지막 결과(연결마다 한 줄, 기다리지 않음). 시험은 aiUsage.flush() 로 기다린다
+  const aiUsage = usageRecorder(db, { now: opts.now, log: app.log });
+  mcpRoutes(app, { db, auth, env, limiter, usage: aiUsage });
 
-  return { app, db, auth, adminAuth, billing, files, mailer };
+  return { app, db, auth, adminAuth, billing, files, mailer, aiUsage };
 }
 
 /**

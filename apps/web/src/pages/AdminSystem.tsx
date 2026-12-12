@@ -1,3 +1,4 @@
+import type { AiConnectionSummary } from '@o4o-retail/shared';
 import { Fragment, useState } from 'react';
 import { api, orgStatusLabel } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, noticeDialog, promptDialog, useAction, useLoad } from '../ui';
@@ -97,16 +98,18 @@ export function AdminSystem() {
 
 interface ConnectionsView {
   checkedAt: string;
-  ai: { users: number; connections: number; blocked: number; callStatus: null };
+  ai: { users: number; connections: number; blocked: number; callStatus: AiConnectionSummary | null };
   pc: { active: number; neverSeen: number; seen24h: number; stale7d: number };
   manuals: number;
   start: { noOrg: number; orgsPending: number; membersPending: number; marked: { key: string; mark: string; n: number }[] };
 }
+/** 작은 수(1~4)는 서버가 null 로 숨긴다 */
+const few = (n: number | null) => (n === null ? '1~4' : `${n}`);
 const startKeyLabel: Record<string, string> = { join: '사업 참여', ai: '외부 AI 연결', pc: 'PC 연결', manual: 'PC 매뉴얼', members: '구성원 초대' };
 
 /**
  * 사용자 연결 현황(건수만): 외부 AI 연결·PC 통신·처음 이용이 멈추는 곳. 개인정보·토큰·PC 내부 자료는 보이지 않는다.
- * 외부 AI 실제 호출 정상 여부는 서버 기록이 생기면(개발 1 연결 상태 API) 더한다.
+ * 외부 AI 이용 상태(callStatus)는 시험·심사용 사업체 회원을 빼고 세며, 1~4 는 숨긴다(사람을 알아보지 않게).
  */
 export function AdminConnections() {
   const v = useLoad(() => api<ConnectionsView>('/api/admin/connections'), []);
@@ -118,7 +121,19 @@ export function AdminConnections() {
         <dl className="kv">
           <dt>외부 AI 연결</dt>
           <dd>
-            회원 {c.ai.users}명 · 연결 {c.ai.connections}개{c.ai.blocked ? ` · 차단 ${c.ai.blocked}` : ''} · 호출 오류 현황은 준비 중
+            회원 {c.ai.users}명 · 연결 {c.ai.connections}개{c.ai.blocked ? ` · 차단 ${c.ai.blocked}` : ''}
+          </dd>
+          <dt>외부 AI 이용 상태</dt>
+          <dd>
+            {c.ai.callStatus ? (
+              <>
+                ChatGPT {few(c.ai.callStatus.connections.chatgpt)} · 그 밖의 AI {few(c.ai.callStatus.connections.general)} · 7일 안 이용 {few(c.ai.callStatus.called7d)} · 7일 안 마지막 이용 실패{' '}
+                {few(c.ai.callStatus.failing7d)} · 다시 연결 필요(토큰 없음·만료) {few(c.ai.callStatus.tokenUnusable)}
+                <div className="small muted">시험·심사용 사업체 회원 제외. 사람을 알아보지 않게 1~{c.ai.callStatus.minGroup - 1}건은 정확한 수를 보이지 않습니다.</div>
+              </>
+            ) : (
+              '집계 없음'
+            )}
           </dd>
           <dt>PC 연결</dt>
           <dd>

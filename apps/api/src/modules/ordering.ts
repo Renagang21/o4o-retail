@@ -1,3 +1,4 @@
+import { assertProductAllowed } from '../product-policy.js';
 import {
   cancelOrderInput,
   orderStatusLabel,
@@ -194,8 +195,9 @@ export async function searchSupplyOffers(db: DbOrTx, scope: OrgScope, q: SupplyO
     .innerJoin(products, eq(products.id, supplierOffers.productId))
     .innerJoin(organizations, eq(organizations.id, supplierOffers.supplierOrgId))
     .where(and(...filters))
-    .orderBy(products.name, organizations.name)
-    .limit(q.limit);
+    .orderBy(products.name, organizations.name, supplierOffers.id)
+    .limit(q.limit)
+    .offset(q.offset ?? 0);
   return rows.map(({ stock, threshold, ...r }) => ({ ...r, stockState: stockState(stock, threshold) }));
 }
 
@@ -222,7 +224,7 @@ export async function checkDraftItems(tx: DbOrTx, scope: OrgScope, supplierOrgId
     throw badRequest('DUPLICATE_ITEM', '같은 상품이 두 번 담겼습니다.', '수량을 합쳐 한 줄로 보내세요.');
   }
   const rows = await tx
-    .select({ id: products.id, name: products.name, status: products.status })
+    .select({ id: products.id, name: products.name, brand: products.brand, spec: products.spec, status: products.status })
     .from(products)
     .where(
       and(
@@ -242,6 +244,8 @@ export async function checkDraftItems(tx: DbOrTx, scope: OrgScope, supplierOrgId
       '공급 상품 목록에서 고르거나 먼저 취급상품으로 등록하세요.',
     );
   }
+  // 플랫폼 취급 제외 상품(담배·니코틴·의약품)은 예전에 등록된 상품이라도 발주에 담지 않는다
+  for (const r of rows) assertProductAllowed(r);
   const rejected = rows.filter((r) => r.status === 'rejected');
   if (rejected.length) {
     throw badRequest(
@@ -252,10 +256,14 @@ export async function checkDraftItems(tx: DbOrTx, scope: OrgScope, supplierOrgId
   }
 }
 
-export async function updateOrderDraft(db: Db, scope: OrgScope, id: string, input: UpdateOrderDraftInput) {
+/** expectedUpdatedAt: 확인한 때의 updatedAt. 주면 잠금 안에서 비교해 그사이 바뀌었으면 고치지 않는다(외부 AI 는 필수) */
+export async function updateOrderDraft(db: Db, scope: OrgScope, id: string, input: UpdateOrderDraftInput, expectedUpdatedAt?: string) {
   await db.transaction(async (tx) => {
     const row = await lockStoreOrder(tx, scope, id);
     if (row.status !== 'draft') throw invalidState(row, '보낸 발주는 고칠 수 없습니다. 취소하고 새로 작성하세요.');
+    if (expectedUpdatedAt !== undefined && row.updatedAt.getTime() !== new Date(expectedUpdatedAt).getTime()) {
+      throw conflict('ORDER_CHANGED', '그사이 발주 초안이 바뀌었습니다.', 'get_order 로 지금 품목을 다시 보고 사용자와 확인한 뒤 다시 보내세요.');
+    }
     await checkDraftItems(tx, scope, row.supplierOrgId, input.items.map((i) => i.productId));
     await tx.delete(orderItems).where(eq(orderItems.orderId, id));
     await tx.insert(orderItems).values(input.items.map((i) => ({ orderId: id, ...i })));
@@ -319,6 +327,8 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
         productId: orderItems.productId,
         quantity: orderItems.quantity,
         name: products.name,
+        brand: products.brand,
+        spec: products.spec,
         productStatus: products.status,
         offerPrice: supplierOffers.supplyPriceWon,
         offerStock: supplierOffers.stock,
@@ -331,6 +341,8 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
         and(eq(supplierOffers.productId, orderItems.productId), eq(supplierOffers.supplierOrgId, supplierOrgId)),
       )
       .where(eq(orderItems.orderId, id));
+    // 예전에 만든 초안에 취급 제외 상품이 남아 있어도 보내지 않는다
+    for (const i of items) assertProductAllowed(i);
     const missing = items.filter((i) => !i.offerPrice || !i.offerActive || i.productStatus !== 'verified');
     if (missing.length) {
       throw conflict(
@@ -755,6 +767,17 @@ export async function supplierSummary(db: DbOrTx, scope: OrgScope) {
     .where(and(eq(supplierOffers.supplierOrgId, scope.org.id), eq(supplierOffers.active, true)))) as [{ low: number; out: number }];
   const count = (s: OrderStatus) => byStatus.find((b) => b.status === s)?.count ?? 0;
   return { toAccept: count('submitted'), toShip: count('accepted'), inTransit: count('shipped'), lowStock: stock.low, outOfStock: stock.out, lowStockThreshold: threshold, customThreshold: org?.threshold ?? null, minOrderWon: org?.minOrderWon ?? null, orderNote: org?.orderNote ?? null };
+}
+
+/** 매장 발주 상태별 개수(목록 제한 없이 SQL 로 센다) */
+export async function storeOrderCounts(db: DbOrTx, scope: OrgScope) {
+  const byStatus = await db
+    .select({ status: orders.status, count: sql<number>`count(*)::int` })
+    .from(orders)
+    .where(and(eq(orders.storeOrgId, scope.org.id), inArray(orders.status, ['draft', 'submitted', 'accepted', 'shipped'])))
+    .groupBy(orders.status);
+  const count = (s: OrderStatus) => byStatus.find((b) => b.status === s)?.count ?? 0;
+  return { drafts: count('draft'), waitingSupplier: count('submitted'), inTransit: count('accepted') + count('shipped') };
 }
 
 /** 공급자 설정: ‘재고 적음’ 기준 */

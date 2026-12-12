@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { GettingStarted, StartOrg } from '@o4o-retail/shared';
-import { oauthClient, oauthConsent, organizations, pcDevices, platformAdmins } from '../src/db/schema/index.js';
+import { aiConnectionUsage, oauthClient, oauthConsent, oauthRefreshToken, organizations, pcDevices, platformAdmins } from '../src/db/schema/index.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /*
@@ -82,13 +82,32 @@ describe('처음 시작하기', () => {
     await t.db.insert(oauthConsent).values({ id: `c-${clientId}`, clientId, userId: u.userId, scopes: ['openid', 'retail:read'], createdAt: new Date() });
     let ai = itemOf((await gs(u)).personal, 'ai')!;
     expect(ai.state).toBe('done');
-    expect(ai.detail).toContain('실제 이용 상태');
+    expect(ai.detail).toContain('실제 이용 미확인');
     // 완료는 '나중에' 표시보다 앞선다
     await u.request('POST', '/api/me/getting-started/marks', { body: { scope: 'me', key: 'ai', mark: 'later' } });
+    expect(itemOf((await gs(u)).personal, 'ai')!.state).toBe('done');
+    // 마지막 이용 기록: 정상 → 오류(연결은 그대로 완료) — 연결 상태와 이용 기록을 따로 본다
+    await t.db.insert(aiConnectionUsage).values({ userId: u.userId, clientId, lastCallAt: new Date(), lastCallOk: true, lastSuccessAt: new Date() });
+    expect(itemOf((await gs(u)).personal, 'ai')!.detail).toContain('최근 정상 이용');
+    await t.db.update(aiConnectionUsage).set({ lastCallAt: new Date(), lastCallOk: false, lastErrorCode: 'FORBIDDEN', lastErrorKind: 'access', lastSuccessAt: null }).where(eq(aiConnectionUsage.clientId, clientId));
+    ai = itemOf((await gs(u)).personal, 'ai')!;
+    expect(ai).toMatchObject({ state: 'done' });
+    expect(ai.detail).toContain('최근 이용 오류');
+    // 입력 문제(request)는 연결 오류로 알리지 않는다
+    await t.db.update(aiConnectionUsage).set({ lastErrorKind: 'request', lastErrorCode: 'INVALID_TOOL_INPUT' }).where(eq(aiConnectionUsage.clientId, clientId));
+    expect(itemOf((await gs(u)).personal, 'ai')!.detail).not.toContain('오류');
+    // 토큰 만료·해제는 지금 상태로 재점검
+    const tok = { clientId, userId: u.userId, scopes: ['retail:read'], createdAt: new Date() };
+    await t.db.insert(oauthRefreshToken).values({ ...tok, id: `rt-${clientId}`, token: `t-${clientId}`, expiresAt: new Date(Date.now() - 1000) });
+    expect(itemOf((await gs(u)).personal, 'ai')!.state).toBe('recheck');
+    await t.db.update(oauthRefreshToken).set({ expiresAt: new Date(Date.now() + 86_400_000), revoked: new Date() }).where(eq(oauthRefreshToken.clientId, clientId));
+    expect(itemOf((await gs(u)).personal, 'ai')!).toMatchObject({ state: 'recheck' });
+    await t.db.update(oauthRefreshToken).set({ revoked: null }).where(eq(oauthRefreshToken.clientId, clientId));
     expect(itemOf((await gs(u)).personal, 'ai')!.state).toBe('done');
     await t.db.update(oauthClient).set({ disabled: true }).where(eq(oauthClient.clientId, clientId));
     ai = itemOf((await gs(u)).personal, 'ai')!;
     expect(ai.state).toBe('recheck');
+    expect(ai.detail).toContain('지금 쓸 수 없습니다');
   });
 
   it('매장: 실제 자료로 판단, PC 는 통신 기록으로(등록만 = 진행 중, 7일 넘음 = 재점검), 역할별 항목·첫 업무', async () => {

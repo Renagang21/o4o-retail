@@ -1,4 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import { createHash, randomBytes } from 'node:crypto';
 import { ADMIN, BASE, activeOrg, call, openWork, signIn, signUp } from './helpers';
 
 /*
@@ -172,4 +173,68 @@ test('PC 연결 점검: 등록만·연결됨·업무 실패·연결 해제를 �
   await expect(check.getByText('연결한 PC 가 없습니다', { exact: false })).toBeVisible();
   await expect(check.getByText('연결을 해제한 PC 1대', { exact: false })).toBeVisible();
   await agent.dispose();
+});
+
+test('AI 연결 화면: 연결 직후는 실제 이용 미확인으로 보이고(정상이라 하지 않음), 해제하면 미연결로 돌아간다', async ({ page }) => {
+  await signUp(page.request, 'ob-ai');
+  const reg = await page.request.post('/api/auth/oauth2/register', {
+    headers: { origin: BASE },
+    data: { redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], client_name: 'ChatGPT' },
+  });
+  expect(reg.status(), await reg.text()).toBe(201);
+  const q = new URLSearchParams({
+    response_type: 'code',
+    client_id: (await reg.json()).client_id as string,
+    redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect',
+    scope: 'retail:read retail:write offline_access',
+    state: 'ob',
+    code_challenge: createHash('sha256').update(randomBytes(32).toString('base64url')).digest('base64url'),
+    code_challenge_method: 'S256',
+  });
+  await page.route('https://chatgpt.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' }));
+  await page.goto(`/api/auth/oauth2/authorize?${q}`);
+  await page.getByRole('button', { name: '허용' }).click();
+  await page.waitForURL(/chatgpt\.com/);
+
+  await page.goto('/my/ai');
+  const row = page.locator('tr', { hasText: 'ob-ai-' });
+  await expect(row.locator('.badge', { hasText: '연결됨' })).toBeVisible();
+  await expect(row.locator('.badge', { hasText: '이용 미확인' })).toBeVisible();
+  await expect(row.locator('.badge', { hasText: '최근 정상 이용' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'ChatGPT 연결' }).getByText('O4O 계정 연결함')).toBeVisible();
+  await row.getByRole('button', { name: '해제' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '해제' }).click();
+  await expect(page.getByText('연결된 AI 가 없습니다', { exact: false })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'ChatGPT 연결' }).getByText('O4O 계정 미연결')).toBeVisible();
+});
+
+test('AI 연결 화면: 연결 상태(지금)와 마지막 이용 기록을 나눠 6가지 상태를 보인다(PC·휴대폰)', async ({ page }) => {
+  await signUp(page.request, 'ob-ai6');
+  const at = '2026-12-12T01:00:00.000Z';
+  const base = { channel: 'chatgpt', scopes: ['retail:read', 'offline_access'], connectedAt: at, clientDisabled: false, tokenState: 'active', lastTokenAt: at, lastCallAt: null, lastCallOk: null, lastErrorCode: null, lastErrorKind: null, lastSuccessAt: null };
+  const cases = [
+    { id: 'c1', name: '이용 미확인 AI', s: {}, conn: '연결됨', use: '이용 미확인' },
+    { id: 'c2', name: '정상 AI', s: { lastCallAt: at, lastCallOk: true, lastSuccessAt: at }, conn: '연결됨', use: '최근 정상 이용' },
+    { id: 'c3', name: '오류 AI', s: { lastCallAt: at, lastCallOk: false, lastErrorCode: 'FORBIDDEN', lastErrorKind: 'access' }, conn: '연결됨', use: '최근 오류 · 권한·구독·동의 (FORBIDDEN)' },
+    { id: 'c4', name: '만료 AI', s: { tokenState: 'expired' }, conn: '토큰 만료', use: '이용 미확인' },
+    { id: 'c5', name: '해제 AI', s: { tokenState: 'revoked', lastCallAt: at, lastCallOk: true, lastSuccessAt: at }, conn: '연결 해제됨', use: '최근 정상 이용' },
+    { id: 'c6', name: '차단 AI', s: { clientDisabled: true }, conn: '사용 불가(차단됨)', use: '이용 미확인' },
+  ];
+  await page.route('**/api/auth/oauth2/get-consents', (r) => r.fulfill({ json: cases.map((c) => ({ id: c.id, clientId: `cl-${c.id}`, scopes: base.scopes, createdAt: at })) }));
+  await page.route('**/api/auth/oauth2/public-client?*', (r) => {
+    const id = new URL(r.request().url()).searchParams.get('client_id')!.slice(3);
+    return r.fulfill({ json: { client_name: cases.find((c) => c.id === id)!.name } });
+  });
+  await page.route('**/api/me/ai-connections', (r) => r.fulfill({ json: cases.map((c) => ({ ...base, consentId: c.id, clientName: c.name, ...c.s })) }));
+  for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    await page.goto('/my/ai');
+    for (const c of cases) {
+      const row = page.locator('tr', { hasText: c.name });
+      await expect(row.locator('.badge', { hasText: c.conn }).first()).toBeVisible();
+      await expect(row.locator('.badge').nth(1)).toHaveText(c.use);
+    }
+    await expect(page.getByText('일부가 빠지거나 최대 1분 늦게', { exact: false })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  }
 });

@@ -104,7 +104,11 @@ describe('실제 회원에게 [심사용] 자료가 보이지 않는다', () => 
     const offers = await realOwner.request('GET', '/api/org/supply-offers', { org: realStore });
     expect(offers.status).toBe(200);
     noReview(offers.body);
-    expect(JSON.stringify(offers.body)).toContain('실제 공급자');
+    // 공용 시험 DB 에는 다른 시험의 공급 상품이 많아 첫 쪽에 안 보일 수 있으므로 검색으로 확인한다
+    const mine = await realOwner.request('GET', `/api/org/supply-offers?supplierOrgId=${realSupplier}`, { org: realStore });
+    expect(mine.status).toBe(200);
+    noReview(mine.body);
+    expect(JSON.stringify(mine.body)).toContain('실제 공급자');
     const order = await realOwner.request('POST', '/api/org/orders', { org: realStore, body: { supplierOrgId: seeded.orgs.supplier, requestId: randomUUID(), items: [{ productId: realProductId, quantity: 1 }] } });
     expect(order.status).toBe(404);
   });

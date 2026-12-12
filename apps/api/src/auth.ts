@@ -195,6 +195,18 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
         scopes: ['openid', 'profile', 'email', 'offline_access', ...MCP_SCOPES],
         resources: [{ identifier: mcpResource(env), name: 'O4O Retail MCP', accessTokenTtl: 60 * 60 }],
         clientRegistrationDefaultResources: [mcpResource(env)],
+        /*
+         * 갱신 토큰 회전 직후 같은 갱신 토큰이 다시 오면(동시 갱신·응답을 못 받은 재시도) 30초 안에는 같은 응답을 돌려준다.
+         * 0 이면 재사용으로 보아 그 연결의 토큰을 모두 끊어, ChatGPT 가 응답 유실 한 번으로 연결이 풀린다(R1-10).
+         * 30초가 지난 재사용·다른 범위 요청은 그대로 재사용 공격으로 막는다.
+         */
+        refreshTokenReuseInterval: 30,
+        /*
+         * 이 플러그인의 한도는 인스턴스 메모리·IP 기준이다. ChatGPT 등은 많은 사용자의 토큰 교환·연결 등록을 소수의 같은 서버 IP 로
+         * 보내므로 기본값(토큰 20/분, 등록 5/분)이면 한 IP 뒤 모든 사용자가 함께 막힌다. 한도를 없애지 않고 IP 한도는 넉넉히 두고,
+         * 클라이언트마다의 한도와 여러 인스턴스 공용 IP 한도는 우리 요청 제한(DB, http/rate-limit.ts 의 oauth-*)이 맡는다.
+         */
+        rateLimit: OAUTH_PROVIDER_RATE_LIMIT,
       }),
     ],
     advanced: {
@@ -211,6 +223,14 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
 }
 
 export type Auth = ReturnType<typeof createAuth>;
+
+/** OAuth 제공자 플러그인의 인스턴스·IP 기준 한도(운영에서 켜짐). 기본값(토큰 20/분·등록 5/분)보다 넉넉히 — createAuth 주석 참고 */
+export const OAUTH_PROVIDER_RATE_LIMIT = {
+  token: { window: 60, max: 600 },
+  authorize: { window: 60, max: 120 },
+  register: { window: 60, max: 60 },
+  revoke: { window: 60, max: 120 },
+};
 
 /** 콜백 주소 허용 목록(쉼표·공백 구분). 끝이 * 이면 그 앞부분으로 시작하는 주소. 비어 있으면 제한하지 않는다 */
 export const redirectAllowlist = (env: Pick<Env, 'OAUTH_REDIRECT_ALLOWLIST'>) =>

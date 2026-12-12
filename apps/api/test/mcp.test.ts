@@ -198,7 +198,7 @@ describe('MCP 도구', () => {
     expect(init.body.result.instructions).toContain('workspace');
     const list = await rpc(rw, 'tools/list');
     expect(list.body.result.tools.map((x: { name: string }) => x.name).sort()).toEqual(
-      ['add_listing', 'update_listing_price', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace', 'get_pc_connection', 'request_pc_task', 'get_pc_task', 'get_trade_stats', 'get_work_guide', 'get_work_summary', 'list_supplier_offers', 'get_pc_run', 'run_pc_procedure', 'search_supply_offers', 'list_supplier_orders', 'get_supplier_order', 'update_supplier_offers', 'list_cooperative_notices', 'submit_improvement_request', 'list_consult_requests', 'get_product_guide', 'save_product_guide', 'list_improvement_requests', 'get_org_profile', 'get_site_kit', 'save_site_draft', 'get_store_sales', 'list_my_cooperatives', 'list_coop_members', 'list_coop_notices', 'list_coop_supply_proposals', 'get_coop_order_summary', 'get_today_tasks', 'update_order_draft', 'get_order_analysis', 'get_supplier_order_analysis', 'list_my_supply_proposals', 'list_store_channels', 'complete_consult_request', 'request_products'].sort(),
+      ['add_listing', 'add_listings', 'update_listing_price', 'check_supplier_products', 'create_order_draft', 'get_content', 'get_trade_document', 'list_contents', 'list_supplier_contents', 'save_content_draft', 'list_trade_documents', 'list_recruitments', 'apply_recruitment', 'list_recruitment_applications', 'decide_recruitment_application', 'match_products', 'prepare_trade_document', 'submit_product_info', 'submit_supplier_products', 'get_order', 'list_listings', 'list_orders', 'search_products', 'workspace', 'get_pc_connection', 'request_pc_task', 'get_pc_task', 'get_trade_stats', 'get_work_guide', 'get_work_summary', 'list_supplier_offers', 'get_pc_run', 'run_pc_procedure', 'search_supply_offers', 'list_supplier_orders', 'get_supplier_order', 'update_supplier_offers', 'list_cooperative_notices', 'submit_improvement_request', 'list_consult_requests', 'get_product_guide', 'save_product_guide', 'list_improvement_requests', 'get_org_profile', 'get_site_kit', 'save_site_draft', 'get_store_sales', 'list_my_cooperatives', 'list_coop_members', 'list_coop_notices', 'list_coop_supply_proposals', 'get_coop_order_summary', 'get_today_tasks', 'update_order_draft', 'get_order_analysis', 'get_supplier_order_analysis', 'list_my_supply_proposals', 'list_store_channels', 'complete_consult_request', 'request_products'].sort(),
     );
   });
 
@@ -368,7 +368,8 @@ describe('MCP 도구', () => {
     // 다른 매장 자료는 쓸 수 없다
     expect((await tool(content, 'get_content', { orgId: otherStoreId, contentId: id })).ok).toBe(false);
     // 감사 기록은 외부 AI 경로로 남는다
-    expect(made.ok && made.data.channel).toMatch(/^mcp:/);
+    // 연결 클라이언트 ID 는 외부 AI 에 보내지 않는다(R1-3). 기록에는 mcp:클라이언트로 남는다
+    expect(made.ok && made.data.channel).toBe('외부 AI');
   });
 
   it('홈페이지 도구는 디자인 자료를 읽고 초안만 저장한다(게시는 사람이 화면에서)', async () => {

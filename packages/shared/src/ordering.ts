@@ -44,6 +44,8 @@ export const supplyOfferQuery = z.object({
   supplierOrgId: z.uuid().optional(),
   category: z.enum(productCategories).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
+  /** 앞에서 건너뛸 수(다음 쪽) */
+  offset: z.coerce.number().int().min(0).max(10_000).default(0),
 });
 export type SupplyOfferQuery = z.infer<typeof supplyOfferQuery>;
 
@@ -229,6 +231,31 @@ export const notificationKindLabel: Record<NotificationKind, string> = {
   'billing.expired': '구독 만료',
   'contract.termination': '계약 해지',
 };
+
+/**
+ * 외부 AI(MCP) 결과에 넣는 알림 종류(허용 목록). 결제·구독·계약·펀딩·캠페인·사업체 상태 알림은
+ * 외부 AI 안에서 다루지 않는다(OpenAI 플러그인 지침: 앱 밖 결제·구독 유도 금지). 새 종류는 기본으로 빠진다.
+ */
+export const aiNotificationKinds: readonly NotificationKind[] = [
+  'order.submitted',
+  'order.accepted',
+  'order.rejected',
+  'order.shipped',
+  'order.delivered',
+  'order.cancelled',
+  'recruitment.applied',
+  'recruitment.decided',
+  'member.pending',
+  'cooperative.applied',
+  'cooperative.decided',
+  'cooperative.notice',
+  'inquiry.answered',
+  'consult.requested',
+  'product.reviewed',
+  'supply.proposed',
+  'supply.decided',
+  'review.needs_changes',
+];
 
 /** 메일로도 알리는 알림 종류. 직원 호출은 매장 화면에서 바로 봐야 해 메일로 보내지 않는다 */
 export const mailedNotificationKinds: readonly NotificationKind[] = notificationKinds.filter((k) => k !== 'consult.requested');

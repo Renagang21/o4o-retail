@@ -100,10 +100,13 @@ function jobView(j: typeof pcJobs.$inferSelect, deviceName?: string) {
   };
 }
 
-/** 임대가 끝난 실행 중 업무를 정리한다 */
+/**
+ * 임대가 끝난 실행 중 업무를 정리한다. 조회 경로에서는 부르지 않는다(읽기 도구가 상태를 바꾸지 않게, R1-4):
+ * PC 연결 프로그램의 폴링(그 PC)과 정기 작업(pc-leases, 10분마다 전체)에서만 부른다.
+ */
 async function recoverLeases(db: DbOrTx, where: { orgId?: string; deviceId?: string }) {
   const now = new Date();
-  const scopeCond = where.deviceId ? eq(pcJobs.deviceId, where.deviceId) : eq(pcJobs.orgId, where.orgId!);
+  const scopeCond = where.deviceId ? eq(pcJobs.deviceId, where.deviceId) : where.orgId ? eq(pcJobs.orgId, where.orgId) : undefined;
   const expired = and(scopeCond, eq(pcJobs.status, 'running'), lt(pcJobs.leaseUntil, now));
   await db
     .update(pcJobs)
@@ -120,9 +123,16 @@ async function recoverLeases(db: DbOrTx, where: { orgId?: string; deviceId?: str
   await syncRuns(db, where);
 }
 
+/** 정기 작업(pc-leases): 모든 PC 의 끝난 임대를 정리한다. 꺼진 PC 의 업무도 확인 필요·실패로 넘어간다 */
+export async function recoverAllPcLeases(db: Db) {
+  const before = await db.select({ n: sql<number>`count(*)::int` }).from(pcJobs).where(and(eq(pcJobs.status, 'running'), lt(pcJobs.leaseUntil, new Date())));
+  await recoverLeases(db, {});
+  return { expired: before[0]?.n ?? 0 };
+}
+
 /** 지금 단계의 업무가 실패·취소·확인 필요가 된 실행을 멈춘다 */
 async function syncRuns(db: DbOrTx, where: { orgId?: string; deviceId?: string }) {
-  const cond = where.deviceId ? sql`r.device_id = ${where.deviceId}` : sql`r.org_id = ${where.orgId!}`;
+  const cond = where.deviceId ? sql`r.device_id = ${where.deviceId}` : where.orgId ? sql`r.org_id = ${where.orgId}` : sql`true`;
   await db.execute(sql`
     update pc_procedure_runs r
        set status = (case j.status when 'cancelled' then 'cancelled' when 'needs_review' then 'needs_review' else 'failed' end)::pc_run_status,
@@ -134,7 +144,6 @@ async function syncRuns(db: DbOrTx, where: { orgId?: string; deviceId?: string }
 }
 
 export async function pcOverview(db: Db, scope: OrgScope) {
-  await recoverLeases(db, { orgId: scope.org.id });
   const designation = await db.query.pcDesignations.findFirst({ where: and(eq(pcDesignations.orgId, scope.org.id), eq(pcDesignations.userId, scope.actor.userId)) });
   const canManage = hasPermission(scope.org.kind, scope.role, 'pc.manage');
   const devices = await db
@@ -246,7 +255,6 @@ export async function createPcJob(db: Db, scope: OrgScope, raw: CreatePcJobInput
 }
 
 export async function getPcJob(db: Db, scope: OrgScope, id: string) {
-  await recoverLeases(db, { orgId: scope.org.id });
   const j = await db.query.pcJobs.findFirst({ where: and(eq(pcJobs.id, id), eq(pcJobs.orgId, scope.org.id), eq(pcJobs.requestedBy, scope.actor.userId)) });
   if (!j) throw notFound('PC 업무');
   const d = await db.query.pcDevices.findFirst({ where: eq(pcDevices.id, j.deviceId), columns: { name: true } });
@@ -254,7 +262,6 @@ export async function getPcJob(db: Db, scope: OrgScope, id: string) {
 }
 
 export async function listPcJobs(db: Db, scope: OrgScope, q: { status?: string } = {}) {
-  await recoverLeases(db, { orgId: scope.org.id });
   const rows = await db
     .select({ j: pcJobs, deviceName: pcDevices.name })
     .from(pcJobs)
@@ -487,12 +494,10 @@ async function myRun(db: DbOrTx, scope: OrgScope, id: string) {
 }
 
 export async function getPcRun(db: Db, scope: OrgScope, id: string) {
-  await recoverLeases(db, { orgId: scope.org.id });
   return runView(db, await myRun(db, scope, id), true);
 }
 
 export async function listPcRuns(db: Db, scope: OrgScope) {
-  await recoverLeases(db, { orgId: scope.org.id });
   const runs = await db
     .select()
     .from(pcProcedureRuns)

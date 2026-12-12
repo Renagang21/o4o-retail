@@ -1,5 +1,5 @@
 import { api, authClient } from '../api';
-import { ChatGptConnect, useAiConnections, usageOf, type AiConsent } from '../parts/ChatGptConnect';
+import { ChatGptConnect, connectionOf, lastUseOf, useAiConnections, type AiConsent } from '../parts/ChatGptConnect';
 import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, useAction, useLoad } from '../ui';
 import { scopeLabel } from './Consent';
 import { chatgptTroubleshooting } from './chatgpt-guide';
@@ -67,7 +67,7 @@ export function AiConnections({ mcpUrl, email }: { mcpUrl: string; email: string
     <div className="page">
       {/* 제목(AI 연결)은 My Home 머리글이 보인다 */}
       <PendingActions />
-      <ChatGptConnect variant="full" signedIn />
+      <ChatGptConnect variant="full" signedIn conns={conns} />
       <Section title="연결된 AI" aside={<button className="btn btn-sm" disabled={conns.loading} onClick={() => void conns.reload()}>다시 확인</button>}>
         <ErrorNote error={conns.error ?? action.error} loads={[conns]} />
         <p className="muted small">
@@ -80,32 +80,44 @@ export function AiConnections({ mcpUrl, email }: { mcpUrl: string; email: string
             <thead>
               <tr>
                 <th>AI</th>
-                <th>연결한 O4O 계정</th>
-                <th>허용한 업무</th>
-                <th>연결일</th>
-                <th>이용 상태</th>
+                <th>연결한 O4O 계정·허용 범위</th>
+                <th>연결 상태(지금)</th>
+                <th>마지막 이용 기록</th>
                 <th />
               </tr>
             </thead>
             <tbody>
               {rows.map((c) => {
                 const st = status?.find((x) => x.consentId === c.id);
-                const u = usageOf(st);
+                const c2 = connectionOf(st);
+                const u = lastUseOf(st);
                 return (
                   <tr key={c.id}>
-                    <td>{c.name}</td>
-                    <td className="small">{email}</td>
-                    <td className="small">
-                      {c.scopes
-                        .filter((x) => x.includes(':') && scopeLabel[x])
-                        .map((x) => scopeLabel[x])
-                        .join(' · ')}
+                    <td>
+                      <strong>{c.name}</strong>
+                      <div className="muted small">연결일 {new Date(c.createdAt).toLocaleDateString('ko-KR')}</div>
                     </td>
-                    <td>{new Date(c.createdAt).toLocaleDateString('ko-KR')}</td>
+                    <td className="small">
+                      <div>{email}</div>
+                      {/* 동의는 범위를 고르지 않고 전체 허용/거부다. 자세한 범위는 펼쳐서 본다 */}
+                      내 역할로 할 수 있는 업무 전체{c.scopes.includes('offline_access') ? ' · 로그인 유지' : ''}
+                      <details>
+                        <summary>자세히</summary>
+                        {c.scopes
+                          .filter((x) => x.includes(':') && scopeLabel[x])
+                          .map((x) => scopeLabel[x])
+                          .join(' · ')}
+                      </details>
+                    </td>
+                    <td className="small">
+                      <Badge tone={c2.tone}>{c2.label}</Badge>
+                      {c2.note && <div className="muted">{c2.note}</div>}
+                    </td>
                     <td className="small">
                       <Badge tone={u.tone}>{u.label}</Badge>
-                      {st?.lastCallAt && <div className="muted">마지막 호출 {formatDate(st.lastCallAt)}</div>}
-                      {(st?.tokenState === 'expired' || st?.tokenState === 'revoked') && <div className="muted">AI 쪽에서 연결을 끊고 다시 연결하세요.</div>}
+                      {st?.lastCallAt && <div className="muted">마지막 기록 {formatDate(st.lastCallAt)}</div>}
+                      {st?.lastSuccessAt && st.lastCallOk === false && <div className="muted">마지막 성공 {formatDate(st.lastSuccessAt)}</div>}
+                      {u.note && <div className="muted">{u.note}</div>}
                     </td>
                     <td className="actions">
                       <button className="btn btn-sm" disabled={action.busy} onClick={() => void revoke(c)}>
@@ -118,7 +130,13 @@ export function AiConnections({ mcpUrl, email }: { mcpUrl: string; email: string
             </tbody>
           </table>
         )}
-        {!!rows.length && !status && <p className="small muted">최근 이용 시각·호출 오류 표시는 준비 중입니다. 지금은 ChatGPT 에서 “O4O 에서 오늘 할 일 알려 줘”라고 요청해 직접 확인하세요.</p>}
+        {!!rows.length && !status && <p className="small muted">이용 상태를 불러오지 못했습니다. ‘다시 확인’을 누르거나 ChatGPT 에서 “O4O 에서 오늘 할 일 알려 줘”라고 요청해 직접 확인하세요.</p>}
+        {!!rows.length && status && (
+          <p className="small muted">
+            ‘연결 상태’는 이 화면을 열 때 확인한 지금 상태입니다. ‘마지막 이용 기록’은 AI 가 업무를 요청했을 때 남는 마지막 결과로, 서버가 바쁠 때 일부가 빠지거나 최대 1분 늦게 보일 수 있습니다. 기록이 없으면 ‘이용
+            미확인’이며 정상이라는 뜻이 아닙니다.
+          </p>
+        )}
       </Section>
       <Section title="업무별로 이렇게 쓰세요">
         <div className="stack">

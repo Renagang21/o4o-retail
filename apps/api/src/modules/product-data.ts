@@ -17,6 +17,8 @@ import {
   type MatchProductsInput,
   type ProductInfoItem,
   type SupplierProductRow,
+  platformExcludedRule,
+  PLATFORM_EXCLUDED_MESSAGE,
 } from '@o4o-retail/shared';
 import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -27,6 +29,7 @@ import { audit } from '../audit.js';
 import { notify } from '../notify.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import { verifiedProductFor } from '../db/sandbox.js';
+import { assertProductAllowed } from '../product-policy.js';
 import {
   productInfoSubmissions,
   products,
@@ -125,11 +128,13 @@ export async function matchProducts(db: DbOrTx, scope: OrgScope, rows: MatchProd
 /** 사용자가 고른 상품을 한 번에 취급상품으로. 항목별 결과를 돌려준다(이미 취급 중이면 already). */
 export async function bulkCreateListings(db: Db, scope: OrgScope, items: BulkListingsInput['items'], channel = 'web') {
   const ids = [...new Set(items.map((i) => i.productId))];
-  const usable = new Set(
-    (await db.select({ id: products.id }).from(products).where(and(inArray(products.id, ids), visibleTo(scope.org)))).map(
-      (p) => p.id,
-    ),
-  );
+  const visible = await db
+    .select({ id: products.id, name: products.name, brand: products.brand, spec: products.spec })
+    .from(products)
+    .where(and(inArray(products.id, ids), visibleTo(scope.org)));
+  const usable = new Set(visible.map((p) => p.id));
+  // 플랫폼 취급 제외 상품은 취급상품으로 만들지 않는다(줄 결과 PRODUCT_EXCLUDED)
+  const excluded = new Set(visible.filter((p) => platformExcludedRule(p)).map((p) => p.id));
   return db.transaction(async (tx) => {
     const results: { productId: string; outcome: 'created' | 'already' | 'failed'; code?: string }[] = [];
     const done = new Set<string>();
@@ -141,6 +146,10 @@ export async function bulkCreateListings(db: Db, scope: OrgScope, items: BulkLis
       done.add(item.productId);
       if (!usable.has(item.productId)) {
         results.push({ productId: item.productId, outcome: 'failed', code: 'PRODUCT_NOT_FOUND' });
+        continue;
+      }
+      if (excluded.has(item.productId)) {
+        results.push({ productId: item.productId, outcome: 'failed', code: 'PRODUCT_EXCLUDED' });
         continue;
       }
       const [row] = await tx
@@ -170,6 +179,8 @@ export async function bulkCreateListings(db: Db, scope: OrgScope, items: BulkLis
  * 검수 상품과 바코드가 같거나, 이미 요청한 것과 같으면 새로 만들지 않고 그 상품을 돌려준다.
  */
 export async function bulkRequestProducts(db: Db, scope: OrgScope, items: BulkProductRequestsInput['items']) {
+  // 취급 제외 상품이 하나라도 있으면 아무것도 등록하지 않고 그 상품을 알린다
+  for (const item of items) assertProductAllowed(item);
   return db.transaction((tx) => requestProductsInTx(tx, scope, items, 'product.bulk_submit'));
 }
 
@@ -180,6 +191,7 @@ export async function requestProductsInTx(tx: DbOrTx, scope: OrgScope, items: Bu
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`product-request:${scope.org.id}`}))`);
     const results: { index: number; outcome: 'requested' | 'exists'; productId: string; status: string }[] = [];
     for (const [index, item] of items.entries()) {
+      assertProductAllowed(item);
       const existing = await findExistingProduct(tx, scope.org, item.barcode, item.name);
       if (existing) {
         results.push({ index, outcome: 'exists', productId: existing.id, status: existing.status });
@@ -321,6 +333,11 @@ export async function planSupplierRows(db: DbOrTx, scope: OrgScope, rawRows: Rec
         issues: parsed.error.issues.map((x) => ({ code: 'INVALID_FIELD', message: `${fieldLabel(x.path[0])}: ${x.message}` })),
       };
     }
+    // 플랫폼 취급 제외 상품(담배·니코틴·의약품)은 분류와 상관없이 상품명·브랜드·규격으로 막는다
+    const excluded = platformExcludedRule(parsed.data);
+    if (excluded) {
+      return { row, status: 'error', issues: [{ code: 'PRODUCT_EXCLUDED', message: PLATFORM_EXCLUDED_MESSAGE(excluded.label) }] };
+    }
     return { row, status: 'ok', issues: [], data: parsed.data };
   });
 
@@ -357,6 +374,12 @@ export async function planSupplierRows(db: DbOrTx, scope: OrgScope, rawRows: Rec
     const d = p.data!;
     const byCode = d.supplierCode ? offersByCode.get(d.supplierCode) : undefined;
     const product = await findExistingProduct(db, scope.org, d.barcode, d.name);
+    const linkedRule = product ? platformExcludedRule({ name: product.name }) : null;
+    if (linkedRule) {
+      p.status = 'error';
+      p.issues.push({ code: 'PRODUCT_EXCLUDED', message: PLATFORM_EXCLUDED_MESSAGE(linkedRule.label) });
+      continue;
+    }
     if (byCode) {
       if (d.barcode && product && product.id !== byCode.productId) {
         p.status = 'error';
@@ -448,7 +471,8 @@ export async function submitSupplierRows(
           .update(supplierOffers)
           .set({
             supplyPriceWon: d.supplyPriceWon,
-            stock: d.stock ?? null,
+            // 재고 칸을 비우면 기존 재고를 그대로 둔다(숨은 덮어쓰기 방지). 재고 관리를 끄려면 공급 상품 화면에서 한다
+            stock: d.stock ?? sql`${supplierOffers.stock}`,
             supplierCode: d.supplierCode ?? sql`${supplierOffers.supplierCode}`,
             updatedAt: now,
           })

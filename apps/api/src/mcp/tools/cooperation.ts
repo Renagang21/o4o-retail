@@ -20,9 +20,11 @@ export const cooperationTools = [
     name: 'apply_recruitment',
     consent: 'retail:write',
     permission: 'recruitments.apply',
-    description: '매장 경영자가 공급자의 판매 매장 모집에 신청합니다. 공급자가 승인하면 취급상품에 들어갑니다. 주문·결제는 생기지 않습니다.',
+    description:
+      '매장 경영자가 공급자의 판매 매장 모집에 신청합니다. 신청과 남긴 말은 공급자에게 바로 전달되며 되돌릴 수 없으니, 사용자가 모집과 내용을 확인한 뒤에만 부르세요. 공급자가 승인하면 취급상품에 들어갑니다. 주문·결제는 생기지 않습니다.',
     input: { recruitmentId: z.uuid(), message: z.string().max(500).optional().describe('공급자에게 남길 말') },
-    hints: CREATE(true),
+    // 다른 사업체(공급자)에게 전달되는 되돌릴 수 없는 행동이라 실행 전 사용자 확인을 받는다(R1-4)
+    hints: OVERWRITE(true),
     replay: 'requestId',
     output: { fields: { id: '신청 ID', status: '신청 상태' } },
     handle: ({ db, scope }, { recruitmentId, message }) => applyRecruitment(db, scope, recruitmentId, (message ?? '').trim()),
@@ -51,8 +53,12 @@ export const cooperationTools = [
       reason: z.string().max(300).optional().describe('반려·종료 사유 (2자 이상)'),
     },
     hints: { ...OVERWRITE(false) },
-    output: { fields: { status: '확인 대기 상태', pendingId: '확인 대기 ID', summary: '요청 요약', expiresAt: '만료 시각', nextAction: '사용자가 화면에서 확인하라는 안내' } },
+    output: { fields: { status: '확인 대기 상태', pendingId: '확인 대기 ID', summary: '요청 요약', expiresAt: '만료 시각', screenUrl: '확인할 화면 주소', nextAction: '사용자가 화면에서 확인하라는 안내' } },
     // 위험한 결정이라 바로 실행하지 않고 회원이 Retail 화면에서 확인하도록 요청만 만든다
-    handle: ({ db, scope, channel }, input) => requestDecideApplication(db, scope, channel, input),
+    handle: async ({ db, scope, channel, publicOrigin }, input) => {
+      const r = await requestDecideApplication(db, scope, channel, input);
+      const url = `${publicOrigin}/my/ai`;
+      return { ...r, screenUrl: url, nextAction: `${r.nextAction} ${url}` };
+    },
   }),
 ];

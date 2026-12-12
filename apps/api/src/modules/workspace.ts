@@ -111,7 +111,7 @@ export async function homeSignals(db: Db, scope: OrgScope): Promise<HomeSignal[]
     if (staleDays > 3) out.push({ key: 'sales.stale', label: `판매 자료가 ${staleDays}일째 들어오지 않음`, count: staleDays, tab: 'sales' });
   }
   if (can('consult.handle')) {
-    push('consult.open', '처리하지 않은 매장 상담 요청', await count(db.select({ n }).from(consultRequests).where(and(eq(consultRequests.orgId, org.id), eq(consultRequests.status, 'open')))), 'channels');
+    push('consult.open', '처리하지 않은 매장 상담 요청', await count(db.select({ n }).from(consultRequests).where(and(eq(consultRequests.orgId, org.id), eq(consultRequests.status, 'open')))), 'channel-calls');
   }
   if (can('supplier_orders.read')) {
     const s = await supplierSummary(db, scope);

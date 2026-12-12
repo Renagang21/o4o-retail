@@ -48,6 +48,6 @@ export const chatgptTroubleshooting: { symptom: string; fix: string }[] = [
   { symptom: 'SCOPE_REQUIRED (동의 범위 없음)', fix: '예전에 일부 범위만 허용한 연결입니다. ChatGPT 에서 연결을 끊고 다시 연결해 동의 화면에서 ‘허용’을 누르세요.' },
   { symptom: 'RATE_LIMITED (요청이 너무 많음)', fix: '짧은 시간에 요청이 많았습니다. 안내된 시간(보통 1분 안) 뒤에 다시 시도하세요. 한도는 연결마다 따로 셉니다.' },
   { symptom: 'PC 파일 읽기·작업 실행을 요청했는데 할 수 없다는 답', fix: 'ChatGPT 연결에는 매장 PC 업무가 들어 있지 않습니다. PC 업무는 O4O 웹의 매장 PC 화면에서 요청하세요.' },
-  { symptom: '취급할 수 없는 상품이라는 답', fix: 'O4O Retail 이 취급하지 않는 상품(담배·니코틴·의약품)이거나, ChatGPT 에서 다룰 수 없는 상품(주류·성인용품 등)입니다. 필요한 업무는 O4O 웹에서 확인하세요.' },
+  { symptom: '취급할 수 없는 상품이라는 답 · PRODUCT_EXCLUDED · AI_PRODUCT_RESTRICTED', fix: 'O4O Retail 이 취급하지 않는 상품(담배·니코틴·의약품)이거나, ChatGPT 에서 다룰 수 없는 상품(주류·성인용품 등)입니다. 필요한 업무는 O4O 웹에서 확인하세요.' },
   { symptom: '사업체가 없다는 답이 나옴', fix: '연결한 O4O 계정에 참여 사업체가 없습니다. My Home ‘서비스 이용·신청’에서 사업 참여를 신청하거나 초대를 받으세요. 다른 계정으로 연결했다면 연결을 끊고 그 계정으로 다시 연결하세요.' },
 ];

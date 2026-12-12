@@ -32,8 +32,8 @@ import {
 } from "../http/context.js";
 import { AppError, badRequest, conflict, notFound } from "../http/errors.js";
 import { requestProductsInTx } from "./product-data.js";
+import { platformExcludedRule } from "@o4o-retail/shared";
 import { putThenRecord, sniffImage, tradePhotoKey } from "../storage.js";
-import { kstDate } from "../time.js";
 import { priorRequest, recordRequest, requestFingerprint } from "../http/idempotency.js";
 
 /*
@@ -469,7 +469,8 @@ export async function confirmTradeDocument(
     }
     // 줄의 상품명·바코드만 등록 요청(이미 있으면 그 상품). 가격·사진은 넘기지 않는다.
     const unresolved = new Set(row.document.unresolved);
-    const named = row.document.rows.filter((r) => r.productName);
+    // 취급 제외 상품(담배·니코틴·의약품) 줄은 거래 기록으로만 남기고 공통 상품으로 요청하지 않는다
+    const named = row.document.rows.filter((r) => r.productName && !platformExcludedRule({ name: r.productName }));
     const items = named.map((r) => {
       const bc =
         r.barcode && !unresolved.has(`rows.${r.id}.barcode`)
@@ -511,55 +512,73 @@ export async function confirmTradeDocument(
   return getTradeDocument(db, scope, id);
 }
 
-/** 확정 기록 통계. 모두 코드로 계산하고 반품은 음수. 금액을 모르는 기록은 수만 센다. */
+/** 상태별 기록 수(목록 500건 제한 없이) */
+export async function countTradeDocuments(db: DbOrTx, scope: OrgScope, state: "draft" | "confirmed") {
+  const [r] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(tradeDocuments)
+    .where(and(eq(tradeDocuments.orgId, scope.org.id), eq(tradeDocuments.state, state)));
+  return r?.n ?? 0;
+}
+
+/** 확정 기록 통계. 모두 SQL 로 모아(건수 제한 없음) 코드로 더하고 반품은 음수. 금액을 모르는 기록은 수만 센다. */
 export async function tradeStats(
   db: DbOrTx,
   scope: OrgScope,
   q: { from?: string; to?: string },
 ) {
-  const rows = await listTradeDocuments(db, scope, {
-    ...q,
-    state: "confirmed",
-  });
-  const bySeller = new Map<
-    string,
-    { sellerName: string; count: number; net: bigint }
-  >();
-  const byMonth = new Map<
-    string,
-    { month: string; count: number; net: bigint }
-  >();
+  const day = sql`coalesce(${tradeDocuments.issuedOn}, (${tradeDocuments.createdAt} at time zone 'Asia/Seoul')::date)`;
+  const month = sql<string>`to_char(coalesce(${tradeDocuments.issuedOn}, (${tradeDocuments.confirmedAt} at time zone 'Asia/Seoul')::date), 'YYYY-MM')`;
+  const seller = sql<string | null>`${tradeDocuments.sellerName}`;
+  const signed = sql`case when ${tradeDocuments.documentType} = 'return' then -${tradeDocuments.lineTotal} else ${tradeDocuments.lineTotal} end`;
+  const groups = await db
+    .select({
+      seller,
+      month,
+      known: sql<number>`count(${tradeDocuments.lineTotal})::int`,
+      unknown: sql<number>`(count(*) - count(${tradeDocuments.lineTotal}))::int`,
+      undated: sql<number>`count(${tradeDocuments.lineTotal}) filter (where ${tradeDocuments.issuedOn} is null)::int`,
+      net: sql<string | null>`sum(${signed})::text`,
+    })
+    .from(tradeDocuments)
+    .where(
+      and(
+        eq(tradeDocuments.orgId, scope.org.id),
+        eq(tradeDocuments.state, "confirmed"),
+        q.from ? sql`${day} >= ${q.from}` : undefined,
+        q.to ? sql`${day} <= ${q.to}` : undefined,
+      ),
+    )
+    .groupBy(seller, month);
+  const bySeller = new Map<string, { sellerName: string; count: number; net: bigint }>();
+  const byMonth = new Map<string, { month: string; count: number; net: bigint }>();
   let unknownAmount = 0;
   let undated = 0;
+  let count = 0;
   let net = 0n;
-  for (const r of rows) {
-    const amount = r.lineTotal == null ? null : toMicros(r.lineTotal);
-    if (amount == null) {
-      unknownAmount++;
-      continue;
-    }
-    const signed = r.documentType === "return" ? -amount : amount;
-    net += signed;
-    const seller = r.sellerName ?? "(거래처 없음)";
-    const s = bySeller.get(seller) ?? { sellerName: seller, count: 0, net: 0n };
-    s.count++;
-    s.net += signed;
-    bySeller.set(seller, s);
-    if (!r.issuedOn) undated++;
-    const month = (
-      r.issuedOn ?? kstDate(r.confirmedAt!)
-    ).slice(0, 7);
-    const m = byMonth.get(month) ?? { month, count: 0, net: 0n };
-    m.count++;
-    m.net += signed;
-    byMonth.set(month, m);
+  for (const g of groups) {
+    count += g.known + g.unknown;
+    unknownAmount += g.unknown;
+    if (!g.known) continue;
+    undated += g.undated;
+    const amount = toMicros(g.net) ?? 0n;
+    net += amount;
+    const name = g.seller ?? "(거래처 없음)";
+    const s = bySeller.get(name) ?? { sellerName: name, count: 0, net: 0n };
+    s.count += g.known;
+    s.net += amount;
+    bySeller.set(name, s);
+    const m = byMonth.get(g.month) ?? { month: g.month, count: 0, net: 0n };
+    m.count += g.known;
+    m.net += amount;
+    byMonth.set(g.month, m);
   }
   const out = <T extends { net: bigint }>(v: T) => ({
     ...v,
     net: fromMicros(v.net),
   });
   return {
-    count: rows.length,
+    count,
     net: fromMicros(net),
     unknownAmount,
     undated,

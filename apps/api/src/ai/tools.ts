@@ -5,10 +5,10 @@ import type { OrgScope } from '../http/context.js';
 import { hasPermission, type Permission } from '../http/permissions.js';
 import { createListing, createOrderDraft, listListings, listOrders, loadOrder, productQuery, searchProducts } from '../modules/catalog.js';
 import { listRecruitments } from '../modules/cooperation.js';
-import { getTradeDocument, listTradeDocuments, tradeStats } from '../modules/ledger.js';
+import { countTradeDocuments, getTradeDocument, listTradeDocuments, tradeStats } from '../modules/ledger.js';
 import { createPcJob, getPcJob, getPcRun, listPcJobs, listPcProcedures, listPcRuns, pcOverview, runPcProcedure } from '../modules/pc.js';
 import { listOffers } from '../modules/product-data.js';
-import { loadSupplierOrder, listSupplierOrders, searchSupplyOffers, supplierSummary, updateOffers } from '../modules/ordering.js';
+import { loadSupplierOrder, listSupplierOrders, searchSupplyOffers, storeOrderCounts, supplierSummary, updateOffers } from '../modules/ordering.js';
 import { storeOrderQuery, supplierOrderQuery, supplyOfferQuery, updateOffersInput } from '@o4o-retail/shared';
 import { eq } from 'drizzle-orm';
 import { organizations } from '../db/schema/index.js';
@@ -49,6 +49,8 @@ export interface BizTool {
   output?: ToolOutput;
   /** 목록 결과 상한(외부 AI 에 hasMore 로 알림) */
   pageLimit?: number;
+  /** 다음 쪽을 받는 방법 */
+  pageNext?: string;
   /** 외부 AI(MCP) 에도 이 정의로 등록할지 (기존 MCP 도구와 이름이 겹치면 false) */
   mcp: boolean;
   /** 사용자 확인 카드에 보일 한 줄 */
@@ -68,17 +70,12 @@ export async function workSummary(db: Db, scope: OrgScope) {
   const out: Record<string, unknown> = { org: scope.org.name, kind: scope.org.kind, role: scope.role, today };
   if (can(scope, 'listings.read')) out.listings = (await listListings(db, scope)).length;
   if (can(scope, 'orders.read')) {
-    const o = await listOrders(db, scope);
-    out.orders = {
-      drafts: o.filter((x) => x.status === 'draft').length,
-      waitingSupplier: o.filter((x) => x.status === 'submitted').length,
-      inTransit: o.filter((x) => x.status === 'accepted' || x.status === 'shipped').length,
-    };
+    out.orders = await storeOrderCounts(db, scope);
   }
   if (can(scope, 'supplier_orders.read')) out.supplierOrders = await supplierSummary(db, scope);
   if (can(scope, 'ledger.read')) {
     const s = await tradeStats(db, scope, { from: monthStart, to: today });
-    const drafts = (await listTradeDocuments(db, scope, { state: 'draft' })).length;
+    const drafts = await countTradeDocuments(db, scope, 'draft');
     out.tradeThisMonth = { confirmed: s.count, net: s.net, unknownAmount: s.unknownAmount, topSellers: s.bySeller.slice(0, 5), drafts };
   }
   if (can(scope, 'sales.read')) {
@@ -199,6 +196,7 @@ export const bizTools: BizTool[] = [
     write: false,
     mcp: true,
     pageLimit: 50,
+    pageNext: '다음 쪽은 같은 조건에 offset 을 지금까지 받은 수(50, 100, …)로 넣어 요청하세요.',
     output: { list: '공급 상품(공급자·상품·공급가·재고·협업체 조건)' },
     input: supplyOfferQuery.omit({ limit: true }),
     run: (db, scope, input: Omit<z.infer<typeof supplyOfferQuery>, 'limit'>) => searchSupplyOffers(db, scope, { ...input, limit: 50 }),
@@ -210,13 +208,20 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
-    output: { fields: { summary: '상태별 수', orders: '받은 발주', nextAction: '다음에 할 일' } },
+    output: { fields: { summary: '상태별 수', orders: '받은 발주', hasMore: '더 있는지', nextAction: '다음에 할 일' } },
     input: supplierOrderQuery,
-    run: async (db, scope, input: z.infer<typeof supplierOrderQuery>) => ({
-      summary: await supplierSummary(db, scope),
-      orders: await listSupplierOrders(db, scope, input),
-      nextAction: '접수·거절·출고 기록은 사용자가 공급자 화면의 ‘받은 발주’에서 합니다.',
-    }),
+    run: async (db, scope, input: z.infer<typeof supplierOrderQuery>) => {
+      const orders = await listSupplierOrders(db, scope, input);
+      const hasMore = orders.length >= input.limit;
+      return {
+        summary: await supplierSummary(db, scope),
+        orders,
+        hasMore,
+        nextAction: hasMore
+          ? `한 번에 ${input.limit}건까지만 보입니다. 다음 쪽은 마지막 발주의 submittedAt 을 before 로 넣어 요청하세요(전부라고 말하지 마세요). 접수·거절·출고 기록은 사용자가 공급자 화면의 ‘받은 발주’에서 합니다.`
+          : '접수·거절·출고 기록은 사용자가 공급자 화면의 ‘받은 발주’에서 합니다.',
+      };
+    },
   },
   {
     name: 'get_supplier_order',
@@ -289,7 +294,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
-    output: { list: '협업체 공지' },
+    output: { fields: { members: '승인된 회원 매장 수', notices: '공지(최근 100건: id·제목·본문·보낸 시각·보관 시각)' } },
     input: z.object({}),
     run: (db, scope) => listCoopNotices(db, scope),
   },

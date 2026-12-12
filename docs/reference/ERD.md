@@ -3,7 +3,7 @@
 > 이 문서는 `apps/api/src/reference.ts` 가 drizzle 스키마(`apps/api/src/db/schema`)를 읽어 만든다. 손으로 고치지 않는다.
 > 다시 만들기: `pnpm --filter @o4o-retail/api docs:reference`.
 
-테이블 107개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
+테이블 108개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
 
 ```mermaid
 erDiagram
@@ -11,6 +11,7 @@ erDiagram
   auth_session ||--o{ oauth_refresh_token : "session_id"
   auth_user ||--o{ admin_task_marks : "assignee_user_id"
   auth_user ||--o{ ai_action_logs : "user_id"
+  auth_user ||--o{ ai_connection_usage : "user_id"
   auth_user ||--o{ ai_pending_actions : "user_id"
   auth_user ||--o{ ai_settings : "updated_by"
   auth_user ||--o{ ai_usage_logs : "user_id"
@@ -142,6 +143,7 @@ erDiagram
   fundings ||--o{ funding_accounts : "funding_id"
   fundings ||--o{ funding_notices : "funding_id"
   fundings ||--o{ funding_participants : "funding_id"
+  oauth_client ||--o{ ai_connection_usage : "client_id"
   oauth_client ||--o{ oauth_access_token : "client_id"
   oauth_client ||--o{ oauth_client_resource : "client_id"
   oauth_client ||--o{ oauth_consent : "client_id"
@@ -275,6 +277,21 @@ erDiagram
 | created_at | timestamp with time zone |  | `sql` |  |
 
 색인: 고유 `ai_action_logs_request_uq`, `ai_action_logs_created_idx`
+
+## ai_connection_usage
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| user_id | text |  |  | auth_user.id (삭제 시 cascade) |
+| client_id | text |  |  | oauth_client.client_id (삭제 시 cascade) |
+| last_call_at | timestamp with time zone |  |  |  |
+| last_call_ok | boolean |  |  |  |
+| last_error_code | text | 예 |  |  |
+| last_error_kind | text | 예 |  |  |
+| last_success_at | timestamp with time zone | 예 |  |  |
+| last_failure_at | timestamp with time zone | 예 |  |  |
+
+색인: `ai_connection_usage_failure_idx`
 
 ## ai_pending_actions
 

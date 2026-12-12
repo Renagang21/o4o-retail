@@ -5,10 +5,11 @@
   "description": "Work assistant for independent specialty stores, their suppliers, and the cooperatives, merchant associations, and small franchise groups they belong to.",
   "extensions": {
     "com.openai": {
+      "onboardingSkill": "./skills/o4o-retail-start/SKILL.md",
       "interface": {
         "displayName": "O4O Retail",
         "shortDescription": "Store, supplier & co-op work",
-        "longDescription": "O4O Retail is a work service for independent specialty stores, the suppliers that serve them, and the collaboration groups (cooperatives, merchant associations, small franchise groups) they join. After you sign in with your O4O Retail account, you can ask ChatGPT to: see today's tasks with a link to finish each in the web app; review your store's product listings, purchase orders, sales and stock; compare supply terms offered through each group you belong to; create and edit purchase-order drafts, and save store notices or product descriptions as private drafts; mark in-store staff calls as handled; check supplier-side incoming orders, order analysis and supply proposals, and update supply prices or stock after you confirm; and, for group operators, review member stores and group order summaries. One connection covers every business you belong to, and each request is checked against your role in that business. Data from one business or group is never shown to another. Limits: sending orders to suppliers, publishing content, and approvals are finished by you in the O4O Retail web app; payments between stores and suppliers happen outside O4O Retail. The service is in Korean and intended for businesses in Korea.",
+        "longDescription": "O4O Retail is a work service for independent specialty stores, the suppliers that serve them, and the collaboration groups (cooperatives, merchant associations, small franchise groups) they join. After you sign in with your O4O Retail account, you can ask ChatGPT to: see today's tasks with a link to finish each in the web app; review your store's product listings, purchase orders, sales and stock; compare supply terms offered through each group you belong to; create and edit purchase-order drafts, and save store notices or product descriptions as private drafts; mark in-store staff calls as handled; check supplier-side incoming orders, order analysis and supply proposals, and update supply prices or stock after you confirm; and, for group operators, review member stores and group order summaries. One connection covers every business you belong to, and each request is checked against your role in that business. Data from one business or group is not shown to another. Limits: sending orders to suppliers, publishing content, and approvals are finished by you in the O4O Retail web app; payments between stores and suppliers happen outside O4O Retail. You need an existing O4O Retail account with an active business; the service is in Korean and intended for businesses in Korea.",
         "developerName": "O4O Retail",
         "category": "Productivity",
         "capabilities": [
@@ -25,8 +26,8 @@
         "privacyPolicyURL": "https://o4o-retail.co.kr/privacy",
         "termsOfServiceURL": "https://o4o-retail.co.kr/terms",
         "defaultPrompt": [
-          "What do I need to handle today in my O4O store?",
-          "Compare the supply terms from each group my store joined.",
+          "What do I need to handle today in O4O Retail?",
+          "What can I do in O4O Retail with my role?",
           "Change the quantity in my unsent order draft."
         ],
         "logo": "./assets/logo.png",
@@ -83,13 +84,13 @@
           ]
         },
         "commerce": false,
-        "commerce_description": "O4O Retail has no in-app purchases, subscriptions sales or payments in ChatGPT. Purchase orders between stores and suppliers are business-to-business records; their payment happens directly between the store and the supplier outside O4O Retail."
+        "commerce_description": "O4O Retail has no in-app purchases, checkout, subscription sales or payments in ChatGPT, and it does not sell to consumers. The tools only read business records and save drafts or requests between registered businesses (stores, their suppliers and collaboration groups): purchase-order drafts are sent by the user in the O4O Retail web app, and payment for them happens directly between the store and the supplier outside O4O Retail. Products that O4O Retail does not carry (tobacco, nicotine, medicines) and products restricted for ChatGPT (such as alcohol, adult, weapons, surveillance and drug-related items) are excluded from search results and refused by the tools."
       },
       "publication": {
         "countries": [
           "KR"
         ],
-        "release_notes": "Adds today's tasks, purchase-order draft editing, store and supplier order analysis, supply proposal status, store QR/screen overview, staff-call completion and product registration requests. All tools now return structured results, and long sessions stay connected with refresh tokens.",
+        "release_notes": "First public release of O4O Retail for ChatGPT. Store, supplier and collaboration-group members can check today's tasks with links to the web app, review listings, orders, sales and stock, compare supply terms by group, edit unsent purchase-order drafts, save private content drafts, and handle supplier offers and incoming orders. Sending orders, publishing and approvals stay in the O4O Retail web app.",
         "translations": {
           "ko-KR": {
             "subtitle": "매장·공급자·협업체 업무",

@@ -14,6 +14,15 @@ interface PublishedPolicy {
   title: string;
 }
 
+/**
+ * 외부 AI(ChatGPT·Claude 등) 연결 중 로그인인지: 인가 서버가 로그인 화면으로 보낼 때 OAuth 요청 값을 붙인다.
+ * 이때는 이메일 로그인 칸을 처음부터 펼치고 영어 보조 표기를 둔다(심사자·해외 사용자가 막히지 않게, R1-11)
+ */
+export const isOAuthLogin = (search = window.location.search) => {
+  const q = new URLSearchParams(search);
+  return q.has('client_id') && (q.has('response_type') || q.has('sig'));
+};
+
 /** 로그인·가입 뒤 갈 곳: 같은 사이트 안의 경로만 받는다 */
 const nextPath = () => safeNext(new URLSearchParams(window.location.search).get('next'));
 
@@ -33,7 +42,9 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
   const signupReady = ageOk && (!consentDocs.length || agreed);
   const [busy, setBusy] = useState(false);
   // 소셜 로그인이 켜져 있으면 소셜 버튼을 먼저 크게 보이고, 이메일 로그인은 펼쳐서 쓰는 보조 수단으로 둔다
-  const [emailOpen, setEmailOpen] = useState(false);
+  const oauth = isOAuthLogin();
+  const [emailOpen, setEmailOpen] = useState(oauth);
+  const en = (ko: string, english: string) => (oauth ? `${ko} (${english})` : ko);
   const showEmail = emailOpen || social.length === 0;
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
@@ -76,6 +87,11 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
             회원가입
           </button>
         </div>
+        {oauth && mode !== 'forgot' && (
+          <div className="note note-info" role="note">
+            <strong>AI 연결을 위해 로그인하세요.</strong> <span lang="en">Sign in with your O4O Retail account to connect it to your AI assistant. After signing in you will see what the AI may access and can allow or deny it.</span>
+          </div>
+        )}
         {socialError && mode !== 'forgot' && (
           <div className="note note-error" role="alert">
             {socialError}
@@ -88,20 +104,20 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
         <SocialLoginButtons providers={social} mode={mode} next={nextPath()} />
         {social.length > 0 && (
           <button type="button" className="btn btn-email-toggle" aria-expanded={showEmail} aria-controls="email-auth" onClick={() => setEmailOpen((v) => !v)}>
-            {mode === 'signin' ? '이메일로 로그인' : '이메일로 가입'} <span aria-hidden="true">{showEmail ? '▲' : '▼'}</span>
+            {mode === 'signin' ? en('이메일로 로그인', 'Sign in with email') : en('이메일로 가입', 'Sign up with email')} <span aria-hidden="true">{showEmail ? '▲' : '▼'}</span>
           </button>
         )}
         {showEmail && (
         <form className="form" id="email-auth" onSubmit={submit}>
           {mode === 'signup' && (
-            <Field label="이름" required>
+            <Field label={en('이름', 'Name')} required>
               <input name="name" maxLength={60} autoComplete="name" />
             </Field>
           )}
-          <Field label="이메일" required>
+          <Field label={en('이메일', 'Email')} required>
             <input name="email" type="email" autoComplete="email" />
           </Field>
-          <Field label="비밀번호" required hint={mode === 'signup' ? '10자 이상' : undefined}>
+          <Field label={en('비밀번호', 'Password')} required hint={mode === 'signup' ? en('10자 이상', 'at least 10 characters') : undefined}>
             <input name="password" type="password" minLength={10} autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} />
           </Field>
           {mode === 'signup' && (
@@ -113,7 +129,7 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
             </div>
           )}
           <button className="btn btn-primary" disabled={busy || (mode === 'signup' && !signupReady)}>
-            {mode === 'signin' ? '로그인' : '가입하기'}
+            {mode === 'signin' ? en('로그인', 'Sign in') : en('가입하기', 'Sign up')}
           </button>
           {mode === 'signin' && mailOn && (
             <button type="button" className="btn btn-link" onClick={() => setMode('forgot')}>

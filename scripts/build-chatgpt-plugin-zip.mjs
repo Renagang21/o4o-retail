@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // ChatGPT 플러그인 제출 ZIP 을 만든다(WO-O4O-RETAIL-CHATGPT-PLUGIN-V2 W4-5).
-//   node scripts/build-chatgpt-plugin-zip.mjs [--out dist/o4o-retail-plugin.zip]
+//   node scripts/build-chatgpt-plugin-zip.mjs [--out dist/o4o-retail-plugin.zip] [--submit]
+// - --submit: 실제 제출 직전 엄격 검사(시연 영상 주소·번역 길이·defaultPrompt '@'·임시 문구·ChatGPT 동의 범위).
 // - 넣는 파일은 아래 목록으로 고정한다. 폴더에 목록 밖 파일이 있으면 실패한다(README 제외).
 // - 자격증명처럼 보이는 문자열(비밀번호·토큰·키·심사 계정 칸 등)이 있으면 실패한다.
 // - 만든 ZIP 은 커밋하지 않는다(dist/ 와 o4o-retail-plugin.zip 은 .gitignore).
@@ -107,8 +108,51 @@ export function zipFiles(entries) {
   return Buffer.concat([...local, centralBuf, end]);
 }
 
-export function buildPluginZip({ dir = PLUGIN_DIR, out } = {}) {
-  const problems = checkPluginFiles(dir);
+/** ChatGPT 연결에 쓰지 않는 동의 범위(범용 PC 도구는 ChatGPT 도구 묶음에서 뺐다, R1-6) */
+export const CHATGPT_EXCLUDED_SCOPES = ['pc:use'];
+const SUBTITLE_MAX = 30;
+const DESCRIPTION_MAX = 4000;
+
+/**
+ * 제출용 엄격 검사(--submit, R1-13). 평소 ZIP 은 만들 수 있게 두고, 실제 제출 직전에만 막는다.
+ * - review.demo_recording_url: https 영상 주소 필수(대표자 준비)
+ * - 번역: subtitle 30자, description 4000자 이하, 비어 있지 않음
+ * - defaultPrompt: '@' 금지(ChatGPT 가 다른 앱 호출로 읽는다)
+ * - 임시 문구(TODO·TBD·placeholder·임시·작성 중) 금지
+ * - mcp.json baseScopes 에 ChatGPT 에서 쓰지 않는 범위가 없어야 한다
+ */
+export function checkSubmission(dir = PLUGIN_DIR) {
+  const problems = [];
+  let plugin;
+  let mcp;
+  try {
+    plugin = JSON.parse(readFileSync(join(dir, 'plugin.json'), 'utf8'));
+    mcp = JSON.parse(readFileSync(join(dir, 'mcp.json'), 'utf8'));
+  } catch {
+    return ['plugin.json·mcp.json 을 읽을 수 없습니다'];
+  }
+  const o = plugin?.extensions?.['com.openai'] ?? {};
+  const video = o.review?.demo_recording_url;
+  if (typeof video !== 'string' || !/^https:\/\/\S+$/.test(video)) problems.push('review.demo_recording_url: 시연 영상 https 주소가 필요합니다(대표자 준비)');
+  for (const [lang, t] of Object.entries(o.publication?.translations ?? {})) {
+    if (!t?.subtitle || t.subtitle.length > SUBTITLE_MAX) problems.push(`translations.${lang}.subtitle: 1~${SUBTITLE_MAX}자여야 합니다`);
+    if (!t?.description || t.description.length > DESCRIPTION_MAX) problems.push(`translations.${lang}.description: 1~${DESCRIPTION_MAX}자여야 합니다`);
+  }
+  for (const p of o.interface?.defaultPrompt ?? []) if (p.includes('@')) problems.push(`defaultPrompt 에 '@' 가 있습니다: ${p}`);
+  const text = JSON.stringify(plugin);
+  if (/\b(TODO|TBD|placeholder)\b|임시 문구|작성 중/i.test(text)) problems.push('plugin.json 에 임시 문구가 남아 있습니다');
+  if (!o.publication?.release_notes) problems.push('publication.release_notes 가 비어 있습니다');
+  const onboarding = o.onboardingSkill;
+  if (onboarding !== undefined && !(typeof onboarding === 'string' && onboarding.startsWith('./') && PLUGIN_FILES.includes(onboarding.slice(2)))) {
+    problems.push(`onboardingSkill 은 묶음에 든 SKILL.md 의 ./ 상대 경로여야 합니다: ${onboarding}`);
+  }
+  const scopes = mcp?.mcpServers?.['o4o-retail']?.extensions?.['com.openai']?.auth?.baseScopes ?? [];
+  for (const sc of CHATGPT_EXCLUDED_SCOPES) if (scopes.includes(sc)) problems.push(`mcp.json baseScopes 에 ChatGPT 에서 쓰지 않는 범위가 있습니다: ${sc}`);
+  return problems;
+}
+
+export function buildPluginZip({ dir = PLUGIN_DIR, out, submit = false } = {}) {
+  const problems = [...checkPluginFiles(dir), ...(submit ? checkSubmission(dir) : [])];
   if (problems.length) throw new Error(`제출 ZIP 을 만들 수 없습니다:\n- ${problems.join('\n- ')}`);
   const zip = zipFiles(PLUGIN_FILES.map((name) => ({ name, data: readFileSync(join(dir, name)) })));
   if (out) {
@@ -122,7 +166,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const at = process.argv.indexOf('--out');
   const out = resolve(at > 0 ? process.argv[at + 1] : join(root, 'dist/o4o-retail-plugin.zip'));
   try {
-    const r = buildPluginZip({ out });
+    const r = buildPluginZip({ out, submit: process.argv.includes('--submit') });
     console.log(`만듦: ${relative(root, out)} (${r.bytes} bytes)\n${r.files.map((f) => `  ${f}`).join('\n')}`);
   } catch (e) {
     console.error(e instanceof Error ? e.message : e);
