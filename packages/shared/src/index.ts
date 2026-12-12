@@ -289,3 +289,4 @@ export const storePurposeLabel: Record<StorePurpose, string> = {
 export const storePurposesInput = z.object({ purposes: z.array(z.enum(storePurposes)).max(storePurposes.length) });
 export * from './sheet-layouts.js';
 export * from './permissions.js';
+export * from './redirect.js';
