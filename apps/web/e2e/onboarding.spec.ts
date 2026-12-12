@@ -194,7 +194,7 @@ test('AI 연결 화면: 연결 직후는 실제 이용 미확인으로 보이고
   await page.route('https://chatgpt.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' }));
   await page.goto(`/api/auth/oauth2/authorize?${q}`);
   await page.getByRole('button', { name: '허용' }).click();
-  await page.waitForURL(/chatgpt\.com/);
+  await page.waitForURL(/^https:\/\/chatgpt\.com\//);
 
   await page.goto('/my/ai');
   const row = page.locator('tr', { hasText: 'ob-ai-' });
