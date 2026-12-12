@@ -33,7 +33,7 @@ test('공개 고객센터에서 로그인 없이 도입 문의를 남기고, 운
   await send.click();
   await expect(page.getByRole('status')).toContainText('문의를 접수했습니다');
 
-  const list = await call<{ companyName: string }[]>(admin, 'GET', '/api/admin/public-inquiries?status=open');
+  const list = (await call<{ items: { companyName: string }[] }>(admin, 'GET', '/api/admin/public-inquiries?status=open&size=200')).items;
   expect(list.map((q) => q.companyName)).toContain('시험 유통');
 });
 

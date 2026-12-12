@@ -72,8 +72,8 @@ export function supportRoutes(app: FastifyInstance, ctx: RequestContext) {
   });
   app.get('/api/admin/inquiries', async (request) => {
     await requireAdminWork(ctx, request, 'support.inquiries');
-    const { status } = z.object({ status: z.enum(inquiryStatuses).optional() }).parse(request.query);
-    return listAdminInquiries(db, status);
+    const q = z.object({ status: z.enum(inquiryStatuses).optional(), ...pageQuery }).parse(request.query);
+    return listAdminInquiries(db, q.status, q);
   });
   app.post('/api/admin/inquiries/:id/answer', async (request) => {
     const actor = await requireAdminWork(ctx, request, 'support.inquiries');
@@ -101,13 +101,13 @@ export function supportRoutes(app: FastifyInstance, ctx: RequestContext) {
   });
   app.get('/api/admin/public-inquiries', async (request) => {
     await requireAdminWork(ctx, request, 'support.inquiries');
-    const { status } = z.object({ status: z.enum(['open', 'answered', 'closed']).optional() }).parse(request.query);
-    return db
-      .select()
-      .from(publicInquiries)
-      .where(status ? eq(publicInquiries.status, status) : undefined)
-      .orderBy(desc(publicInquiries.createdAt))
-      .limit(200);
+    const q = z.object({ status: z.enum(['open', 'answered', 'closed']).optional(), ...pageQuery }).parse(request.query);
+    const where = q.status ? eq(publicInquiries.status, q.status) : undefined;
+    const [items, [total]] = await Promise.all([
+      db.select().from(publicInquiries).where(where).orderBy(desc(publicInquiries.createdAt), desc(publicInquiries.id)).limit(q.size).offset((q.page - 1) * q.size),
+      db.select({ n: count() }).from(publicInquiries).where(where),
+    ]);
+    return { items, total: total?.n ?? 0, page: q.page, size: q.size };
   });
   app.post('/api/admin/public-inquiries/:id', async (request) => {
     const actor = await requireAdminWork(ctx, request, 'support.inquiries');
@@ -271,15 +271,27 @@ export async function listMyInquiries(db: DbOrTx, actor: Actor) {
     .limit(100);
 }
 
-export async function listAdminInquiries(db: DbOrTx, status?: (typeof inquiryStatuses)[number]) {
-  return db
-    .select({ ...inquiryCols, userName: user.name, userEmail: user.email })
-    .from(inquiries)
-    .innerJoin(user, eq(user.id, inquiries.userId))
-    .leftJoin(organizations, eq(organizations.id, inquiries.orgId))
-    .where(status ? eq(inquiries.status, status) : undefined)
-    .orderBy(desc(inquiries.createdAt))
-    .limit(200);
+/** 문의함 쪽 나누기 조건(기본 50건). 응답 { items, total, page, size } */
+const pageQuery = {
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  size: z.coerce.number().int().min(1).max(200).default(50),
+};
+
+export async function listAdminInquiries(db: DbOrTx, status: (typeof inquiryStatuses)[number] | undefined, p: { page: number; size: number }) {
+  const where = status ? eq(inquiries.status, status) : undefined;
+  const [items, [total]] = await Promise.all([
+    db
+      .select({ ...inquiryCols, userName: user.name, userEmail: user.email })
+      .from(inquiries)
+      .innerJoin(user, eq(user.id, inquiries.userId))
+      .leftJoin(organizations, eq(organizations.id, inquiries.orgId))
+      .where(where)
+      .orderBy(desc(inquiries.createdAt), desc(inquiries.id))
+      .limit(p.size)
+      .offset((p.page - 1) * p.size),
+    db.select({ n: count() }).from(inquiries).where(where),
+  ]);
+  return { items, total: total?.n ?? 0, page: p.page, size: p.size };
 }
 
 export async function answerInquiry(db: Db, actor: Actor, id: string, input: z.infer<typeof answerInquiryInput>) {

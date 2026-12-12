@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { inquiryCategories } from '@o4o-retail/shared';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
@@ -108,8 +109,9 @@ describe('문의함·탈퇴 요청·운영자 요약', () => {
     expect(overview.status).toBe(200);
     expect(overview.body.inquiriesOpen).toBeGreaterThanOrEqual(2);
     expect(overview.body.withdrawalsOpen).toBeGreaterThanOrEqual(1);
-    const open = await admin.request('GET', '/api/admin/inquiries?status=open');
-    expect(open.body.find((x: { id: string }) => x.id === q.body.id)).toMatchObject({ orgName: '문의 매장', userEmail: owner.email });
+    const open = await admin.request('GET', '/api/admin/inquiries?status=open&size=200');
+    expect(open.body).toMatchObject({ page: 1, size: 200, total: expect.any(Number) });
+    expect(open.body.items.find((x: { id: string }) => x.id === q.body.id)).toMatchObject({ orgName: '문의 매장', userEmail: owner.email });
 
     const ans = await admin.request('POST', `/api/admin/inquiries/${q.body.id}/answer`, { body: { answer: '다음 업데이트에 반영하겠습니다.' } });
     expect(ans.status).toBe(200);
@@ -192,5 +194,23 @@ describe('내 자료 내려받기', () => {
     const other = await activeOrg(admin, otherOwner, 'store', '남의 매장');
     expect((await csv(otherOwner, other, '/api/org/trade-documents/export')).body).not.toContain('가상 연고');
     expect((await csv(otherOwner, store, '/api/org/listings/export')).statusCode).toBe(403);
+  });
+});
+
+describe('문의함 쪽 나누기(A5)', () => {
+  it('전체 수와 쪽을 주고, 쪽마다 겹치지 않는다', async () => {
+    const t2 = await createTestApp();
+    const boss = await signUp(t2, 'inq-page-boss');
+    await makeAdmin(t2, boss);
+    const asker = await signUp(t2, 'inq-page-asker');
+    for (let i = 0; i < 3; i++) await asker.request('POST', '/api/inquiries', { body: { category: inquiryCategories[0], title: `쪽 나누기 문의 ${i}`, body: '내용입니다' } });
+    const p1 = await boss.request('GET', '/api/admin/inquiries?size=2&page=1');
+    const p2 = await boss.request('GET', '/api/admin/inquiries?size=2&page=2');
+    expect(p1.body.items).toHaveLength(2);
+    expect(p1.body.total).toBeGreaterThanOrEqual(3);
+    const ids1 = p1.body.items.map((x: { id: string }) => x.id);
+    expect(p2.body.items.some((x: { id: string }) => ids1.includes(x.id))).toBe(false);
+    expect((await boss.request('GET', '/api/admin/public-inquiries?size=2')).body).toMatchObject({ page: 1, size: 2 });
+    await t2.app.close();
   });
 });

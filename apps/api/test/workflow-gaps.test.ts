@@ -256,8 +256,8 @@ describe('로그인 전 공개 문의', () => {
 
     const someone = await signUp(t, 'pubq');
     expect((await someone.request('GET', '/api/admin/public-inquiries')).status).toBe(403);
-    const list = await admin.request('GET', '/api/admin/public-inquiries?status=open');
-    const mine = list.body.find((q: { companyName: string }) => q.companyName === '시험 마트');
+    const list = await admin.request('GET', '/api/admin/public-inquiries?status=open&size=200');
+    const mine = list.body.items.find((q: { companyName: string }) => q.companyName === '시험 마트');
     expect(mine).toMatchObject({ contactName: '홍길동', email: 'lead@example.test', status: 'open' });
     const done = await admin.request('POST', `/api/admin/public-inquiries/${mine.id}`, { body: { status: 'answered', note: '메일로 안내' } });
     expect(done.body).toMatchObject({ status: 'answered', note: '메일로 안내' });

@@ -8,6 +8,7 @@
 
 | 날짜 | 범위 | 요약 |
 | --- | --- | --- |
+| 2026-12-12 | 관리자·운영자 A5·A6(1-12-5·1-12-6) | **재점검**: 관리자 API 92개 업무 키 전수(빠짐 0), 화면 등록부 28개 × 부품별 API 업무 키 대조, **담당 업무 하나만 맡은 운영자 6명으로 볼 수 있는 모든 화면 자동 점검**(403·오류 안내 0, e2e `operator.spec.ts`), 문의함·도입 문의 **쪽 나누기**(200건 넘으면 옛 문의를 볼 수 없던 것). **약국 인계** [PHARMACY-HANDOVER-ADMIN-OPERATOR-V1](../operations/PHARMACY-HANDOVER-ADMIN-OPERATOR-V1.md)(HA1~HA10, 임시 문서). 마이그레이션·환경변수 없음 |
 | 2026-12-12 | 관리자·운영자 A3·A4(1-12-3·1-12-4) | **업무 상태**(대기·확인 중·보류·보완 요청 중, 처리하면 완료, `admin_task_marks` **마이그레이션 0036**, 감사 기록 색인 3개), 대상별 **처리 이력**, **보완 요청**(신청자 알림·My Home ‘보완 요청’ 답하기), **반려·거절·즉시 해지 사유 필수**, 사업 참여 **거절**, 사업체 목록 **쪽 나누기·검색**, **사업체 상세 서랍**, 승인·검수 화면 DataTable·고르기·일괄 처리 결과, **감사 기록 조회**, **내가 처리한 일**, **시스템 상태**, **최종 삭제 3구분**(시험용·해지 사업체·보존기간 만료, OAuth 연결 설정은 언제나 남김), **막아 둔 QR 목록**, **지원사업 기간 고치기·지우기**, 할 일 요약 5종 추가. 새 환경변수 없음 |
 | 2026-12-12 | 관리자·운영자 A1·A2(1-12) | 전체 관리자·업무 운영자 2단계(`platform_admins` 넓히기, **마이그레이션 0035**), 관리자 업무 등록부·화면 등록부 하나로 서버 판정·메뉴·알림, 14개 모듈 가드 교체(`requireAdminWork`), 초대(7일·본인 수락·Google 필수)·역할·담당 변경·해제·마지막 관리자 보호·감사·알림, 관리자 재로그인 원인 해결(쿠키 연장 누락 → 유휴 12시간·절대 24시간), `/admin`·`/operations` 주소 화면·담당 업무만 보이는 메뉴·건수·알림, 관리자·운영자 지정 화면, 초대 수락(My Home), 시험·심사용 표시·지정. 시험 API 412·e2e 65 |
 | 2026-12-12 | 관리자·운영자 전면 정비 조사·설계(1-12, IR-O4O-RETAIL-ADMIN-OPERATOR-FULL-RESTRUCTURE-V1) | 약국 관리자 체계(읽기 전용)·Retail 관리자 전수 조사, 전체 관리자/업무 운영자 2단계 설계, `/admin`·`/operations` 메뉴안, 화면·Core·권한 개선안, 단계 WO A1~A6, 약국 역도입 후보, 대표자 결정 D1~D8. **조사·설계만 — 권한 구조·운영 환경 변경 없음** |
@@ -397,7 +398,7 @@ Core 계약 변경(넓히기): `organizations` 표에 칸 추가, `OrgScope.org.
 
 조사·설계 문서: [IR](../investigations/IR-O4O-RETAIL-ADMIN-OPERATOR-FULL-RESTRUCTURE-V1.md), 개발 순서: [WO](../work-orders/WO-O4O-RETAIL-ADMIN-OPERATOR-RESTRUCTURE-V1.md).
 
-- 상태: **대표자 승인(2026-12-12), A1~A6 진행 중.** 결정 D1~D8 은 IR 11장, 더한 사항은 IR 12장(운영자 담당 업무 선택·기본 미선택, 관리자 재로그인 원인 해결, 업무 상태·처리 이력, 최종 삭제 3구분).
+- 상태: **대표자 승인(2026-12-12), A1~A6 개발 완료(운영 검증은 4-2).** 결정 D1~D8 은 IR 11장, 더한 사항은 IR 12장(운영자 담당 업무 선택·기본 미선택, 관리자 재로그인 원인 해결, 업무 상태·처리 이력, 최종 삭제 3구분).
 - 현재 Retail: 관리자 한 종류(`platform_admins`), 관리자 API 75개 모두 같은 가드, 긴 한 페이지 16개 메뉴(주소 없음), 운영자 지정·해제·감사 기록 조회·사업체 상세·최종 삭제 화면 없음.
 - 제안: 전체 관리자(Admin)·업무 운영자(Operator) 2단계, `platform_admins` 넓혀 재사용, 관리자 업무 등록부 하나로 메뉴·서버 판정·오늘 할 일, `/admin`·`/operations` 두 업무환경.
 - 단계: A1 권한 기반(마이그레이션) → A2 두 업무환경 → A3 업무 화면 표준화 → A4 관리 기능 보강 → A5 재점검 → A6 약국 인계.
@@ -409,8 +410,8 @@ Core 계약 변경(넓히기): `organizations` 표에 칸 추가, `OrgScope.org.
 | A2 두 업무환경 | **완료(개발·자동 시험)** | 아래 1-12-2. e2e: 운영 관리 모든 화면(등록부) PC 1280·휴대폰 390 넘침 없음·이름 없는 입력칸 없음, 옛 `#admin-구역` 주소 이동, 서랍 메뉴·뒤로 가기, 운영자 초대(기본 미선택·전체 선택·해제·취소). API: 운영자 건수·알림·메일은 담당 업무만 |
 | A3 업무 화면 표준화 | **완료(개발·자동 시험)** | 아래 1-12-3. 시험 `admin-tasks.test.ts`(상태 흐름·권한·보완 요청·처리 이력·사유 필수·쪽 나누기·상세), 기존 시험의 반려·해지에 사유 추가 |
 | A4 관리 기능 보강 | **완료(개발·자동 시험)** | 아래 1-12-4. 시험 `admin-system.test.ts`(시스템 상태·비밀값 없음·할 일 요약 5종·막아 둔 QR·최종 삭제 미리 보기·확인 글·건수 대조·OAuth 남김), `billing.test.ts`(지원사업 기간 고치기·지우기) |
-| A5 재점검 | 대기 | |
-| A6 약국 인계 | 대기 | |
+| A5 재점검 | **완료(개발·자동 시험)** | 아래 1-12-5. e2e `operator.spec.ts`(묶음 6개 × 볼 수 있는 화면 전부), `support.test.ts`(문의함 쪽 나누기) |
+| A6 약국 인계 | **완료(문서)** | 아래 1-12-6, [PHARMACY-HANDOVER-ADMIN-OPERATOR-V1](../operations/PHARMACY-HANDOVER-ADMIN-OPERATOR-V1.md) |
 
 ### 1-12-1. A1 권한 기반 + 관리자 재로그인 원인 해결
 
@@ -470,6 +471,38 @@ Core 계약 변경(넓히기): `organizations` 표에 칸 추가, `OrgScope.org.
 - 남은 것(기록): 다른 관리자 목록(회원·문의·펀딩 등)은 아직 200건 상한 목록(쪽 나누기 없음). 지원사업 매장 고르기도 200곳까지. 최종 삭제의 시험용 자료 삭제는 심사용 계정 탈퇴까지 하지 않는다(review-seed 정리가 함).
 
 **배포 때 주의(A3·A4):** 마이그레이션 **0036**(새 표 하나 + `audit_logs` 색인 3개, 큰 감사 기록 표에서는 색인 만드는 동안 쓰기가 잠깐 막힐 수 있음). 새 환경변수 없음. `GET /api/admin/organizations` 응답 모양이 바뀌어 웹과 API 를 함께 배포해야 한다. 최종 삭제 화면은 실제 운영 자료를 지울 수 있으므로 첫 실행은 병합·배포 세션과 협의.
+
+### 1-12-5. A5 재점검 결과
+
+| 점검 | 방법 | 결과 | 조치 |
+| --- | --- | --- | --- |
+| 관리자 API 권한 | 코드에서 만든 API 목록(`docs/reference/API-ROUTES.md`)의 `/api/admin` 92개 | 모두 업무 키 있음(처리 코드에서 고르는 것 4개: 사업체 결정 1·업무 상태 3, 각각 시험) | — (`reference.test.ts` 가 계속 막음) |
+| 화면 ↔ API 권한 | 화면 부품 파일별로 부르는 관리자 API 의 업무 키를 모아 화면 등록부와 대조(아래 표) | 맡지 않은 업무의 API 를 부르는 부품은 모두 그 업무 키로 단추·자료를 숨김 | 자동 점검으로 고정: 묶음마다 운영자 한 명(e2e 서버), 볼 수 있는 화면을 모두 열어 403·오류 안내 0, 맡지 않은 화면은 안내만 |
+| 화면 폭·입력칸 이름 | 등록부 28개 화면 × PC 1280·휴대폰 390, 이름 없는 입력칸 | 감사 기록 화면이 PC 에서 130px 넘침(긴 동작 이름·내용) → A4 PR 에서 고침 | e2e 유지 |
+| 목록 상한 | 관리자 목록 API 의 `limit` | 문의함·도입 문의 '전체'·'답변' 은 최근 200건만 보여 옛 문의를 볼 수 없었음 | **쪽 나누기**(50건, `{items,total,page,size}`). 상품·정정 요청·QR·지원사업은 상태별 대기 목록이나 검색이 있어 그대로 |
+| 중복·불편 | 화면 등록부·메뉴 | 같은 부품을 두 업무환경이 같이 씀(의도), 중복 화면 없음 | — |
+
+화면 부품별 관리자 업무 키(웹 `apps/web/src/pages`):
+
+| 부품 파일 | 부르는 API 의 업무 키 |
+| --- | --- |
+| AdminPage(사업 참여 승인·사업체·상품 검수·QR) | members.orgs.read·members.orgs.review·(admin.orgs.sandbox·admin.orgs.termination 은 단추만), products.read·products.review, content.qr |
+| AdminSupport(할 일·문의함) | home.overview, support.inquiries |
+| AdminAccounts(회원·탈퇴·보안 기록·결제) | members.users.read, admin.users.withdraw·withdrawn·security·billing.refund, usage.billing |
+| AdminBilling(가격·지원사업·이용실적) | usage.billing·usage.report, admin.billing.price(가격·지원사업 등록·매장 고르기) |
+| AdminCooperation·AdminCommunity·ProductCorrection·AdminProductInfo·MailPages | cooperation.*, content.community, products.corrections, products.info·read, support.mail |
+| AdminLegal(계약·약관) | usage.contracts, admin.legal·admin.orgs.termination·admin.billing.pg |
+| AdminOps·AdminJobs·AdminHistory·AdminSystem·AdminStaff·AdminAi·AdminProductEdit | home.alerts·kakao·jobs, home.overview·admin.audit, admin.system·purge, admin.staff, admin.ai·usage.ai, admin.products.edit |
+
+- **API 응답 모양 변경(Core 아님):** `GET /api/admin/inquiries`·`/api/admin/public-inquiries` 가 배열 → `{items,total,page,size}`. 소비처: `AdminSupport.tsx`(두 목록), `support.test.ts`·`workflow-gaps.test.ts`, e2e `core.spec.ts` — 모두 고침. MCP·다른 모듈은 쓰지 않음.
+- 남은 것(기록): 회원 찾기는 검색 100건(검색어로 좁힘), 상품 목록은 상태별 200건(검색 있음).
+
+### 1-12-6. A6 약국 인계
+
+- [PHARMACY-HANDOVER-ADMIN-OPERATOR-V1](../operations/PHARMACY-HANDOVER-ADMIN-OPERATOR-V1.md): 업무 등록부(HA1)·경로마다 업무 키 시험(HA2)·화면 등록부(HA3)·담당별 화면 권한 자동 점검(HA4)·지정·회수와 마지막 관리자 보호(HA5)·업무 상태·이력(HA6)·최종 삭제 한 구역(HA7)·감사 조회·시스템 상태(HA8)·관리자 홈 할 일(HA9)·세션 연장 확인(HA10). 약국 저장소는 읽기만 했고 고치지 않았다. 공개 저장소이므로 약국 내부 코드 위치·보안 사항은 적지 않았다.
+- **임시 문서:** 약국에서 역도입 개발·검증이 끝나면 지우고 링크를 정리한다(9장 STAGE 6-후속과 같은 방식).
+
+**배포 때 주의(A5·A6):** 마이그레이션·환경변수 없음. `GET /api/admin/inquiries`·`/api/admin/public-inquiries` 응답 모양이 바뀌어 웹·API 를 함께 배포.
 
 향후 과제(범위 밖): **운영자용 AI·MCP**(운영자 업무를 외부 AI·내장 AI 로 처리, 담당 묶음 권한 적용).
 - 약국 보안 관련 발견은 공개 저장소에 적지 않고 대표자에게 따로 보고.
