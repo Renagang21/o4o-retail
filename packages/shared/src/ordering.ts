@@ -44,6 +44,8 @@ export const supplyOfferQuery = z.object({
   supplierOrgId: z.uuid().optional(),
   category: z.enum(productCategories).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
+  /** 앞에서 건너뛸 수(다음 쪽) */
+  offset: z.coerce.number().int().min(0).max(10_000).default(0),
 });
 export type SupplyOfferQuery = z.infer<typeof supplyOfferQuery>;
 

@@ -62,7 +62,7 @@ export const productDataTools = [
     consent: 'retail:write',
     permission: 'offers.write',
     description:
-      '공급자 상품을 일괄 등록합니다. 오류 줄은 건너뜁니다. 새 상품은 운영자 검수 전까지 매장에 보이지 않습니다. 같은 requestId 재전송은 같은 결과를 돌려줍니다.',
+      '공급자 상품을 일괄 등록합니다. 오류 줄은 건너뜁니다. 새 상품은 운영자 검수 전까지 매장에 보이지 않습니다. 이미 있는 공급 상품은 공급가를 바꾸고, 재고 칸을 비운 줄은 기존 재고를 그대로 둡니다. 같은 requestId 재전송은 같은 결과를 돌려줍니다.',
     input: { requestId: z.uuid(), rows: supplierRows },
     hints: OVERWRITE(true),
     output: { fields: { summary: '등록·갱신·오류 수', rows: '행마다 결과', replayed: '재전송 결과인지' } },

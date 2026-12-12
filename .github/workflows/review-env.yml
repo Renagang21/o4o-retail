@@ -1,6 +1,7 @@
 # ChatGPT 플러그인 심사 환경 (docs/operations/CHATGPT-PLUGIN-CONNECTION-AND-REVIEW-V2.md 3장).
 # - 손으로만 실행한다(workflow_dispatch). main 브랜치만. GitHub 환경 'production' 승인이 있어야 진행된다.
 # - 지금 운영에 배포된 이미지로 일회용 작업 o4o-retail-review 를 정의해 review-seed 를 실행한다.
+# - 되돌리기: reset-preview(되돌릴 것 보기, 읽기 전용) → reset(백업 후 심사 사례 전 상태로). 시험·심사용 사업체 자료만 고친다.
 # - 취급 제외 상품 조사: policy-scan(읽기 전용, 이름 없이 건수·규칙·상품 ID).
 # - 정리: cleanup-preview(지울 것 보기, 읽기 전용) → 대표자 승인 → cleanup(백업 후 정리).
 #   지우는 범위는 시험·심사용(sandbox) 사업체와 그 자료, 지정한 심사·격리 확인 계정, 내부 심사 계정(review-…@내부 도메인)뿐이다.
@@ -13,11 +14,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'preview(만들 것 보기) | check(남은 심사 자료) | isolation-check(실제↔심사 섞임, 읽기 전용) | policy-scan(취급 제외 상품 조사, 읽기 전용) | apply(백업 후 생성) | cleanup-preview(지울 것 보기) | cleanup(백업 후 심사 자료 정리)'
+        description: 'preview(만들 것 보기) | check(남은 심사 자료) | isolation-check(실제↔심사 섞임, 읽기 전용) | policy-scan(취급 제외 상품 조사, 읽기 전용) | apply(백업 후 생성) | reset-preview(되돌릴 것 보기) | reset(백업 후 심사 사례 전 상태로) | cleanup-preview(지울 것 보기) | cleanup(백업 후 심사 자료 정리)'
         required: true
         default: preview
         type: choice
-        options: [preview, check, isolation-check, policy-scan, apply, cleanup-preview, cleanup]
+        options: [preview, check, isolation-check, policy-scan, apply, reset-preview, reset, cleanup-preview, cleanup]
       reviewer:
         description: '심사 계정 이메일(비우면 저장소 변수 REVIEW_EMAIL)'
         required: false
@@ -156,9 +157,13 @@ jobs:
           # 지울 수 없는 사정(실제 사업체가 섞임 등)이 있으면 종료 2 로 멈춘다
           "$RUNNER_TEMP/run_review.sh" "$ARGS"
 
-      # 생성·정리 직전 수동 백업(deploy.yml 과 같은 방식). 실패하면 진행하지 않는다.
+      - name: Reset preview (read only)
+        if: env.MODE == 'reset-preview' || env.MODE == 'reset'
+        run: '"$RUNNER_TEMP/run_review.sh" "dist/scripts/review-seed.js,--reset"'
+
+      # 생성·되돌리기·정리 직전 수동 백업(deploy.yml 과 같은 방식). 실패하면 진행하지 않는다.
       - name: Back up database before seeding
-        if: env.MODE == 'apply' || env.MODE == 'cleanup'
+        if: env.MODE == 'apply' || env.MODE == 'cleanup' || env.MODE == 'reset'
         run: |
           gcloud sql backups create --quiet \
             --project "$PROJECT" --instance "$SQL_INSTANCE" \
@@ -175,6 +180,13 @@ jobs:
           if [ -n "$REVIEWER" ]; then ARGS="${ARGS},--reviewer,${REVIEWER}"; fi
           if [ -n "$ISOLATION" ]; then ARGS="${ARGS},--isolation,${ISOLATION}"; fi
           "$RUNNER_TEMP/run_review.sh" "$ARGS"
+
+      - name: Reset review data
+        if: env.MODE == 'reset'
+        run: |
+          "$RUNNER_TEMP/run_review.sh" "dist/scripts/review-seed.js,--reset,--apply"
+          "$RUNNER_TEMP/run_review.sh" "dist/scripts/review-seed.js,--check"
+          "$RUNNER_TEMP/run_review.sh" "dist/scripts/review-seed.js,--isolation-check"
 
       - name: Create review environment
         if: env.MODE == 'apply'

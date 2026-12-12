@@ -195,8 +195,9 @@ export async function searchSupplyOffers(db: DbOrTx, scope: OrgScope, q: SupplyO
     .innerJoin(products, eq(products.id, supplierOffers.productId))
     .innerJoin(organizations, eq(organizations.id, supplierOffers.supplierOrgId))
     .where(and(...filters))
-    .orderBy(products.name, organizations.name)
-    .limit(q.limit);
+    .orderBy(products.name, organizations.name, supplierOffers.id)
+    .limit(q.limit)
+    .offset(q.offset ?? 0);
   return rows.map(({ stock, threshold, ...r }) => ({ ...r, stockState: stockState(stock, threshold) }));
 }
 
@@ -255,10 +256,14 @@ export async function checkDraftItems(tx: DbOrTx, scope: OrgScope, supplierOrgId
   }
 }
 
-export async function updateOrderDraft(db: Db, scope: OrgScope, id: string, input: UpdateOrderDraftInput) {
+/** expectedUpdatedAt: 확인한 때의 updatedAt. 주면 잠금 안에서 비교해 그사이 바뀌었으면 고치지 않는다(외부 AI 는 필수) */
+export async function updateOrderDraft(db: Db, scope: OrgScope, id: string, input: UpdateOrderDraftInput, expectedUpdatedAt?: string) {
   await db.transaction(async (tx) => {
     const row = await lockStoreOrder(tx, scope, id);
     if (row.status !== 'draft') throw invalidState(row, '보낸 발주는 고칠 수 없습니다. 취소하고 새로 작성하세요.');
+    if (expectedUpdatedAt !== undefined && row.updatedAt.getTime() !== new Date(expectedUpdatedAt).getTime()) {
+      throw conflict('ORDER_CHANGED', '그사이 발주 초안이 바뀌었습니다.', 'get_order 로 지금 품목을 다시 보고 사용자와 확인한 뒤 다시 보내세요.');
+    }
     await checkDraftItems(tx, scope, row.supplierOrgId, input.items.map((i) => i.productId));
     await tx.delete(orderItems).where(eq(orderItems.orderId, id));
     await tx.insert(orderItems).values(input.items.map((i) => ({ orderId: id, ...i })));
@@ -762,6 +767,17 @@ export async function supplierSummary(db: DbOrTx, scope: OrgScope) {
     .where(and(eq(supplierOffers.supplierOrgId, scope.org.id), eq(supplierOffers.active, true)))) as [{ low: number; out: number }];
   const count = (s: OrderStatus) => byStatus.find((b) => b.status === s)?.count ?? 0;
   return { toAccept: count('submitted'), toShip: count('accepted'), inTransit: count('shipped'), lowStock: stock.low, outOfStock: stock.out, lowStockThreshold: threshold, customThreshold: org?.threshold ?? null, minOrderWon: org?.minOrderWon ?? null, orderNote: org?.orderNote ?? null };
+}
+
+/** 매장 발주 상태별 개수(목록 제한 없이 SQL 로 센다) */
+export async function storeOrderCounts(db: DbOrTx, scope: OrgScope) {
+  const byStatus = await db
+    .select({ status: orders.status, count: sql<number>`count(*)::int` })
+    .from(orders)
+    .where(and(eq(orders.storeOrgId, scope.org.id), inArray(orders.status, ['draft', 'submitted', 'accepted', 'shipped'])))
+    .groupBy(orders.status);
+  const count = (s: OrderStatus) => byStatus.find((b) => b.status === s)?.count ?? 0;
+  return { drafts: count('draft'), waitingSupplier: count('submitted'), inTransit: count('accepted') + count('shipped') };
 }
 
 /** 공급자 설정: ‘재고 적음’ 기준 */

@@ -9,6 +9,7 @@
 | 날짜 | 범위 | 요약 |
 | --- | --- | --- |
 | 2026-12-12 | 외부 AI 연결 상태 API(팀장 배정, 개발 2 #69 연계, [AI-CONNECTION-STATUS-V1](../operations/AI-CONNECTION-STATUS-V1.md)) | **`GET /api/me/ai-connections`**(본인 연결마다 동의·토큰 상태·실제 마지막 호출을 따로, 확인 못 한 상태는 null), **MCP 최근 호출 기록**(사용자 × 클라이언트 한 줄 덮어쓰기, 성공 여부·정리된 오류 코드·실패 종류만, 같은 결과 1분 간격·연결별 한 번에 하나·동시 쓰기 4개 상한, 기록 실패가 업무 응답에 영향 없음, 인증 실패·목록 조회 제외), **운영자 집계**는 `/api/admin/connections` 의 `ai.callStatus` 로 넓힘(admin.system, 시험·심사용 회원 제외, 1~4 숨김). 보존: 해제 후 90일·탈퇴 즉시. 연결 종류 판정을 기반 계층 `ai-channel.ts` 로 옮김(가져오는 쪽 그대로). **마이그레이션 0038**(새 표 1개, 넓히기만). 환경변수 없음. **Core 계약 변경**(넓히기): schema 새 표, `account.ts` 탈퇴 삭제 대상 1개 추가(함수 모양 그대로), API 응답 `GET /api/admin/connections` `ai.callStatus` null → 집계 객체 — 소비처: `apps/web/src/pages/AdminSystem.tsx`(타입만 null, 값은 읽지 않음 → 개발 2 반영), `apps/api/test/getting-started.test.ts`·`ai-connections.test.ts` |
+| 2026-12-12 | ChatGPT 심사 전 보완 R2(1-13, WO-O4O-RETAIL-CHATGPT-PRE-SUBMISSION-FIX-V1, R2-9 는 개발 2) | **R2 11개 구현.** 거래 통계·업무 요약 합계 SQL 집계, 쪽 넘김(`search_supply_offers` offset, `list_listings` 검색·바코드·offset, `list_supplier_orders` hasMore)·도구별 다음 쪽 안내, 발주 초안·홈페이지 초안 동시성 값 필수, 공급자 일괄 등록 빈 재고 칸은 기존 재고 유지, 모집 결정 확인 카드(매장 이름·대기 재사용·상태 확인), 업무 안내 주제(협업체 운영·콘텐츠·홈페이지·처음 할 일), workspace 기본 사업체·사업체 없음 안내·SKILL 첫 사용·`onboardingSkill`, 마무리 주소 보강, **새 도구 `add_listings`**(ChatGPT 55·일반 60개), 심사 자료 보강(홈페이지 주소·공유 콘텐츠·모집 중·확정 명세서)과 **되돌리기 `--reset`·`review-env` reset 모드**, 연결 중 가입 → 동의 화면 복귀 e2e. **Core 계약 변경(도구 입력):** `update_order_draft.expectedUpdatedAt`·`save_site_draft.expectedVersion` 필수(소비처: ChatGPT·Claude 연결 — 도구 설명·SKILL 이 이미 넘기도록 안내, 웹은 같은 API 를 쓰지 않음). 마이그레이션·환경변수 없음 |
 | 2026-12-12 | ChatGPT 심사 전 보완 R1(1-13, WO-O4O-RETAIL-CHATGPT-PRE-SUBMISSION-FIX-V1) | **R1-1~14 구현.** 외부 AI 결과의 사용자 ID·이메일·내부 식별값 공통 정리(업무 이어가기 ID 는 유지), 발주 목록 배송지 제외, 쓰기 결과 사업체 이름, 알림 허용 목록, 구독 문구 제거, 읽기 도구의 숨은 쓰기 제거(PC 임대 회수 → 정기 작업 `pc-leases`), **ChatGPT 연결 판정과 PC 5개 제외(목록·호출, Claude 유지)**, **상품 취급 정책**(대표자 결정: 담배·니코틴·의약품 Retail 전체 영구 제외 — 모든 경로, 기존 자료 보존·읽기 전용 조사 명령 / ChatGPT 채널 추가 제한), OAuth 갱신 재사용·동시 갱신 잠금·토큰 한도, OAuth 로그인 이메일 칸·영어 표기, 제출 패키지 엄격 검사, 방침 제2판 외부 AI 문안 초안. 마이그레이션·환경변수 없음 |
 | 2026-12-12 | 처음 사용자 환경·연결 안내(1-14, IR-O4O-RETAIL-USER-ONBOARDING-AND-CONNECTION-V1, 개발 2) | **처음 시작하기**(`/my/start`·My Home 요약·사업체 홈 카드, 상태 6가지, 완료·재점검은 서버 상태로만, 나중에·해당 없음·접기는 사용자별 서버 기록 — localStorage 숨김 대체), 사업체 종류별 **첫 업무**(ChatGPT 로 할 일·웹에서 마무리 구분), 재사용 **ChatGPT 연결 안내 부품**(공개 전·후는 새 선택 환경변수 `CHATGPT_APP_URL`, 계정 미연결·연결·오류/해제, 호출 상태는 개발 1 API 전까지 '확인 준비 중'), **PC 연결 점검**(등록만으로 완료 아님, 멈춘 작업 최대 10분 안내), **업무 프로그램 매뉴얼**(선택, 민감정보 차단), **관리자 연결 현황**(숫자만). **마이그레이션 0037**(새 표 2개, Core 계약 넓히기). 시험 API 443·e2e 75 |
 | 2026-12-12 | ChatGPT 정식 심사 전 전수 조사(1-13, IR-O4O-RETAIL-CHATGPT-PRE-SUBMISSION-FULL-AUDIT-V1) | 공식 문서 4종 기준으로 도구 59개·OAuth·역할 시나리오·첫 사용·개인정보·제출 자료 전수 점검. **판정: 아직 신청 불가.** 코드 P0 6건(응답의 내부 사용자 ID·이메일·연결 식별값, 도구 표시 불일치·읽기 도구의 숨은 쓰기, ChatGPT 로 가는 구독 문구, PC 범용 실행기 → ChatGPT 제출본에서 제외), 대표자·운영 P0 5건(방침 임시 문구·외부 AI 고지, 시연 영상, 개발자 인증, 심사 환경·도메인·스캔, 실제 연결 시험), P1 21건. 보완 개발 WO(R1·R2) 설계. 코드·운영 자료 변경 없음 |
@@ -526,12 +527,12 @@ Core 계약 변경(넓히기): `organizations` 표에 칸 추가, `OrgScope.org.
 | --- | --- |
 | 1 심사 환경 정상화 | #65 배포 뒤 apply 429 실패 → #66(가입 제한·정리 모드) 병합 대기. 남은 부분 자료는 정리 미리보기 → 대표자 승인 → 정리 → apply |
 | 2 전수 조사 | **완료**(이 절) |
-| 3 보완 개발 | **R1 구현 완료**(WO 'R1 결과', 로컬 시험 통과·운영 미검증), R2 진행 중(R2-9 웹 안내는 개발 2) |
+| 3 보완 개발 | **R1·R2 구현 완료**(WO 'R1 결과'·'R2 결과', 로컬 시험 통과·운영 미검증). R2-9 웹 안내·첫 사용 화면은 개발 2 |
 | 3' 개인정보처리방침 제2판 | 문안 초안 완료([DRAFT-PRIVACY-POLICY-V2-EXTERNAL-AI](../legal-review/DRAFT-PRIVACY-POLICY-V2-EXTERNAL-AI.md)) — 값 채우기(P1~P4)·전문가 검토(E1~E4)·게시는 대표자 |
 | 4 실제 ChatGPT 이용 시험 | **운영 미검증**(4-2) |
 | 5~8 제출 자료·자동 검사·최종 판정·신청 | 대기 |
 
-최종 도구 목록(R1 뒤): **ChatGPT 54개** = 전체 59개 − PC 5개(`get_pc_connection`·`request_pc_task`·`get_pc_task`·`run_pc_procedure`·`get_pc_run`; 범용 PC 실행기라 첫 제출에서 제외, 후속 [IR-O4O-RETAIL-CHATGPT-PC-TOOLS-V1](../investigations/IR-O4O-RETAIL-CHATGPT-PC-TOOLS-V1.md)). **Claude 등 일반 연결 59개**. 표는 `docs/reference/MCP-TOOLS.md`('ChatGPT' 칸)·`CHATGPT-SUBMISSION-TOOLS.md`.
+최종 도구 목록(R2 뒤): **ChatGPT 55개** = 전체 60개(R2-10 `add_listings` 추가) − PC 5개(`get_pc_connection`·`request_pc_task`·`get_pc_task`·`run_pc_procedure`·`get_pc_run`; 범용 PC 실행기라 첫 제출에서 제외, 후속 [IR-O4O-RETAIL-CHATGPT-PC-TOOLS-V1](../investigations/IR-O4O-RETAIL-CHATGPT-PC-TOOLS-V1.md)). **Claude 등 일반 연결 60개**. 표는 `docs/reference/MCP-TOOLS.md`('ChatGPT' 칸)·`CHATGPT-SUBMISSION-TOOLS.md`.
 상품 취급 정책: [PRODUCT-HANDLING-POLICY-V1](../operations/PRODUCT-HANDLING-POLICY-V1.md).
 
 TODO(완료 — R1, 2026-12-12)
@@ -540,8 +541,10 @@ TODO(완료 — R1, 2026-12-12)
 - R1-5: 만료 매장 쓰기·알림의 구독·요금 문구 제거(지침 5.1)
 - R1-6: ChatGPT 연결에서 PC 5개·`pc:use` 제외(Claude·사내 유지)
 - R1-7~14: 목록 배송지, 쓰기 결과 사업체 이름, 선언·실제 일치, 갱신 토큰 재사용 허용·OAuth 토큰 한도, 심사자 로그인 이메일 칸, 금지 품목 설정(대표자 분류 결정 뒤 값), 제출 패키지 엄격 검사, 방침 문안
-TODO(미구현)
-- R2-1~12(R2-9 는 개발 2): 합계 집계, 쪽 넘김·검색, 동시성 필수, 재고 지움, 모집 결정 카드, 업무 안내 주제, 반복 질문·onboardingSkill·사업체 0개 안내, 마무리 주소·직원 호출 링크, 웹 연결 안내 문구, `add_listings`, 심사 자료 보강·되돌리기 모드, 연결 중 가입 e2e
+TODO(완료 — R2, 2026-12-12, R2-9 제외)
+- R2-1~8·10~12: 합계 집계, 쪽 넘김·검색, 동시성 필수, 재고 유지, 모집 결정 카드, 업무 안내 주제, 반복 질문·onboardingSkill·사업체 0개 안내, 마무리 주소·직원 호출 링크, `add_listings`, 심사 자료 보강·되돌리기 모드, 연결 중 가입 e2e
+TODO(개발 2)
+- R2-9: 웹 연결 안내 문구·첫 사용 화면
 
 대표자 결정·작업(5장에도 반영): 개발자 인증(사업자 권장), 방침 제2판 값·전문가 검토·게시, 금지 품목 분류 범위, PC 도구 ChatGPT 제외 확인, 심사 자료 정리 승인, 실제 연결 시험·시연 영상, 포털 업로드·도메인 확인·스캔, Publish.
 
@@ -726,6 +729,7 @@ TODO(미구현)
 | 항목 | 남은 확인 | 필요한 외부 준비 |
 | --- | --- | --- |
 | ChatGPT 심사 전 보완 R1 (2026-12-12) | 실제 ChatGPT 연결에서 PC 도구가 목록에 없고 Claude 연결에는 있음, 실제 ChatGPT 갱신 토큰 재사용·동시 갱신, 심사자 OAuth 로그인 화면(이메일 칸·영어), 주류 등 제한 상품이 ChatGPT 결과에서 빠짐, 정기 작업 `pc-leases` 기록, **운영 `products:policy-scan` 결과**(기존 제외 품목 수·대표자 보고) | 병합·배포 세션(배포·스캔), 대표자(실제 연결 시험) |
+| ChatGPT 심사 전 보완 R2 (2026-12-12) | 운영 심사 환경에서 `review-env` `reset-preview`·`reset`(백업 뒤) 실행, 되돌린 뒤 `--check`·격리 점검 0건, 실제 ChatGPT 에서 `add_listings`·쪽 넘김(201번째 취급상품)·발주 초안 동시성 안내, ChatGPT 가 `onboardingSkill` 을 설치 직후 실행하는지, 휴대폰에서 연결 중 가입 → 동의 화면 복귀 | 병합·배포 세션(reset 실행), 대표자(실제 연결 시험) |
 | 관리자·운영자 A3·A4 (2026-12-12) | 실제 운영자가 확인 중·보류·보완 요청을 쓰는 흐름이 편한지, 보완 요청 알림이 신청 매장에 분명한지, 휴대폰에서 상세 서랍·일괄 처리, 운영 DB 의 감사 기록 조회 속도(색인 0036), 시스템 상태의 설정 표시가 실제 배포 설정과 맞는지, 최종 삭제 미리 보기 숫자가 운영 자료에서 맞는지(실행은 협의 후) | 병합·배포 세션·운영자 |
 | 관리자·운영자 2단계(A1·A2, 2026-12-12) | 운영에서 기존 전체 관리자 로그인 유지, 실제 운영자 초대 메일 도착·Google 연결 후 수락, 운영자 화면에서 담당 업무만 보임, 쓰는 중 2시간 이상 재로그인 없음(유휴 12시간·절대 24시간), 담당 업무별 알림 메일·카카오톡 | 운영 배포(마이그레이션 0035), 메일 발송 |
 | 약관 재작성에 따른 시스템 보완 | 가입 동의 분리·만 14세 확인, 사업 참여 약관 동의, 결제 실패·계약 해지 시 자동결제 중단, 개정 통지 메일 분기, 운영자 정지·해지 사유·통지·자료 반환 30일, 자동 삭제 켜기와 정리 공백 | 대표자 승인 → 개발(KOREAN-STANDARD-TERMS-COMPLIANCE 6장 가) |

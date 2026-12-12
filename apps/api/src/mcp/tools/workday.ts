@@ -1,8 +1,7 @@
 import { aiNotificationKinds, supplyProposalStatuses, updateOrderDraftInput } from '@o4o-retail/shared';
 import { z } from 'zod';
-import { AppError, conflict } from '../../http/errors.js';
+import { AppError } from '../../http/errors.js';
 import { listQr, listScreens } from '../../modules/content.js';
-import { loadOrder } from '../../modules/catalog.js';
 import { listProposals } from '../../modules/coop.js';
 import { orderAnalysis, updateOrderDraft } from '../../modules/ordering.js';
 import { publicStats } from '../../modules/site.js';
@@ -72,18 +71,12 @@ export const workdayTools = [
     input: {
       orderId: z.uuid(),
       ...updateOrderDraftInput.shape,
-      expectedUpdatedAt: z.string().optional().describe('get_order 의 updatedAt. 그사이 화면 등에서 바뀌었으면 고치지 않습니다'),
+      expectedUpdatedAt: z.string().min(1).describe('get_order 의 updatedAt(필수). 그사이 화면 등에서 바뀌었으면 고치지 않습니다'),
     },
     hints: OVERWRITE(true),
     output: { fields: { order: '바뀐 발주 초안', nextAction: '다음에 할 일' } },
     handle: async ({ db, scope, screenUrl }, { orderId, expectedUpdatedAt, ...input }) => {
-      if (expectedUpdatedAt) {
-        const cur = (await loadOrder(db, scope.org.id, orderId)) as { updatedAt: Date | string };
-        if (new Date(cur.updatedAt).getTime() !== new Date(expectedUpdatedAt).getTime()) {
-          throw conflict('ORDER_CHANGED', '그사이 발주 초안이 바뀌었습니다.', 'get_order 로 지금 품목을 다시 보고 사용자와 확인한 뒤 다시 보내세요.');
-        }
-      }
-      const order = await updateOrderDraft(db, scope, orderId, input);
+      const order = await updateOrderDraft(db, scope, orderId, input, expectedUpdatedAt);
       return { order, nextAction: `사용자에게 화면에서 내용을 확인하고 공급자에게 보내도록 안내하세요: ${screenUrl('orders')}` };
     },
   }),
@@ -135,7 +128,7 @@ export const workdayTools = [
         qrCodes: qr.map((q) => ({ ...q, url: q.url, publicUrl: `${publicOrigin}${q.path}` })),
         screens,
         views30d: { totals: stats.totals, contents: stats.contents.slice(0, 10), sitePages: stats.sitePages.slice(0, 10) },
-        screenUrl: screenUrl('channels'),
+        screenUrl: screenUrl('channel-calls'),
       };
     },
   }),
