@@ -84,7 +84,7 @@ export function AdminAudit() {
           { key: 'what', header: '동작', cell: (r) => (
             <>
               {activityLabel(r.action)}
-              <div className="muted small mono">{r.action}</div>
+              <div className="muted small mono pre">{r.action}</div>
             </>
           ) },
           { key: 'who', header: '처리한 사람', cell: (r) => r.actorName ?? (r.actorUserId ? '탈퇴 회원' : '자동 처리') },
@@ -93,7 +93,7 @@ export function AdminAudit() {
               {r.targetType}/{r.targetId.slice(0, 8)}
             </button>
           ) },
-          { key: 'detail', header: '내용', cell: (r) => <span className="small">{detailText(r.detail)}</span> },
+          { key: 'detail', header: '내용', cell: (r) => <span className="small pre">{detailText(r.detail)}</span> },
         ]}
       />
       <Pager page={list.data} onPage={(p) => setQ({ page: String(p) })} />

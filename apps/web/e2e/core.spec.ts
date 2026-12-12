@@ -126,7 +126,7 @@ test('운영자: 정기 작업 표와 도입 문의 목록이 보인다', async 
   // 옛 한 페이지 주소(알림 메일의 #admin-구역)는 새 화면으로 간다
   await page.goto('/admin#admin-approvals');
   await expect(page).toHaveURL(/\/operations\/members\/approvals$/);
-  await expect(page.getByRole('heading', { name: '사업 참여 승인 대기' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '사업 참여 승인', exact: true }).first()).toBeVisible();
   await ctx.close();
 });
 

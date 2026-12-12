@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import { api } from '../api';
+import { api, orgStatusLabel } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, noticeDialog, promptDialog, useAction, useLoad } from '../ui';
 
 interface SystemView {
@@ -16,9 +16,11 @@ interface SystemView {
 }
 
 const onOff = (v: boolean, on = '켜짐', off = '꺼짐') => <Badge tone={v ? 'ok' : 'warn'}>{v ? on : off}</Badge>;
-const counts = (r: Record<string, number>) =>
+const staffLabel: Record<string, string> = { admin: '전체 관리자', operator: '업무 운영자' };
+const mailLabel: Record<string, string> = { pending: '대기', sent: '보냄', failed: '실패', skipped: '건너뜀' };
+const counts = (r: Record<string, number>, labels: Record<string, string>) =>
   Object.entries(r)
-    .map(([k, n]) => `${k} ${n}`)
+    .map(([k, n]) => `${labels[k] ?? k} ${n}`)
     .join(' · ') || '없음';
 
 /** drizzle 기록의 created_at 은 밀리초 숫자다 */
@@ -44,15 +46,15 @@ export function AdminSystem() {
             <dt>마이그레이션</dt>
             <dd>{s.migrations ? `${s.migrations.applied}개 적용${migratedAt(s.migrations.lastAppliedAt)}` : '기록을 읽지 못했습니다'}</dd>
             <dt>사업체</dt>
-            <dd>{counts(s.organizations)}</dd>
+            <dd>{counts(s.organizations, orgStatusLabel)}</dd>
             <dt>회원</dt>
             <dd>
               {s.users.n}명 (탈퇴 {s.users.withdrawn})
             </dd>
             <dt>관리자</dt>
-            <dd>{counts(s.staff)}</dd>
+            <dd>{counts(s.staff, staffLabel)}</dd>
             <dt>메일(7일)</dt>
-            <dd>{counts(s.mail7d)}</dd>
+            <dd>{counts(s.mail7d, mailLabel)}</dd>
           </dl>
           {s.config && (
             <dl className="kv">
