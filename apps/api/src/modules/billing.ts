@@ -1,14 +1,14 @@
-import { orgKindLabel, refundPaymentInput, createSubsidyInput, PRICE_INCREASE_NOTICE_DAYS, pgReadinessKeys, priceConsentInput, registerCardInput, setPriceInput, type OrgKind, type PgReadinessKey, type PolicyKind } from '@o4o-retail/shared';
+import { orgKindLabel, refundPaymentInput, createSubsidyInput, updateSubsidyInput, PRICE_INCREASE_NOTICE_DAYS, pgReadinessKeys, priceConsentInput, registerCardInput, setPriceInput, type OrgKind, type PgReadinessKey, type PolicyKind } from '@o4o-retail/shared';
 import { desc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import { RETRY_DAYS, type Billing } from '../billing/service.js';
-import { organizations, subscriptionPrices, subscriptions, subsidyRecords } from '../db/schema/index.js';
+import { organizations, payments, subscriptionPrices, subscriptions, subsidyRecords } from '../db/schema/index.js';
 import { requireOrg, requireAdminWork, type RequestContext } from '../http/context.js';
 import { hasPermission } from '../http/permissions.js';
 import { csvRows, kstText, sendCsv } from '../http/csv.js';
-import { badRequest, notFound } from '../http/errors.js';
+import { badRequest, conflict, notFound } from '../http/errors.js';
 import { notify } from '../notify.js';
 import { kstToday, livePolicies, phaseOf } from '../policy.js';
 
@@ -179,6 +179,8 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
         programName: subsidyRecords.programName,
         startsOn: subsidyRecords.startsOn,
         endsOn: subsidyRecords.endsOn,
+        note: subsidyRecords.note,
+        used: sql<number>`(select count(*)::int from ${payments} where ${payments.subsidyRecordId} = ${subsidyRecords.id})`,
       })
       .from(subsidyRecords)
       .innerJoin(organizations, eq(organizations.id, subsidyRecords.orgId))
@@ -192,6 +194,58 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
     const org = await db.query.organizations.findFirst({ where: eq(organizations.id, input.orgId) });
     if (!org || org.kind !== 'store') throw notFound('매장');
     return reply.status(201).send(await billing.addSubsidy(actor.userId, input));
+  });
+
+  /**
+   * 지원사업 기간 고치기·지우기. 이미 지원사업으로 처리한(0원) 이용기간이 있으면
+   * 그 기간의 시작일이 새 범위 밖으로 나가게 고칠 수 없고, 지울 수도 없다(증빙이 어긋나므로).
+   */
+  const idParam = z.object({ id: z.uuid() });
+  async function subsidyUse(id: string) {
+    const [u] = await db
+      .select({
+        n: sql<number>`count(*)::int`,
+        first: sql<string | null>`min((${payments.periodStart} at time zone 'Asia/Seoul')::date)::text`,
+        last: sql<string | null>`max((${payments.periodStart} at time zone 'Asia/Seoul')::date)::text`,
+      })
+      .from(payments)
+      .where(eq(payments.subsidyRecordId, id));
+    return { n: u?.n ?? 0, first: u?.first ?? null, last: u?.last ?? null };
+  }
+  app.patch('/api/admin/subsidies/:id', async (request) => {
+    const actor = await requireAdminWork(ctx, request, 'admin.billing.price');
+    const { id } = idParam.parse(request.params);
+    const input = updateSubsidyInput.parse(request.body);
+    const before = await db.query.subsidyRecords.findFirst({ where: eq(subsidyRecords.id, id) });
+    if (!before) throw notFound('지원사업 기간');
+    const used = await subsidyUse(id);
+    if (used.first && (input.startsOn > used.first || input.endsOn < used.last!)) {
+      throw conflict('SUBSIDY_IN_USE', `이미 지원사업으로 처리한 이용기간(${used.first}~${used.last} 시작분)이 새 기간 밖으로 나갑니다.`, `시작일은 ${used.first} 이전, 종료일은 ${used.last} 이후로 정하세요.`);
+    }
+    const [row] = await db
+      .update(subsidyRecords)
+      .set({ programName: input.programName, startsOn: input.startsOn, endsOn: input.endsOn, note: input.note ?? null })
+      .where(eq(subsidyRecords.id, id))
+      .returning();
+    await audit(db, {
+      actorUserId: actor.userId,
+      orgId: before.orgId,
+      action: 'billing.subsidy_update',
+      targetType: 'subsidy',
+      targetId: id,
+      detail: { before: { programName: before.programName, startsOn: before.startsOn, endsOn: before.endsOn }, after: { programName: input.programName, startsOn: input.startsOn, endsOn: input.endsOn } },
+    });
+    return row!;
+  });
+  app.delete('/api/admin/subsidies/:id', async (request) => {
+    const actor = await requireAdminWork(ctx, request, 'admin.billing.price');
+    const { id } = idParam.parse(request.params);
+    const before = await db.query.subsidyRecords.findFirst({ where: eq(subsidyRecords.id, id) });
+    if (!before) throw notFound('지원사업 기간');
+    if ((await subsidyUse(id)).n > 0) throw conflict('SUBSIDY_IN_USE', '이미 지원사업으로 처리한 이용기간이 있어 지울 수 없습니다.', '종료일을 앞당겨 남은 기간만 줄이세요.');
+    await db.delete(subsidyRecords).where(eq(subsidyRecords.id, id));
+    await audit(db, { actorUserId: actor.userId, orgId: before.orgId, action: 'billing.subsidy_delete', targetType: 'subsidy', targetId: id, detail: { programName: before.programName, startsOn: before.startsOn, endsOn: before.endsOn } });
+    return { ok: true };
   });
 
   /**

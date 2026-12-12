@@ -97,6 +97,31 @@ export const platformInvitations = pgTable(
   ],
 );
 
+/**
+ * 처리 업무 표시(IR 12-3). 대기 중인 신청·요청에 '확인 중(담당자)·보류(사유)·보완 요청 중(사유)'을 단다.
+ * 대상 자체의 상태는 각 업무 표가 가지며, 실제 처리(승인·반려 등)가 끝나면 이 행을 지운다(이력은 audit_logs).
+ * kind 는 packages/shared admin-work.ts 의 adminTaskKinds(= 감사 기록 target_type).
+ */
+export const adminTaskMarks = pgTable(
+  'admin_task_marks',
+  {
+    kind: text('kind').notNull(),
+    targetId: text('target_id').notNull(),
+    state: text('state').notNull(),
+    /** 확인 중인 사람(보류·보완 요청은 마지막으로 정한 사람) */
+    assigneeUserId: text('assignee_user_id').references(() => user.id, { onDelete: 'set null' }),
+    reason: text('reason'),
+    /** 보완 요청을 받은 사업체(신청자 화면에 보인다) */
+    orgId: uuid('org_id').references(() => organizations.id, { onDelete: 'cascade' }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.kind, t.targetId] }),
+    index('admin_task_marks_org_idx').on(t.orgId, t.state),
+    check('admin_task_marks_state_ck', sql`${t.state} in ('in_review','on_hold','needs_changes')`),
+  ],
+);
+
 /** 사업체: 매장·공급자·협동조합. 인증 라이브러리의 조직 기능과 별개인 단일 사업 원장. */
 export const organizations = pgTable(
   'organizations',
@@ -367,7 +392,13 @@ export const auditLogs = pgTable(
     detail: jsonb('detail').$type<Record<string, unknown>>(),
     createdAt: createdAt(),
   },
-  (t) => [index('audit_logs_org_created_idx').on(t.orgId, t.createdAt)],
+  (t) => [
+    index('audit_logs_org_created_idx').on(t.orgId, t.createdAt),
+    // 처리 이력(대상별)·내가 처리한 일·감사 기록 조회
+    index('audit_logs_target_idx').on(t.targetType, t.targetId, t.createdAt),
+    index('audit_logs_actor_idx').on(t.actorUserId, t.createdAt),
+    index('audit_logs_created_idx').on(t.createdAt),
+  ],
 );
 
 /**

@@ -50,8 +50,8 @@ describe('사업체 정보와 역할', () => {
       body: { kind: 'store', name: '정보 매장', profile: { bizNo: '123-45-67890', ceoName: '가상 대표', phone: '02-000-0000', address: '' } },
     });
     expect(created.status).toBe(201);
-    const pending = await admin.request('GET', '/api/admin/organizations?status=pending');
-    expect(pending.body.find((o: { id: string }) => o.id === created.body.id)).toMatchObject({ bizNo: '1234567890', ceoName: '가상 대표', address: null });
+    const pending = await admin.request('GET', '/api/admin/organizations?status=pending&q=정보 매장');
+    expect(pending.body.items.find((o: { id: string }) => o.id === created.body.id)).toMatchObject({ bizNo: '1234567890', ceoName: '가상 대표', address: null });
     expect((await admin.request('POST', `/api/admin/organizations/${created.body.id}/approve`)).status).toBe(200);
     const orgId = created.body.id as string;
 

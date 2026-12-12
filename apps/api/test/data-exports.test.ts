@@ -11,6 +11,7 @@ import { dataExports, exportsFor } from '../src/exports/registry.js';
  */
 const NOT_EXPORTED: Record<string, string> = {
   // 내부 기록·운영 장치(사업체가 만든 업무 자료가 아님)
+  admin_task_marks: '운영자 처리 업무 표시(확인 중·보류·보완 요청, 일시)',
   ai_action_logs: '내장 AI 실행 기록(감사용)',
   ai_pending_actions: '내장 AI 확인 대기(일시)',
   ai_usage_logs: 'AI 사용량·비용 기록(운영)',

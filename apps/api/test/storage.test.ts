@@ -175,8 +175,8 @@ describe('기존 DB 파일 이전과 정리', () => {
     await s.owner.request('POST', `/api/org/trade-documents/${d.body.id}/photos`, { org: s.id, body: { expectedVersion: d.body.version, dataBase64: PNG.toString('base64') } });
     expect((await files.list('private', `orgs/${s.id}/`)).length).toBe(1);
 
-    expect((await s.owner.request('POST', `/api/admin/organizations/${s.id}/close`)).status).toBe(403);
-    const closed = await admin.request('POST', `/api/admin/organizations/${s.id}/close`);
+    expect((await s.owner.request('POST', `/api/admin/organizations/${s.id}/close`, { body: { reason: '시험 해지' } })).status).toBe(403);
+    const closed = await admin.request('POST', `/api/admin/organizations/${s.id}/close`, { body: { reason: '시험 해지' } });
     expect(closed.status).toBe(200);
     expect(closed.body.status).toBe('closed');
     expect((await admin.request('POST', `/api/admin/organizations/${s.id}/reactivate`)).status).toBe(409);

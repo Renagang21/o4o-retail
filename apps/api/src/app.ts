@@ -1,6 +1,8 @@
 import { allowedAdminWorks } from '@o4o-retail/shared';
 import { contentRoutes } from './modules/content.js';
 import { staffRoutes } from './modules/staff.js';
+import { registerAdminTaskRoutes } from './modules/admin-tasks.js';
+import { registerPurgeRoutes } from './modules/purge.js';
 import { cooperationRoutes } from './modules/cooperation.js';
 import { contractRoutes } from './modules/contract.js';
 import { dataBundleRoutes } from './exports/data-bundle.js';
@@ -169,6 +171,8 @@ export async function buildApp(
   }
 
   organizationRoutes(app, ctx, { mcpUrl: mcpResource(env) });
+  registerAdminTaskRoutes(app, ctx);
+  registerPurgeRoutes(app, ctx);
   staffRoutes(app, ctx, { adminUrl: site.spaces ? `${site.spaces.admin}/` : `${webOrigin(env)}/admin` });
   cooperativeRoutes(app, ctx);
   coopRoutes(app, ctx);
@@ -184,6 +188,16 @@ export async function buildApp(
     box: env.BILLING_ENCRYPTION_KEY ? createGrantBox(env.BILLING_ENCRYPTION_KEY) : null,
     dailyLimit: env.OPS_KAKAO_DAILY_LIMIT,
     appOrigin: webOrigin(env),
+    // 시스템 상태 화면용: 연동이 켜졌는지만(값은 보이지 않는다)
+    config: {
+      mail: !!mailer,
+      fileStorage: files ? 'cloud' : 'database',
+      payments: !!(opts.toss ?? env.TOSS_SECRET_KEY),
+      ai: !!(opts.gemini ?? env.GEMINI_API_KEY),
+      kakaoLogin: !!env.KAKAO_CLIENT_ID,
+      adminGoogleOnly: !!adminAuth,
+      retentionPurge: env.RETENTION_PURGE_ENABLED === 'true',
+    },
   });
   storeChannelRoutes(app, ctx);
   billingRoutes(app, ctx, billing, env.TOSS_CLIENT_KEY ?? null);

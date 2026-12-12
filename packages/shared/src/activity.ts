@@ -6,6 +6,8 @@ import { z } from 'zod';
  */
 const targetLabel: Record<string, string> = {
   account: '회원 계정',
+  task: '처리 업무',
+  purge: '최종 삭제',
   ai_settings: 'AI 설정',
   auth: '로그인',
   creator: '크리에이터',
@@ -156,6 +158,8 @@ const verbLabel: Record<string, string> = {
   price_set: '이용료 설정',
   reconciled: '결제 대조',
   subsidy_add: '지원사업 등록',
+  subsidy_update: '지원사업 기간 수정',
+  subsidy_delete: '지원사업 기간 삭제',
   termination_canceled: '해지 예약 취소',
   member_lookup: '회원 응답 조회',
   purged: '정리',
@@ -170,6 +174,14 @@ const verbLabel: Record<string, string> = {
   revoked: '지정 해제',
   updated: '역할·담당 변경',
   bootstrap: '첫 관리자 지정',
+  in_review: '확인 시작',
+  on_hold: '보류',
+  needs_changes: '보완 요청',
+  released: '대기로 되돌림',
+  resubmitted: '보완 완료 알림',
+  sandbox_data: '시험·심사용 자료',
+  closed_orgs: '해지 사업체 자료',
+  expired: '보존기간 만료 자료',
 };
 
 export function activityLabel(action: string): string {

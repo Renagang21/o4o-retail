@@ -1,4 +1,5 @@
 import { StaffInviteAccept } from './StaffInviteAccept';
+import { ReviewRequests } from './ReviewRequests';
 import { useEffect, useState } from 'react';
 import { api, kindLabel, roleLabel, type Me } from '../api';
 import { Link, WorkFooter } from '../public/PublicSite';
@@ -64,6 +65,7 @@ export function MyHome({ path }: { path: MyPath }) {
           </header>
           <ErrorNote error={me.error} loads={[me]} />
           {me.data && staffInvite && <StaffInviteAccept token={staffInvite} email={me.data.user.email} onClose={() => setStaffInvite(null)} />}
+          {me.data && <ReviewRequests />}
           {me.data && <PolicyChangeBanner changes={me.data.policyChanges ?? []} onDone={me.reload} />}
           {me.data && <MyView path={path} me={me.data} reload={me.reload} />}
           {!me.data && me.loading && <p className="muted">불러오는 중…</p>}

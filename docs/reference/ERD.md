@@ -3,12 +3,13 @@
 > 이 문서는 `apps/api/src/reference.ts` 가 drizzle 스키마(`apps/api/src/db/schema`)를 읽어 만든다. 손으로 고치지 않는다.
 > 다시 만들기: `pnpm --filter @o4o-retail/api docs:reference`.
 
-테이블 104개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
+테이블 105개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
 
 ```mermaid
 erDiagram
   auth_session ||--o{ oauth_access_token : "session_id"
   auth_session ||--o{ oauth_refresh_token : "session_id"
+  auth_user ||--o{ admin_task_marks : "assignee_user_id"
   auth_user ||--o{ ai_action_logs : "user_id"
   auth_user ||--o{ ai_pending_actions : "user_id"
   auth_user ||--o{ ai_settings : "updated_by"
@@ -145,6 +146,7 @@ erDiagram
   oauth_refresh_token ||--o{ oauth_access_token : "refresh_id"
   oauth_resource ||--o{ oauth_client_resource : "resource_id"
   orders ||--o{ order_items : "order_id"
+  organizations ||--o{ admin_task_marks : "org_id"
   organizations ||--o{ ai_action_logs : "org_id"
   organizations ||--o{ ai_pending_actions : "org_id"
   organizations ||--o{ ai_usage_logs : "org_id"
@@ -241,6 +243,20 @@ erDiagram
   trade_documents ||--o{ trade_document_revisions : "document_id"
 ```
 
+## admin_task_marks
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| kind | text |  |  |  |
+| target_id | text |  |  |  |
+| state | text |  |  |  |
+| assignee_user_id | text | 예 |  | auth_user.id (삭제 시 set null) |
+| reason | text | 예 |  |  |
+| org_id | uuid | 예 |  | organizations.id (삭제 시 cascade) |
+| updated_at | timestamp with time zone |  | `sql` |  |
+
+색인: `admin_task_marks_org_idx`
+
 ## ai_action_logs
 
 | 열 | 형식 | 비움 | 기본값 | 참조 |
@@ -317,7 +333,7 @@ erDiagram
 | detail | jsonb | 예 |  |  |
 | created_at | timestamp with time zone |  | `sql` |  |
 
-색인: `audit_logs_org_created_idx`
+색인: `audit_logs_org_created_idx`, `audit_logs_target_idx`, `audit_logs_actor_idx`, `audit_logs_created_idx`
 
 ## auth_account
 

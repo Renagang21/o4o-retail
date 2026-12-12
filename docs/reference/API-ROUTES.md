@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 355개
+전체 369개
 
 ## /.well-known
 
@@ -28,6 +28,12 @@
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | GET | `/api/admin/alerts` | 관리 업무 `home.alerts` | modules/ops.ts |
+
+## /api/admin/audit
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/admin/audit` | 관리 업무 `admin.audit` | modules/admin-tasks.ts |
 
 ## /api/admin/auth-events
 
@@ -95,6 +101,12 @@
 | POST | `/api/admin/fundings/:id/entries` | 관리 업무 `cooperation.fundings` | modules/cooperation.ts |
 | POST | `/api/admin/fundings/:id/review` | 관리 업무 `cooperation.fundings` | modules/cooperation.ts |
 
+## /api/admin/history
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/admin/history/mine` | 관리 업무 `home.overview` | modules/admin-tasks.ts |
+
 ## /api/admin/inquiries
 
 | 방식 | 주소 | 접근 | 코드 |
@@ -136,6 +148,7 @@
 | --- | --- | --- | --- |
 | GET | `/api/admin/organizations` | 관리 업무 `members.orgs.read` | modules/organizations.ts |
 | POST | `/api/admin/organizations/:id/:decision` | 관리 업무(처리 코드에서 고름) | modules/organizations.ts |
+| GET | `/api/admin/organizations/:id/detail` | 관리 업무 `members.orgs.read` | modules/organizations.ts |
 | POST | `/api/admin/organizations/:id/sandbox` | 관리 업무 `admin.orgs.sandbox` | modules/organizations.ts |
 | POST | `/api/admin/organizations/:id/termination` | 관리 업무 `admin.orgs.termination` | modules/contract.ts |
 | POST | `/api/admin/organizations/:id/termination/cancel` | 관리 업무 `admin.orgs.termination` | modules/contract.ts |
@@ -207,11 +220,19 @@
 | GET | `/api/admin/public-inquiries` | 관리 업무 `support.inquiries` | modules/support.ts |
 | POST | `/api/admin/public-inquiries/:id` | 관리 업무 `support.inquiries` | modules/support.ts |
 
+## /api/admin/purge
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/admin/purge` | 관리 업무 `admin.purge` | modules/purge.ts |
+| POST | `/api/admin/purge/:category` | 관리 업무 `admin.purge` | modules/purge.ts |
+
 ## /api/admin/qr-codes
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | POST | `/api/admin/qr-codes/:code/:decision` | 관리 업무 `content.qr` | modules/content.ts |
+| GET | `/api/admin/qr-codes/blocked` | 관리 업무 `content.qr` | modules/content.ts |
 
 ## /api/admin/session
 
@@ -235,6 +256,22 @@
 | --- | --- | --- | --- |
 | GET | `/api/admin/subsidies` | 관리 업무 `usage.billing` | modules/billing.ts |
 | POST | `/api/admin/subsidies` | 관리 업무 `admin.billing.price` | modules/billing.ts |
+| DELETE | `/api/admin/subsidies/:id` | 관리 업무 `admin.billing.price` | modules/billing.ts |
+| PATCH | `/api/admin/subsidies/:id` | 관리 업무 `admin.billing.price` | modules/billing.ts |
+
+## /api/admin/system
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/admin/system` | 관리 업무 `admin.system` | modules/ops.ts |
+
+## /api/admin/tasks
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/admin/tasks` | 관리 업무(처리 코드에서 고름) | modules/admin-tasks.ts |
+| POST | `/api/admin/tasks/:kind/:id` | 관리 업무(처리 코드에서 고름) | modules/admin-tasks.ts |
+| GET | `/api/admin/tasks/:kind/:id/history` | 관리 업무(처리 코드에서 고름) | modules/admin-tasks.ts |
 
 ## /api/admin/usage
 
@@ -343,6 +380,8 @@
 | POST | `/api/me/policy-responses` | 로그인 | modules/legal.ts |
 | GET | `/api/me/preferences` | 로그인 | modules/me.ts |
 | POST | `/api/me/preferences` | 로그인 | modules/me.ts |
+| GET | `/api/me/review-requests` | 로그인 | modules/admin-tasks.ts |
+| POST | `/api/me/review-requests/:kind/:id/resubmit` | 로그인 | modules/admin-tasks.ts |
 | POST | `/api/me/withdraw` | 로그인 | modules/account.ts |
 
 ## /api/org/activity

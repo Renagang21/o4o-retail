@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TossError, type TossClient, type TossPayment } from '../src/billing/toss.js';
-import { notifications, payments, subscriptions } from '../src/db/schema/index.js';
+import { auditLogs, notifications, payments, subscriptions } from '../src/db/schema/index.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
@@ -294,6 +294,32 @@ describe('지원사업 기간', () => {
     for (let i = 0; i < 12; i++) await t.billing.runRenewals();
     const sub = (await t.db.query.subscriptions.findFirst({ where: eq(subscriptions.orgId, org) }))!;
     expect(sub.status).toBe('expired');
+  });
+
+  it('지원사업 기간 고치기·지우기: 이미 처리한 이용기간 밖으로 줄이거나 지울 수 없다', async () => {
+    advance('2028-11-20T00:00:00Z');
+    const { owner, org } = await storeWithOwner('subsidyedit');
+    const added = await admin.request('POST', '/api/admin/subsidies', { body: { orgId: org, programName: '스마트상점', startsOn: '2028-11-01', endsOn: '2029-10-31' } });
+    expect(added.status).toBe(201);
+    const id = added.body.id as string;
+    const listed = (await admin.request('GET', '/api/admin/subsidies')).body.find((s: { id: string }) => s.id === id);
+    expect(listed).toMatchObject({ used: 1, programName: '스마트상점' });
+
+    const edit = (c: Client, body: object) => c.request('PATCH', `/api/admin/subsidies/${id}`, { body });
+    expect((await edit(owner, { programName: 'x', startsOn: '2028-11-01', endsOn: '2029-10-31' })).status).toBe(403);
+    // 처리한 이용기간(11-20 시작)이 범위 밖으로 나가면 거절
+    expect((await edit(admin, { programName: '스마트상점', startsOn: '2028-11-01', endsOn: '2028-11-10' })).body.error.code).toBe('SUBSIDY_IN_USE');
+    expect((await edit(admin, { programName: '스마트상점', startsOn: '2028-11-25', endsOn: '2029-10-31' })).body.error.code).toBe('SUBSIDY_IN_USE');
+    const ok = await edit(admin, { programName: '스마트상점 2차', startsOn: '2028-11-01', endsOn: '2028-12-31' });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ programName: '스마트상점 2차', endsOn: '2028-12-31' });
+    expect((await admin.request('DELETE', `/api/admin/subsidies/${id}`)).body.error.code).toBe('SUBSIDY_IN_USE');
+
+    // 아직 쓰지 않은 기간은 지울 수 있고, 감사 기록이 남는다
+    const later = await admin.request('POST', '/api/admin/subsidies', { body: { orgId: org, programName: '다음 해', startsOn: '2030-01-01', endsOn: '2030-12-31' } });
+    expect((await admin.request('DELETE', `/api/admin/subsidies/${later.body.id}`)).body).toEqual({ ok: true });
+    const logs = await t.db.query.auditLogs.findMany({ where: eq(auditLogs.orgId, org) });
+    expect(logs.map((l) => l.action)).toEqual(expect.arrayContaining(['billing.subsidy_update', 'billing.subsidy_delete']));
   });
 
   it('지원기간 시작·종료일이 뒤바뀌면 거부한다', async () => {

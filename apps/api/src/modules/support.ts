@@ -11,12 +11,16 @@ import {
   inquiryStatuses,
   transferOwnerInput,
 } from '@o4o-retail/shared';
-import { and, count, desc, eq, isNull, ne } from 'drizzle-orm';
+import { and, count, desc, eq, gte, isNull, lte, ne, sql } from 'drizzle-orm';
+import { kstToday } from '../time.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { finishAdminTask } from '../admin-tasks.js';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import {
+  communityForumRequests,
+  communityReports,
   cooperativeMemberships,
   cooperativeNotices,
   fundingAccounts,
@@ -24,9 +28,11 @@ import {
   inquiries,
   memberships,
   organizations,
+  productCorrections,
   productInfoSubmissions,
   products,
   publicInquiries,
+  subscriptions,
   user,
 } from '../db/schema/index.js';
 import { requireActor, requireOrg, requireAdminWork, type Actor, type OrgScope, type RequestContext } from '../http/context.js';
@@ -114,6 +120,7 @@ export function supportRoutes(app: FastifyInstance, ctx: RequestContext) {
       .returning();
     if (!row) throw notFound('문의');
     await audit(db, { actorUserId: actor.userId, action: 'public_inquiry.handle', targetType: 'public_inquiry', targetId: id, detail: { status: input.status } });
+    if (row.status !== 'open') await finishAdminTask(db, 'public_inquiry', id);
     return row;
   });
 
@@ -291,14 +298,31 @@ export async function answerInquiry(db: Db, actor: Actor, id: string, input: z.i
       await notify(tx, { orgId: row.orgId, kind: 'inquiry.answered', audience: 'managers', message: `문의 "${row.title}"에 운영자 답변이 달렸습니다.`, targetType: 'inquiry', targetId: id });
     }
     await audit(tx, { actorUserId: actor.userId, orgId: row.orgId, action: 'inquiry.answer', targetType: 'inquiry', targetId: id, detail: { status: input.status } });
+    if (row.status !== 'open') await finishAdminTask(tx, 'inquiry', id);
     return row;
   });
 }
 
 /** 운영자 할 일 요약 */
-export async function adminOverview(db: DbOrTx) {
+export async function adminOverview(db: DbOrTx, now = new Date()) {
   const n = async (q: Promise<{ n: number }[]>) => (await q)[0]?.n ?? 0;
-  const [orgsPending, productsUnverified, productInfoPending, fundingsSubmitted, fundingAccountsPending, inquiriesOpen, withdrawalsOpen, publicInquiriesOpen] = await Promise.all([
+  const today = kstToday(now);
+  const weekLater = kstToday(new Date(now.getTime() + 7 * 86_400_000));
+  const [
+    orgsPending,
+    productsUnverified,
+    productInfoPending,
+    fundingsSubmitted,
+    fundingAccountsPending,
+    inquiriesOpen,
+    withdrawalsOpen,
+    publicInquiriesOpen,
+    productCorrectionsPending,
+    communityReportsOpen,
+    forumRequestsPending,
+    paymentsPastDue,
+    terminationsDue,
+  ] = await Promise.all([
     n(db.select({ n: count() }).from(organizations).where(eq(organizations.status, 'pending'))),
     n(db.select({ n: count() }).from(products).where(eq(products.status, 'unverified'))),
     n(db.select({ n: count() }).from(productInfoSubmissions).where(eq(productInfoSubmissions.status, 'pending'))),
@@ -307,8 +331,33 @@ export async function adminOverview(db: DbOrTx) {
     n(db.select({ n: count() }).from(inquiries).where(eq(inquiries.status, 'open'))),
     n(db.select({ n: count() }).from(inquiries).where(and(eq(inquiries.status, 'open'), eq(inquiries.category, 'withdrawal')))),
     n(db.select({ n: count() }).from(publicInquiries).where(eq(publicInquiries.status, 'open'))),
+    n(db.select({ n: count() }).from(productCorrections).where(eq(productCorrections.status, 'pending'))),
+    // 같은 대상에 여러 신고가 있으면 한 건(처리도 대상 단위로 한다)
+    n(db.select({ n: sql<number>`count(distinct (${communityReports.targetType}, ${communityReports.targetId}))::int` }).from(communityReports).where(eq(communityReports.status, 'open'))),
+    n(db.select({ n: count() }).from(communityForumRequests).where(eq(communityForumRequests.status, 'pending'))),
+    n(db.select({ n: count() }).from(subscriptions).where(eq(subscriptions.status, 'past_due'))),
+    n(
+      db
+        .select({ n: count() })
+        .from(organizations)
+        .where(and(ne(organizations.status, 'closed'), gte(organizations.contractEndsOn, today), lte(organizations.contractEndsOn, weekLater))),
+    ),
   ]);
-  return { orgsPending, productsUnverified, productInfoPending, fundingsSubmitted, fundingAccountsPending, inquiriesOpen, withdrawalsOpen, publicInquiriesOpen };
+  return {
+    orgsPending,
+    productsUnverified,
+    productInfoPending,
+    fundingsSubmitted,
+    fundingAccountsPending,
+    inquiriesOpen,
+    withdrawalsOpen,
+    publicInquiriesOpen,
+    productCorrectionsPending,
+    communityReportsOpen,
+    forumRequestsPending,
+    paymentsPastDue,
+    terminationsDue,
+  };
 }
 
 export type AdminOverview = Awaited<ReturnType<typeof adminOverview>>;

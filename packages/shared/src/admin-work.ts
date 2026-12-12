@@ -171,6 +171,9 @@ export const adminScreens: readonly AdminScreen[] = [
   screen('admin.legal', 'admin', '/admin/legal', '사업·정책', '약관·사업자 정보', ['admin.legal']),
   screen('admin.products', 'admin', '/admin/products', '공통 관리', '공통 상품 고치기', ['admin.products.edit']),
   screen('admin.ai', 'admin', '/admin/ai', '시스템', 'AI 설정', ['admin.ai']),
+  screen('admin.system', 'admin', '/admin/system', '시스템', '시스템 상태', ['admin.system']),
+  screen('admin.audit', 'admin', '/admin/audit', '시스템', '감사 기록', ['admin.audit']),
+  screen('admin.purge', 'admin', '/admin/purge', '시스템', '최종 삭제', ['admin.purge']),
 ];
 
 export function adminScreen(id: string): AdminScreen {
@@ -212,5 +215,62 @@ export const adminOverviewItems = {
   inquiriesOpen: { work: 'support.inquiries', screen: 'support.inquiries', label: '답변 대기 문의' },
   withdrawalsOpen: { work: 'admin.users.withdraw', screen: 'admin.users', label: '탈퇴 요청' },
   publicInquiriesOpen: { work: 'support.inquiries', screen: 'support.inquiries', label: '공개 문의(협업체·홈페이지)' },
+  // A4 에서 더한 5종
+  productCorrectionsPending: { work: 'products.corrections', screen: 'products.corrections', label: '정보 정정 요청' },
+  communityReportsOpen: { work: 'content.community', screen: 'content.community', label: '커뮤니티 신고' },
+  forumRequestsPending: { work: 'content.community', screen: 'content.community', label: '포럼 개설 요청' },
+  paymentsPastDue: { work: 'usage.billing', screen: 'usage.billing', label: '결제 실패(갱신 미납) 사업체' },
+  terminationsDue: { work: 'usage.contracts', screen: 'usage.contracts', label: '7일 안에 계약 종료' },
 } as const satisfies Record<string, { work: AdminWorkKey; screen: string; label: string }>;
 export type AdminOverviewKey = keyof typeof adminOverviewItems;
+
+/**
+ * 처리 업무 종류(IR 12-3 업무 상태). 대기 중인 신청·요청 하나하나가 '업무'다.
+ * - 상태: 대기(표시 없음) → 확인 중(담당자) → 보류(사유) → 완료(실제 처리: 승인·반려·보완 요청 등).
+ *   확인 중·보류는 `admin_task_marks` 에 두고, 실제 처리가 끝나면 표시를 지운다(처리 이력은 감사 기록).
+ * - 보완 요청(changes): 신청한 사업체에 사유를 알리고 '보완 요청 중' 으로 둔다. 신청자가 '보완했습니다'를 보내면 다시 대기.
+ *   펀딩은 원래 '돌려보내기'(초안으로)가 보완 요청이라 여기서 따로 두지 않는다.
+ * - key 는 감사 기록 target_type 과 같다(처리 이력을 그대로 찾는다). history 는 다른 대상으로 남는 기록을 함께 찾는 방법.
+ */
+export interface AdminTaskKind {
+  label: string;
+  work: AdminWorkKey;
+  screen: string;
+  /** 보완 요청을 쓸 수 있는가(신청한 사업체가 있는 업무) */
+  changes?: boolean;
+  /** 이 업무의 처리 기록이 다른 대상으로 남는 경우: 그 대상과 detail 안의 칸 */
+  history?: { targetType: string; detailKey: string };
+}
+export const adminTaskKinds = {
+  organization: { label: '사업 참여 신청', work: 'members.orgs.review', screen: 'members.approvals', changes: true },
+  product: { label: '상품 검수', work: 'products.review', screen: 'products.review', changes: true },
+  product_info_submission: { label: '상품 AI 자료', work: 'products.info', screen: 'products.info' },
+  product_correction: { label: '정보 정정 요청', work: 'products.corrections', screen: 'products.corrections', history: { targetType: 'product', detailKey: 'correctionId' } },
+  funding: { label: '펀딩 검토', work: 'cooperation.fundings', screen: 'cooperation.fundings' },
+  funding_account: { label: '펀딩 입금 계좌', work: 'cooperation.funding_accounts', screen: 'cooperation.fundings' },
+  community_forum_request: { label: '포럼 개설 요청', work: 'content.community', screen: 'content.community' },
+  community_report: { label: '커뮤니티 신고', work: 'content.community', screen: 'content.community', history: { targetType: 'community_post', detailKey: 'reportId' } },
+  inquiry: { label: '회원 문의', work: 'support.inquiries', screen: 'support.inquiries' },
+  public_inquiry: { label: '도입·제휴 문의', work: 'support.inquiries', screen: 'support.inquiries' },
+} as const satisfies Record<string, AdminTaskKind>;
+export type AdminTaskKindKey = keyof typeof adminTaskKinds;
+export const adminTaskKindKeys = Object.keys(adminTaskKinds) as AdminTaskKindKey[];
+
+/** 표시 상태(대기는 표시가 없는 것) */
+export const adminTaskMarkStates = ['in_review', 'on_hold', 'needs_changes'] as const;
+export type AdminTaskMarkState = (typeof adminTaskMarkStates)[number];
+export const adminTaskStateLabel: Record<'pending' | AdminTaskMarkState, string> = {
+  pending: '대기',
+  in_review: '확인 중',
+  on_hold: '보류',
+  needs_changes: '보완 요청 중',
+};
+
+/** 관리자 목록 쪽 나누기(전체 수 + 쪽 번호). 응답은 { items, total, page, size } */
+export const ADMIN_PAGE_SIZES = [20, 50, 100] as const;
+export interface AdminPage<T> {
+  items: T[];
+  total: number;
+  page: number;
+  size: number;
+}

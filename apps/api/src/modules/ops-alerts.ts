@@ -39,7 +39,7 @@ export async function operatorAlerts(db: Db, now = new Date(), grant?: AdminGran
     if (j.lastStatus === 'failed') out.push({ key: `job-failed:${j.job}`, level: 'urgent', message: `정기 작업 실패: ${j.label}`, path: home, work: 'admin.system' });
     else if (j.stale) out.push({ key: `job-stale:${j.job}`, level: 'urgent', message: `정기 작업 지연(마지막 성공이 오래됨): ${j.label}`, path: home, work: 'admin.system' });
   }
-  const o = await adminOverview(db);
+  const o = await adminOverview(db, now);
   for (const k of Object.keys(overviewWork) as (keyof typeof o)[]) {
     const { label, screen, work } = overviewWork[k];
     if (o[k] > 0) out.push({ key: `pending:${k}`, level: 'pending', message: `${label} ${o[k]}건`, count: o[k], path: adminScreen(screen).path, work });

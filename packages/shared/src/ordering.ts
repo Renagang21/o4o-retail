@@ -190,6 +190,7 @@ export const notificationKinds = [
   'product.reviewed',
   'supply.proposed',
   'supply.decided',
+  'review.needs_changes',
 ] as const;
 export type NotificationKind = (typeof notificationKinds)[number];
 
@@ -218,6 +219,7 @@ export const notificationKindLabel: Record<NotificationKind, string> = {
   'funding.reviewed': '펀딩 검토 결과',
   'funding.joined': '펀딩 참여',
   'product.reviewed': '상품 검수 결과',
+  'review.needs_changes': '운영자 보완 요청',
   'supply.proposed': '조합 공급 조건 제안',
   'supply.decided': '조합 공급 조건 결과',
   'billing.renewal': '자동결제 예정',
