@@ -4,9 +4,11 @@ import { revealSelectedTabs } from '../a11y';
 import { kindLabel, roleLabel, type MembershipView } from '../api';
 import { Dropdown } from '../shell/TopBar';
 import { HOME, MANAGE, areaOf, menuFor, spaceItems, type Menu, type MenuItem } from '../shell/workspaceMenu';
-import { apexHref, spaceHref } from '../site';
+import { spaceHref } from '../site';
 import { Badge } from '../ui';
-import { HomeSignals, Onboarding } from './Activity';
+import { HomeSignals } from './Activity';
+import { OrgStartCard } from './GettingStarted';
+import { ChatGptConnect } from '../parts/ChatGptConnect';
 import { Notifications } from './Notifications';
 
 type Space = SpaceKey | 'single' | 'apex' | 'admin';
@@ -177,7 +179,7 @@ function OrgHome({ m, menu, space, open, inline }: { m: MembershipView; menu: Me
         <h2 className="h-sub">처리할 일</h2>
         <HomeSignals m={m} tabs={inline} onOpen={open} empty={<p className="muted small">지금 바로 처리할 일이 없습니다.</p>} />
       </section>
-      <Onboarding m={m} tabs={inline} onOpen={open} />
+      <OrgStartCard m={m} tabs={inline} onOpen={open} />
       <section aria-label="업무 바로 가기">
         <h2 className="h-sub">업무 바로 가기</h2>
         <div className="area-cards">
@@ -200,11 +202,7 @@ function OrgHome({ m, menu, space, open, inline }: { m: MembershipView; menu: Me
             </div>
           ))}
         </div>
-        {m.kind !== 'cooperative' && (
-          <p className="small muted">
-            외부 AI(ChatGPT 등) 연결과 개인 설정은 <a href={apexHref('/my/ai')}>My Home</a> 에서 합니다.
-          </p>
-        )}
+        <ChatGptConnect variant="brief" signedIn />
       </section>
     </div>
   );

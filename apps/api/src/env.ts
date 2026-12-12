@@ -91,6 +91,11 @@ const schema = z.object({
    * 운영 권장: https://chatgpt.com/connector/oauth/*,https://chatgpt.com/connector_platform_oauth_redirect,https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback
    */
   OAUTH_REDIRECT_ALLOWLIST: z.string().max(2000).optional(),
+  /**
+   * ChatGPT 앱 목록(디렉터리)에 O4O Retail 이 공개된 뒤의 앱 주소(공개 정보, chatgpt.com 아래).
+   * 비어 있으면 화면은 '심사·공개 전' 안내를 보인다. 공개되면 이 값만 넣으면 안내가 바뀐다.
+   */
+  CHATGPT_APP_URL: z.url({ protocol: /^https$/, hostname: /^(chatgpt\.com|chat\.openai\.com)$/ }).optional(),
   OPENAI_APPS_CHALLENGE: z.string().regex(/^[A-Za-z0-9._~+\/=-]{8,512}$/).optional(),
   PLAYMCP_KAKAO_MEMO_TOOL: z.string().min(1).optional(),
   /** 운영자 한 사람당 하루 카카오톡 알림 최대 건수(기본 20) */

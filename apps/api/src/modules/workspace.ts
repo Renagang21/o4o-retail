@@ -238,8 +238,9 @@ export async function onboardingSteps(db: Db, scope: OrgScope): Promise<{ purpos
     await step('cooperatives.apply', { key: 'coops', label: '협업체 찾아 참여하기', hint: '협동조합·상인회 등에 참여하면 공지와 협업체 공급 조건(이벤트 공급 포함)을 봅니다.', tab: 'coops', optional: !needs('coop') }, () =>
       exists(db.select({ s: cooperativeMemberships.status }).from(cooperativeMemberships).where(eq(cooperativeMemberships.storeOrgId, org.id)).limit(1)),
     );
+    // 등록 기록만으로는 연결로 보지 않는다: 연결 프로그램이 한 번이라도 통신해야 한다(최근 통신 판정은 처음 시작하기에서)
     await step('pc.use', { key: 'pc', label: '매장 PC 연결', hint: 'POS 가 내보낸 엑셀을 PC 에서 바로 읽어 오고, 반복 작업을 맡깁니다.', tab: 'pc', optional: !needs('automation') }, () =>
-      exists(db.select({ id: pcDevices.id }).from(pcDevices).where(and(eq(pcDevices.orgId, org.id), eq(pcDevices.status, 'active'))).limit(1)),
+      exists(db.select({ id: pcDevices.id }).from(pcDevices).where(and(eq(pcDevices.orgId, org.id), eq(pcDevices.status, 'active'), isNotNull(pcDevices.lastSeenAt))).limit(1)),
     );
     await step('members.invite', members, hasMembers);
   } else if (org.kind === 'supplier') {

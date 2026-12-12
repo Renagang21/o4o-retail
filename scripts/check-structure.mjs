@@ -31,6 +31,7 @@ export const MODULE_LINKS = {
   ops: ['ops-alerts'], // 운영자 알림 화면·카카오 시험 발송
   'ops-alerts': ['support'], // 운영자 할 일 요약
   coop: ['community'], // 협업체 게시판 만들기
+  'getting-started': ['workspace', 'program-manuals'], // 처음 시작하기: 사업체 첫 사용 단계·매뉴얼 수를 그대로 씀
   cooperation: ['content'], // 캠페인 결과물을 콘텐츠로 저장
   ordering: ['coop'], // 협업체 공급 조건·행사 한도
   'public-pages': ['content', 'store-channels'], // 공개 화면이 자료·직원 호출을 씀
