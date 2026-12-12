@@ -119,9 +119,26 @@ export const createProductInput = z.object({
 });
 export type CreateProductInput = z.infer<typeof createProductInput>;
 
-export const reviewProductInput = z.object({
-  decision: z.enum(['verified', 'rejected']),
-});
+export const reviewProductInput = z
+  .object({
+    decision: z.enum(['verified', 'rejected']),
+    /** 반려 사유(신청한 사업체에 알린다). 반려 때는 필수 */
+    reason: z.string().trim().max(300).optional(),
+  })
+  .refine((v) => v.decision !== 'rejected' || (v.reason?.length ?? 0) >= 2, { message: '반려 사유를 2자 이상 적어 주세요.', path: ['reason'] });
+/** 사업 참여 승인·반려·정지·재개·즉시 해지. 반려·즉시 해지는 사유 필수(D6), 정지는 사유를 남길 수 있다 */
+export const orgDecisions = ['approve', 'reject', 'suspend', 'reactivate', 'close'] as const;
+export const orgDecisionInput = z.object({ reason: z.string().trim().max(500).optional() });
+/** 처리 업무 표시: 확인 시작·내려놓기·보류(사유)·보완 요청(사유, 신청자 알림) */
+export const adminTaskMarkInput = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('claim') }),
+  z.object({ action: z.literal('release') }),
+  z.object({ action: z.literal('hold'), reason: z.string().trim().min(2).max(500) }),
+  z.object({ action: z.literal('needs_changes'), reason: z.string().trim().min(2).max(500) }),
+]);
+export type AdminTaskMarkInput = z.infer<typeof adminTaskMarkInput>;
+/** 신청자가 보완을 마쳤다고 알림 */
+export const reviewResubmitInput = z.object({ note: z.string().trim().min(2).max(500) });
 export type ReviewProductInput = z.infer<typeof reviewProductInput>;
 /** 운영자 공통 상품 고치기(보낸 칸만). 바코드는 체크숫자 검사 후 저장 */
 export const adminEditProductInput = z

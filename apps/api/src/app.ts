@@ -1,6 +1,7 @@
 import { allowedAdminWorks } from '@o4o-retail/shared';
 import { contentRoutes } from './modules/content.js';
 import { staffRoutes } from './modules/staff.js';
+import { registerAdminTaskRoutes } from './modules/admin-tasks.js';
 import { cooperationRoutes } from './modules/cooperation.js';
 import { contractRoutes } from './modules/contract.js';
 import { dataBundleRoutes } from './exports/data-bundle.js';
@@ -169,6 +170,7 @@ export async function buildApp(
   }
 
   organizationRoutes(app, ctx, { mcpUrl: mcpResource(env) });
+  registerAdminTaskRoutes(app, ctx);
   staffRoutes(app, ctx, { adminUrl: site.spaces ? `${site.spaces.admin}/` : `${webOrigin(env)}/admin` });
   cooperativeRoutes(app, ctx);
   coopRoutes(app, ctx);

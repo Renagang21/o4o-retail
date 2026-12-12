@@ -14,6 +14,7 @@ import {
 import { and, count, desc, eq, isNull, ne } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { finishAdminTask } from '../admin-tasks.js';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import {
@@ -114,6 +115,7 @@ export function supportRoutes(app: FastifyInstance, ctx: RequestContext) {
       .returning();
     if (!row) throw notFound('문의');
     await audit(db, { actorUserId: actor.userId, action: 'public_inquiry.handle', targetType: 'public_inquiry', targetId: id, detail: { status: input.status } });
+    if (row.status !== 'open') await finishAdminTask(db, 'public_inquiry', id);
     return row;
   });
 
@@ -291,6 +293,7 @@ export async function answerInquiry(db: Db, actor: Actor, id: string, input: z.i
       await notify(tx, { orgId: row.orgId, kind: 'inquiry.answered', audience: 'managers', message: `문의 "${row.title}"에 운영자 답변이 달렸습니다.`, targetType: 'inquiry', targetId: id });
     }
     await audit(tx, { actorUserId: actor.userId, orgId: row.orgId, action: 'inquiry.answer', targetType: 'inquiry', targetId: id, detail: { status: input.status } });
+    if (row.status !== 'open') await finishAdminTask(tx, 'inquiry', id);
     return row;
   });
 }

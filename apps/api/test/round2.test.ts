@@ -197,7 +197,7 @@ describe('운영자 공통 상품 고치기', () => {
     const s = await store('pestore');
     const req = await s.owner.request('POST', '/api/org/products', { org: s.org, body: { name: '반려될 상품 pe', barcode: newGtin() } });
     expect(req.status).toBe(201);
-    expect((await admin.request('POST', `/api/admin/products/${req.body.id}/review`, { body: { decision: 'rejected' } })).status).toBe(200);
+    expect((await admin.request('POST', `/api/admin/products/${req.body.id}/review`, { body: { decision: 'rejected', reason: '중복 상품' } })).status).toBe(200);
     const re = await admin.request('POST', `/api/admin/products/${req.body.id}/reopen`);
     expect(re.body.status).toBe('unverified');
     expect((await admin.request('POST', `/api/admin/products/${req.body.id}/reopen`)).status).toBe(409);

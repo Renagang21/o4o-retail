@@ -21,6 +21,7 @@ import {
 import { and, desc, eq, ilike, inArray, ne, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { finishAdminTask } from '../admin-tasks.js';
 import { audit } from '../audit.js';
 import { notify } from '../notify.js';
 import { orderItems, orders, organizations, productCorrections, products, storeListings } from '../db/schema/index.js';
@@ -245,7 +246,8 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
         })
         .where(eq(productCorrections.id, id))
         .returning();
-      await audit(tx, { actorUserId: actor.userId, orgId: row.orgId, action: `product.correction_${input.decision}`, targetType: 'product', targetId: row.productId, detail: { correctionId: row.id } });
+      await audit(tx, { actorUserId: actor.userId, orgId: row.orgId, action: `product.correction_${input.decision}`, targetType: 'product', targetId: row.productId, detail: { correctionId: row.id, ...(input.resolution ? { reason: input.resolution } : {}) } });
+      await finishAdminTask(tx, 'product_correction', row.id);
       await notify(tx, {
         orgId: row.orgId,
         kind: 'product.reviewed',
@@ -280,7 +282,7 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
   app.post('/api/admin/products/:id/review', async (request) => {
     const actor = await requireAdminWork(ctx, request, 'products.review');
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
-    const { decision } = reviewProductInput.parse(request.body);
+    const { decision, reason } = reviewProductInput.parse(request.body);
     return db.transaction(async (tx) => {
       const product = await tx.query.products.findFirst({ where: eq(products.id, id) });
       if (!product) throw notFound('상품');
@@ -305,13 +307,15 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
         action: `product.${decision}`,
         targetType: 'product',
         targetId: id,
+        detail: reason ? { reason } : undefined,
       });
+      await finishAdminTask(tx, 'product', id);
       if (product.submittedByOrgId) {
         await notify(tx, {
           orgId: product.submittedByOrgId,
           kind: 'product.reviewed',
           audience: 'managers',
-          message: `등록 요청한 상품 「${product.name}」 검수가 끝났습니다: ${decision === 'verified' ? '검수 완료(이제 공통 상품으로 쓸 수 있습니다)' : '반려(같은 상품이 이미 있거나 정보가 부족합니다)'}.`,
+          message: `등록 요청한 상품 「${product.name}」 검수가 끝났습니다: ${decision === 'verified' ? '검수 완료(이제 공통 상품으로 쓸 수 있습니다)' : `반려 — ${reason ?? '같은 상품이 이미 있거나 정보가 부족합니다'}`}.`,
           targetType: 'product',
           targetId: id,
         });

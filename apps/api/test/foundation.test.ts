@@ -341,7 +341,7 @@ describe('주문 초안', () => {
 
   it('취급상품이라도 운영자가 반려한 상품은 주문 초안에 담을 수 없다', async () => {
     const { owner, store, listed } = await storeWithListing();
-    expect((await admin.request('POST', `/api/admin/products/${listed}/review`, { body: { decision: 'rejected' } })).status).toBe(200);
+    expect((await admin.request('POST', `/api/admin/products/${listed}/review`, { body: { decision: 'rejected', reason: '중복 상품' } })).status).toBe(200);
     const res = await owner.request('POST', '/api/org/orders', {
       org: store,
       body: { requestId: randomUUID(), items: [{ productId: listed, quantity: 1 }] },

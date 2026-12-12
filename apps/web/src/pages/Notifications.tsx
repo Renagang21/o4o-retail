@@ -19,6 +19,7 @@ const tabFor = (kind: string, orgKind: MembershipView['kind']) => {
   if (kind === 'org.owner_changed') return 'members';
   if (kind.startsWith('funding.')) return orgKind === 'supplier' ? 'supplier-fundings' : 'fundings';
   if (kind === 'product.reviewed') return orgKind === 'supplier' ? 'supplier-products' : 'products';
+  if (kind === 'review.needs_changes') return null; // 답은 My Home '운영자 보완 요청'에서
   return null;
 };
 

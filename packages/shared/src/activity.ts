@@ -6,6 +6,7 @@ import { z } from 'zod';
  */
 const targetLabel: Record<string, string> = {
   account: '회원 계정',
+  task: '처리 업무',
   ai_settings: 'AI 설정',
   auth: '로그인',
   creator: '크리에이터',
@@ -170,6 +171,11 @@ const verbLabel: Record<string, string> = {
   revoked: '지정 해제',
   updated: '역할·담당 변경',
   bootstrap: '첫 관리자 지정',
+  in_review: '확인 시작',
+  on_hold: '보류',
+  needs_changes: '보완 요청',
+  released: '대기로 되돌림',
+  resubmitted: '보완 완료 알림',
 };
 
 export function activityLabel(action: string): string {

@@ -252,3 +252,32 @@ a.chip:hover { background: var(--accent-soft-hover); }
   /* 누르는 목록 줄(발주 등): 좁으면 날짜·상태·이름·요약이 다음 줄로 넘어간다 */
   .row-btn { flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
 }
+
+/* 상세 서랍(IR 6-3): 오른쪽에서 열림, 767px 이하는 전체 화면 */
+.detail-drawer { margin: 0 0 0 auto; height: 100dvh; max-height: 100dvh; width: min(560px, 100vw); max-width: 100vw; border: 0; padding: 0; background: var(--surface); color: var(--text); box-shadow: var(--shadow-dialog); display: flex; flex-direction: column; }
+.detail-drawer:not([open]) { display: none; }
+.detail-drawer::backdrop { background: var(--backdrop); }
+.detail-drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); padding: var(--space-3) var(--space-3) var(--space-2); border-bottom: 1px solid var(--line); }
+.detail-drawer-head h2 { margin: 0; font-size: var(--text-title-sm); }
+.detail-drawer-tabs { padding: 0 var(--space-3); }
+.detail-drawer-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-3); }
+.detail-drawer-foot { padding: var(--space-2) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); flex-wrap: wrap; }
+@media (max-width: 767px) {
+  .detail-drawer { width: 100vw; }
+}
+
+/* 키-값 목록(상세 서랍 요약) */
+.kv { display: grid; grid-template-columns: minmax(0, 9em) minmax(0, 1fr); gap: var(--space-1) var(--space-2); margin: 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+
+/* 처리 이력(오래된 것부터) */
+.history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.history li { border-left: 2px solid var(--line-strong); padding-left: var(--space-2); }
+.history .history-what { font-weight: var(--weight-semibold); }
+.history .history-note { white-space: pre-line; overflow-wrap: anywhere; }
+
+/* 쪽 나누기 */
+.pager { display: flex; align-items: center; gap: var(--space-2); justify-content: flex-end; flex-wrap: wrap; margin-top: var(--space-2); }
+.review-requests { list-style: none; margin: var(--space-1) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.review-requests li { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }

@@ -163,7 +163,7 @@ describe('이용계약 해지', () => {
     const o = await signUp(t, 'cclose');
     const coop = await activeOrg(admin, o, 'cooperative', '즉시 종료 조합');
     myOrgs.push(coop);
-    await admin.request('POST', `/api/admin/organizations/${coop}/close`);
+    await admin.request('POST', `/api/admin/organizations/${coop}/close`, { body: { reason: '시험 해지' } });
     const row = await t.db.query.organizations.findFirst({ where: eq(organizations.id, coop) });
     expect(row).toMatchObject({ status: 'closed', contractEndsOn: kstToday(), dataPurgeOn: addDays(kstToday(), 7) });
   });

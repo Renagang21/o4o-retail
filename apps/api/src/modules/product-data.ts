@@ -22,6 +22,7 @@ import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { finishAdminTask } from '../admin-tasks.js';
 import { audit } from '../audit.js';
 import { notify } from '../notify.js';
 import type { Db, DbOrTx } from '../db/client.js';
@@ -621,8 +622,9 @@ export function productDataRoutes(app: FastifyInstance, ctx: RequestContext) {
         action: `product_info.${input.decision}`,
         targetType: 'product_info_submission',
         targetId: id,
-        detail: input.decision === 'approve' ? { productId: input.productId } : undefined,
+        detail: input.decision === 'approve' ? { productId: input.productId } : { reason: input.reason },
       });
+      await finishAdminTask(tx, 'product_info_submission', id);
       await notify(tx, {
         orgId: sub.orgId,
         kind: 'product.reviewed',

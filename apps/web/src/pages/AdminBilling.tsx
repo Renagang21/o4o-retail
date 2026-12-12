@@ -63,9 +63,7 @@ export function AdminBilling() {
   // 지원사업 등록용 매장 목록(가격·지원사업 등록 권한이 있을 때만)
   const stores = useLoad(
     async () =>
-      !canPrice ? [] : (await api<{ id: string; kind: string; name: string }[]>('/api/admin/organizations?status=active')).filter(
-        (o) => o.kind === 'store',
-      ),
+      !canPrice ? [] : (await api<{ items: { id: string; kind: string; name: string }[] }>('/api/admin/organizations?status=active&kind=store&size=200')).items,
     [canPrice],
   );
   const [period, setPeriod] = useState<{ days: number; from: string; to: string }>({ days: 30, from: '', to: '' });

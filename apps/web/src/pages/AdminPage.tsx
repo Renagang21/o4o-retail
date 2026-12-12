@@ -1,6 +1,6 @@
-import type { OrgKind } from '@o4o-retail/shared';
+import type { AdminPage, OrgKind } from '@o4o-retail/shared';
 import { useState, type ReactNode } from 'react';
-import { api, kindLabel, type Product } from '../api';
+import { api, kindLabel, orgStatusLabel, roleLabel, type Product } from '../api';
 import { AdminAuthEvents, AdminPayments, AdminUsers } from './AdminAccounts';
 import { AdminAi } from './AdminAi';
 import { AdminBilling } from './AdminBilling';
@@ -9,7 +9,9 @@ import { AdminLegal, ContractsAdmin } from './AdminLegal';
 import { AdminProductEdit } from './AdminProductEdit';
 import { AdminProductCorrections } from './ProductCorrection';
 import { AdminProductInfo } from './AdminProductInfo';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, Section, confirmDialog, formatDate, formatWon, promptDialog, useAction, useListQuery, useLoad, type Column } from '../ui';
+import { DetailDrawer } from '../parts/DetailDrawer';
+import { Pager, ReviewButtons, TaskFilterSelect, TaskHistory, TaskMarkButtons, TaskStateBadge, matchesTaskFilter, runBulk, useDrawer, useTaskMarks, type TaskFilter } from '../parts/AdminTask';
 import { AdminInquiries, AdminOverview, AdminPublicInquiries } from './AdminSupport';
 import { AdminMail } from './MailPages';
 import { AdminJobs } from './AdminJobs';
@@ -110,11 +112,15 @@ export function AdminScreenView({ id }: { id: string }): ReactNode {
   }
 }
 
-interface PendingOrg {
+interface AdminOrgRow {
   id: string;
   kind: OrgKind;
   name: string;
+  status: 'pending' | 'active' | 'suspended' | 'closed';
   createdAt: string;
+  reviewedAt: string | null;
+  closedAt: string | null;
+  filesPurgedAt: string | null;
   bizNo: string | null;
   ceoName: string | null;
   phone: string | null;
@@ -122,12 +128,33 @@ interface PendingOrg {
   sandbox: boolean;
 }
 
-/** 사업 참여 승인 대기. 시험·심사용 지정은 승인 전에만, 전체 관리자만 바꾼다 */
+const bizNoText = (n: string | null) => (n ? n.replace(/^(\d{3})(\d{2})(\d{5})$/, '$1-$2-$3') : null);
+const orgInfoText = (o: AdminOrgRow) =>
+  [o.bizNo && `사업자 ${bizNoText(o.bizNo)}`, o.ceoName && `대표 ${o.ceoName}`, o.phone, o.address].filter(Boolean).join(' · ') || '사업체 정보 미입력';
+
+/** 사업 참여 승인: 업무 상태(대기·확인 중·보류·보완 요청 중), 상세 서랍, 승인·반려·보완 요청, 일괄 승인 */
 function OrgApprovals() {
   const can = useCan();
-  const orgs = useLoad(() => api<PendingOrg[]>('/api/admin/organizations?status=pending'), []);
+  const [q, setQ] = useListQuery('approvals', { state: 'all', q: '', page: '1' });
+  const orgs = useLoad(
+    () => api<AdminPage<AdminOrgRow>>(`/api/admin/organizations?status=pending&size=50&page=${q.page}${q.q ? `&q=${encodeURIComponent(q.q)}` : ''}`),
+    [q.page, q.q],
+  );
+  const marks = useTaskMarks('organization');
+  const drawer = useDrawer<AdminOrgRow>();
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const action = useAction();
-  const toggleSandbox = async (o: PendingOrg) => {
+  const refresh = async () => {
+    await Promise.all([orgs.reload(), marks.reload()]);
+    drawer.bump();
+  };
+  const decide = (o: AdminOrgRow, decision: 'approve' | 'reject', reason?: string) =>
+    action.run(async () => {
+      await api(`/api/admin/organizations/${o.id}/${decision}`, { method: 'POST', body: reason ? { reason } : {} });
+      drawer.close();
+      await refresh();
+    });
+  const toggleSandbox = async (o: AdminOrgRow) => {
     const next = !o.sandbox;
     const ok = await confirmDialog(
       next
@@ -137,94 +164,297 @@ function OrgApprovals() {
     if (!ok) return;
     void action.run(async () => {
       await api(`/api/admin/organizations/${o.id}/sandbox`, { method: 'POST', body: { sandbox: next } });
-      await orgs.reload();
+      await refresh();
+      drawer.setOpen({ ...o, sandbox: next });
     });
   };
+  const rows = (orgs.data?.items ?? []).filter((o) => matchesTaskFilter(q.state as TaskFilter, marks.byId.get(o.id)));
+  const canReview = can('members.orgs.review');
+  const columns: Column<AdminOrgRow>[] = [
+    {
+      key: 'name',
+      header: '사업체',
+      cell: (o) => (
+        <>
+          <button type="button" className="link" onClick={() => drawer.setOpen(o)}>
+            {o.name}
+          </button>{' '}
+          {o.sandbox && <Badge tone="warn">시험·심사용</Badge>}
+          <div className="muted small">{orgInfoText(o)}</div>
+        </>
+      ),
+    },
+    { key: 'kind', header: '종류', cell: (o) => kindLabel[o.kind] },
+    { key: 'state', header: '업무 상태', cell: (o) => <TaskStateBadge mark={marks.byId.get(o.id)} /> },
+    { key: 'createdAt', header: '신청', cell: (o) => <span className="muted">{formatDate(o.createdAt)}</span>, sort: (o) => o.createdAt },
+  ];
+  const pickedRows = rows.filter((o) => picked.has(o.id));
   return (
-    <Section title="사업 참여 승인 대기" aside={<span className="muted">{orgs.data?.length ?? 0}건</span>}>
-      <ErrorNote error={action.error ?? orgs.error} loads={[orgs]} />
-      {orgs.data?.length === 0 && <Empty>승인 대기 중인 사업체가 없습니다.</Empty>}
-      <table className="table table-stack">
-        <tbody>
-          {orgs.data?.map((o) => (
-            <tr key={o.id}>
-              <td>
-                {o.name} {o.sandbox && <Badge tone="warn">시험·심사용</Badge>}
-                <div className="muted small">
-                  {[o.bizNo && `사업자 ${o.bizNo.replace(/^(\d{3})(\d{2})(\d{5})$/, '$1-$2-$3')}`, o.ceoName && `대표 ${o.ceoName}`, o.phone, o.address]
-                    .filter(Boolean)
-                    .join(' · ') || '사업체 정보 미입력'}
-                </div>
-              </td>
-              <td>{kindLabel[o.kind]}</td>
-              <td className="muted">{formatDate(o.createdAt)}</td>
-              <td className="actions">
-                {can('members.orgs.review') && (
-                  <button
-                    className="btn btn-sm btn-primary"
-                    disabled={action.busy}
-                    onClick={() =>
-                      action.run(async () => {
-                        await api(`/api/admin/organizations/${o.id}/approve`, { method: 'POST' });
-                        await orgs.reload();
-                      })
-                    }
-                  >
-                    승인
-                  </button>
-                )}
-                {can('admin.orgs.sandbox') && (
-                  <button className="btn btn-sm" disabled={action.busy} onClick={() => void toggleSandbox(o)}>
-                    {o.sandbox ? '시험용 풀기' : '시험·심사용 지정'}
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <Section
+      title="사업 참여 승인"
+      aside={
+        <div className="row-actions">
+          <input type="search" aria-label="사업체 이름·사업자번호 검색" placeholder="이름·사업자번호" defaultValue={q.q} onKeyDown={(e) => e.key === 'Enter' && setQ({ q: e.currentTarget.value.trim(), page: '1' })} />
+          <TaskFilterSelect value={q.state as TaskFilter} onChange={(v) => setQ({ state: v })} />
+        </div>
+      }
+    >
+      <ErrorNote error={action.error ?? orgs.error ?? marks.error} loads={[orgs]} />
+      <DataTable
+        rows={rows}
+        columns={columns}
+        rowKey={(o) => o.id}
+        caption="사업 참여 승인 대기"
+        empty={<Empty>{q.state === 'all' ? '승인 대기 중인 사업체가 없습니다.' : '이 상태의 신청이 없습니다.'}</Empty>}
+        select={canReview ? { selected: picked, onChange: setPicked, label: (k) => `${rows.find((o) => o.id === k)?.name ?? ''} 고르기` } : undefined}
+        bulk={
+          canReview && (
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={action.busy}
+              onClick={async () => {
+                if (!(await confirmDialog(`고른 ${pickedRows.length}곳의 사업 참여를 승인합니다. 계속할까요?`))) return;
+                await runBulk(pickedRows, (o) => o.name, (o) => api(`/api/admin/organizations/${o.id}/approve`, { method: 'POST', body: {} }), '일괄 승인');
+                setPicked(new Set());
+                await refresh();
+              }}
+            >
+              고른 신청 승인
+            </button>
+          )
+        }
+      />
+      <Pager page={orgs.data} onPage={(p) => setQ({ page: String(p) })} />
+      {drawer.open && (
+        <OrgDrawer
+          org={drawer.open}
+          version={drawer.version}
+          onClose={drawer.close}
+          footer={
+            <>
+              {canReview && (
+                <>
+                  <ReviewButtons
+                    busy={action.busy}
+                    approveConfirm={`${drawer.open.name} 의 사업 참여를 승인합니다. 계속할까요?`}
+                    onApprove={() => decide(drawer.open!, 'approve')}
+                    rejectPrompt={`${drawer.open.name} 의 사업 참여 신청을 반려합니다. 되돌릴 수 없고, 사유가 신청자에게 전달됩니다.`}
+                    onReject={(reason) => decide(drawer.open!, 'reject', reason)}
+                  />
+                  <TaskMarkButtons kind="organization" id={drawer.open.id} mark={marks.byId.get(drawer.open.id)} onDone={refresh} />
+                </>
+              )}
+              {can('admin.orgs.sandbox') && (
+                <button type="button" className="btn btn-sm" disabled={action.busy} onClick={() => void toggleSandbox(drawer.open!)}>
+                  {drawer.open.sandbox ? '시험용 풀기' : '시험·심사용 지정'}
+                </button>
+              )}
+            </>
+          }
+        />
+      )}
     </Section>
   );
 }
 
-/** 상품 검수 대기 */
-function ProductReview() {
-  const products = useLoad(() => api<(Product & { createdAt: string })[]>('/api/admin/products?status=unverified'), []);
-  const action = useAction();
+interface OrgDetail {
+  org: AdminOrgRow & { terminationReason: string | null; contractEndsOn: string | null };
+  members: { userId: string; name: string; email: string; role: string; status: string }[];
+  subscription: { status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean; cardSummary: string | null; failedAttempts: number; agreedAmountWon: number | null } | null;
+  recentPayments: { id: string; amountWon: number; status: string; refundedWon: number; approvedAt: string | null; createdAt: string }[];
+  inquiries: Record<string, number>;
+  contract: { terminationRequestedAt: string | null; terminationReason: string | null; contractEndsOn: string | null; dataPurgeOn: string | null; closedAt: string | null; filesPurgedAt: string | null };
+}
+
+/** 사업체 상세 서랍: 요약(상태·구성원·구독·결제·계약·문의) · 처리 이력 */
+function OrgDrawer({ org, version, onClose, footer }: { org: AdminOrgRow; version: number; onClose: () => void; footer?: ReactNode }) {
+  const d = useLoad(() => api<OrgDetail>(`/api/admin/organizations/${org.id}/detail`), [org.id, version]);
+  const x = d.data;
+  const summary = (
+    <>
+      <ErrorNote error={d.error} loads={[d]} />
+      <dl className="kv">
+        <dt>상태</dt>
+        <dd>
+          {orgStatusLabel[org.status]} {org.sandbox && <Badge tone="warn">시험·심사용</Badge>}
+        </dd>
+        <dt>종류</dt>
+        <dd>{kindLabel[org.kind]}</dd>
+        <dt>사업자 정보</dt>
+        <dd>{orgInfoText(org)}</dd>
+        <dt>신청</dt>
+        <dd>{formatDate(org.createdAt)}</dd>
+        {x && (
+          <>
+            <dt>구독</dt>
+            <dd>
+              {x.subscription
+                ? `${x.subscription.status}${x.subscription.currentPeriodEnd ? ` · ${formatDate(x.subscription.currentPeriodEnd)}까지` : ''}${x.subscription.cancelAtPeriodEnd ? ' · 기간 끝에 해지' : ''}${x.subscription.failedAttempts ? ` · 결제 실패 ${x.subscription.failedAttempts}회` : ''}`
+                : '구독 없음'}
+            </dd>
+            <dt>최근 결제</dt>
+            <dd>{x.recentPayments.length ? x.recentPayments.map((p) => `${formatDate(p.createdAt)} ${formatWon(p.amountWon)} ${p.status}${p.refundedWon ? ` (환불 ${formatWon(p.refundedWon)})` : ''}`).join('\n') : '없음'}</dd>
+            <dt>계약</dt>
+            <dd>
+              {x.contract.closedAt
+                ? `해지 ${formatDate(x.contract.closedAt)}${x.contract.filesPurgedAt ? ' · 파일 정리됨' : ''}`
+                : x.contract.contractEndsOn
+                  ? `종료일 ${x.contract.contractEndsOn}${x.contract.terminationReason ? ` · ${x.contract.terminationReason}` : ''}`
+                  : '이용 중(해지 지정 없음)'}
+            </dd>
+            <dt>문의</dt>
+            <dd>{Object.keys(x.inquiries).length ? Object.entries(x.inquiries).map(([k, n]) => `${k === 'open' ? '대기' : k === 'answered' ? '답변' : '종료'} ${n}`).join(' · ') : '없음'}</dd>
+          </>
+        )}
+      </dl>
+    </>
+  );
+  const members = x && (
+    <DataTable
+      rows={x.members}
+      rowKey={(m) => m.userId}
+      caption="구성원"
+      empty={<Empty>구성원이 없습니다.</Empty>}
+      columns={[
+        { key: 'name', header: '이름', cell: (m) => m.name },
+        { key: 'email', header: '이메일', cell: (m) => <span className="small">{m.email}</span> },
+        { key: 'role', header: '역할', cell: (m) => roleLabel[m.role as keyof typeof roleLabel] ?? m.role },
+        { key: 'status', header: '상태', cell: (m) => m.status },
+      ]}
+    />
+  );
   return (
-    <Section title="상품 검수 대기" aside={<span className="muted">{products.data?.length ?? 0}건</span>}>
-      <ErrorNote error={action.error ?? products.error} loads={[products]} />
-      {products.data?.length === 0 && <Empty>검수 대기 중인 상품이 없습니다.</Empty>}
-      <table className="table table-stack">
-        <tbody>
-          {products.data?.map((p) => (
-            <tr key={p.id}>
-              <td>
-                {p.name}
+    <DetailDrawer
+      title={org.name}
+      subtitle={kindLabel[org.kind]}
+      onClose={onClose}
+      footer={footer}
+      tabs={[
+        { id: 'summary', label: '요약', content: summary },
+        { id: 'members', label: '구성원', content: members ?? <ErrorNote error={d.error} loads={[d]} /> },
+        { id: 'history', label: '처리 이력', content: <TaskHistory kind="organization" id={org.id} version={version} /> },
+      ]}
+    />
+  );
+}
+
+interface ReviewProduct extends Product {
+  createdAt: string;
+  submittedByOrgId: string | null;
+}
+
+/** 상품 검수: 업무 상태, 상세 서랍, 검수 완료·반려(사유)·보완 요청, 일괄 검수 완료 */
+function ProductReview() {
+  const can = useCan();
+  const [q, setQ] = useListQuery('review', { state: 'all' });
+  const products = useLoad(() => api<ReviewProduct[]>('/api/admin/products?status=unverified'), []);
+  const marks = useTaskMarks('product');
+  const drawer = useDrawer<ReviewProduct>();
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const action = useAction();
+  const refresh = async () => {
+    await Promise.all([products.reload(), marks.reload()]);
+    drawer.bump();
+  };
+  const review = (p: ReviewProduct, decision: 'verified' | 'rejected', reason?: string) =>
+    action.run(async () => {
+      await api(`/api/admin/products/${p.id}/review`, { method: 'POST', body: { decision, ...(reason ? { reason } : {}) } });
+      drawer.close();
+      await refresh();
+    });
+  const canReview = can('products.review');
+  const rows = (products.data ?? []).filter((p) => matchesTaskFilter(q.state as TaskFilter, marks.byId.get(p.id)));
+  const pickedRows = rows.filter((p) => picked.has(p.id));
+  return (
+    <Section title="상품 검수" aside={<TaskFilterSelect value={q.state as TaskFilter} onChange={(v) => setQ({ state: v })} />}>
+      <ErrorNote error={action.error ?? products.error ?? marks.error} loads={[products]} />
+      <DataTable
+        rows={rows}
+        rowKey={(p) => p.id}
+        caption="상품 검수 대기"
+        empty={<Empty>{q.state === 'all' ? '검수 대기 중인 상품이 없습니다.' : '이 상태의 상품이 없습니다.'}</Empty>}
+        select={canReview ? { selected: picked, onChange: setPicked, label: (k) => `${rows.find((p) => p.id === k)?.name ?? ''} 고르기` } : undefined}
+        bulk={
+          canReview && (
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={action.busy}
+              onClick={async () => {
+                if (!(await confirmDialog(`고른 ${pickedRows.length}개 상품을 검수 완료합니다. 같은 바코드의 검수 상품이 있으면 실패로 남습니다. 계속할까요?`))) return;
+                await runBulk(pickedRows, (p) => p.name, (p) => api(`/api/admin/products/${p.id}/review`, { method: 'POST', body: { decision: 'verified' } }), '일괄 검수 완료');
+                setPicked(new Set());
+                await refresh();
+              }}
+            >
+              고른 상품 검수 완료
+            </button>
+          )
+        }
+        columns={[
+          {
+            key: 'name',
+            header: '상품',
+            cell: (p) => (
+              <>
+                <button type="button" className="link" onClick={() => drawer.setOpen(p)}>
+                  {p.name}
+                </button>
                 {p.brand && <span className="muted"> · {p.brand}</span>}
-              </td>
-              <td className="mono">{p.barcode ?? '—'}</td>
-              <td className="actions">
-                {(['verified', 'rejected'] as const).map((d) => (
-                  <button
-                    key={d}
-                    className={`btn btn-sm ${d === 'verified' ? 'btn-primary' : ''}`}
-                    disabled={action.busy}
-                    onClick={() =>
-                      action.run(async () => {
-                        await api(`/api/admin/products/${p.id}/review`, { method: 'POST', body: { decision: d } });
-                        await products.reload();
-                      })
-                    }
-                  >
-                    {d === 'verified' ? '검수 완료' : '반려'}
-                  </button>
-                ))}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+              </>
+            ),
+            sort: (p) => p.name,
+          },
+          { key: 'barcode', header: '바코드', cell: (p) => <span className="mono">{p.barcode ?? '—'}</span> },
+          { key: 'state', header: '업무 상태', cell: (p) => <TaskStateBadge mark={marks.byId.get(p.id)} /> },
+          { key: 'createdAt', header: '요청', cell: (p) => <span className="muted">{formatDate(p.createdAt)}</span>, sort: (p) => p.createdAt },
+        ]}
+      />
+      {drawer.open && (
+        <DetailDrawer
+          title={drawer.open.name}
+          subtitle={drawer.open.brand ?? undefined}
+          onClose={drawer.close}
+          tabs={[
+            {
+              id: 'summary',
+              label: '요약',
+              content: (
+                <dl className="kv">
+                  <dt>바코드</dt>
+                  <dd className="mono">{drawer.open.barcode ?? '—'}</dd>
+                  <dt>브랜드</dt>
+                  <dd>{drawer.open.brand ?? '—'}</dd>
+                  <dt>규격</dt>
+                  <dd>{drawer.open.spec ?? '—'}</dd>
+                  <dt>요청</dt>
+                  <dd>{formatDate(drawer.open.createdAt)}</dd>
+                  <dt>업무 상태</dt>
+                  <dd>
+                    <TaskStateBadge mark={marks.byId.get(drawer.open.id)} />
+                  </dd>
+                </dl>
+              ),
+            },
+            { id: 'history', label: '처리 이력', content: <TaskHistory kind="product" id={drawer.open.id} version={drawer.version} /> },
+          ]}
+          footer={
+            canReview && (
+              <>
+                <ReviewButtons
+                  busy={action.busy}
+                  approveLabel="검수 완료"
+                  onApprove={() => review(drawer.open!, 'verified')}
+                  rejectPrompt={`「${drawer.open.name}」을(를) 반려합니다. 사유가 등록을 요청한 사업체에 전달됩니다.`}
+                  onReject={(reason) => review(drawer.open!, 'rejected', reason)}
+                />
+                <TaskMarkButtons kind="product" id={drawer.open.id} mark={marks.byId.get(drawer.open.id)} onDone={refresh} />
+              </>
+            )
+          }
+        />
+      )}
     </Section>
   );
 }
@@ -266,77 +496,106 @@ function QrBlock() {
 }
 
 type OrgStatus = 'active' | 'suspended' | 'closed';
-interface AdminOrg {
-  id: string;
-  kind: OrgKind;
-  name: string;
-  status: OrgStatus;
-  reviewedAt: string | null;
-  closedAt: string | null;
-  filesPurgedAt: string | null;
-  sandbox: boolean;
-}
 
-/** 참여 사업체 정지·재개·해지. 해지는 되돌리지 않고, 7일 뒤 사진·이미지 파일을 지운다. */
+/** 참여 사업체: 상태별 목록(검색·쪽 나누기), 상세 서랍, 정지·재개(사유)·즉시 해지(전체 관리자, 사유 필수 D6) */
 function OrgStatusAdmin() {
   const can = useCan();
-  const [status, setStatus] = useState<OrgStatus>('active');
-  const list = useLoad(() => api<AdminOrg[]>(`/api/admin/organizations?status=${status}`), [status]);
+  const [q, setQ] = useListQuery('orgs', { status: 'active', q: '', page: '1' });
+  const status = q.status as OrgStatus;
+  const list = useLoad(
+    () => api<AdminPage<AdminOrgRow>>(`/api/admin/organizations?status=${status}&size=50&page=${q.page}${q.q ? `&q=${encodeURIComponent(q.q)}` : ''}`),
+    [status, q.page, q.q],
+  );
+  const drawer = useDrawer<AdminOrgRow>();
   const action = useAction();
-  const decide = async (o: AdminOrg, decision: 'suspend' | 'reactivate' | 'close') => {
-    if (decision === 'close' && !(await confirmDialog(`${o.name} 을(를) 해지합니다. 되돌릴 수 없고, 7일 뒤 거래명세서 사진·콘텐츠 이미지 파일이 지워집니다. 계속할까요?`))) return;
+  const decide = async (o: AdminOrgRow, decision: 'suspend' | 'reactivate' | 'close') => {
+    let reason: string | null = '';
+    if (decision === 'close') {
+      reason = await promptDialog(
+        `${o.name} 을(를) 즉시 해지합니다. 되돌릴 수 없고, 7일 뒤 거래명세서 사진·콘텐츠 이미지 파일이 지워집니다. 보통은 '이용계약 현황'에서 종료일을 정하는 해지 지정을 씁니다.`,
+        { label: '즉시 해지 사유', required: true, multiline: true, danger: true, confirmLabel: '즉시 해지' },
+      );
+    } else if (decision === 'suspend') {
+      reason = await promptDialog(`${o.name} 의 이용을 정지합니다. 사업체 관리자에게 알림이 갑니다.`, { label: '정지 사유', multiline: true, confirmLabel: '정지' });
+    } else if (!(await confirmDialog(`${o.name} 의 이용 정지를 풉니다. 계속할까요?`))) {
+      return;
+    }
+    if (reason === null) return;
     void action.run(async () => {
-      await api(`/api/admin/organizations/${o.id}/${decision}`, { method: 'POST' });
+      await api(`/api/admin/organizations/${o.id}/${decision}`, { method: 'POST', body: reason ? { reason } : {} });
+      drawer.close();
       await list.reload();
     });
   };
+  const buttons = (o: AdminOrgRow) => (
+    <>
+      {can('members.orgs.review') && o.status === 'active' && (
+        <button className="btn btn-sm" disabled={action.busy} onClick={() => void decide(o, 'suspend')}>
+          정지
+        </button>
+      )}
+      {can('members.orgs.review') && o.status === 'suspended' && (
+        <button className="btn btn-sm" disabled={action.busy} onClick={() => void decide(o, 'reactivate')}>
+          재개
+        </button>
+      )}
+      {can('admin.orgs.termination') && o.status !== 'closed' && (
+        <button className="btn btn-sm btn-danger" disabled={action.busy} onClick={() => void decide(o, 'close')}>
+          즉시 해지
+        </button>
+      )}
+    </>
+  );
   return (
     <Section
-      title="참여 사업체 관리"
+      title="참여 사업체"
       aside={
-        <select aria-label="사업체 상태" value={status} onChange={(e) => setStatus(e.target.value as OrgStatus)}>
-          <option value="active">이용 중</option>
-          <option value="suspended">정지</option>
-          <option value="closed">해지</option>
-        </select>
+        <div className="row-actions">
+          <input type="search" aria-label="사업체 이름·사업자번호 검색" placeholder="이름·사업자번호" defaultValue={q.q} onKeyDown={(e) => e.key === 'Enter' && setQ({ q: e.currentTarget.value.trim(), page: '1' })} />
+          <select aria-label="사업체 상태" value={status} onChange={(e) => setQ({ status: e.target.value, page: '1' })}>
+            <option value="active">이용 중</option>
+            <option value="suspended">정지</option>
+            <option value="closed">해지</option>
+          </select>
+        </div>
       }
     >
       <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      {list.data?.length === 0 && <Empty>해당 사업체가 없습니다.</Empty>}
-      <table className="table table-stack">
-        <tbody>
-          {list.data?.map((o) => (
-            <tr key={o.id}>
-              <td>
-                {o.name} {o.sandbox && <Badge tone="warn">시험·심사용</Badge>}
-              </td>
-              <td>{kindLabel[o.kind]}</td>
-              <td className="small muted">
+      <DataTable
+        rows={list.data?.items ?? []}
+        rowKey={(o) => o.id}
+        caption="참여 사업체"
+        empty={<Empty>해당 사업체가 없습니다.</Empty>}
+        columns={[
+          {
+            key: 'name',
+            header: '사업체',
+            cell: (o) => (
+              <>
+                <button type="button" className="link" onClick={() => drawer.setOpen(o)}>
+                  {o.name}
+                </button>{' '}
+                {o.sandbox && <Badge tone="warn">시험·심사용</Badge>}
+              </>
+            ),
+          },
+          { key: 'kind', header: '종류', cell: (o) => kindLabel[o.kind] },
+          {
+            key: 'when',
+            header: status === 'closed' ? '해지' : '승인',
+            cell: (o) => (
+              <span className="small muted">
                 {o.status === 'closed'
-                  ? `해지 ${o.closedAt ? formatDate(o.closedAt) : ''}${o.filesPurgedAt ? ' · 파일 정리됨' : ' · 7일 뒤 파일 정리'}`
+                  ? `${o.closedAt ? formatDate(o.closedAt) : ''}${o.filesPurgedAt ? ' · 파일 정리됨' : ' · 7일 뒤 파일 정리'}`
                   : o.reviewedAt && formatDate(o.reviewedAt)}
-              </td>
-              <td className="actions">
-                {can('members.orgs.review') && o.status === 'active' && (
-                  <button className="btn btn-sm" disabled={action.busy} onClick={() => decide(o, 'suspend')}>
-                    정지
-                  </button>
-                )}
-                {can('members.orgs.review') && o.status === 'suspended' && (
-                  <button className="btn btn-sm" disabled={action.busy} onClick={() => decide(o, 'reactivate')}>
-                    재개
-                  </button>
-                )}
-                {can('admin.orgs.termination') && o.status !== 'closed' && (
-                  <button className="btn btn-sm" disabled={action.busy} onClick={() => decide(o, 'close')}>
-                    해지
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+              </span>
+            ),
+          },
+          { key: 'actions', header: '처리', className: 'actions', cell: buttons },
+        ]}
+      />
+      <Pager page={list.data} onPage={(p) => setQ({ page: String(p) })} />
+      {drawer.open && <OrgDrawer org={drawer.open} version={drawer.version} onClose={drawer.close} footer={buttons(drawer.open)} />}
     </Section>
   );
 }

@@ -5,9 +5,12 @@ import {
   changeMemberRoleInput,
   createOrganizationInput,
   inviteMemberInput,
+  orgDecisionInput,
+  orgKinds,
+  orgDecisions,
   updateOrgProfileInput,
 } from '@o4o-retail/shared';
-import { and, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, ne, or, sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { closeNow } from '../contract.js';
@@ -15,8 +18,9 @@ import { kstToday, memberPolicyState, recordResponses, requireParticipationConse
 import { z } from 'zod';
 import { notify } from '../notify.js';
 import { listUserNotices, noticeUser, readUserNotices, unreadUserNotices } from '../user-notice.js';
+import { finishAdminTask } from '../admin-tasks.js';
 import { audit } from '../audit.js';
-import { invitations, memberships, organizations, platformAdmins, user } from '../db/schema/index.js';
+import { adminTaskMarks, inquiries, invitations, memberships, organizations, payments, platformAdmins, subscriptions, user } from '../db/schema/index.js';
 import type { Db } from '../db/client.js';
 import { storeServiceLimited } from '../http/service-gate.js';
 import { coopFeatures } from '../http/coop-access.js';
@@ -100,16 +104,78 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
   });
 
   /** 참여 승인 대기 사업체 목록 (플랫폼 운영자) */
+  /** 사업체 목록: 상태·종류·이름/사업자번호 검색·쪽 나누기(전체 수 + 쪽). 응답 { items, total, page, size } */
   app.get('/api/admin/organizations', async (request) => {
     await requireAdminWork(ctx, request, 'members.orgs.read');
-    const { status } = z
-      .object({ status: z.enum(['pending', 'active', 'suspended', 'closed']).default('pending') })
+    const q = z
+      .object({
+        status: z.enum(['pending', 'active', 'suspended', 'closed']).default('pending'),
+        kind: z.enum(orgKinds).optional(),
+        q: z.string().trim().max(60).optional(),
+        page: z.coerce.number().int().min(1).max(10_000).default(1),
+        size: z.coerce.number().int().min(1).max(200).default(50),
+      })
       .parse(request.query);
-    return db.query.organizations.findMany({
-      where: eq(organizations.status, status),
-      orderBy: desc(organizations.createdAt),
-      limit: 200,
-    });
+    const text = q.q ? `%${q.q.replace(/[%_\\]/g, '\\$&')}%` : null;
+    const where = and(
+      eq(organizations.status, q.status),
+      q.kind ? eq(organizations.kind, q.kind) : undefined,
+      text ? or(ilike(organizations.name, text), ilike(organizations.bizNo, text.replace(/-/g, ''))) : undefined,
+    );
+    const [items, [total]] = await Promise.all([
+      db.select().from(organizations).where(where).orderBy(desc(organizations.createdAt), desc(organizations.id)).limit(q.size).offset((q.page - 1) * q.size),
+      db.select({ n: count() }).from(organizations).where(where),
+    ]);
+    return { items, total: total?.n ?? 0, page: q.page, size: q.size };
+  });
+
+  /** 사업체 상세(상세 서랍): 상태·구성원·구독·최근 결제·계약(해지)·문의·처리 표시 한 번에 */
+  app.get('/api/admin/organizations/:id/detail', async (request) => {
+    await requireAdminWork(ctx, request, 'members.orgs.read');
+    const id = z.object({ id: z.uuid() }).parse(request.params).id;
+    const org = await db.query.organizations.findFirst({ where: eq(organizations.id, id) });
+    if (!org) throw notFound('사업체');
+    const [members, subscription, recentPayments, inquiryRows, mark] = await Promise.all([
+      db
+        .select({ userId: memberships.userId, name: user.name, email: user.email, role: memberships.role, status: memberships.status, approvedAt: memberships.approvedAt })
+        .from(memberships)
+        .innerJoin(user, eq(user.id, memberships.userId))
+        .where(eq(memberships.orgId, id))
+        .orderBy(memberships.createdAt)
+        .limit(100),
+      db.query.subscriptions.findFirst({
+        where: eq(subscriptions.orgId, id),
+        columns: { status: true, currentPeriodStart: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, cardSummary: true, failedAttempts: true, agreedAmountWon: true },
+      }),
+      db
+        .select({ id: payments.id, amountWon: payments.amountWon, status: payments.status, refundedWon: payments.refundedWon, approvedAt: payments.approvedAt, createdAt: payments.createdAt })
+        .from(payments)
+        .where(eq(payments.orgId, id))
+        .orderBy(desc(payments.createdAt))
+        .limit(5),
+      db
+        .select({ status: inquiries.status, n: count() })
+        .from(inquiries)
+        .where(eq(inquiries.orgId, id))
+        .groupBy(inquiries.status),
+      db.query.adminTaskMarks.findFirst({ where: and(eq(adminTaskMarks.kind, 'organization'), eq(adminTaskMarks.targetId, id)) }),
+    ]);
+    return {
+      org,
+      members,
+      subscription: subscription ?? null,
+      recentPayments,
+      inquiries: Object.fromEntries(inquiryRows.map((r) => [r.status, r.n])),
+      contract: {
+        terminationRequestedAt: org.terminationRequestedAt,
+        terminationReason: org.terminationReason,
+        contractEndsOn: org.contractEndsOn,
+        dataPurgeOn: org.dataPurgeOn,
+        closedAt: org.closedAt,
+        filesPurgedAt: org.filesPurgedAt,
+      },
+      mark: mark ? { state: mark.state, reason: mark.reason, assigneeUserId: mark.assigneeUserId, updatedAt: mark.updatedAt } : null,
+    };
   });
 
   /**
@@ -139,14 +205,22 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
     });
   });
 
+  /**
+   * 사업 참여 승인·반려·정지·재개·즉시 해지.
+   * - 반려(승인 전 신청을 받지 않음)·즉시 해지는 사유 필수(D6). 반려는 사업체를 해지 상태로 닫는다(승인 전이라 자료가 없다).
+   * - 즉시 해지(close)는 전체 관리자만(admin.orgs.termination). 보통은 종료일을 정하는 해지 지정을 쓴다.
+   * - 실제 처리이므로 확인 중·보류·보완 요청 표시를 지운다.
+   */
   app.post('/api/admin/organizations/:id/:decision', async (request) => {
     const actor = await requireAdminWork(ctx, request, (request.params as { decision?: string }).decision === 'close' ? 'admin.orgs.termination' : 'members.orgs.review');
-    const { id, decision } = z
-      .object({ id: z.uuid(), decision: z.enum(['approve', 'suspend', 'reactivate', 'close']) })
-      .parse(request.params);
-    // 해지(close)는 되돌리지 않는다. 7일 뒤 저장 파일을 지운다 (scripts/storage.ts purge-closed).
-    const next = { approve: 'active', suspend: 'suspended', reactivate: 'active', close: 'closed' } as const;
-    const allowedFrom = { approve: ['pending'], suspend: ['active'], reactivate: ['suspended'], close: ['pending', 'active', 'suspended'] } as const;
+    const { id, decision } = z.object({ id: z.uuid(), decision: z.enum(orgDecisions) }).parse(request.params);
+    const reason = orgDecisionInput.parse(request.body ?? {}).reason || undefined;
+    if ((decision === 'reject' || decision === 'close') && (reason?.length ?? 0) < 2) {
+      throw badRequest('REASON_REQUIRED', decision === 'reject' ? '반려 사유를 2자 이상 적어 주세요.' : '즉시 해지 사유를 2자 이상 적어 주세요.');
+    }
+    // 해지(close)·반려는 되돌리지 않는다. 7일 뒤 저장 파일을 지운다 (scripts/storage.ts purge-closed).
+    const next = { approve: 'active', reject: 'closed', suspend: 'suspended', reactivate: 'active', close: 'closed' } as const;
+    const allowedFrom = { approve: ['pending'], reject: ['pending'], suspend: ['active'], reactivate: ['suspended'], close: ['pending', 'active', 'suspended'] } as const;
     return db.transaction(async (tx) => {
       // 해지·정지를 동시에 눌러도 상태 확인과 변경 사이에 다른 결정이 끼지 않게 잠근다
       const [org] = await tx.select().from(organizations).where(eq(organizations.id, id)).for('update');
@@ -154,25 +228,29 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
       if (!(allowedFrom[decision] as readonly string[]).includes(org.status)) {
         throw conflict('INVALID_STATE', `현재 상태(${org.status})에서는 ${decision} 할 수 없습니다.`);
       }
+      const closing = decision === 'close' || decision === 'reject';
       const [updated] = await tx
         .update(organizations)
-        .set({ status: next[decision], reviewedBy: actor.userId, reviewedAt: new Date(), updatedAt: new Date(), ...(decision === 'close' ? { closedAt: new Date() } : {}) })
+        .set({ status: next[decision], reviewedBy: actor.userId, reviewedAt: new Date(), updatedAt: new Date(), ...(closing ? { closedAt: new Date() } : {}) })
         .where(eq(organizations.id, id))
         .returning();
       // 즉시 종료: 파기 예정일(7일 뒤)을 정하고 자동결제를 끝낸다
-      if (decision === 'close') await closeNow(tx, id, new Date());
+      if (closing) await closeNow(tx, id, new Date());
       await audit(tx, {
         actorUserId: actor.userId,
         orgId: id,
         action: `organization.${decision}`,
         targetType: 'organization',
         targetId: id,
+        detail: reason ? { reason } : undefined,
       });
+      await finishAdminTask(tx, 'organization', id);
       const statusText = {
         approve: '사업 참여가 승인되었습니다. 이제 작업공간을 쓸 수 있습니다.',
-        suspend: '운영자가 이용을 정지했습니다. 문의함으로 사유를 확인해 주세요.',
+        reject: `사업 참여 신청이 반려되었습니다 — ${reason}. 다시 신청하려면 새로 등록해 주세요.`,
+        suspend: `운영자가 이용을 정지했습니다.${reason ? ` 사유: ${reason}.` : ''} 문의함으로 확인해 주세요.`,
         reactivate: '이용 정지가 풀렸습니다.',
-        close: '이용계약이 해지되었습니다. 7일 안에 ‘계약·해지’ 메뉴에서 자료를 내려받으세요.',
+        close: `이용계약이 해지되었습니다(사유: ${reason}). 7일 안에 ‘계약·해지’ 메뉴에서 자료를 내려받으세요.`,
       }[decision];
       await notify(tx, { orgId: id, kind: 'org.status', audience: 'managers', message: `${org.name}: ${statusText}`, targetType: 'organization', targetId: id });
       return updated;

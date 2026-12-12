@@ -15,6 +15,7 @@ import {
 import { and, desc, eq, ilike, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { finishAdminTask } from '../admin-tasks.js';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import { viewerSandbox } from '../db/sandbox.js';
@@ -479,11 +480,13 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
       else await hideComment(db, r.targetId, true);
     }
     // 같은 대상의 신고는 함께 처리한다
-    await db
+    const done = await db
       .update(communityReports)
       .set({ status: 'resolved', resolution: action, resolvedBy: actor.userId, resolvedAt: new Date() })
-      .where(and(eq(communityReports.targetType, r.targetType), eq(communityReports.targetId, r.targetId), eq(communityReports.status, 'open')));
-    await audit(db, { actorUserId: actor.userId, action: `community.report_${action}`, targetType: `community_${r.targetType}`, targetId: r.targetId, detail: { note } });
+      .where(and(eq(communityReports.targetType, r.targetType), eq(communityReports.targetId, r.targetId), eq(communityReports.status, 'open')))
+      .returning({ id: communityReports.id });
+    for (const d of done) await finishAdminTask(db, 'community_report', d.id);
+    await audit(db, { actorUserId: actor.userId, action: `community.report_${action}`, targetType: `community_${r.targetType}`, targetId: r.targetId, detail: { note, reportId: id } });
     return { ok: true };
   });
 
@@ -576,6 +579,7 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
         .where(eq(communityForumRequests.id, id))
         .returning();
       await audit(tx, { actorUserId: actor.userId, action: `community.forum_request_${decision}`, targetType: 'community_forum_request', targetId: id });
+      await finishAdminTask(tx, 'community_forum_request', id);
       return row;
     });
   });

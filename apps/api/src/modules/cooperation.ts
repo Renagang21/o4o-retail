@@ -31,6 +31,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { notify } from '../notify.js';
 import { queueUserMail } from '../mail/outbox.js';
+import { finishAdminTask } from '../admin-tasks.js';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import { sameSandboxOrg, viewerSandbox } from '../db/sandbox.js';
@@ -485,7 +486,8 @@ export async function reviewFundingAccount(db: Db, actor: Actor, accountId: stri
         noticed = n;
       }
     }
-    await audit(tx, { actorUserId: actor.userId, orgId: f?.supplierOrgId ?? null, action: `funding.account_${input.decision}`, targetType: 'funding_account', targetId: accountId, detail: { fundingId: row.fundingId, noticed } });
+    await audit(tx, { actorUserId: actor.userId, orgId: f?.supplierOrgId ?? null, action: `funding.account_${input.decision}`, targetType: 'funding_account', targetId: accountId, detail: { fundingId: row.fundingId, noticed, ...(input.note ? { reason: input.note } : {}) } });
+    await finishAdminTask(tx, 'funding_account', accountId);
     if (f) {
       await notify(tx, {
         orgId: f.supplierOrgId,
@@ -690,7 +692,8 @@ async function reviewFundingTx(db: DbOrTx, actor: Actor, id: string, input: z.in
     .where(and(eq(fundings.id, id), inArray(fundings.status, [...from])))
     .returning({ id: fundings.id, status: fundings.status, supplierOrgId: fundings.supplierOrgId, title: fundings.title });
   if (!row) throw stateError('펀딩');
-  await audit(db, { actorUserId: actor.userId, orgId: row.supplierOrgId, action: `funding.${input.decision}`, targetType: 'funding', targetId: id });
+  await audit(db, { actorUserId: actor.userId, orgId: row.supplierOrgId, action: `funding.${input.decision}`, targetType: 'funding', targetId: id, detail: 'note' in input && input.note ? { reason: input.note } : undefined });
+  await finishAdminTask(db, 'funding', id);
   const text = { open: '검토를 마쳐 모집을 시작했습니다', return: '운영자가 돌려보냈습니다. 메모를 확인해 고쳐 다시 내 주세요', met: '목표를 달성했습니다', not_met: '목표에 미달해 종료했습니다', stop: '운영자가 중단했습니다' }[input.decision];
   await notify(db, { orgId: row.supplierOrgId, kind: 'funding.reviewed', audience: 'managers', message: `펀딩 「${row.title}」: ${text}.`, targetType: 'funding', targetId: id });
   return { id: row.id, status: row.status };
