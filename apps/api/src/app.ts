@@ -38,7 +38,7 @@ import { createGcsStore, type FileStore } from './storage.js';
 import { createGeminiClient, type GeminiClient } from './ai/gemini.js';
 import { createGoogleVoice, type VoiceClient } from './ai/voice.js';
 import { aiRoutes } from './modules/ai.js';
-import { type Env } from './env.js';
+import { rateLimitsOn, type Env } from './env.js';
 import type { RequestContext } from './http/context.js';
 import { registerErrorHandler } from './http/errors.js';
 import { applyOverrides, createLimiter, LIMIT_RULES, registerRateLimits } from './http/rate-limit.js';
@@ -100,10 +100,7 @@ export async function buildApp(
   });
   registerErrorHandler(app);
   // 요청 제한: 운영(production)은 기본 켬. 한도는 RATE_LIMIT_OVERRIDES 로 바꾼다
-  const limiter =
-    (env.RATE_LIMITS ?? (env.NODE_ENV === 'production' ? 'on' : 'off')) === 'on'
-      ? createLimiter(db, applyOverrides(LIMIT_RULES, env.RATE_LIMIT_OVERRIDES))
-      : null;
+  const limiter = rateLimitsOn(env) ? createLimiter(db, applyOverrides(LIMIT_RULES, env.RATE_LIMIT_OVERRIDES)) : null;
   if (limiter) registerRateLimits(app, limiter, temporaryErrorPage);
   // 요청 중 쌓인 알림 메일을 응답 뒤 한 번 보낸다(못 보낸 것은 정기 작업 o4o-retail-mail 이 보낸다)
   if (mailer) app.addHook('onResponse', async () => kickDispatch(db, mailer, (err) => app.log.error({ err }, 'mail dispatch failed')));
