@@ -16,7 +16,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import { legalProfile, policyDocuments, user } from '../db/schema/index.js';
-import { requireActor, requirePlatformAdmin, type RequestContext } from '../http/context.js';
+import { requireActor, requireAdminWork, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import {
   contentHash,
@@ -208,7 +208,7 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   // ── 운영자 ───────────────────────────────────────
   app.get('/api/admin/policies', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'admin.legal');
     const today = todayKst();
     const rows = await db.select().from(policyDocuments).orderBy(policyDocuments.kind, policyDocuments.audience, desc(policyDocuments.version));
     const counts = await responseCounts(db, rows.filter((r) => r.status !== 'draft').map((r) => r.id));
@@ -222,7 +222,7 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
   });
 
   app.get('/api/admin/policies/:id', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'admin.legal');
     const { id } = idParam.parse(request.params);
     const doc = await db.query.policyDocuments.findFirst({ where: eq(policyDocuments.id, id) });
     if (!doc) throw notFound('문서');
@@ -233,7 +233,7 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   /** 초안 등록. 판 번호는 범위(종류·대상)마다 하나씩 늘어난다 */
   app.post('/api/admin/policies', async (request, reply) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'admin.legal');
     const input = savePolicyInput.parse(request.body);
     const doc = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`policy:${input.kind}:${input.audience}`}))`);
@@ -252,7 +252,7 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
   });
 
   app.patch('/api/admin/policies/:id', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'admin.legal');
     const { id } = idParam.parse(request.params);
     const input = updatePolicyInput.parse(request.body);
     const doc = await db.query.policyDocuments.findFirst({ where: eq(policyDocuments.id, id) });
@@ -269,7 +269,7 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
   });
 
   app.delete('/api/admin/policies/:id', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'admin.legal');
     const { id } = idParam.parse(request.params);
     const [row] = await db.delete(policyDocuments).where(and(eq(policyDocuments.id, id), eq(policyDocuments.status, 'draft'))).returning({ id: policyDocuments.id, kind: policyDocuments.kind, version: policyDocuments.version });
     if (!row) throw conflict('POLICY_NOT_DRAFT', '초안만 지울 수 있습니다. 게시한 판은 원문을 보존합니다.');
@@ -279,7 +279,7 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   /** 게시(공지 시작). 개정이면 적용 대상 회원에게 개별 통지한다 */
   app.post('/api/admin/policies/:id/publish', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'admin.legal');
     const { id } = idParam.parse(request.params);
     return db.transaction(async (tx) => {
       const today = todayKst();
@@ -297,7 +297,7 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   /** 시행 전 게시 취소 */
   app.post('/api/admin/policies/:id/withdraw', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'admin.legal');
     const { id } = idParam.parse(request.params);
     return db.transaction(async (tx) => {
       const r = await withdrawPolicy(tx, id, todayKst());
@@ -308,7 +308,7 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   /** 회원별 적용 약관·응답 조회 (이메일로 찾는다) */
   app.get('/api/admin/policy-members', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'admin.legal');
     const { email } = z.object({ email: z.email() }).parse(request.query);
     const found = await db.query.user.findFirst({ where: eq(user.email, email.toLowerCase()), columns: { id: true, name: true, email: true, createdAt: true } });
     if (!found) throw notFound('회원');
@@ -319,12 +319,12 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
   });
 
   app.get('/api/admin/legal-profile', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'admin.legal');
     return legalProfileInput.parse((await db.query.legalProfile.findFirst())?.data ?? {});
   });
 
   app.post('/api/admin/legal-profile', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'admin.legal');
     const data = legalProfileInput.parse(request.body);
     await db
       .insert(legalProfile)

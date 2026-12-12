@@ -138,3 +138,30 @@ export function opsAlertMail(to: string, title: string, lines: string[], url: st
     ...layout(title, lines, { label: '관리자 화면 열기', url }, '운영자에게만 보내는 알림입니다. 관리자 화면 · 운영 알림에서 카카오톡 알림을 연결·해제할 수 있습니다.'),
   };
 }
+
+/** 관리자·운영자 초대(대표 주소에서 로그인 → 수락, Google 연결 필수) */
+export function staffInviteMail(to: string, roleLabel: string, duties: string[], url: string): MailMessage {
+  return {
+    to,
+    subject: oneLine(`[O4O Retail] 운영 관리 ${roleLabel}(으)로 초대했습니다`),
+    ...layout(
+      '운영 관리 초대',
+      [
+        `O4O Retail 운영 관리에 ${roleLabel}(으)로 초대했습니다.`,
+        ...(duties.length ? [`담당 업무: ${duties.join(', ')}`] : []),
+        '이 이메일 주소의 회원 계정으로 로그인하고, 그 계정에 Google 을 연결한 뒤 아래 버튼을 누르세요. 링크는 7일 동안 쓸 수 있습니다.',
+      ],
+      { label: '초대 받기', url },
+      '모르는 초대라면 이 메일을 무시하고 운영 담당자에게 알려 주세요.',
+    ),
+  };
+}
+
+/** 관리자·운영자 지정 변경 알림(기존 전체 관리자에게) */
+export function staffChangeMail(to: string, message: string, url: string): MailMessage {
+  return {
+    to,
+    subject: oneLine('[O4O Retail] 운영 관리 권한이 바뀌었습니다'),
+    ...layout('운영 관리 권한 변경', [message, '본인이 한 일이 아니면 바로 관리자·운영자 화면에서 확인하세요.'], { label: '관리자·운영자 보기', url }, REQUIRED_NOTICE_FOOTER),
+  };
+}

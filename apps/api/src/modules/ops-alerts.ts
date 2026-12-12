@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { opsAlertState, operatorKakaoConnections, platformAdmins, user } from '../db/schema/index.js';
 import { jobStatus } from '../jobs.js';
@@ -99,7 +99,7 @@ export async function runOpsAlerts(db: Db, deps: OpsAlertDeps) {
 }
 
 async function deliver(db: Db, deps: OpsAlertDeps, now: Date, title: string, items: OpsAlert[]) {
-  const admins = await db.select({ id: user.id, email: user.email }).from(platformAdmins).innerJoin(user, eq(user.id, platformAdmins.userId));
+  const admins = await db.select({ id: user.id, email: user.email }).from(platformAdmins).innerJoin(user, eq(user.id, platformAdmins.userId)).where(isNull(platformAdmins.revokedAt));
   const url = `${deps.appOrigin}${items[0]?.path ?? '/admin'}`;
   let emails = 0;
   let kakao = 0;

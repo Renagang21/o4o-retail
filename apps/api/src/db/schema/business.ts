@@ -49,13 +49,53 @@ export const orderStatus = pgEnum('order_status', orderStatuses);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () => timestamp('updated_at', { withTimezone: true }).notNull().defaultNow();
 
-/** 플랫폼 운영자. 저장소 설정이 아니라 DB에서만 부여한다 (admin:grant 스크립트). */
-export const platformAdmins = pgTable('platform_admins', {
-  userId: text('user_id')
-    .primaryKey()
-    .references(() => user.id, { onDelete: 'cascade' }),
-  grantedAt: createdAt(),
-});
+/**
+ * 플랫폼 관리자·운영자 원장(IR-O4O-RETAIL-ADMIN-OPERATOR 4-2). 한 사람에 한 행.
+ * - role: admin(전체 관리자) | operator(업무 운영자). 기존 행은 admin.
+ * - duties: 운영자 담당 묶음(packages/shared admin-work.ts). admin 은 비워 둔다(전부).
+ * - 해제하면 행을 남기고 revoked_at 을 채운다(판정에서 빠진다). 다시 지정하면 같은 행을 되살린다.
+ * 첫 전체 관리자만 admin:grant 스크립트로 만들고, 이후는 관리자 화면(초대 → 본인 수락)으로 한다.
+ */
+export const platformAdmins = pgTable(
+  'platform_admins',
+  {
+    userId: text('user_id')
+      .primaryKey()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    grantedAt: createdAt(),
+    role: text('role').notNull().default('admin'),
+    duties: text('duties').array().notNull().default(sql`'{}'::text[]`),
+    grantedBy: text('granted_by').references(() => user.id, { onDelete: 'set null' }),
+    updatedAt: updatedAt(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedBy: text('revoked_by').references(() => user.id, { onDelete: 'set null' }),
+  },
+  (t) => [check('platform_admins_role_ck', sql`${t.role} in ('admin','operator')`)],
+);
+
+/** 관리자·운영자 초대(이메일 → 본인 수락, Google 연결 필수, 7일). 토큰은 해시만 둔다 */
+export const platformInvitations = pgTable(
+  'platform_invitations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    email: text('email').notNull(),
+    role: text('role').notNull(),
+    duties: text('duties').array().notNull().default(sql`'{}'::text[]`),
+    tokenHash: text('token_hash').notNull(),
+    status: text('status').notNull().default('pending'),
+    invitedBy: text('invited_by').references(() => user.id, { onDelete: 'set null' }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    acceptedBy: text('accepted_by').references(() => user.id, { onDelete: 'set null' }),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('platform_invitations_token_uq').on(t.tokenHash),
+    index('platform_invitations_email_idx').on(t.email, t.status),
+    check('platform_invitations_role_ck', sql`${t.role} in ('admin','operator')`),
+    check('platform_invitations_status_ck', sql`${t.status} in ('pending','accepted','revoked')`),
+  ],
+);
 
 /** 사업체: 매장·공급자·협동조합. 인증 라이브러리의 조직 기능과 별개인 단일 사업 원장. */
 export const organizations = pgTable(

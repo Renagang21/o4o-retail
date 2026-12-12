@@ -3,7 +3,7 @@
 > 이 문서는 `apps/api/src/reference.ts` 가 drizzle 스키마(`apps/api/src/db/schema`)를 읽어 만든다. 손으로 고치지 않는다.
 > 다시 만들기: `pnpm --filter @o4o-retail/api docs:reference`.
 
-테이블 103개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
+테이블 104개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
 
 ```mermaid
 erDiagram
@@ -80,7 +80,11 @@ erDiagram
   auth_user ||--o{ pc_procedure_runs : "confirmed_by"
   auth_user ||--o{ pc_procedure_runs : "requested_by"
   auth_user ||--o{ pc_procedures : "created_by"
+  auth_user ||--o{ platform_admins : "granted_by"
+  auth_user ||--o{ platform_admins : "revoked_by"
   auth_user ||--o{ platform_admins : "user_id"
+  auth_user ||--o{ platform_invitations : "accepted_by"
+  auth_user ||--o{ platform_invitations : "invited_by"
   auth_user ||--o{ policy_acceptances : "user_id"
   auth_user ||--o{ policy_documents : "created_by"
   auth_user ||--o{ policy_documents : "published_by"
@@ -1432,6 +1436,30 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | user_id 🔑 | text |  |  | auth_user.id (삭제 시 cascade) |
 | created_at | timestamp with time zone |  | `sql` |  |
+| role | text |  | `admin` |  |
+| duties | text[] |  | `sql` |  |
+| granted_by | text | 예 |  | auth_user.id (삭제 시 set null) |
+| updated_at | timestamp with time zone |  | `sql` |  |
+| revoked_at | timestamp with time zone | 예 |  |  |
+| revoked_by | text | 예 |  | auth_user.id (삭제 시 set null) |
+
+## platform_invitations
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| id 🔑 | uuid |  | `sql` |  |
+| email | text |  |  |  |
+| role | text |  |  |  |
+| duties | text[] |  | `sql` |  |
+| token_hash | text |  |  |  |
+| status | text |  | `pending` |  |
+| invited_by | text | 예 |  | auth_user.id (삭제 시 set null) |
+| expires_at | timestamp with time zone |  |  |  |
+| accepted_by | text | 예 |  | auth_user.id (삭제 시 set null) |
+| accepted_at | timestamp with time zone | 예 |  |  |
+| created_at | timestamp with time zone |  | `sql` |  |
+
+색인: 고유 `platform_invitations_token_uq`, `platform_invitations_email_idx`
 
 ## policy_acceptances
 

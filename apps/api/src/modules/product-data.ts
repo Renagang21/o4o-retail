@@ -33,7 +33,7 @@ import {
   supplierOffers,
   type ProductInfo,
 } from '../db/schema/index.js';
-import { requireOrg, requirePlatformAdmin, type OrgScope, type RequestContext } from '../http/context.js';
+import { requireOrg, requireAdminWork, type OrgScope, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
 import { priorRequest, recordRequest, requestFingerprint } from '../http/idempotency.js';
 
@@ -566,7 +566,7 @@ export function productDataRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   // ── 운영자: AI 자료 검토 ──
   app.get('/api/admin/product-info', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'products.info');
     const { status } = z.object({ status: z.enum(['pending', 'approved', 'rejected']).default('pending') }).parse(request.query);
     const rows = await db
       .select()
@@ -586,7 +586,7 @@ export function productDataRoutes(app: FastifyInstance, ctx: RequestContext) {
   });
 
   app.post('/api/admin/product-info/:id/review', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'products.info');
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
     const input = reviewProductInfoInput.parse(request.body);
     return db.transaction(async (tx) => {

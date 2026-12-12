@@ -36,12 +36,15 @@ export function collectRoutes(srcDir: string): Route[] {
       const perm = /(?:requireOrg|orgFromQuery)\(\s*\w+,\s*\w+,\s*['"]([\w.]+)['"]/.exec(body)?.[1];
       // 용도별 권한 표로 고르는 경우(예: 양식 기억 PURPOSE_PERMISSION[용도])
       const permTable = /requireOrg\(\s*\w+,\s*\w+,\s*([A-Z_]+)\[/.exec(body)?.[1];
+      const work = /requireAdminWork\(\s*\w+,\s*\w+,\s*['"]([\w.]+)['"]/.exec(body)?.[1];
       const access = perm
         ? `사업체 권한 \`${perm}\``
+        : work
+          ? `관리 업무 \`${work}\``
         : permTable
           ? `사업체 권한(용도별 \`${permTable}\`)`
-          : /requirePlatformAdmin\(/.test(body)
-          ? '플랫폼 운영자'
+          : /requireAdminWork\(/.test(body)
+          ? '관리 업무(처리 코드에서 고름)'
           : /requireActor\(|requireProfile\(|requireParticipationConsent\(/.test(body)
             ? '로그인'
             : m[3]!.startsWith('/pub/') || m[3]!.startsWith('/api/public/') || m[3] === '/health'

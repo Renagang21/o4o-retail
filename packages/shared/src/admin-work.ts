@@ -1,0 +1,121 @@
+/**
+ * 관리자 업무 등록부 (IR-O4O-RETAIL-ADMIN-OPERATOR-FULL-RESTRUCTURE-V1 4·5·12장, Core 계약: 권한 의미).
+ * 서버 판정(requireAdminWork)·화면 메뉴·운영자 담당 업무 선택이 모두 이 표 하나를 쓴다.
+ * - 전체 관리자(admin): 모든 업무.
+ * - 업무 운영자(operator): level 'operator' 업무 중 자기 담당 묶음(duty)에 든 것만. 'any' 는 로그인한 관리자·운영자 모두.
+ * 바꾸면 test/admin-work.test.ts 의 고정 표가 깨진다: PR·CHECK 에 'Core 계약 변경(권한 의미)'과 소비처를 적는다.
+ */
+
+export const adminRoles = ['admin', 'operator'] as const;
+export type AdminRole = (typeof adminRoles)[number];
+export const adminRoleLabel: Record<AdminRole, string> = { admin: '전체 관리자', operator: '업무 운영자' };
+
+/** 운영자에게 맡기는 단위(담당 업무 묶음). 운영 홈은 묶음이 아니다(모든 운영자에게 열림) */
+export const adminDuties = ['members', 'products', 'cooperation', 'content', 'support', 'usage'] as const;
+export type AdminDuty = (typeof adminDuties)[number];
+export const adminDutyLabel: Record<AdminDuty, string> = {
+  members: '회원·사업체',
+  products: '상품 운영',
+  cooperation: '사업 운영',
+  content: '콘텐츠 운영',
+  support: '고객 지원',
+  usage: '이용 현황',
+};
+export const adminDutyHint: Record<AdminDuty, string> = {
+  members: '사업 참여 승인·반려·보완 요청, 정지·재개, 회원·사업체 보기',
+  products: '상품 검수, 상품 AI 자료, 정보 정정 요청',
+  cooperation: '펀딩 결정·입금 계좌·입금 기록, 캠페인·크리에이터',
+  content: '커뮤니티 신고·포럼 요청·운영 글·글 관리, QR 막기',
+  support: '회원 문의, 도입·제휴 문의, 메일·알림 발송 기록',
+  usage: '구독·결제 내역·이용실적·지원사업·이용계약 현황(보기만)',
+};
+
+export type AdminWorkLevel = 'admin' | 'operator' | 'any';
+export interface AdminWork {
+  label: string;
+  level: AdminWorkLevel;
+  /** level 'operator' 일 때 필요한 담당 묶음 */
+  duty?: AdminDuty;
+}
+
+const admin = (label: string): AdminWork => ({ label, level: 'admin' });
+const op = (duty: AdminDuty, label: string): AdminWork => ({ label, level: 'operator', duty });
+const any = (label: string): AdminWork => ({ label, level: 'any' });
+
+export const adminWorks = {
+  // 공통(운영 홈)
+  'home.session': any('로그인 상태'),
+  'home.overview': any('오늘 할 일'),
+  'home.alerts': any('운영 알림'),
+  'home.kakao': any('내 카카오톡 알림 연결'),
+  'home.jobs': any('정기 작업 상태'),
+
+  // 회원·사업체
+  'members.orgs.read': op('members', '사업체 목록'),
+  'members.orgs.review': op('members', '사업 참여 승인·반려·정지·재개'),
+  'members.users.read': op('members', '회원 찾기'),
+
+  // 상품 운영
+  'products.read': op('products', '상품 검수 목록'),
+  'products.review': op('products', '상품 검수 완료·반려·되돌리기'),
+  'products.corrections': op('products', '정보 정정 요청 처리'),
+  'products.info': op('products', '상품 AI 자료 검토'),
+
+  // 사업 운영
+  'cooperation.fundings': op('cooperation', '펀딩 검토·입금 기록'),
+  'cooperation.funding_accounts': op('cooperation', '펀딩 입금 계좌 검토'),
+  'cooperation.campaigns': op('cooperation', '캠페인·크리에이터 숨김'),
+
+  // 콘텐츠 운영
+  'content.community': op('content', '커뮤니티 신고·글 관리·포럼 요청·운영 글'),
+  'content.qr': op('content', 'QR 막기·풀기'),
+
+  // 고객 지원
+  'support.inquiries': op('support', '회원 문의·도입 문의 답변'),
+  'support.mail': op('support', '메일·알림 발송 기록'),
+
+  // 이용 현황(보기)
+  'usage.billing': op('usage', '구독·결제 내역·지원사업 보기'),
+  'usage.report': op('usage', '이용실적'),
+  'usage.contracts': op('usage', '이용계약 현황'),
+  'usage.ai': op('usage', 'AI 사용량'),
+
+  // 전체 관리자 전용
+  'admin.staff': admin('관리자·운영자 지정·해제'),
+  'admin.orgs.sandbox': admin('시험·심사용 지정'),
+  'admin.orgs.termination': admin('사업체 해지 지정·취소·즉시 해지'),
+  'admin.users.withdraw': admin('회원 탈퇴 처리'),
+  'admin.users.withdrawn': admin('탈퇴 보존 정보 조회'),
+  'admin.security': admin('로그인·보안 기록'),
+  'admin.products.edit': admin('공통 상품 원장 고치기'),
+  'admin.billing.refund': admin('환불'),
+  'admin.billing.price': admin('이용료 가격·지원사업 등록'),
+  'admin.billing.pg': admin('결제 연동 점검'),
+  'admin.legal': admin('약관·사업자 정보'),
+  'admin.community.forums': admin('포럼 직접 개설·보관'),
+  'admin.ai': admin('AI 설정'),
+  'admin.audit': admin('감사 기록'),
+  'admin.purge': admin('최종 삭제'),
+} as const satisfies Record<string, AdminWork>;
+
+export type AdminWorkKey = keyof typeof adminWorks;
+
+export interface AdminGrant {
+  role: AdminRole;
+  duties: readonly AdminDuty[];
+}
+
+/** 이 관리자·운영자가 그 업무를 할 수 있는가(화면 표시와 서버 판정이 같은 함수를 쓴다) */
+export function canDoAdminWork(grant: AdminGrant | null | undefined, key: AdminWorkKey): boolean {
+  if (!grant) return false;
+  const work: AdminWork = adminWorks[key];
+  if (grant.role === 'admin') return true;
+  if (work.level === 'any') return true;
+  if (work.level === 'admin') return false;
+  return !!work.duty && grant.duties.includes(work.duty);
+}
+
+/** 담당 업무 값 정리: 알려진 묶음만, 중복 없이, 등록부 순서로 */
+export function normalizeDuties(input: readonly string[]): AdminDuty[] {
+  return adminDuties.filter((d) => input.includes(d));
+}

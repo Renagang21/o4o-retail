@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 349개
+전체 355개
 
 ## /.well-known
 
@@ -19,231 +19,241 @@
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/ai/settings` | 플랫폼 운영자 | modules/ai.ts |
-| POST | `/api/admin/ai/settings` | 플랫폼 운영자 | modules/ai.ts |
-| GET | `/api/admin/ai/usage` | 플랫폼 운영자 | modules/ai.ts |
+| GET | `/api/admin/ai/settings` | 관리 업무 `admin.ai` | modules/ai.ts |
+| POST | `/api/admin/ai/settings` | 관리 업무 `admin.ai` | modules/ai.ts |
+| GET | `/api/admin/ai/usage` | 관리 업무 `usage.ai` | modules/ai.ts |
 
 ## /api/admin/alerts
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/alerts` | 플랫폼 운영자 | modules/ops.ts |
+| GET | `/api/admin/alerts` | 관리 업무 `home.alerts` | modules/ops.ts |
 
 ## /api/admin/auth-events
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/auth-events` | 플랫폼 운영자 | modules/account.ts |
+| GET | `/api/admin/auth-events` | 관리 업무 `admin.security` | modules/account.ts |
 
 ## /api/admin/billing
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/billing` | 플랫폼 운영자 | modules/billing.ts |
-| GET | `/api/admin/billing/payments` | 플랫폼 운영자 | modules/billing.ts |
-| POST | `/api/admin/billing/price` | 플랫폼 운영자 | modules/billing.ts |
+| GET | `/api/admin/billing` | 관리 업무 `usage.billing` | modules/billing.ts |
+| GET | `/api/admin/billing/payments` | 관리 업무 `usage.billing` | modules/billing.ts |
+| POST | `/api/admin/billing/price` | 관리 업무 `admin.billing.price` | modules/billing.ts |
 
 ## /api/admin/campaigns
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/campaigns` | 플랫폼 운영자 | modules/cooperation.ts |
-| POST | `/api/admin/campaigns/:id/visibility` | 플랫폼 운영자 | modules/cooperation.ts |
+| GET | `/api/admin/campaigns` | 관리 업무 `cooperation.campaigns` | modules/cooperation.ts |
+| POST | `/api/admin/campaigns/:id/visibility` | 관리 업무 `cooperation.campaigns` | modules/cooperation.ts |
 
 ## /api/admin/community
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/community/articles` | 플랫폼 운영자 | modules/community.ts |
-| POST | `/api/admin/community/articles` | 플랫폼 운영자 | modules/community.ts |
-| POST | `/api/admin/community/articles/:id` | 플랫폼 운영자 | modules/community.ts |
-| GET | `/api/admin/community/comments` | 플랫폼 운영자 | modules/community.ts |
-| POST | `/api/admin/community/comments/:id/moderate` | 플랫폼 운영자 | modules/community.ts |
-| GET | `/api/admin/community/forum-requests` | 플랫폼 운영자 | modules/community.ts |
-| POST | `/api/admin/community/forum-requests/:id/:decision` | 플랫폼 운영자 | modules/community.ts |
-| POST | `/api/admin/community/forums` | 플랫폼 운영자 | modules/community.ts |
-| POST | `/api/admin/community/forums/:id/archive` | 플랫폼 운영자 | modules/community.ts |
-| GET | `/api/admin/community/posts` | 플랫폼 운영자 | modules/community.ts |
-| POST | `/api/admin/community/posts/:id/moderate` | 플랫폼 운영자 | modules/community.ts |
-| GET | `/api/admin/community/reports` | 플랫폼 운영자 | modules/community.ts |
-| POST | `/api/admin/community/reports/:id/resolve` | 플랫폼 운영자 | modules/community.ts |
+| GET | `/api/admin/community/articles` | 관리 업무 `content.community` | modules/community.ts |
+| POST | `/api/admin/community/articles` | 관리 업무 `content.community` | modules/community.ts |
+| POST | `/api/admin/community/articles/:id` | 관리 업무 `content.community` | modules/community.ts |
+| GET | `/api/admin/community/comments` | 관리 업무 `content.community` | modules/community.ts |
+| POST | `/api/admin/community/comments/:id/moderate` | 관리 업무 `content.community` | modules/community.ts |
+| GET | `/api/admin/community/forum-requests` | 관리 업무 `content.community` | modules/community.ts |
+| POST | `/api/admin/community/forum-requests/:id/:decision` | 관리 업무 `content.community` | modules/community.ts |
+| POST | `/api/admin/community/forums` | 관리 업무 `admin.community.forums` | modules/community.ts |
+| POST | `/api/admin/community/forums/:id/archive` | 관리 업무 `admin.community.forums` | modules/community.ts |
+| GET | `/api/admin/community/posts` | 관리 업무 `content.community` | modules/community.ts |
+| POST | `/api/admin/community/posts/:id/moderate` | 관리 업무 `content.community` | modules/community.ts |
+| GET | `/api/admin/community/reports` | 관리 업무 `content.community` | modules/community.ts |
+| POST | `/api/admin/community/reports/:id/resolve` | 관리 업무 `content.community` | modules/community.ts |
 
 ## /api/admin/contracts
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/contracts` | 플랫폼 운영자 | modules/contract.ts |
+| GET | `/api/admin/contracts` | 관리 업무 `usage.contracts` | modules/contract.ts |
 
 ## /api/admin/creators
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| POST | `/api/admin/creators/:userId/visibility` | 플랫폼 운영자 | modules/cooperation.ts |
+| POST | `/api/admin/creators/:userId/visibility` | 관리 업무 `cooperation.campaigns` | modules/cooperation.ts |
 
 ## /api/admin/funding-accounts
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| POST | `/api/admin/funding-accounts/:id/review` | 플랫폼 운영자 | modules/cooperation.ts |
+| POST | `/api/admin/funding-accounts/:id/review` | 관리 업무 `cooperation.funding_accounts` | modules/cooperation.ts |
 
 ## /api/admin/fundings
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/fundings` | 플랫폼 운영자 | modules/cooperation.ts |
-| GET | `/api/admin/fundings/:id` | 플랫폼 운영자 | modules/cooperation.ts |
-| POST | `/api/admin/fundings/:id/entries` | 플랫폼 운영자 | modules/cooperation.ts |
-| POST | `/api/admin/fundings/:id/review` | 플랫폼 운영자 | modules/cooperation.ts |
+| GET | `/api/admin/fundings` | 관리 업무 `cooperation.fundings` | modules/cooperation.ts |
+| GET | `/api/admin/fundings/:id` | 관리 업무 `cooperation.fundings` | modules/cooperation.ts |
+| POST | `/api/admin/fundings/:id/entries` | 관리 업무 `cooperation.fundings` | modules/cooperation.ts |
+| POST | `/api/admin/fundings/:id/review` | 관리 업무 `cooperation.fundings` | modules/cooperation.ts |
 
 ## /api/admin/inquiries
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/inquiries` | 플랫폼 운영자 | modules/support.ts |
-| POST | `/api/admin/inquiries/:id/answer` | 플랫폼 운영자 | modules/support.ts |
+| GET | `/api/admin/inquiries` | 관리 업무 `support.inquiries` | modules/support.ts |
+| POST | `/api/admin/inquiries/:id/answer` | 관리 업무 `support.inquiries` | modules/support.ts |
 
 ## /api/admin/jobs
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/jobs` | 플랫폼 운영자 | modules/mail.ts |
+| GET | `/api/admin/jobs` | 관리 업무 `home.jobs` | modules/mail.ts |
 
 ## /api/admin/kakao-alerts
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/kakao-alerts` | 플랫폼 운영자 | modules/ops.ts |
-| DELETE | `/api/admin/kakao-alerts/connection` | 플랫폼 운영자 | modules/ops.ts |
-| POST | `/api/admin/kakao-alerts/connection` | 플랫폼 운영자 | modules/ops.ts |
-| POST | `/api/admin/kakao-alerts/test` | 플랫폼 운영자 | modules/ops.ts |
+| GET | `/api/admin/kakao-alerts` | 관리 업무 `home.kakao` | modules/ops.ts |
+| DELETE | `/api/admin/kakao-alerts/connection` | 관리 업무 `home.kakao` | modules/ops.ts |
+| POST | `/api/admin/kakao-alerts/connection` | 관리 업무 `home.kakao` | modules/ops.ts |
+| POST | `/api/admin/kakao-alerts/test` | 관리 업무 `home.kakao` | modules/ops.ts |
 
 ## /api/admin/legal-profile
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/legal-profile` | 플랫폼 운영자 | modules/legal.ts |
-| POST | `/api/admin/legal-profile` | 플랫폼 운영자 | modules/legal.ts |
+| GET | `/api/admin/legal-profile` | 관리 업무 `admin.legal` | modules/legal.ts |
+| POST | `/api/admin/legal-profile` | 관리 업무 `admin.legal` | modules/legal.ts |
 
 ## /api/admin/mail
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/mail` | 플랫폼 운영자 | modules/mail.ts |
+| GET | `/api/admin/mail` | 관리 업무 `support.mail` | modules/mail.ts |
 
 ## /api/admin/organizations
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/organizations` | 플랫폼 운영자 | modules/organizations.ts |
-| POST | `/api/admin/organizations/:id/:decision` | 플랫폼 운영자 | modules/organizations.ts |
-| POST | `/api/admin/organizations/:id/sandbox` | 플랫폼 운영자 | modules/organizations.ts |
-| POST | `/api/admin/organizations/:id/termination` | 플랫폼 운영자 | modules/contract.ts |
-| POST | `/api/admin/organizations/:id/termination/cancel` | 플랫폼 운영자 | modules/contract.ts |
+| GET | `/api/admin/organizations` | 관리 업무 `members.orgs.read` | modules/organizations.ts |
+| POST | `/api/admin/organizations/:id/:decision` | 관리 업무(처리 코드에서 고름) | modules/organizations.ts |
+| POST | `/api/admin/organizations/:id/sandbox` | 관리 업무 `admin.orgs.sandbox` | modules/organizations.ts |
+| POST | `/api/admin/organizations/:id/termination` | 관리 업무 `admin.orgs.termination` | modules/contract.ts |
+| POST | `/api/admin/organizations/:id/termination/cancel` | 관리 업무 `admin.orgs.termination` | modules/contract.ts |
 
 ## /api/admin/overview
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/overview` | 플랫폼 운영자 | modules/support.ts |
+| GET | `/api/admin/overview` | 관리 업무 `home.overview` | modules/support.ts |
 
 ## /api/admin/payments
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| POST | `/api/admin/payments/:id/refund` | 플랫폼 운영자 | modules/billing.ts |
-| GET | `/api/admin/payments/:id/refund-quote` | 플랫폼 운영자 | modules/billing.ts |
+| POST | `/api/admin/payments/:id/refund` | 관리 업무 `admin.billing.refund` | modules/billing.ts |
+| GET | `/api/admin/payments/:id/refund-quote` | 관리 업무 `admin.billing.refund` | modules/billing.ts |
 
 ## /api/admin/pg-readiness
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/pg-readiness` | 플랫폼 운영자 | modules/billing.ts |
+| GET | `/api/admin/pg-readiness` | 관리 업무 `admin.billing.pg` | modules/billing.ts |
 
 ## /api/admin/policies
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/policies` | 플랫폼 운영자 | modules/legal.ts |
-| POST | `/api/admin/policies` | 플랫폼 운영자 | modules/legal.ts |
-| DELETE | `/api/admin/policies/:id` | 플랫폼 운영자 | modules/legal.ts |
-| GET | `/api/admin/policies/:id` | 플랫폼 운영자 | modules/legal.ts |
-| PATCH | `/api/admin/policies/:id` | 플랫폼 운영자 | modules/legal.ts |
-| POST | `/api/admin/policies/:id/publish` | 플랫폼 운영자 | modules/legal.ts |
-| POST | `/api/admin/policies/:id/withdraw` | 플랫폼 운영자 | modules/legal.ts |
+| GET | `/api/admin/policies` | 관리 업무 `admin.legal` | modules/legal.ts |
+| POST | `/api/admin/policies` | 관리 업무 `admin.legal` | modules/legal.ts |
+| DELETE | `/api/admin/policies/:id` | 관리 업무 `admin.legal` | modules/legal.ts |
+| GET | `/api/admin/policies/:id` | 관리 업무 `admin.legal` | modules/legal.ts |
+| PATCH | `/api/admin/policies/:id` | 관리 업무 `admin.legal` | modules/legal.ts |
+| POST | `/api/admin/policies/:id/publish` | 관리 업무 `admin.legal` | modules/legal.ts |
+| POST | `/api/admin/policies/:id/withdraw` | 관리 업무 `admin.legal` | modules/legal.ts |
 
 ## /api/admin/policy-members
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/policy-members` | 플랫폼 운영자 | modules/legal.ts |
+| GET | `/api/admin/policy-members` | 관리 업무 `admin.legal` | modules/legal.ts |
 
 ## /api/admin/product-corrections
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/product-corrections` | 플랫폼 운영자 | modules/catalog.ts |
-| POST | `/api/admin/product-corrections/:id/resolve` | 플랫폼 운영자 | modules/catalog.ts |
+| GET | `/api/admin/product-corrections` | 관리 업무 `products.corrections` | modules/catalog.ts |
+| POST | `/api/admin/product-corrections/:id/resolve` | 관리 업무 `products.corrections` | modules/catalog.ts |
 
 ## /api/admin/product-info
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/product-info` | 플랫폼 운영자 | modules/product-data.ts |
-| POST | `/api/admin/product-info/:id/review` | 플랫폼 운영자 | modules/product-data.ts |
+| GET | `/api/admin/product-info` | 관리 업무 `products.info` | modules/product-data.ts |
+| POST | `/api/admin/product-info/:id/review` | 관리 업무 `products.info` | modules/product-data.ts |
 
 ## /api/admin/products
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/products` | 플랫폼 운영자 | modules/catalog.ts |
-| POST | `/api/admin/products/:id` | 플랫폼 운영자 | modules/catalog.ts |
-| POST | `/api/admin/products/:id/reopen` | 플랫폼 운영자 | modules/catalog.ts |
-| POST | `/api/admin/products/:id/review` | 플랫폼 운영자 | modules/catalog.ts |
+| GET | `/api/admin/products` | 관리 업무 `products.read` | modules/catalog.ts |
+| POST | `/api/admin/products/:id` | 관리 업무 `admin.products.edit` | modules/catalog.ts |
+| POST | `/api/admin/products/:id/reopen` | 관리 업무 `products.review` | modules/catalog.ts |
+| POST | `/api/admin/products/:id/review` | 관리 업무 `products.review` | modules/catalog.ts |
 
 ## /api/admin/public-inquiries
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/public-inquiries` | 플랫폼 운영자 | modules/support.ts |
-| POST | `/api/admin/public-inquiries/:id` | 플랫폼 운영자 | modules/support.ts |
+| GET | `/api/admin/public-inquiries` | 관리 업무 `support.inquiries` | modules/support.ts |
+| POST | `/api/admin/public-inquiries/:id` | 관리 업무 `support.inquiries` | modules/support.ts |
 
 ## /api/admin/qr-codes
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| POST | `/api/admin/qr-codes/:code/:decision` | 플랫폼 운영자 | modules/content.ts |
+| POST | `/api/admin/qr-codes/:code/:decision` | 관리 업무 `content.qr` | modules/content.ts |
 
 ## /api/admin/session
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/session` | 플랫폼 운영자 | app.ts |
+| GET | `/api/admin/session` | 관리 업무 `home.session` | app.ts |
+
+## /api/admin/staff
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/admin/staff` | 관리 업무 `admin.staff` | modules/staff.ts |
+| PATCH | `/api/admin/staff/:userId` | 관리 업무 `admin.staff` | modules/staff.ts |
+| POST | `/api/admin/staff/:userId/revoke` | 관리 업무 `admin.staff` | modules/staff.ts |
+| POST | `/api/admin/staff/invitations` | 관리 업무 `admin.staff` | modules/staff.ts |
+| POST | `/api/admin/staff/invitations/:id/revoke` | 관리 업무 `admin.staff` | modules/staff.ts |
 
 ## /api/admin/subsidies
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/subsidies` | 플랫폼 운영자 | modules/billing.ts |
-| POST | `/api/admin/subsidies` | 플랫폼 운영자 | modules/billing.ts |
+| GET | `/api/admin/subsidies` | 관리 업무 `usage.billing` | modules/billing.ts |
+| POST | `/api/admin/subsidies` | 관리 업무 `admin.billing.price` | modules/billing.ts |
 
 ## /api/admin/usage
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/usage` | 플랫폼 운영자 | modules/billing.ts |
+| GET | `/api/admin/usage` | 관리 업무 `usage.report` | modules/billing.ts |
 
 ## /api/admin/users
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/users` | 플랫폼 운영자 | modules/account.ts |
-| POST | `/api/admin/users/:id/withdraw` | 플랫폼 운영자 | modules/account.ts |
+| GET | `/api/admin/users` | 관리 업무 `members.users.read` | modules/account.ts |
+| POST | `/api/admin/users/:id/withdraw` | 관리 업무 `admin.users.withdraw` | modules/account.ts |
 
 ## /api/admin/withdrawn-accounts
 
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
-| GET | `/api/admin/withdrawn-accounts` | 플랫폼 운영자 | modules/account.ts |
+| GET | `/api/admin/withdrawn-accounts` | 관리 업무 `admin.users.withdrawn` | modules/account.ts |
 
 ## /api/billing
 
@@ -838,6 +848,12 @@
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | GET | `/api/site` | 처리 코드에서 확인 | app.ts |
+
+## /api/staff-invitations
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| POST | `/api/staff-invitations/accept` | 로그인 | modules/staff.ts |
 
 ## /health
 

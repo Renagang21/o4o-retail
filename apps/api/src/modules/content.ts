@@ -37,7 +37,7 @@ import {
   storeListings,
   storeSites,
 } from '../db/schema/index.js';
-import { orgFromQuery, requireOrg, requirePlatformAdmin, type OrgScope, type RequestContext } from '../http/context.js';
+import { orgFromQuery, requireOrg, requireAdminWork, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { isMemberCoop } from '../http/coop-access.js';
 import { contentAssetKey, putThenRecord, readAssetBytes, sniffImage, storageUnavailable, type FileStore } from '../storage.js';
@@ -794,7 +794,7 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
 
   /** 운영자: 신고된 QR 막기·풀기 (주소 코드로 찾는다) */
   app.post('/api/admin/qr-codes/:code/:decision', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'content.qr');
     const { code, decision } = z.object({ code: z.string().regex(/^[A-Za-z0-9_-]{8,40}$/), decision: z.enum(['block', 'unblock']) }).parse(request.params);
     const { reason } = z.object({ reason: z.string().trim().min(2).max(200).optional() }).parse(request.body ?? {});
     if (decision === 'block' && !reason) throw badRequest('REASON_REQUIRED', '막는 이유를 적어 주세요.');

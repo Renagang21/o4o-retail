@@ -1,17 +1,17 @@
 import type { Mailer } from '../mail/mailer.js';
-import { ORG_HEADER, type MemberRole, type OrgKind } from '@o4o-retail/shared';
-import { and, eq } from 'drizzle-orm';
+import { adminDutyLabel, adminWorks, canDoAdminWork, normalizeDuties, ORG_HEADER, type AdminGrant, type AdminWork, type AdminWorkKey, type MemberRole, type OrgKind } from '@o4o-retail/shared';
+import { and, eq, isNull } from 'drizzle-orm';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Auth } from '../auth.js';
 import type { Db } from '../db/client.js';
 import type { FileStore } from '../storage.js';
-import { memberships, organizations, platformAdmins } from '../db/schema/index.js';
-import { forbidden, unauthorized } from './errors.js';
+import { memberships, organizations, platformAdmins, session as sessionTable, user as userTable } from '../db/schema/index.js';
+import { AppError, forbidden, unauthorized } from './errors.js';
 import { permissions, type Permission } from './permissions.js';
 import { allowedWhenLimited, storeServiceLimited, subscriptionRequired } from './service-gate.js';
-import type { AdminAuth } from '../admin-auth.js';
+import { ADMIN_ABSOLUTE_SECONDS, type AdminAuth } from '../admin-auth.js';
 
 export interface Actor {
   userId: string;
@@ -58,26 +58,75 @@ export async function requireActor(ctx: RequestContext, request: FastifyRequest)
   return actor;
 }
 
-export async function requirePlatformAdmin(ctx: RequestContext, request: FastifyRequest): Promise<Actor> {
-  const actor = ctx.adminAuth ? await adminActor(ctx, request) : await requireActor(ctx, request);
-  const row = await ctx.db.query.platformAdmins.findFirst({ where: eq(platformAdmins.userId, actor.userId) });
-  if (!row) throw forbidden('플랫폼 운영자만 할 수 있는 작업입니다.');
-  return actor;
+/** 관리자·운영자 원장에서 지금 유효한 권한(해제된 행은 없음으로 본다). 캐시하지 않는다: 변경·해제가 다음 요청에 바로 반영된다 */
+export async function loadAdminGrant(db: Db, userId: string): Promise<AdminGrant | null> {
+  // 탈퇴한 계정은 원장에 남아 있어도 권한이 없다(요청마다 확인)
+  const [row] = await db
+    .select({ role: platformAdmins.role, duties: platformAdmins.duties })
+    .from(platformAdmins)
+    .innerJoin(userTable, eq(userTable.id, platformAdmins.userId))
+    .where(and(eq(platformAdmins.userId, userId), isNull(platformAdmins.revokedAt), isNull(userTable.withdrawnAt)));
+  if (!row) return null;
+  return { role: row.role === 'admin' ? 'admin' : 'operator', duties: normalizeDuties(row.duties) };
 }
 
-/** admin. 주소의 관리자 세션(12시간). 일반 회원 세션은 받지 않는다 */
+export interface AdminWorker extends Actor {
+  grant: AdminGrant;
+}
+
+/**
+ * 관리자 업무 판정(Core: 관리자 권한). 모든 /api/admin/* 경로가 자기 업무 key 로 부른다(빠지면 reference.test 가 막는다).
+ * - admin. 주소에서는 관리자 전용 세션(Google)만, 한 주소 방식(개발·시험)에서는 일반 로그인.
+ * - 업무 등록부(packages/shared admin-work.ts)로 판정한다: 전체 관리자 전부, 업무 운영자는 담당 묶음만.
+ */
+export async function requireAdminWork(ctx: RequestContext, request: FastifyRequest, key: AdminWorkKey): Promise<AdminWorker> {
+  const actor = ctx.adminAuth ? await adminActor(ctx, request) : await requireActor(ctx, request);
+  const grant = await loadAdminGrant(ctx.db, actor.userId);
+  if (!grant) throw forbidden('플랫폼 관리자·운영자만 할 수 있는 작업입니다.');
+  if (!canDoAdminWork(grant, key)) {
+    const work = adminWorks[key] as AdminWork;
+    throw work.level === 'admin'
+      ? new AppError(403, 'ADMIN_ONLY', '전체 관리자만 할 수 있는 작업입니다.')
+      : new AppError(403, 'NOT_YOUR_DUTY', `담당 업무(${work.duty ? adminDutyLabel[work.duty] : ''})가 아닙니다.`, '전체 관리자에게 담당 업무 추가를 요청하세요.');
+  }
+  return { ...actor, grant };
+}
+
+/** 관리자 세션을 뒤로 밀며 새로 만든 쿠키(응답에 실어 보낸다, app.ts onSend) */
+export const adminRefreshCookies = new WeakMap<FastifyRequest, string[]>();
+
+/**
+ * admin. 주소의 관리자 세션. 일반 회원 세션은 받지 않는다.
+ * - 유휴 12시간: Better Auth 가 5분마다 서버 세션을 뒤로 밀며 만드는 새 쿠키를 응답에 싣는다.
+ *   (예전에는 이 쿠키를 버려 서버 세션은 늘어나도 브라우저 쿠키는 로그인 뒤 12시간에 끝났다)
+ * - 절대 24시간: 로그인 시각에서 하루가 지나면 세션을 지우고 다시 로그인하게 한다.
+ * - 거절 사유는 운영 로그에 남긴다(토큰·이메일은 남기지 않는다).
+ */
 export async function adminActor(ctx: RequestContext, request: FastifyRequest): Promise<Actor> {
   if (actorCache.has(request)) {
     const cached = actorCache.get(request);
-    if (!cached) throw unauthorized();
+    if (!cached) throw adminUnauthorized();
     return cached;
   }
-  const session = await ctx.adminAuth!.api.getSession({ headers: fromNodeHeaders(request.headers) });
-  const actor = session ? { userId: session.user.id, email: session.user.email, name: session.user.name } : null;
+  const hasCookie = /(^|;\s*)(__Secure-)?o4o-admin\.session_token=/.test(request.headers.cookie ?? '');
+  const { headers, response: session } = await ctx.adminAuth!.api.getSession({ headers: fromNodeHeaders(request.headers), returnHeaders: true });
+  const refreshed = headers.getSetCookie();
+  if (refreshed.length) adminRefreshCookies.set(request, refreshed);
+  let actor: Actor | null = session ? { userId: session.user.id, email: session.user.email, name: session.user.name } : null;
+  if (session && Date.now() - new Date(session.session.createdAt).getTime() > ADMIN_ABSOLUTE_SECONDS * 1000) {
+    await ctx.db.delete(sessionTable).where(eq(sessionTable.id, session.session.id));
+    request.log.info({ adminAuth: 'absolute_expired' }, '관리자 세션 절대 만료');
+    actorCache.set(request, null);
+    throw adminUnauthorized('ADMIN_SESSION_EXPIRED', '로그인한 지 24시간이 지났습니다. 다시 로그인하세요.');
+  }
+  if (!actor) request.log.info({ adminAuth: hasCookie ? 'session_not_found_or_idle_expired' : 'no_cookie' }, '관리자 세션 없음');
   actorCache.set(request, actor);
-  if (!actor) throw unauthorized();
+  if (!actor) throw adminUnauthorized();
   return actor;
 }
+
+const adminUnauthorized = (code = 'UNAUTHENTICATED', message = '로그인이 필요합니다.') =>
+  new AppError(401, code, message, 'Google 계정으로 다시 로그인하세요.');
 
 const orgIdSchema = z.uuid();
 

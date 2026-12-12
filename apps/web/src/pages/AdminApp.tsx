@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrandLogo, BrandMark } from '../brand';
 import { SocialButton } from './SocialLogin';
-import { api, ApiFailure, authClient } from '../api';
+import { api, ApiFailure, authClient, UNAUTHENTICATED_EVENT } from '../api';
 import { WorkFooter } from '../public/PublicSite';
 import { apexHref, spacesOn } from '../site';
 import { ConfirmHost } from '../ui';
@@ -10,10 +10,13 @@ import { AdminPage, adminNav, goAdmin } from './AdminPage';
 interface AdminSession {
   user: { id: string; email: string; name: string };
   sessionHours: number | null;
+  absoluteHours?: number | null;
 }
 
 const ERRORS: Record<string, string> = {
   NOT_PLATFORM_ADMIN: '플랫폼 운영자로 등록된 계정이 아닙니다.',
+  ADMIN_SESSION_EXPIRED: '로그인한 지 24시간이 지나 다시 로그인해야 합니다.',
+  SESSION_ENDED: '로그인이 끝났습니다(12시간 동안 쓰지 않았거나 다른 곳에서 로그아웃했습니다). 다시 로그인하세요.',
   signup_disabled: 'Google 계정이 O4O Retail 회원 계정에 연결되어 있지 않습니다. 대표 주소 My Home 의 ‘내 정보’에서 Google 을 먼저 연결하세요.',
   account_not_linked: 'Google 계정이 O4O Retail 회원 계정에 연결되어 있지 않습니다. 대표 주소 My Home 의 ‘내 정보’에서 Google 을 먼저 연결하세요.',
 };
@@ -23,13 +26,51 @@ const ERRORS: Record<string, string> = {
  * 세션은 12시간이며, 일반 회원 로그인과 따로 관리한다.
  */
 export function AdminApp() {
-  const [state, setState] = useState<{ loading: boolean; session: AdminSession | null; error: string | null }>({ loading: true, session: null, error: null });
+  // offline: 로그인은 됐을 수 있으나 서버에 닿지 못함(일시 오류). 로그인 화면을 띄우지 않고 다시 시도한다
+  const [state, setState] = useState<{ loading: boolean; session: AdminSession | null; error: string | null; offline?: boolean }>({ loading: true, session: null, error: null });
+  // 로그인 상태 다시 확인. api() 를 쓰지 않는다(401 이벤트가 다시 이 함수를 부르지 않게)
+  const check = useCallback(async (reason?: string) => {
+    let res: Response;
+    try {
+      res = await fetch('/api/admin/session', { credentials: 'include' });
+    } catch {
+      setState((s) => ({ ...s, loading: false, offline: true }));
+      return;
+    }
+    const data = (await res.json().catch(() => null)) as (AdminSession & { error?: { code?: string; message?: string } }) | null;
+    if (res.ok && data) setState({ loading: false, session: data, error: null });
+    else if (res.status === 401) setState({ loading: false, session: null, error: ERRORS[data?.error?.code ?? ''] ?? (reason ? ERRORS[reason] : null) ?? null });
+    else if (res.status === 403) setState({ loading: false, session: null, error: data?.error?.message ?? null });
+    // 서버 일시 오류: 화면을 지우지 않는다(로그인이 끝난 것이 아니다)
+    else setState((s) => ({ ...s, loading: false, offline: true }));
+  }, []);
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get('error');
     api<AdminSession>('/api/admin/session')
       .then((session) => setState({ loading: false, session, error: null }))
-      .catch((e) => setState({ loading: false, session: null, error: code ? (ERRORS[code] ?? '로그인하지 못했습니다. 다시 시도하세요.') : e instanceof ApiFailure && e.status !== 401 ? e.message : null }));
+      .catch((e) => {
+        if (e instanceof ApiFailure && (e.status === 401 || e.status === 403)) {
+          setState({ loading: false, session: null, error: code ? (ERRORS[code] ?? '로그인하지 못했습니다. 다시 시도하세요.') : e.status === 403 ? e.message : null });
+        } else setState({ loading: false, session: null, error: null, offline: true });
+      });
   }, []);
+  // 쓰는 중 업무 요청이 401 을 받으면 로그인 상태를 다시 확인하고, 끝났으면 이유를 알려 로그인 화면으로 간다
+  useEffect(() => {
+    const onUnauth = (ev: Event) => {
+      const code = (ev as CustomEvent<{ code?: string }>).detail?.code;
+      void check(code === 'ADMIN_SESSION_EXPIRED' ? code : 'SESSION_ENDED');
+    };
+    // 다른 탭에서 돌아오면 조용히 확인한다(오래 둔 화면에서 처리하다 실패하지 않게)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void check('SESSION_ENDED');
+    };
+    window.addEventListener(UNAUTHENTICATED_EVENT, onUnauth);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener(UNAUTHENTICATED_EVENT, onUnauth);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [check]);
 
   // 한 주소 방식(개발·시험)에는 관리자 전용 로그인이 없어 일반 로그인 뒤 /admin 으로 돌아온다
   const devSingle = !spacesOn();
@@ -67,6 +108,21 @@ export function AdminApp() {
   }, [signedIn]);
 
   if (state.loading) return <div className="boot">불러오는 중…</div>;
+  if (!state.session && state.offline) {
+    return (
+      <div className="auth">
+        <div className="auth-panel">
+          <BrandLogo caption="운영 관리" />
+          <p className="note note-warn" role="alert">
+            서버에 연결하지 못했습니다. 로그인은 그대로일 수 있습니다. 잠시 뒤 다시 시도하세요.
+          </p>
+          <button className="btn btn-primary" onClick={() => void check()}>
+            다시 시도
+          </button>
+        </div>
+      </div>
+    );
+  }
   if (!state.session) {
     return (
       <div className="auth">
@@ -80,7 +136,7 @@ export function AdminApp() {
           )}
           <SocialButton provider="google" label="Google 계정으로 로그인" onClick={() => void signIn()} />
           <p className="muted small">
-            처음이면 <a href={apexHref('/my/profile')}>대표 주소 My Home 의 ‘내 정보’</a>에서 Google 계정을 먼저 연결하세요. 로그인은 12시간 동안 유지됩니다.
+            처음이면 <a href={apexHref('/my/profile')}>대표 주소 My Home 의 ‘내 정보’</a>에서 Google 계정을 먼저 연결하세요. 쓰는 동안 로그인이 유지되며, 12시간 동안 쓰지 않거나 로그인 뒤 24시간이 지나면 다시 로그인합니다.
           </p>
         </div>
       </div>

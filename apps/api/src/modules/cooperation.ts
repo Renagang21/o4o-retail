@@ -54,7 +54,7 @@ import {
   supplierOffers,
   creatorNotices,
 } from '../db/schema/index.js';
-import { requireActor, requireOrg, requirePlatformAdmin, type Actor, type OrgScope, type RequestContext } from '../http/context.js';
+import { requireActor, requireOrg, requireAdminWork, type Actor, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, conflict, notFound } from '../http/errors.js';
 import { saveContent } from './content.js';
 import { recordResponses, requireParticipationConsent } from '../policy.js';
@@ -1449,31 +1449,31 @@ export function cooperationRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   // 운영자
   app.get('/api/admin/fundings', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'cooperation.fundings');
     return adminListFundings(db);
   });
   app.get('/api/admin/fundings/:id', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'cooperation.fundings');
     return adminGetFunding(db, idParam.parse(request.params).id);
   });
   app.post('/api/admin/fundings/:id/review', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'cooperation.fundings');
     return reviewFunding(db, actor, idParam.parse(request.params).id, reviewFundingInput.parse(request.body));
   });
   app.post('/api/admin/funding-accounts/:id/review', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'cooperation.funding_accounts');
     return reviewFundingAccount(db, actor, idParam.parse(request.params).id, reviewFundingAccountInput.parse(request.body));
   });
   app.post('/api/admin/fundings/:id/entries', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'cooperation.fundings');
     return recordFundingEntry(db, actor, idParam.parse(request.params).id, recordFundingEntryInput.parse(request.body));
   });
   app.get('/api/admin/campaigns', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'cooperation.campaigns');
     return { campaigns: await adminListCampaigns(db), creators: await adminListCreators(db) };
   });
   app.post('/api/admin/campaigns/:id/visibility', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'cooperation.campaigns');
     const { id } = idParam.parse(request.params);
     const input = hideInput.parse(request.body);
     const hide = input.decision === 'hide';
@@ -1487,7 +1487,7 @@ export function cooperationRoutes(app: FastifyInstance, ctx: RequestContext) {
     return { id, hidden: hide };
   });
   app.post('/api/admin/creators/:userId/visibility', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
+    const actor = await requireAdminWork(ctx, request, 'cooperation.campaigns');
     const { userId } = z.object({ userId: z.string().min(1).max(100) }).parse(request.params);
     const input = hideInput.parse(request.body);
     const hide = input.decision === 'hide';

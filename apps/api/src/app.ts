@@ -1,4 +1,6 @@
+import { adminWorks, canDoAdminWork, type AdminWorkKey } from '@o4o-retail/shared';
 import { contentRoutes } from './modules/content.js';
+import { staffRoutes } from './modules/staff.js';
 import { cooperationRoutes } from './modules/cooperation.js';
 import { contractRoutes } from './modules/contract.js';
 import { dataBundleRoutes } from './exports/data-bundle.js';
@@ -22,8 +24,8 @@ import { sessionCookieHygiene } from './http/session-cookies.js';
 import { originCheck } from './http/origin.js';
 import { appOrigins, siteInfo } from './http/spaces.js';
 import { configureServiceGate } from './http/service-gate.js';
-import { ADMIN_AUTH_BASE_PATH, ADMIN_SESSION_SECONDS, createAdminAuth, type GoogleOverride } from './admin-auth.js';
-import { requirePlatformAdmin } from './http/context.js';
+import { ADMIN_ABSOLUTE_SECONDS, ADMIN_AUTH_BASE_PATH, ADMIN_IDLE_SECONDS, createAdminAuth, type GoogleOverride } from './admin-auth.js';
+import { adminRefreshCookies, requireAdminWork } from './http/context.js';
 import { serveWebApp } from './http/static.js';
 import { sql } from 'drizzle-orm';
 import { createSecretBox } from './billing/crypto.js';
@@ -144,11 +146,30 @@ export async function buildApp(
   }
   // 관리자 화면이 로그인 상태를 확인한다(주소 공간이 꺼져 있으면 일반 로그인 + 운영자 확인)
   app.get('/api/admin/session', async (request) => {
-    const actor = await requirePlatformAdmin(ctx, request);
-    return { user: { id: actor.userId, email: actor.email, name: actor.name }, sessionHours: adminAuth ? ADMIN_SESSION_SECONDS / 3600 : null };
+    const actor = await requireAdminWork(ctx, request, 'home.session');
+    return {
+      user: { id: actor.userId, email: actor.email, name: actor.name },
+      role: actor.grant.role,
+      duties: actor.grant.duties,
+      works: (Object.keys(adminWorks) as AdminWorkKey[]).filter((k) => canDoAdminWork(actor.grant, k)),
+      sessionHours: adminAuth ? ADMIN_IDLE_SECONDS / 3600 : null,
+      absoluteHours: adminAuth ? ADMIN_ABSOLUTE_SECONDS / 3600 : null,
+    };
   });
+  // 관리자 세션을 뒤로 밀며 만든 새 쿠키를 응답에 싣는다(유휴 만료가 브라우저에서도 실제로 미뤄지게)
+  if (adminAuth) {
+    app.addHook('onSend', async (request, reply, payload) => {
+      const cookies = adminRefreshCookies.get(request);
+      if (!cookies?.length) return payload;
+      const prev = reply.getHeader('set-cookie');
+      const list = prev === undefined ? [] : Array.isArray(prev) ? prev.map(String) : [String(prev)];
+      reply.header('set-cookie', [...list, ...cookies]);
+      return payload;
+    });
+  }
 
   organizationRoutes(app, ctx, { mcpUrl: mcpResource(env) });
+  staffRoutes(app, ctx, { adminUrl: site.spaces ? `${site.spaces.admin}/` : `${webOrigin(env)}/admin` });
   cooperativeRoutes(app, ctx);
   coopRoutes(app, ctx);
   communityRoutes(app, ctx);

@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { findWithdrawn, withdrawAccount } from '../account.js';
 import { account, auditLogs, memberships, platformAdmins, user } from '../db/schema/index.js';
-import { requireActor, requirePlatformAdmin, type RequestContext } from '../http/context.js';
+import { requireActor, requireAdminWork, type RequestContext } from '../http/context.js';
 
 /** 운영자 화면에 보이는 로그인 연결 기록 */
 const AUTH_EVENTS = ['auth.social_linked', 'auth.social_unlinked', 'auth.kakao_unlinked', 'auth.kakao_unlink_api'];
@@ -21,7 +21,7 @@ export function accountRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
   });
 
   app.get('/api/admin/users', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'members.users.read');
     const q = adminUserQuery.parse(request.query);
     const like = `%${q.q}%`;
     return db
@@ -32,7 +32,7 @@ export function accountRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
         emailVerified: user.emailVerified,
         createdAt: user.createdAt,
         withdrawnAt: user.withdrawnAt,
-        isAdmin: sql<boolean>`exists (select 1 from ${platformAdmins} p where p.user_id = "auth_user"."id")`,
+        isAdmin: sql<boolean>`exists (select 1 from ${platformAdmins} p where p.user_id = "auth_user"."id" and p.revoked_at is null)`,
         orgs: sql<number>`(select count(*)::int from ${memberships} m where m.user_id = "auth_user"."id" and m.status = 'active')`,
         // 로그인 수단(제공자 이름만): credential·kakao·google
         logins: sql<string[]>`coalesce((select array_agg(a.provider_id order by a.provider_id) from ${account} a where a.user_id = "auth_user"."id"), '{}')`,
@@ -49,7 +49,7 @@ export function accountRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
   });
 
   app.post('/api/admin/users/:id/withdraw', async (request) => {
-    const admin = await requirePlatformAdmin(ctx, request);
+    const admin = await requireAdminWork(ctx, request, 'admin.users.withdraw');
     const { id } = z.object({ id: z.string().min(1).max(100) }).parse(request.params);
     const input = adminWithdrawInput.parse(request.body);
     return withdrawAccount(db, id, { reason: input.reason, processedBy: `admin:${admin.userId}`, actorUserId: admin.userId, kakaoAdminKey: opts.kakaoAdminKey }, now());
@@ -60,7 +60,7 @@ export function accountRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
    * 카카오 웹훅이 실제로 들어왔는지 운영 화면에서 확인하는 용도. 제공자·경로·결과만 있고 토큰·회원번호는 없다.
    */
   app.get('/api/admin/auth-events', async (request) => {
-    await requirePlatformAdmin(ctx, request);
+    await requireAdminWork(ctx, request, 'admin.security');
     return db
       .select({
         id: auditLogs.id,
@@ -79,7 +79,7 @@ export function accountRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
   });
 
   app.get('/api/admin/withdrawn-accounts', async (request) => {
-    const admin = await requirePlatformAdmin(ctx, request);
+    const admin = await requireAdminWork(ctx, request, 'admin.users.withdrawn');
     const { email } = z.object({ email: z.string().trim().min(3).max(120) }).parse(request.query);
     return findWithdrawn(db, admin.userId, email);
   });

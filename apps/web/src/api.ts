@@ -21,6 +21,9 @@ export class ApiFailure extends Error {
   }
 }
 
+/** 업무 API 가 401(로그인 필요)을 받으면 window 에 보내는 이벤트 이름 */
+export const UNAUTHENTICATED_EVENT = 'o4o:unauthenticated';
+
 /** 업무 API 호출. 활성 사업체가 있으면 헤더로 보낸다. */
 export async function api<T>(path: string, opts: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; org?: string | null } = {}) {
   const headers: Record<string, string> = {};
@@ -35,6 +38,8 @@ export async function api<T>(path: string, opts: { method?: 'GET' | 'POST' | 'PA
   const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) {
     const err = (data as ApiError | null)?.error;
+    // 로그인이 끝났다는 신호(관리자 화면이 받아 다시 로그인 안내를 띄운다)
+    if (res.status === 401) window.dispatchEvent(new CustomEvent(UNAUTHENTICATED_EVENT, { detail: { code: err?.code ?? 'UNAUTHENTICATED' } }));
     throw new ApiFailure(res.status, err?.code ?? 'HTTP_ERROR', err?.message ?? `요청 실패 (${res.status})`, err?.nextAction, err?.details);
   }
   return data as T;

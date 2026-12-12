@@ -1,15 +1,24 @@
 import { betterAuth } from 'better-auth';
 import { APIError } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { audit } from './audit.js';
 import type { Db } from './db/client.js';
 import * as schema from './db/schema/index.js';
 import type { Env } from './env.js';
 import { CLIENT_IP_HEADER } from './http/web.js';
 
-/** 관리자 세션: 12시간(마지막 사용 후 12시간이 지나면 끝난다). 약국 관리자와 같다 */
-export const ADMIN_SESSION_SECONDS = 12 * 60 * 60;
+/**
+ * 관리자 세션 만료 정책(대표자 지시 2026-12-12: 쓰는 동안 불필요한 재로그인이 없어야 한다)
+ * - 유휴 만료: 마지막 사용 뒤 12시간. 쓰는 동안 서버 세션과 브라우저 쿠키를 함께 뒤로 민다(5분마다).
+ * - 절대 만료: 로그인 뒤 24시간. 계속 써도 하루에 한 번은 Google 로 다시 로그인한다.
+ */
+export const ADMIN_IDLE_SECONDS = 12 * 60 * 60;
+export const ADMIN_ABSOLUTE_SECONDS = 24 * 60 * 60;
+/** @deprecated 유휴 만료와 같다(ADMIN_IDLE_SECONDS) */
+export const ADMIN_SESSION_SECONDS = ADMIN_IDLE_SECONDS;
+/** 세션·쿠키를 뒤로 미는 간격 */
+export const ADMIN_REFRESH_SECONDS = 5 * 60;
 export const ADMIN_AUTH_BASE_PATH = '/api/admin-auth';
 
 /** 시험에서 Google 확인을 대신하는 값(운영에서는 쓰지 않는다) */
@@ -67,7 +76,7 @@ export function createAdminAuth(db: Db, env: Env, adminOrigin: string, google?: 
             const [row] = await db
               .select({ admin: schema.platformAdmins.userId, withdrawnAt: schema.user.withdrawnAt })
               .from(schema.user)
-              .leftJoin(schema.platformAdmins, eq(schema.platformAdmins.userId, schema.user.id))
+              .leftJoin(schema.platformAdmins, and(eq(schema.platformAdmins.userId, schema.user.id), isNull(schema.platformAdmins.revokedAt)))
               .where(eq(schema.user.id, session.userId));
             if (!row?.admin || row.withdrawnAt) {
               await audit(db, { actorUserId: session.userId, action: 'admin.login_denied', targetType: 'user', targetId: session.userId });
@@ -83,9 +92,9 @@ export function createAdminAuth(db: Db, env: Env, adminOrigin: string, google?: 
     },
     onAPIError: { errorURL: `${adminOrigin}/` },
     session: {
-      expiresIn: ADMIN_SESSION_SECONDS,
-      // 5분마다 만료 시각을 다시 12시간 뒤로 민다: 쓰지 않고 12시간이 지나면 끝난다
-      updateAge: 5 * 60,
+      expiresIn: ADMIN_IDLE_SECONDS,
+      // 5분마다 만료 시각을 다시 12시간 뒤로 민다. 새 쿠키는 adminActor 가 응답에 실어 보낸다(context.ts)
+      updateAge: ADMIN_REFRESH_SECONDS,
     },
     telemetry: { enabled: false },
     advanced: {

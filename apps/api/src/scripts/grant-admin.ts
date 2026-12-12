@@ -1,8 +1,10 @@
-import { eq } from 'drizzle-orm';
 import { createDb } from '../db/client.js';
-import { platformAdmins, user } from '../db/schema/index.js';
+import { bootstrapAdmin } from '../modules/staff.js';
 
-/** 사용법: pnpm admin:grant <email>  — 이미 가입한 계정에 플랫폼 운영자 권한을 준다. */
+/**
+ * 사용법: pnpm admin:grant <email>  — 첫 전체 관리자만 만든다(부트스트랩).
+ * 이미 전체 관리자가 있으면 거절한다. 그 뒤의 지정·해제는 관리자 화면(초대 → 본인 수락)에서 하고 감사 기록이 남는다.
+ */
 const email = process.argv[2]?.toLowerCase();
 const url = process.env.DATABASE_URL;
 if (!email || !url) {
@@ -11,10 +13,11 @@ if (!email || !url) {
 }
 const { db, pool } = createDb(url);
 try {
-  const found = await db.query.user.findFirst({ where: eq(user.email, email) });
-  if (!found) throw new Error('가입된 계정이 없습니다. 먼저 회원가입하세요.');
-  await db.insert(platformAdmins).values({ userId: found.id }).onConflictDoNothing();
-  console.log('platform admin granted');
+  await bootstrapAdmin(db, email);
+  console.log('platform admin granted (bootstrap)');
+} catch (e) {
+  console.error(e instanceof Error ? e.message : e);
+  process.exitCode = 1;
 } finally {
   await pool.end();
 }
