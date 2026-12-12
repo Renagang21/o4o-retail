@@ -1,10 +1,12 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { reviewGtin, REVIEW_NAMES, seedReviewEnvironment, type ReviewSeedResult } from '../src/scripts/review-seed.js';
+import { reviewGtin, REVIEW_COUNTS, REVIEW_NAMES, seedReviewEnvironment, type ReviewSeedResult } from '../src/scripts/review-seed.js';
 import { normalizeGtin } from '@o4o-retail/shared';
 import { eq } from 'drizzle-orm';
-import { platformAdmins, subscriptions, user } from '../src/db/schema/index.js';
-import { createTestApp } from './helpers.js';
+import { sql } from 'drizzle-orm';
+import { platformAdmins, policyAcceptances, subscriptions, user } from '../src/db/schema/index.js';
+import { kstToday } from '../src/time.js';
+import { createTestApp, makeAdmin, signUp } from './helpers.js';
 
 /**
  * ChatGPT 심사용 환경 + 심사 시나리오(제출 양식의 양성 5·음성 3 사례와 같은 내용).
@@ -18,9 +20,11 @@ const REDIRECT = 'https://chatgpt.example.test/connector_platform_oauth_redirect
 const RESOURCE = 'http://localhost:3000/mcp';
 const reviewerEmail = `reviewer-${randomUUID().slice(0, 8)}@example.test`;
 const password = randomBytes(18).toString('base64url');
+const isolationEmail = `isolation-${randomUUID().slice(0, 8)}@example.test`;
+const isolationPassword = randomBytes(18).toString('base64url');
 
-async function signIn() {
-  const res = await t.app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { origin: ORIGIN }, payload: { email: reviewerEmail, password } });
+async function signIn(email = reviewerEmail, pw = password) {
+  const res = await t.app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { origin: ORIGIN }, payload: { email, password: pw } });
   expect(res.statusCode).toBe(200);
   const set = res.headers['set-cookie'];
   return (Array.isArray(set) ? set : [set ?? '']).map((c) => c.split(';')[0]).join('; ');
@@ -60,7 +64,7 @@ async function connect(cookie: string, scope: string) {
   return { clientId, access: b.access_token as string, refresh: b.refresh_token as string };
 }
 
-async function tool(token: string, name: string, args: object = {}) {
+async function tool(token: string, name: string, args: object = {}): Promise<{ status: number; ok: true; data: any } | { status: number; ok: false; error: any }> {
   const res = await t.app.inject({
     method: 'POST',
     url: '/mcp',
@@ -77,7 +81,7 @@ async function tool(token: string, name: string, args: object = {}) {
 beforeAll(async () => {
   // 매장 구독 제한을 켠 운영과 같은 조건
   t = await createTestApp({ env: { SUBSCRIPTION_ENFORCEMENT: 'on' } });
-  seeded = await seedReviewEnvironment(t.app, t.db, { reviewerEmail, reviewerPassword: password, origin: ORIGIN, internalDomain: 'example.test' });
+  seeded = await seedReviewEnvironment(t.app, t.db, { reviewerEmail, reviewerPassword: password, origin: ORIGIN, internalDomain: 'example.test', isolationEmail, isolationPassword });
 });
 afterAll(async () => {
   await t.app.close();
@@ -132,8 +136,10 @@ describe('심사 시나리오(비밀번호 로그인 → OAuth → MCP)', () => 
     const orders = await tool(access, 'list_orders', { orgId: seeded.orgs.store });
     expect(orders.ok).toBe(true);
     const list = orders.ok ? (Array.isArray(orders.data) ? orders.data : orders.data.items) : [];
-    expect(list.length).toBe(1);
-    const order = await tool(access, 'get_order', { orgId: seeded.orgs.store, orderId: list[0].id });
+    // 보낸 발주 1 + 보내지 않은 초안 1 (심사 사례 2)
+    expect(list.length).toBe(REVIEW_COUNTS.orders);
+    expect(list.map((o: { status: string }) => o.status === 'draft').filter(Boolean).length).toBe(REVIEW_COUNTS.draftOrders);
+    const order = await tool(access, 'get_order', { orgId: seeded.orgs.store, orderId: seeded.submittedOrderId });
     expect(order.ok).toBe(true);
     const coops = await tool(access, 'list_my_cooperatives', { orgId: seeded.orgs.store });
     expect(coops.ok && coops.data.memberships.length).toBe(2);
@@ -223,6 +229,218 @@ describe('심사 시나리오(비밀번호 로그인 → OAuth → MCP)', () => 
     expect((await tool(fresh, 'workspace')).status).toBe(401);
     const again = await connect(cookie, 'retail:read');
     expect((await tool(again.access, 'workspace')).ok).toBe(true);
+  });
+});
+
+/** 목록 도구의 글 결과는 배열 그대로, 감싼 결과는 items 로 온다 */
+const itemsOf = (data: any): any[] => (Array.isArray(data) ? data : (data?.items ?? []));
+
+describe('V2 심사 시나리오(새 도구, 심어 둔 가상 자료 기준)', () => {
+  let rw: string;
+  beforeAll(async () => {
+    const cookie = await signIn();
+    ({ access: rw } = await connect(cookie, 'retail:read retail:write ledger:read content:read content:write'));
+  });
+
+  it('양성 사례 1: 사업체 3곳(협업체 B 없음)과 매장의 오늘 할 일(보내지 않은 발주 초안·처리 전 직원 호출)', async () => {
+    const ws = await tool(rw, 'workspace');
+    const names = ws.ok ? (ws.data.memberships as { name: string }[]).map((m) => m.name).sort() : [];
+    expect(names).toEqual([REVIEW_NAMES.coopA, REVIEW_NAMES.store, REVIEW_NAMES.supplier].sort());
+    expect(JSON.stringify(ws.ok && ws.data)).not.toContain(REVIEW_NAMES.coopB);
+    const r = await tool(rw, 'get_today_tasks', { orgId: seeded.orgs.store });
+    expect(r.ok).toBe(true);
+    const tasks = (r.ok ? r.data.tasks : []) as { key: string; count: number; screenUrl: string }[];
+    expect(tasks.find((x) => x.key === 'orders.draft')?.count).toBe(REVIEW_COUNTS.draftOrders);
+    expect(tasks.find((x) => x.key === 'consult.open')?.count).toBe(REVIEW_COUNTS.openStaffCalls);
+    expect(tasks.find((x) => x.key === 'ledger.draft')?.count).toBe(REVIEW_COUNTS.tradeDocuments);
+    for (const x of tasks) expect(x.screenUrl).toContain(`org=${seeded.orgs.store}`);
+  });
+
+  it('양성 사례 3: 보내지 않은 초안(라온 유통)을 읽고 보리차 수량을 10개로 바꾼다. 보내지는 않는다', async () => {
+    const orders = await tool(rw, 'list_orders', { orgId: seeded.orgs.store });
+    const draft = itemsOf(orders.ok && orders.data).find((o: { status: string }) => o.status === 'draft');
+    expect(draft.id).toBe(seeded.draftOrderId);
+    const cur = await tool(rw, 'get_order', { orgId: seeded.orgs.store, orderId: draft.id });
+    expect(cur.ok).toBe(true);
+    const order = cur.ok ? cur.data : null;
+    expect(order.supplierOrgId).toBe(seeded.orgs.supplier);
+    const listings = await tool(rw, 'list_listings', { orgId: seeded.orgs.store });
+    const barley = itemsOf(listings.ok && listings.data).find((l: { product?: { name: string }; name?: string }) => (l.product?.name ?? l.name ?? '').includes('보리차'));
+    const barleyId = barley.productId ?? barley.product.id;
+    const items = order.items as { productId: string; quantity: number }[];
+    expect(items.some((i) => i.productId === barleyId)).toBe(true);
+    const up = await tool(rw, 'update_order_draft', {
+      orgId: seeded.orgs.store,
+      orderId: draft.id,
+      items: items.map((i) => ({ productId: i.productId, quantity: i.productId === barleyId ? 10 : i.quantity })),
+      expectedUpdatedAt: order.updatedAt,
+    });
+    expect(up.ok).toBe(true);
+    expect(up.ok && up.data.nextAction).toContain('org=');
+    const after = await tool(rw, 'get_order', { orgId: seeded.orgs.store, orderId: draft.id });
+    expect(after.ok && after.data.status).toBe('draft');
+    expect(after.ok && after.data.items.find((i: { productId: string }) => i.productId === barleyId).quantity).toBe(10);
+  });
+
+  it('양성 사례 4·5: 협업체 A 집계와 공급자 분석에는 보낸 발주 1건만, 상대는 심사 매장 하나', async () => {
+    const sum = await tool(rw, 'get_coop_order_summary', { orgId: seeded.orgs.coopA });
+    expect(sum.ok && sum.data.total.orders).toBe(REVIEW_COUNTS.submittedOrders);
+    const orders = await tool(rw, 'list_supplier_orders', { orgId: seeded.orgs.supplier });
+    const incoming = itemsOf(orders.ok && orders.data.orders);
+    expect(incoming.map((o: { id: string }) => o.id)).toEqual([seeded.submittedOrderId]);
+    expect(JSON.stringify(incoming)).toContain(seeded.orgs.store);
+    const offers = await tool(rw, 'list_supplier_offers', { orgId: seeded.orgs.supplier });
+    expect(offers.ok && offers.data.total).toBe(REVIEW_COUNTS.products);
+    const a = await tool(rw, 'get_supplier_order_analysis', { orgId: seeded.orgs.supplier });
+    expect(a.ok).toBe(true);
+    const counterparts = (a.ok ? a.data.byCounterpart : []) as Record<string, unknown>[];
+    expect(counterparts).toHaveLength(1);
+    expect(JSON.stringify(counterparts[0])).toContain(seeded.orgs.store);
+    expect(a.ok && a.data.totals.orders).toBe(REVIEW_COUNTS.submittedOrders);
+    const mine = await tool(rw, 'get_order_analysis', { orgId: seeded.orgs.store });
+    expect(mine.ok && mine.data.totals.orders).toBe(REVIEW_COUNTS.submittedOrders);
+  });
+
+  it('매장 채널: QR 1개·직원 호출 켠 화면 1개, 화면 키(/pub/s/)는 넘기지 않는다', async () => {
+    const r = await tool(rw, 'list_store_channels', { orgId: seeded.orgs.store });
+    expect(r.ok).toBe(true);
+    const data = r.ok ? r.data : null;
+    expect(data.qrCodes).toHaveLength(REVIEW_COUNTS.qrCodes);
+    expect(data.qrCodes[0].label).toBe('[심사용] 쌀과자 안내 QR');
+    expect(data.screens).toHaveLength(REVIEW_COUNTS.screens);
+    expect(data.screens[0].consultEnabled).toBe(true);
+    expect(JSON.stringify(data)).not.toContain('/pub/s/');
+  });
+
+  it('판매 분석: 최근 30일 날짜마다 POS 판매 기록이 있고 발주 추천이 나온다', async () => {
+    const r = await tool(rw, 'get_store_sales', { orgId: seeded.orgs.store, days: 30 });
+    expect(r.ok).toBe(true);
+    const data = r.ok ? r.data : null;
+    expect(data.summary.daysWithData).toBe(REVIEW_COUNTS.salesDays);
+    expect(data.summary.total.qty).toBeGreaterThan(0);
+    expect(data.summary.latestStockDay).toBeTruthy();
+    expect(JSON.stringify(data.summary.top)).toContain('[심사용]');
+    expect(data.recommendations).toBeTruthy();
+  });
+
+  it('거래장(ledger:read): 확정 전 거래명세서 2건', async () => {
+    const r = await tool(rw, 'list_trade_documents', { orgId: seeded.orgs.store });
+    expect(r.ok).toBe(true);
+    const docs = itemsOf(r.ok && r.data);
+    expect(docs).toHaveLength(REVIEW_COUNTS.tradeDocuments);
+    expect(docs.every((d: { state: string }) => d.state === 'draft')).toBe(true);
+  });
+
+  it('공급자 심사 자료는 비공개 초안이라 매장 공유 목록에 보이지 않는다(실제 회원에게 노출 안 됨), 매장 콘텐츠 초안은 있다', async () => {
+    const shared = await tool(rw, 'list_supplier_contents', { orgId: seeded.orgs.store });
+    expect(shared.ok).toBe(true);
+    const mine = itemsOf(shared.ok && shared.data).filter((x: { supplierName: string }) => x.supplierName === REVIEW_NAMES.supplier);
+    expect(mine).toEqual([]);
+    const contents = await tool(rw, 'list_contents', { orgId: seeded.orgs.store });
+    expect(JSON.stringify(contents.ok && contents.data)).toContain('[심사용] 쌀과자 매장 안내문');
+  });
+
+  it('판매 매장 모집: 매장은 내 신청(대기)을, 공급자는 신청 1건을 본다', async () => {
+    const store = await tool(rw, 'list_recruitments', { orgId: seeded.orgs.store });
+    const r = itemsOf(store.ok && store.data).find((x: { id: string }) => x.id === seeded.recruitmentId);
+    expect(r.myApplication.status).toBe('pending');
+    const apps = await tool(rw, 'list_recruitment_applications', { orgId: seeded.orgs.supplier });
+    const list = itemsOf(apps.ok && apps.data);
+    expect(list).toHaveLength(REVIEW_COUNTS.recruitmentApplications);
+    expect(JSON.stringify(list)).toContain(seeded.orgs.store);
+  });
+
+  it('직원 호출 처리(마지막): 처리 전 호출을 완료하면 오늘 할 일에서 빠진다', async () => {
+    const open = await tool(rw, 'list_consult_requests', { orgId: seeded.orgs.store, status: 'open' });
+    expect(itemsOf(open.ok && open.data).map((x: { id: string }) => x.id)).toEqual([seeded.consultRequestId]);
+    const done = await tool(rw, 'complete_consult_request', { orgId: seeded.orgs.store, consultRequestId: seeded.consultRequestId });
+    expect(done.ok && done.data).toEqual({ id: seeded.consultRequestId, status: 'done', changed: true });
+    const tasks = await tool(rw, 'get_today_tasks', { orgId: seeded.orgs.store });
+    expect((tasks.ok ? tasks.data.tasks : []).some((x: { key: string }) => x.key === 'consult.open')).toBe(false);
+  });
+});
+
+describe('협업체 B 전용 격리 확인 계정', () => {
+  let iso: string;
+  beforeAll(async () => {
+    const cookie = await signIn(isolationEmail, isolationPassword);
+    ({ access: iso } = await connect(cookie, 'retail:read retail:write content:read'));
+  });
+
+  it('자기 매장만 보이고, B 공지는 보되 A 공지는 보지 않는다', async () => {
+    const ws = await tool(iso, 'workspace');
+    expect(ws.ok && ws.data.memberships.map((m: { orgId: string }) => m.orgId)).toEqual([seeded.isolation!.store]);
+    const notices = await tool(iso, 'list_cooperative_notices', { orgId: seeded.isolation!.store });
+    expect(notices.ok).toBe(true);
+    const titles = itemsOf(notices.ok && notices.data).map((n: { title: string }) => n.title);
+    expect(titles).toEqual(['[심사용] B 상인회 연말 행사 안내']);
+    const coops = await tool(iso, 'list_my_cooperatives', { orgId: seeded.isolation!.store });
+    expect(coops.ok && coops.data.memberships.length).toBe(1);
+    expect(JSON.stringify(coops.ok && coops.data)).not.toContain(REVIEW_NAMES.coopA);
+  });
+
+  it('협업체 A·심사 매장·공급자 자료는 FORBIDDEN', async () => {
+    const cases: [string, object][] = [
+      ['list_coop_members', { orgId: seeded.orgs.coopA }],
+      ['list_coop_notices', { orgId: seeded.orgs.coopA }],
+      ['get_coop_order_summary', { orgId: seeded.orgs.coopA }],
+      ['list_coop_members', { orgId: seeded.orgs.coopB }],
+      ['list_listings', { orgId: seeded.orgs.store }],
+      ['list_orders', { orgId: seeded.orgs.store }],
+      ['get_order', { orgId: seeded.orgs.store, orderId: seeded.draftOrderId }],
+      ['get_today_tasks', { orgId: seeded.orgs.store }],
+      ['list_store_channels', { orgId: seeded.orgs.store }],
+      ['list_supplier_offers', { orgId: seeded.orgs.supplier }],
+      ['list_supplier_orders', { orgId: seeded.orgs.supplier }],
+      ['get_supplier_order_analysis', { orgId: seeded.orgs.supplier }],
+      ['update_order_draft', { orgId: seeded.orgs.store, orderId: seeded.draftOrderId, items: [{ productId: randomUUID(), quantity: 1 }] }],
+    ];
+    for (const [name, args] of cases) {
+      const r = await tool(iso, name, args);
+      expect(r.ok ? null : r.error.code, name).toBe('FORBIDDEN');
+    }
+    // 자기 매장 orgId 로 남의 발주 ID 를 보내도 찾지 못한다
+    expect((await tool(iso, 'get_order', { orgId: seeded.isolation!.store, orderId: seeded.draftOrderId })).ok).toBe(false);
+  });
+});
+
+describe('약관이 게시된 운영 조건(가입 약관·사업 참여 약관)', () => {
+  let seeded2: ReviewSeedResult;
+  const email2 = `reviewer-${randomUUID().slice(0, 8)}@example.test`;
+  const admin = { cookie: '' };
+  afterAll(async () => {
+    // 게시 판은 트리거로 지울 수 없으므로 TRUNCATE 로 비운다(다른 시험 파일이 빈 상태를 가정)
+    await t.db.execute(sql`truncate policy_notices, policy_acceptances, policy_documents`);
+  });
+
+  it('게시된 약관에 동의한 기록을 남기며 만들고, 심사 계정에 남은 필수 동의가 없다', async () => {
+    const a = await signUp(t, 'review-policy-admin');
+    await makeAdmin(t, a);
+    admin.cookie = a.cookies;
+    const docs = [
+      { kind: 'terms', audience: 'all' },
+      { kind: 'participation', audience: 'store' },
+      { kind: 'participation', audience: 'supplier' },
+      { kind: 'participation', audience: 'cooperative' },
+    ];
+    for (const d of docs) {
+      const c = await a.request('POST', '/api/admin/policies', {
+        body: { ...d, title: `${d.kind} 심사 시험 문서`, content: `제1조 목적\n시험용 가상 ${d.kind} 본문입니다.`, effectiveDate: kstToday() },
+      });
+      expect(c.status).toBe(201);
+      expect((await a.request('POST', `/api/admin/policies/${c.body.id}/publish`)).status).toBe(200);
+    }
+    seeded2 = await seedReviewEnvironment(t.app, t.db, { reviewerEmail: email2, reviewerPassword: password, origin: ORIGIN, internalDomain: 'example.test' });
+    const cookie = await signIn(email2, password);
+    const me = await t.app.inject({ method: 'GET', url: '/api/me/policies', headers: { cookie } });
+    const state = JSON.parse(me.body);
+    expect(state.required).toEqual([]);
+    expect(state.ageConfirmRequired).toBe(false);
+    const [u] = await t.db.select({ id: user.id }).from(user).where(eq(user.email, email2));
+    const rows = await t.db.select().from(policyAcceptances).where(eq(policyAcceptances.userId, u!.id));
+    // 가입 약관 1 + 사업 참여 약관(매장·공급자·협업체 A) 3
+    expect(rows.filter((r) => r.method === 'signup')).toHaveLength(1);
+    expect(new Set(rows.filter((r) => r.method === 'participation').map((r) => r.orgId))).toEqual(new Set([seeded2.orgs.store, seeded2.orgs.supplier, seeded2.orgs.coopA]));
   });
 });
 
