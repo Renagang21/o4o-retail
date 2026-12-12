@@ -222,7 +222,7 @@ export async function onboardingSteps(db: Db, scope: OrgScope): Promise<{ purpos
     await step('listings.write', { key: 'listings', label: '취급상품 등록', hint: "POS·거래처 엑셀이 있으면 '엑셀로 추가'로 한 번에 등록합니다.", tab: 'excel', optional: !(needs('ordering') || needs('promotion') || needs('sales')) }, () =>
       exists(db.select({ id: storeListings.id }).from(storeListings).where(eq(storeListings.storeOrgId, org.id)).limit(1)),
     );
-    await step('orders.write', { key: 'order', label: '첫 발주 보내기', hint: '공급 상품을 골라 발주합니다. 종이 주문전표는 사진을 외부 AI 에 보여 주고 발주 초안을 만들게 할 수 있습니다.', tab: 'orders', optional: !needs('ordering') }, () =>
+    await step('orders.submit', { key: 'order', label: '첫 발주 보내기', hint: '공급 상품을 골라 발주합니다. 종이 주문전표는 사진을 외부 AI 에 보여 주고 발주 초안을 만들게 할 수 있습니다.', tab: 'orders', optional: !needs('ordering') }, () =>
       exists(db.select({ id: orders.id }).from(orders).where(and(eq(orders.storeOrgId, org.id), ne(orders.status, 'draft'))).limit(1)),
     );
     await step('sales.read', { key: 'sales', label: '판매·재고 수집 켜기', hint: 'POS 내보내기 파일로 판매 분석·발주 추천을 봅니다. 수집은 경영자가 켭니다.', tab: 'sales', optional: !needs('sales') }, () =>
@@ -260,7 +260,7 @@ export async function onboardingSteps(db: Db, scope: OrgScope): Promise<{ purpos
     await step('coop.profile', { key: 'coop-profile', label: '조합 소개·가입기준 공개', hint: '매장과 공급자가 조합을 찾고 신청합니다.', tab: 'coop-profile', optional: false }, () =>
       exists(db.select({ o: cooperativeProfiles.orgId }).from(cooperativeProfiles).where(eq(cooperativeProfiles.orgId, org.id))),
     );
-    await step('cooperatives.decide', { key: 'coop-members', label: '참여 매장 승인', hint: '가입 신청한 매장을 승인합니다.', tab: 'coop-members', optional: false }, () =>
+    await step('cooperatives.decide', { key: 'coop-members', label: '참여 매장 승인', hint: '가입 신청한 매장을 승인합니다. 신청이 오기 전에는 조합 소개·가입기준을 공개해 매장이 찾게 하세요.', tab: 'coop-members', optional: false }, () =>
       exists(db.select({ s: cooperativeMemberships.status }).from(cooperativeMemberships).where(and(eq(cooperativeMemberships.cooperativeOrgId, org.id), eq(cooperativeMemberships.status, 'approved'))).limit(1)),
     );
     await step('coop_notices.manage', { key: 'coop-notices', label: '첫 공지 올리기', hint: '참여 매장 전원에게 알립니다.', tab: 'coop-notices', optional: true }, () =>

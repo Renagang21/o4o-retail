@@ -28,6 +28,16 @@ import { Badge, Empty, ErrorNote, useAction, useLoad } from '../ui';
 const stateTone: Record<StartState, 'neutral' | 'ok' | 'warn' | 'bad'> = { todo: 'neutral', doing: 'warn', done: 'ok', later: 'neutral', na: 'neutral', recheck: 'bad' };
 const markLabel: Record<'later' | 'na', string> = { later: '나중에', na: '해당 없음' };
 
+/**
+ * 사업체 안내를 홈에 띄울지: 접지 않았고, 필수가 남았거나 — 필수 항목이 하나도 없는 역할(예: 매장 직원)이면 —
+ * 아직 시작 전·진행 중인 선택 항목이 남아 있을 때. 필수가 없다고 처음부터 '완료'로 숨기지 않는다.
+ */
+export function startOpen(o: Pick<StartOrg, 'hidden' | 'complete' | 'items'>, items: StartItem[] = o.items): boolean {
+  if (o.hidden) return false;
+  if (!o.complete) return true;
+  return !items.some((i) => !i.optional) && items.some((i) => i.state === 'todo' || i.state === 'doing');
+}
+
 /** 안내 표시 저장(나중에·해당 없음·접기). 서버가 새 안내 전체를 돌려준다 */
 const saveMark = (scope: string, key: string, mark: StartMark | null) => api<GettingStarted>('/api/me/getting-started/marks', { method: 'POST', body: { scope, key, mark } });
 
@@ -62,7 +72,7 @@ function StartList({ items, scope, onChanged, onOpen, orgLink }: { items: StartI
               </div>
               {i.state !== 'done' && <div className="small muted">{i.hint}</div>}
               {i.detail && <div className="small">{i.detail}</div>}
-              {(i.marks.length > 0 || i.state === 'later' || i.state === 'na') && (
+              {((i.marks.length > 0 && (i.state === 'todo' || i.state === 'doing')) || i.state === 'later' || i.state === 'na') && (
                 <div className="row-actions">
                   {i.state === 'later' || i.state === 'na' ? (
                     <button type="button" className="btn btn-sm" disabled={action.busy} onClick={() => void mark(i.key, null)}>
@@ -186,7 +196,7 @@ export function StartSummaryCard() {
   const action = useAction();
   const d = gs.data;
   if (!d) return null;
-  const open = d.orgs.filter((o) => !o.complete && !o.hidden);
+  const open = d.orgs.filter((o) => startOpen(o));
   const recheck = d.orgs.reduce((n, o) => n + o.recheck, 0) + d.personal.filter((i) => i.state === 'recheck').length;
   const personalLeft = !d.personalHidden && !d.personalComplete ? d.personal.filter((i) => i.state === 'todo' || i.state === 'doing') : [];
   if (!open.length && !personalLeft.length && !recheck) return null;
@@ -242,7 +252,7 @@ export function OrgStartCard({ m, onOpen, tabs }: { m: MembershipView; onOpen: (
   const items = o.items.filter((i) => !i.tab || tabs.includes(i.tab));
   const askPurpose = m.kind === 'store' && m.role !== 'staff' && o.purposes === null;
   const recheck = items.filter((i) => i.state === 'recheck');
-  if (o.hidden || (o.complete && !askPurpose)) {
+  if (o.hidden || (!askPurpose && !startOpen(o, items))) {
     if (!recheck.length) return null;
     return (
       <div className="note note-warn" role="status">

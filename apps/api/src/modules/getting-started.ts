@@ -17,7 +17,7 @@ import { memberships, oauthClient, oauthConsent, onboardingMarks, organizations,
 import { requireActor, requireAdminWork, requireOrg, resolveOrgScope, type Actor, type OrgScope, type RequestContext } from '../http/context.js';
 import { badRequest } from '../http/errors.js';
 import { kstText } from '../http/csv.js';
-import { summarizeAiConnections } from './ai-connections.js';
+import { listAiConnections, summarizeAiConnections } from './ai-connections.js';
 import { countProgramManuals } from './program-manuals.js';
 import { onboardingSteps } from './workspace.js';
 
@@ -57,7 +57,7 @@ const item = (s: Omit<StartItem, 'detail' | 'tab' | 'href' | 'marks'> & Partial<
 const isComplete = (items: StartItem[]) =>
   items.every((i) => i.state !== 'recheck') && items.filter((i) => !i.optional).every((i) => i.state === 'done' || i.state === 'na');
 
-async function personalItems(db: Db, actor: Actor, rows: MembershipRow[]): Promise<StartItem[]> {
+async function personalItems(db: Db, actor: Actor, rows: MembershipRow[], now: Date): Promise<StartItem[]> {
   const live = rows.filter((r) => r.memberStatus !== 'revoked' && r.orgStatus !== 'closed');
   const working = live.filter((r) => r.memberStatus === 'active' && r.orgStatus === 'active');
   const waiting = live.filter((r) => r.memberStatus === 'pending_approval' || r.orgStatus === 'pending');
@@ -72,24 +72,30 @@ async function personalItems(db: Db, actor: Actor, rows: MembershipRow[]): Promi
     marks: working.length || waiting.length ? [] : ['later', 'na'],
   });
 
-  // 외부 AI 연결: 동의(연결) 기록만 본다. 클라이언트가 막힌 연결만 있으면 재점검
-  const consents = await db
-    .select({ disabled: oauthClient.disabled })
-    .from(oauthConsent)
-    .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
-    .where(eq(oauthConsent.userId, actor.userId));
-  const usable = consents.filter((c) => !c.disabled).length;
+  // 외부 AI 연결: 연결(동의)·토큰은 지금 상태, 실제 이용은 마지막 호출 기록(ai-connections.ts, 일부 생략·최대 1분 늦음)
+  const conns = await listAiConnections(db, actor.userId, now);
+  const usable = conns.filter((c) => !c.clientDisabled && c.tokenState !== 'expired' && c.tokenState !== 'revoked');
+  const used = usable.filter((c) => c.lastCallOk === true || c.lastSuccessAt);
+  const failing = usable.filter((c) => c.lastCallOk === false && c.lastErrorKind !== 'request');
   const ai = item({
     key: 'ai',
     label: 'ChatGPT 등 외부 AI 연결',
     hint: '연결하면 AI 대화로 업무를 조회하고 초안을 만듭니다. 마무리(보내기·공개·확정)는 웹에서 합니다. 하지 않아도 O4O 를 모두 쓸 수 있습니다.',
-    state: usable ? 'done' : consents.length ? 'recheck' : 'todo',
+    state: usable.length ? 'done' : conns.length ? 'recheck' : 'todo',
     optional: true,
-    detail: usable
-      ? `연결 동의 ${usable}개. 실제 이용 상태는 AI 연결 화면에서 확인합니다.`
-      : consents.length
-        ? '연결된 AI 가 운영자에 의해 막혔습니다. AI 연결 화면에서 해제하고 다시 연결하세요.'
-        : null,
+    detail: usable.length
+      ? `연결 ${usable.length}개 · ${
+          failing.length
+            ? '최근 이용 오류가 있습니다. AI 연결 화면에서 확인하세요.'
+            : used.length
+              ? '최근 정상 이용 기록이 있습니다.'
+              : '아직 이용 기록이 없습니다(실제 이용 미확인). 자세한 상태는 AI 연결 화면에서 봅니다.'
+        }`
+      : conns.length
+        ? '연결된 AI 를 지금 쓸 수 없습니다(연결 해제·토큰 만료·운영자 차단). AI 연결 화면에서 확인하고 다시 연결하세요.'
+        : working.length
+          ? null
+          : '참여 사업체가 없으면 ChatGPT 로 할 수 있는 업무가 없습니다. 매장·공급자·협업체 승인을 받은 뒤 연결하세요.',
     href: '/my/ai',
     marks: ['later', 'na'],
   });
@@ -117,7 +123,7 @@ async function orgItems(db: Db, scope: OrgScope, now: Date): Promise<{ items: St
   const { steps, purposes } = await onboardingSteps(db, scope);
   const out: StartItem[] = [];
   for (const s of steps) {
-    const base = item({ key: s.key, label: s.label, hint: s.hint, state: s.done ? 'done' : 'todo', optional: s.optional, tab: s.tab, marks: s.optional ? ['later', 'na'] : [] });
+    const base = item({ key: s.key, label: s.label, hint: s.hint, state: s.done ? 'done' : 'todo', optional: s.optional, tab: s.tab, marks: s.optional && !s.done ? ['later', 'na'] : [] });
     out.push(s.key === 'pc' ? await pcItem(db, scope, base, now) : base);
   }
   // PC 를 쓰는 사업체: 업무 프로그램 매뉴얼(선택, 없으면 해당 없음)
@@ -127,7 +133,7 @@ async function orgItems(db: Db, scope: OrgScope, now: Date): Promise<{ items: St
       item({
         key: 'manual',
         label: 'PC 업무 프로그램 매뉴얼 등록',
-        hint: 'POS·회계 등 PC 업무 프로그램의 매뉴얼이 있으면 등록해 두세요. 없으면 ‘해당 없음’으로 두고 나중에 추가할 수 있습니다.',
+        hint: 'POS·회계·ERP 등 PC 업무 프로그램의 매뉴얼이 있으면 등록해 두세요. 없으면 ‘해당 없음’으로 두고 나중에 추가할 수 있습니다.',
         state: n ? 'done' : 'todo',
         optional: true,
         detail: n ? `등록 ${n}건` : null,
@@ -182,7 +188,7 @@ export async function gettingStarted(db: Db, actor: Actor, now = new Date()): Pr
     .orderBy(organizations.name)) as MembershipRow[];
   const marks = await loadMarks(db, actor.userId);
 
-  const personal = (await personalItems(db, actor, rows)).map((i) => applyMark(i, marks, 'me'));
+  const personal = (await personalItems(db, actor, rows, now)).map((i) => applyMark(i, marks, 'me'));
   const orgs: StartOrg[] = [];
   const waiting: GettingStarted['waiting'] = [];
   for (const r of rows) {
