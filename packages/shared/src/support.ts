@@ -47,7 +47,7 @@ export const transferOwnerInput = z.object({
 });
 export type TransferOwnerInput = z.infer<typeof transferOwnerInput>;
 
-/** 회원 탈퇴: 확인 문구를 직접 입력해야 한다. 회원 정보는 익명화하고 법정 보존 정보만 분리 보관한다 */
+/** 회원 탈퇴: 확인 문구를 직접 입력해야 한다. 이름·이메일은 익명화하고 따로 보관하지 않는다 */
 export const withdrawAccountInput = z.object({
   confirm: z.literal('탈퇴', { error: '확인란에 ‘탈퇴’ 라고 입력하세요.' }),
 });
