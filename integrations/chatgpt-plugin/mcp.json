@@ -11,7 +11,19 @@
             "authorizationUrl": "https://o4o-retail.co.kr/api/auth/oauth2/authorize",
             "tokenUrl": "https://o4o-retail.co.kr/api/auth/oauth2/token",
             "registrationUrl": "https://o4o-retail.co.kr/api/auth/oauth2/register",
-            "client": { "mode": "dcr" }
+            "client": {
+              "mode": "dcr"
+            },
+            "baseScopes": [
+              "retail:read",
+              "retail:write",
+              "ledger:read",
+              "ledger:write",
+              "content:read",
+              "content:write",
+              "pc:use",
+              "offline_access"
+            ]
           }
         }
       }

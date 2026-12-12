@@ -22,7 +22,16 @@ export interface ToolCtx {
   publicOrigin: string;
   /** 도구가 선언한 permission 으로 서버가 확인한 사업체 범위 */
   scope: OrgScope;
+  /** 이 사업체의 웹 업무 화면 주소(item: 업무 메뉴 id). 화면에서 마무리할 일을 안내할 때 쓴다 */
+  screenUrl: (item?: string) => string;
 }
+
+/**
+ * 구조화 결과(structuredContent)의 모양 설명. outputSchema 로 알린다.
+ * - list: 결과가 목록이면 { items, count } 로 감싸 보낸다(글 응답은 예전 그대로 목록).
+ * - fields: 결과 객체의 최상위 칸과 그 뜻. 다른 칸이 더 있어도 된다(열린 객체).
+ */
+export type ToolOutput = { list: string } | { fields: Record<string, string> };
 
 export interface McpTool<S extends ZodRawShape = ZodRawShape> {
   name: string;
@@ -34,6 +43,15 @@ export interface McpTool<S extends ZodRawShape = ZodRawShape> {
   /** orgId 를 뺀 입력. orgId 는 등록할 때 붙인다 */
   input: S;
   hints: ToolHints;
+  /** 결과 모양(구조화 결과·outputSchema). 모든 도구가 적는다(시험이 확인) */
+  output: ToolOutput;
+  /**
+   * 'requestId': 새로 만드는 도구. 입력에 선택 requestId(UUID)를 붙이고, 같은 requestId·같은 입력의 재전송은
+   * 처음 결과를 돌려준다(24시간 안 AI 재시도로 두 번 만들어지지 않게). 다른 입력이면 REQUEST_ID_REUSED.
+   */
+  replay?: 'requestId';
+  /** 목록 결과의 최대 행 수(업무 함수의 상한). 결과가 이만큼이면 구조화 결과에 hasMore: true 와 좁히는 방법을 알린다 */
+  pageLimit?: number | ((input: Record<string, unknown>) => number);
   /** 'screen': 요청만 만들고 사람이 화면에서 확인해야 실행된다(문서의 '위험' 표시). 설명 글이 아니라 이 칸으로 정한다 */
   confirm?: 'screen';
   handle: (ctx: ToolCtx, input: z.infer<z.ZodObject<S>>) => Promise<unknown>;

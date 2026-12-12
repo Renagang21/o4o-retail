@@ -18,6 +18,7 @@ export * from './activity.js';
 export * from './spaces.js';
 export * from './coop.js';
 export * from './community.js';
+export * from './mcp.js';
 
 /**
  * API 계약: 서버(apps/api)와 화면(apps/web)이 함께 쓰는 입력 스키마와 상태 값.

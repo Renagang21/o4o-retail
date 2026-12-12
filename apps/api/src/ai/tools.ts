@@ -20,6 +20,7 @@ import { getProductGuide, listConsultRequests } from '../modules/store-channels.
 import { workGuides, workGuideTopics } from './knowledge.js';
 import { storeDataRecommendations, storeDataSummary } from '../modules/store-data.js';
 import type { MCP_SCOPES } from '../auth.js';
+import type { ToolOutput } from '../mcp/define.js';
 import { AppError, notFound } from '../http/errors.js';
 import { kstToday } from '../time.js';
 
@@ -44,6 +45,10 @@ export interface BizTool {
   mcpScope: (typeof MCP_SCOPES)[number];
   write: boolean;
   input: z.ZodObject;
+  /** 외부 AI(MCP) 결과 모양(mcp: true 인 도구는 반드시) */
+  output?: ToolOutput;
+  /** 목록 결과 상한(외부 AI 에 hasMore 로 알림) */
+  pageLimit?: number;
   /** 외부 AI(MCP) 에도 이 정의로 등록할지 (기존 MCP 도구와 이름이 겹치면 false) */
   mcp: boolean;
   /** 사용자 확인 카드에 보일 한 줄 */
@@ -116,6 +121,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
+    output: { fields: { org: '사업체', kind: '종류', role: '역할', today: '오늘(한국 날짜)', listings: '취급상품 수', orders: '발주 진행', supplierOrders: '받은 발주', tradeThisMonth: '이번 달 매입', storeSales7d: '최근 7일 판매', offers: '공급 상품', recruitments: '모집', pc: 'PC 확인 대기' } },
     input: z.object({}),
     run: (db, scope) => workSummary(db, scope),
   },
@@ -126,6 +132,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
+    output: { fields: { name: '사업체 이름', kind: '종류' } },
     input: z.object({}),
     run: async (db, scope) => {
       const o = await db.query.organizations.findFirst({ where: eq(organizations.id, scope.org.id) });
@@ -191,6 +198,8 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
+    pageLimit: 50,
+    output: { list: '공급 상품(공급자·상품·공급가·재고·협업체 조건)' },
     input: supplyOfferQuery.omit({ limit: true }),
     run: (db, scope, input: Omit<z.infer<typeof supplyOfferQuery>, 'limit'>) => searchSupplyOffers(db, scope, { ...input, limit: 50 }),
   },
@@ -201,6 +210,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
+    output: { fields: { summary: '상태별 수', orders: '받은 발주', nextAction: '다음에 할 일' } },
     input: supplierOrderQuery,
     run: async (db, scope, input: z.infer<typeof supplierOrderQuery>) => ({
       summary: await supplierSummary(db, scope),
@@ -215,6 +225,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
+    output: { fields: { id: '발주 ID', status: '상태', storeName: '매장', items: '품목', totalWon: '합계' } },
     input: z.object({ orderId: z.uuid() }),
     run: (db, scope, input: { orderId: string }) => loadSupplierOrder(db, scope, input.orderId),
   },
@@ -236,6 +247,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
+    output: { list: '가입한 협업체 공지(협업체·제목·본문·날짜)' },
     input: z.object({}),
     run: (db, scope) => listStoreCoopNotices(db, scope),
   },
@@ -249,6 +261,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
+    output: { fields: { memberships: '가입한 협업체와 상태', supplyTerms: '쓸 수 있는 공급 조건' } },
     input: z.object({ supplierOrgId: z.uuid().optional().describe('특정 공급자의 조건만 볼 때') }),
     run: async (db, scope, input: { supplierOrgId?: string }) => ({
       memberships: await myCooperatives(db, scope.org.id),
@@ -262,6 +275,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
+    output: { list: '회원 매장(매장·상태·신청일·동의 판)' },
     input: z.object({ status: z.enum(cooperativeMembershipStatuses).optional() }),
     run: async (db, scope, input: { status?: string }) => {
       const rows = await coopMembers(db, scope.org.id);
@@ -275,6 +289,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
+    output: { list: '협업체 공지' },
     input: z.object({}),
     run: (db, scope) => listCoopNotices(db, scope),
   },
@@ -285,6 +300,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
+    output: { list: '공급 제안(공급자·상태·조건·품목)' },
     input: z.object({ status: z.enum(supplyProposalStatuses).optional() }),
     run: (db, scope, input: { status?: string }) => listProposals(db, { cooperativeOrgId: scope.org.id, status: input.status }),
   },
@@ -295,6 +311,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
+    output: { fields: { from: '시작일', to: '끝일', by: '묶는 기준', total: '합계', rows: '행' } },
     input: coopOrderSummaryQuery,
     run: (db, scope, input: z.infer<typeof coopOrderSummaryQuery>) => coopOrderSummary(db, scope.org.id, input),
   },
@@ -316,6 +333,8 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
+    pageLimit: 100,
+    output: { list: '직원 호출(id·상태·화면·요청 시각)' },
     input: z.object({ status: z.enum(['open', 'done']).optional() }),
     run: (db, scope, input: { status?: 'open' | 'done' }) => listConsultRequests(db, scope, input.status),
   },
@@ -326,6 +345,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
+    output: { fields: { productId: '상품 ID', guides: '언어별 안내' } },
     input: z.object({ productId: z.uuid() }),
     run: (db, scope, input: { productId: string }) => getProductGuide(db, scope, input.productId),
   },
@@ -356,6 +376,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'ledger:read',
     write: false,
     mcp: true,
+    output: { fields: { count: '확정 건수', net: '순매입', unknownAmount: '금액 모름', bySeller: '판매처별', byMonth: '월별' } },
     input: z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() }),
     run: (db, scope, input: { from?: string; to?: string }) => tradeStats(db, scope, input),
   },
@@ -367,6 +388,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'ledger:read',
     write: false,
     mcp: true,
+    output: { fields: { summary: '판매·재고 요약', recommendations: '발주 추천' } },
     input: z.object({ days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), coverDays: z.number().int().min(1).max(60).default(14) }),
     run: async (db, scope, input: { days: 7 | 30 | 90; coverDays: number }) => {
       const [summary, recommendations] = await Promise.all([
@@ -383,6 +405,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
+    output: { fields: { total: '전체 수', offers: '공급 상품(최대 200)' } },
     input: z.object({ q: z.string().max(100).optional().describe('상품명·바코드 일부') }),
     run: async (db, scope, input: { q?: string }) => {
       const rows = await listOffers(db, scope);
@@ -408,6 +431,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
+    output: { fields: { title: '업무', steps: '순서', cautions: '주의' } },
     input: z.object({ topic: z.enum(workGuideTopics as [string, ...string[]]) }),
     run: async (_db, _scope, input: { topic: keyof typeof workGuides }) => workGuides[input.topic],
   },
@@ -441,6 +465,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'pc:use',
     write: false,
     mcp: true,
+    output: { fields: { id: '실행 ID', status: '상태', steps: '단계별 결과', nextAction: '다음에 할 일' } },
     input: z.object({ runId: z.uuid() }),
     run: (db, scope, input: { runId: string }) => getPcRun(db, scope, input.runId),
   },

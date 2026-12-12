@@ -14,10 +14,12 @@ import { resolveOrgScope, type Actor } from './http/context.js';
 import { AppError, fromDbError } from './http/errors.js';
 import { sendLimited, type Limiter } from './http/rate-limit.js';
 import { hasPermission, type Permission } from './http/permissions.js';
-import type { MemberRole, OrgKind } from '@o4o-retail/shared';
+import { kindSpace, MCP_OFFLINE_SCOPE, type MemberRole, type OrgKind } from '@o4o-retail/shared';
 import { siteInfo } from './http/spaces.js';
+import type { SiteInfo } from '@o4o-retail/shared';
 import { sendWeb, toWebRequest } from './http/web.js';
-import type { McpScope, McpTool } from './mcp/define.js';
+import type { McpScope, McpTool, ToolOutput } from './mcp/define.js';
+import { priorRequest, recordRequest, requestFingerprint } from './http/idempotency.js';
 import { mcpTools } from './mcp/tools/index.js';
 import { listMemberships } from './modules/organizations.js';
 
@@ -33,9 +35,9 @@ const mcpServiceLimited = () =>
 const INSTRUCTIONS = `O4O Retail 업무 도구입니다. 연결한 사용자 본인의 권한으로만 동작합니다.
 1. 먼저 workspace 로 소속 사업체와 역할을 확인하고, 다른 도구에는 그 orgId 를 넘기세요. 한 사용자가 여러 사업체(매장·공급자·협업체)에 속하면 업무마다 해당 orgId 를 고르세요. 권한·소속·회원 자격은 호출 때마다 서버가 다시 확인합니다.
 2. 발주는 초안만 만듭니다. search_supply_offers 로 공급자와 상품을 고르고 create_order_draft 에 supplierOrgId 를 넣으세요. 공급자에게 보내기·취소·받음 확인과 공급자의 접수·거절·출고 기록은 사용자가 화면에서 합니다. 대금은 O4O 밖에서 당사자끼리 주고받습니다.
-3. create_order_draft 는 주문마다 새 requestId(UUID)를 쓰세요. 같은 requestId 재전송은 같은 초안을 돌려줍니다.
-4. 오류 응답의 nextAction 을 사용자에게 그대로 안내하세요. 처음 하는 업무는 get_work_guide 로 순서와 주의사항을 먼저 확인하세요. 하루 업무 점검은 get_work_summary 로 시작하세요.
-5. 상품 대조(match_products)는 바코드가 우선이고 상품명은 후보일 뿐입니다. 사용자가 고르기 전에는 연결하지 마세요.
+3. create_order_draft 는 주문마다 새 requestId(UUID)를 쓰세요. 같은 requestId 재전송은 같은 초안을 돌려줍니다. 초안을 고칠 때는 get_order 로 지금 품목과 updatedAt 을 보고 update_order_draft 에 남길 품목 전체와 expectedUpdatedAt 을 보내세요. 새로 만드는 도구(add_listing·apply_recruitment·submit_improvement_request)도 requestId 를 넣으면 재시도해도 두 번 만들어지지 않습니다.
+4. 오류 응답의 nextAction 을 사용자에게 그대로 안내하세요. 처음 하는 업무는 get_work_guide 로 순서와 주의사항을 먼저 확인하세요. 하루 업무는 get_today_tasks(처리할 일과 마무리할 화면 주소)와 get_work_summary 로 시작하세요. 화면에서 마무리할 일은 결과의 screenUrl 을 사용자에게 알려 주세요.
+5. 상품 대조(match_products)는 바코드가 우선이고 상품명은 후보일 뿐입니다. 사용자가 고르기 전에는 연결하지 마세요. 공통 상품 DB에 없는 상품은 사용자가 상품명·바코드를 확인한 뒤 request_products 로 등록 요청하고, 받은 productId 로 add_listing 하세요.
 6. 상품 AI 자료(submit_product_info)는 공개 근거 주소가 있는 내용만 쓰고, 근거가 없으면 제출하지 마세요. 운영자 검토 후 반영됩니다.
 7. 공급자 상품 일괄 등록은 check_supplier_products 로 먼저 확인하고, 사용자 확인 후 submit_supplier_products 를 새 requestId 로 호출하세요.
 8. 거래명세서 사진은 prepare_trade_document 로 초안만 만듭니다. 읽지 못하거나 확실하지 않은 값은 추측하지 말고 null 로 두고 그 경로를 unresolved 에 적으세요. 확정은 사용자가 화면에서 사진과 대조해 합니다.
@@ -88,7 +90,8 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
     app.get(path, async () =>
       resourceClient.getProtectedResourceMetadata({
         resource,
-        scopes_supported: [...MCP_SCOPES],
+        // offline_access: 갱신 토큰을 받아 1시간(접근 토큰 수명)마다 다시 로그인하지 않게 한다
+        scopes_supported: [...MCP_SCOPES, MCP_OFFLINE_SCOPE],
         bearer_methods_supported: ['header'],
         resource_name: 'O4O Retail',
       }),
@@ -134,7 +137,10 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
       : undefined;
     if (!row) {
       if (await unauthLimited(request, reply)) return reply;
-      return reply.status(401).send({ error: 'invalid_token' });
+      return reply
+        .status(401)
+        .header('www-authenticate', `Bearer error="invalid_token", error_description="unknown user", resource_metadata="${resourceMetadataUrl}"`)
+        .send({ error: 'invalid_token' });
     }
 
     const clientId =
@@ -180,7 +186,7 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
     const granted = new Set(
       (typeof payload.scope === 'string' ? payload.scope.split(' ') : []).filter((sc) => consented.has(sc)),
     );
-    const server = buildServer(db, { userId: row.id, email: row.email, name: row.name }, granted, `mcp:${clientId}`, siteInfo(env).publicOrigin);
+    const server = buildServer(db, { userId: row.id, email: row.email, name: row.name }, granted, `mcp:${clientId}`, siteInfo(env), resourceMetadataUrl);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -208,22 +214,59 @@ export const workspaceTool = {
   description: '연결한 사용자와 소속 사업체(매장·공급자·협업체), 역할, 상태를 확인합니다. 다른 도구보다 먼저 호출하세요.',
   hints: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as Record<string, boolean>,
   consent: 'retail:read' as const,
+  output: {
+    fields: {
+      user: '연결한 사용자',
+      memberships: '소속 사업체마다 orgId·종류·역할·상태·serviceLimited·쓸 수 있는 도구(tools)·안내(nextAction)',
+      note: '사용 안내',
+    },
+  } as ToolOutput,
 };
 
 /** 문서·시험용 도구 목록. 등록 순서(workspace 다음 mcpTools)와 같다 */
 export function mcpToolCatalog() {
   return [
-    { name: workspaceTool.name, description: workspaceTool.description, annotations: workspaceTool.hints as Record<string, boolean | undefined>, permission: null, consent: workspaceTool.consent, confirm: undefined },
-    ...mcpTools.map((t) => ({ name: t.name, description: t.description, annotations: t.hints as Record<string, boolean | undefined>, permission: t.permission, consent: t.consent, confirm: t.confirm })),
+    { name: workspaceTool.name, description: workspaceTool.description, annotations: workspaceTool.hints as Record<string, boolean | undefined>, permission: null, consent: workspaceTool.consent, confirm: undefined, output: workspaceTool.output, replay: undefined },
+    ...mcpTools.map((t) => ({ name: t.name, description: t.description, annotations: t.hints as Record<string, boolean | undefined>, permission: t.permission, consent: t.consent, confirm: t.confirm, output: t.output, replay: t.replay })),
   ];
 }
 
-type ToolResult = { isError?: boolean; content: { type: 'text'; text: string }[] };
+type ToolResult = {
+  isError?: boolean;
+  content: { type: 'text'; text: string }[];
+  structuredContent?: Record<string, unknown>;
+  _meta?: Record<string, unknown>;
+};
 
-const errorResult = (body: Record<string, unknown>): ToolResult => ({ isError: true, content: [{ type: 'text', text: JSON.stringify({ error: body }) }] });
+const errorResult = (body: Record<string, unknown>, meta?: Record<string, unknown>): ToolResult => ({
+  isError: true,
+  content: [{ type: 'text', text: JSON.stringify({ error: body }) }],
+  structuredContent: { error: body },
+  ...(meta ? { _meta: meta } : {}),
+});
 
-/** 결과를 JSON 글로. 한도를 넘으면 잘린 자료 대신 조건을 좁히라는 오류를 돌려준다(잘린 자료를 전부로 오해하지 않게) */
-export function encodeToolResult(result: unknown, max = MCP_RESULT_MAX_CHARS): ToolResult {
+/** 구조화 결과: 객체는 그대로, 목록은 { items, count } 로 감싼다(MCP 구조화 결과는 객체여야 한다) */
+export const structuredOf = (result: unknown, pageLimit?: number): Record<string, unknown> =>
+  Array.isArray(result)
+    ? {
+        items: result,
+        count: result.length,
+        ...(pageLimit
+          ? {
+              hasMore: result.length >= pageLimit,
+              ...(result.length >= pageLimit ? { nextAction: `한 번에 ${pageLimit}건까지만 보입니다. 기간·상태·검색어로 좁히거나 다음 쪽을 요청하세요(전부라고 말하지 마세요).` } : {}),
+            }
+          : {}),
+      }
+    : result && typeof result === 'object'
+      ? (result as Record<string, unknown>)
+      : { value: result ?? null };
+
+/**
+ * 결과를 글(JSON)과 구조화 결과로 함께. 글은 예전 그대로(목록이면 목록) 두어 이미 연결한 AI 와 호환한다.
+ * 한도를 넘으면 잘린 자료 대신 조건을 좁히라는 오류를 돌려준다(잘린 자료를 전부로 오해하지 않게)
+ */
+export function encodeToolResult(result: unknown, max = MCP_RESULT_MAX_CHARS, pageLimit?: number): ToolResult {
   const text = JSON.stringify(result) ?? 'null';
   if (text.length > max) {
     return errorResult({
@@ -232,28 +275,80 @@ export function encodeToolResult(result: unknown, max = MCP_RESULT_MAX_CHARS): T
       nextAction: '상태·기간·상품 등 조건을 좁히거나 나눠서 다시 요청하세요.',
     });
   }
-  return { content: [{ type: 'text', text }] };
+  return { content: [{ type: 'text', text }], structuredContent: structuredOf(result, pageLimit) };
+}
+
+/**
+ * outputSchema: 열린 객체(다른 칸이 더 있어도 됨), 칸은 모두 선택. 칸 이름과 뜻을 알리는 용도이며 결과를 거부하지 않는다
+ * (닫힌 객체는 도구가 칸을 하나 더하기만 해도 결과가 거부된다).
+ */
+export function outputSchemaOf(output: ToolOutput) {
+  const shape: Record<string, z.ZodType> =
+    'list' in output
+      ? {
+          items: z.array(z.unknown()).optional().describe(output.list),
+          count: z.number().int().optional().describe('items 개수(이번 응답)'),
+          hasMore: z.boolean().optional().describe('상한에 닿아 더 있을 수 있음'),
+          nextAction: z.string().optional().describe('다음에 할 일'),
+        }
+      : Object.fromEntries(Object.entries(output.fields).map(([k, d]) => [k, z.unknown().optional().describe(d)]));
+  return z.object({ ...shape, error: z.unknown().optional().describe('오류일 때 {code, message, nextAction}') }).loose();
+}
+
+/** 도구 입력이 서버 정의와 다를 때(대개 AI 쪽에 옛 도구 정의가 남아 있을 때) */
+export const INVALID_TOOL_INPUT_NEXT =
+  '입력 형식이 지금 도구 정의와 다릅니다. ChatGPT 는 앱(플러그인) 설정에서 O4O Retail 을 새로 고침(Refresh)한 뒤 다시 시도하고, 그래도 같으면 입력값을 확인하세요.';
+
+/** 업무 함수가 다음 할 일을 따로 적지 않은 오류의 기본 안내(외부 AI 가 멈추지 않고 다음 행동을 고르게) */
+export function defaultNext(status: number): string {
+  if (status === 404) return '찾는 자료가 없거나 이 사업체 자료가 아닙니다. 목록 도구로 ID 를 다시 확인하세요.';
+  if (status === 403) return 'workspace 로 이 사업체에서 이 사용자가 쓸 수 있는 도구와 역할을 확인하세요.';
+  if (status === 409) return '그사이 상태가 바뀌었을 수 있습니다. 최신 상태를 다시 조회해 사용자와 확인한 뒤 진행하세요.';
+  if (status === 429) return '잠시 후 다시 시도하세요.';
+  if (status >= 500) return '잠시 후 다시 시도하세요. 계속되면 submit_improvement_request 로 오류를 알려 주세요.';
+  return '입력값을 확인해 고친 뒤 다시 시도하세요.';
 }
 
 /** 오류는 {code, message, nextAction} 로 돌려준다 */
-function toErrorResult(caught: unknown): ToolResult {
+function toErrorResult(caught: unknown, wwwAuthenticate?: (scope: string) => string): ToolResult {
   const error = fromDbError(caught) ?? caught;
   if (!(error instanceof AppError || error instanceof ZodError)) console.error(error);
+  // 동의 범위가 모자라면 OpenAI 규약대로 다시 연결(범위 추가)을 알리는 값을 붙인다
+  const scopeNeeded = error instanceof AppError && error.code === 'SCOPE_REQUIRED' ? (error.details as { scope?: string } | undefined)?.scope : undefined;
   return errorResult(
     error instanceof AppError
-      ? { code: error.code, message: error.message, nextAction: error.nextAction, details: error.details }
+      ? { code: error.code, message: error.message, nextAction: error.nextAction ?? defaultNext(error.statusCode), details: error.details }
       : error instanceof ZodError
-        ? { code: 'INVALID_INPUT', message: error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') }
+        ? { code: 'INVALID_INPUT', message: error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '), nextAction: defaultNext(400) }
         : { code: 'INTERNAL', message: '처리 중 오류가 발생했습니다.', nextAction: '잠시 후 다시 시도하세요.' },
+    scopeNeeded && wwwAuthenticate ? { 'mcp/www_authenticate': [wwwAuthenticate(scopeNeeded)] } : undefined,
   );
 }
 
-function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string, publicOrigin: string) {
-  const server = new McpServer({ name: 'o4o-retail', version: '1.0.0' }, { instructions: INSTRUCTIONS });
+/** 도구마다 알리는 인증 방식(OpenAI 플러그인 규약). 필요한 동의 범위 하나 */
+const securitySchemes = (scope: McpScope) => [{ type: 'oauth2', scopes: [scope] }];
+
+function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string, site: SiteInfo, resourceMetadataUrl: string) {
+  const publicOrigin = site.publicOrigin;
+  const server = new McpServer({ name: 'o4o-retail', version: '1.1.0' }, { instructions: INSTRUCTIONS });
+  const wwwAuthenticate = (scope: string) =>
+    `Bearer resource_metadata="${resourceMetadataUrl}", error="insufficient_scope", scope="${scope}", error_description="이 연결에는 ${scope} 범위가 없습니다"`;
+  // 입력 형식 오류는 SDK 가 글 한 줄로 돌려준다. 다른 오류와 같은 {code, message, nextAction} 모양으로 바꾼다
+  const sdk = server as unknown as { createToolError: (message: string) => ToolResult };
+  sdk.createToolError = (message: string) =>
+    /Input validation error/.test(message)
+      ? errorResult({ code: 'INVALID_TOOL_INPUT', message: message.replace(/^MCP error -?\d+: /, ''), nextAction: INVALID_TOOL_INPUT_NEXT })
+      : errorResult({ code: 'INTERNAL', message: '처리 중 오류가 발생했습니다.', nextAction: '잠시 후 다시 시도하세요.' });
 
   const requireConsent = (need: McpScope) => {
     if (!granted.has(need)) {
-      throw new AppError(403, 'SCOPE_REQUIRED', `이 연결에는 ${need} 권한이 없습니다.`, `AI 연결을 해제한 뒤 ${need} 범위를 포함해 다시 연결하세요.`);
+      throw new AppError(
+        403,
+        'SCOPE_REQUIRED',
+        `이 연결에는 ${need} 권한이 없습니다.`,
+        `AI 연결을 해제한 뒤 ${need} 범위를 포함해 다시 연결하세요.`,
+        { scope: need },
+      );
     }
   };
   // 외부 AI 업무 도구는 서비스 이용이다. 매장 구독이 없거나 끝나면 조회 도구도 쓰지 않는다
@@ -264,10 +359,21 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
     return s;
   };
   const orgId = z.uuid().describe('workspace 에서 확인한 사업체 ID');
+  const requestId = z.uuid().optional().describe('새로 만들 때마다 새 UUID. 같은 requestId 재전송은 처음 결과를 돌려줍니다(두 번 만들어지지 않음)');
+  /** 그 사업체의 웹 업무 화면 주소(주소 공간을 쓰면 사업체 종류의 공간) */
+  const screenUrlOf = (kind: OrgKind, id: string) => (item?: string) => {
+    const origin = site.spaces ? site.spaces[kindSpace[kind]] : site.apex;
+    return `${origin}/?org=${encodeURIComponent(id)}${item ? `&item=${encodeURIComponent(item)}` : ''}`;
+  };
 
   server.registerTool(
     workspaceTool.name,
-    { description: workspaceTool.description, annotations: workspaceTool.hints },
+    {
+      description: workspaceTool.description,
+      annotations: workspaceTool.hints,
+      outputSchema: outputSchemaOf(workspaceTool.output),
+      _meta: { securitySchemes: securitySchemes(workspaceTool.consent) },
+    },
     async () => {
       try {
         requireConsent('retail:read');
@@ -281,38 +387,62 @@ function buildServer(db: Db, actor: Actor, granted: Set<string>, channel: string
             if (sc.serviceLimited) {
               return { ...m, serviceLimited: true, tools: [], nextAction: MCP_SERVICE_LIMITED_NEXT };
             }
-            return { ...m, serviceLimited: false, tools: allowedTools(m.kind, m.role) };
+            return { ...m, serviceLimited: false, tools: allowedTools(m.kind, m.role), screenUrl: screenUrlOf(m.kind, m.orgId)() };
           }),
         );
         return encodeToolResult({
           user: actor,
           memberships,
-          note: 'tools 는 그 사업체에서 이 사용자 역할로 쓸 수 있는 도구입니다. 다른 도구를 부르면 권한 오류가 납니다. 사업체마다 orgId 를 바꿔 같은 도구를 씁니다.',
+          note: 'tools 는 그 사업체에서 이 사용자 역할로 쓸 수 있는 도구입니다. 다른 도구를 부르면 권한 오류가 납니다. 사업체마다 orgId 를 바꿔 같은 도구를 씁니다. screenUrl 은 그 사업체의 웹 업무 화면입니다.',
         });
       } catch (caught) {
-        return toErrorResult(caught);
+        return toErrorResult(caught, wwwAuthenticate);
       }
     },
   );
 
   /**
-   * 공통 등록: 동의 범위 → 사업체 범위·역할(도구가 선언한 권한)·구독 → 업무 → 응답 크기 → 쓰기 감사.
+   * 공통 등록: 동의 범위 → 사업체 범위·역할(도구가 선언한 권한)·구독 → (재전송이면 처음 결과) → 업무 → 응답 크기 → 쓰기 감사.
    * 읽기 전용이 아닌 도구가 성공하면 외부 AI 경로(mcp:클라이언트)로 감사 기록을 남긴다.
    */
   const register = (t: McpTool) =>
     server.registerTool(
       t.name,
-      { description: t.description, inputSchema: { orgId, ...t.input }, annotations: t.hints },
+      {
+        description: t.description,
+        inputSchema: { orgId, ...t.input, ...(t.replay ? { requestId } : {}) },
+        outputSchema: outputSchemaOf(t.output),
+        annotations: t.hints,
+        _meta: { securitySchemes: securitySchemes(t.consent) },
+      },
       (async ({ orgId: id, ...input }: { orgId: string } & Record<string, unknown>) => {
         let res: ToolResult;
+        let replayed = false;
         try {
           requireConsent(t.consent);
           const sc = await scope(id, t.permission);
-          res = encodeToolResult(await t.handle({ db, actor, channel, publicOrigin, scope: sc }, input as never));
+          const ctx = { db, actor, channel, publicOrigin, scope: sc, screenUrl: screenUrlOf(sc.org.kind, sc.org.id) };
+          if (t.replay && typeof input.requestId === 'string') {
+            const { requestId: rid, ...rest } = input;
+            const fp = requestFingerprint(`mcp:${t.name}`, rest);
+            const prior = await priorRequest<unknown>(db, sc.org.id, rid as string, fp);
+            if (prior !== null) {
+              replayed = true;
+              res = encodeToolResult(prior);
+            } else {
+              const out = await t.handle(ctx, rest as never);
+              await recordRequest(db, { orgId: sc.org.id, requestId: rid as string, fingerprint: fp, result: out ?? null, userId: actor.userId });
+              res = encodeToolResult(out);
+            }
+          } else {
+            const { requestId: _unused, ...rest } = input;
+            const limit = typeof t.pageLimit === 'function' ? t.pageLimit(input) : t.pageLimit;
+            res = encodeToolResult(await t.handle(ctx, (t.replay ? rest : input) as never), MCP_RESULT_MAX_CHARS, limit);
+          }
         } catch (caught) {
-          res = toErrorResult(caught);
+          res = toErrorResult(caught, wwwAuthenticate);
         }
-        if (!t.hints.readOnlyHint && !res.isError) {
+        if (!t.hints.readOnlyHint && !res.isError && !replayed) {
           await audit(db, { actorUserId: actor.userId, orgId: id, action: 'mcp.write', targetType: 'mcp_tool', targetId: t.name, detail: { channel } }).catch(() => undefined);
         }
         return res;

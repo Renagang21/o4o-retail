@@ -45,6 +45,7 @@ const targetLabel: Record<string, string> = {
   ai_action: '업무 AI',
   ai_pending: '외부 AI 확인 대기',
   mcp: '외부 AI',
+  ai: '외부 AI',
   qr: 'QR',
   screen: '매장 화면',
   site: '매장 홈페이지',
@@ -158,6 +159,7 @@ const verbLabel: Record<string, string> = {
   member_lookup: '회원 응답 조회',
   purged: '정리',
   done: '처리 완료',
+  connection_revoked: '연결 해제',
   name_changed: '이름 변경',
   password_changed: '비밀번호 변경',
 };

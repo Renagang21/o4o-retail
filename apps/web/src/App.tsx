@@ -147,7 +147,7 @@ function ConsentGate() {
   const me = useLoad(() => api<Me>('/api/me'), []);
   if (me.loading && !me.data) return <div className="boot">불러오는 중…</div>;
   if (needsPolicyGate(me.data)) return <PolicyGate pending={me.data!.pendingPolicies} ageRequired={me.data!.ageConfirmRequired} onDone={me.reload} />;
-  return <ConsentPage />;
+  return <ConsentPage account={me.data?.user} />;
 }
 
 /** 공간별로 다루는 사업체 종류 */

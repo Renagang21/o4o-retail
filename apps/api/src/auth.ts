@@ -3,6 +3,8 @@ import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { jwt } from 'better-auth/plugins';
+import { MCP_SCOPES } from '@o4o-retail/shared';
+import { and, eq } from 'drizzle-orm';
 import { audit } from './audit.js';
 import { unlinkKakaoUser } from './kakao-api.js';
 import type { Db } from './db/client.js';
@@ -132,6 +134,22 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
           }
           return { context: { body: { name } } };
         }
+        // 외부 AI 등록: 콜백 주소 허용 목록(OAUTH_REDIRECT_ALLOWLIST)이 있으면 그 밖의 주소는 등록하지 않는다
+        if (ctx.path === '/oauth2/register') {
+          const allow = redirectAllowlist(env);
+          const uris = ((ctx.body ?? {}) as { redirect_uris?: unknown }).redirect_uris;
+          if (allow.length && Array.isArray(uris) && uris.some((u) => typeof u !== 'string' || !redirectAllowed(allow, u))) {
+            throw new APIError('BAD_REQUEST', { error: 'invalid_redirect_uri', error_description: '허용되지 않은 콜백 주소입니다.' });
+          }
+          return;
+        }
+        // AI 연결 해제: 동의를 지우기 전에 그 AI(클라이언트)에 발급한 갱신·접근 토큰을 폐기한다(해제 뒤 갱신으로 되살리지 못하게)
+        if (ctx.path === '/oauth2/delete-consent') {
+          const current = await getSessionFromCtx(ctx);
+          const id = ((ctx.body ?? {}) as { id?: unknown }).id;
+          if (current && typeof id === 'string') await revokeConsentTokens(db, current.user.id, id);
+          return;
+        }
         if (ctx.path !== '/link-social' && ctx.path !== '/unlink-account') return;
         const current = await getSessionFromCtx(ctx);
         if (!current) return;
@@ -191,6 +209,24 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
 
 export type Auth = ReturnType<typeof createAuth>;
 
+/** 콜백 주소 허용 목록(쉼표·공백 구분). 끝이 * 이면 그 앞부분으로 시작하는 주소. 비어 있으면 제한하지 않는다 */
+export const redirectAllowlist = (env: Pick<Env, 'OAUTH_REDIRECT_ALLOWLIST'>) =>
+  (env.OAUTH_REDIRECT_ALLOWLIST ?? '').split(/[\s,]+/).filter(Boolean);
+export const redirectAllowed = (allow: string[], uri: string) =>
+  allow.some((a) => (a.endsWith('*') ? uri.startsWith(a.slice(0, -1)) : uri === a));
+
+/** 그 사용자의 동의 하나에 딸린 AI 연결 토큰(갱신·접근)을 지운다. 다른 AI 연결에는 영향이 없다 */
+export async function revokeConsentTokens(db: Db, userId: string, consentId: string) {
+  const [c] = await db
+    .select({ clientId: schema.oauthConsent.clientId })
+    .from(schema.oauthConsent)
+    .where(and(eq(schema.oauthConsent.id, consentId), eq(schema.oauthConsent.userId, userId)));
+  if (!c) return;
+  await db.delete(schema.oauthRefreshToken).where(and(eq(schema.oauthRefreshToken.clientId, c.clientId), eq(schema.oauthRefreshToken.userId, userId)));
+  await db.delete(schema.oauthAccessToken).where(and(eq(schema.oauthAccessToken.clientId, c.clientId), eq(schema.oauthAccessToken.userId, userId)));
+  await audit(db, { actorUserId: userId, action: 'ai.connection_revoked', targetType: 'oauth_client', targetId: c.clientId });
+}
+
 export const SOCIAL_PROVIDERS = ['kakao', 'google'] as const;
 export type SocialProvider = (typeof SOCIAL_PROVIDERS)[number];
 /** 소셜 계정 연결·해제 전에 다시 로그인해야 하는 시간 */
@@ -224,9 +260,8 @@ function socialProviders(env: Env): NonNullable<BetterAuthOptions['socialProvide
   return out;
 }
 
-/** 외부 AI에 허용하는 업무 범위 */
-/** 거래장은 매장 경영자료라 별도 범위로 동의받는다 (약국 O4O 같은 방식) */
-export const MCP_SCOPES = ['retail:read', 'retail:write', 'ledger:read', 'ledger:write', 'content:read', 'content:write', 'pc:use'] as const;
+/** 외부 AI에 허용하는 업무 범위(원본: shared mcp.ts). 거래장은 매장 경영자료라 별도 범위 */
+export { MCP_SCOPES };
 /** MCP 리소스 서버 식별자(토큰 audience) */
 export const mcpResource = (env: Env) => `${env.BETTER_AUTH_URL.replace(/\/$/, '')}/mcp`;
 export { webOrigin };

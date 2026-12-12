@@ -31,6 +31,9 @@
 .consent-target { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2h); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
 .consent-target strong { font-size: var(--text-title-sm); word-break: break-all; }
 .consent-target.is-unknown { border-color: var(--warn-line); background: var(--warn-soft); }
+.consent-account { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-2); align-items: center; padding: var(--space-2h); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.consent-account .muted, .consent-account strong, .consent-account > span:not(.muted) { grid-column: 1; word-break: break-all; }
+.consent-account .btn { grid-column: 2; grid-row: 1 / span 3; }
 .consent-target.is-unknown span:last-child { color: var(--warn); font-size: var(--text-body-sm); }
 
 /* 초대·복사 */
