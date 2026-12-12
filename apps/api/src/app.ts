@@ -29,6 +29,7 @@ import { configureServiceGate } from './http/service-gate.js';
 import { ADMIN_ABSOLUTE_SECONDS, ADMIN_AUTH_BASE_PATH, ADMIN_IDLE_SECONDS, createAdminAuth, type GoogleOverride } from './admin-auth.js';
 import { adminRefreshCookies, requireAdminWork } from './http/context.js';
 import { serveWebApp } from './http/static.js';
+import { keyedQueue } from './http/keyed-queue.js';
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { createSecretBox } from './billing/crypto.js';
@@ -124,6 +125,7 @@ export async function buildApp(
 
   // Better Auth 엔드포인트를 Fastify 요청/응답으로 연결한다.
   // OAuth 토큰 엔드포인트는 폼 본문을 쓴다 (RFC 6749). 폼 처리는 이 경로 안에서만 받는다(나머지 업무 API는 415).
+  const refreshQueue = keyedQueue();
   await app.register(async (authScope) => {
     authScope.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) =>
       done(null, body),
@@ -142,18 +144,15 @@ export async function buildApp(
           }
         }
         /*
-         * 같은 갱신 토큰으로 동시에 온 요청(ChatGPT 의 동시 갱신·재시도)은 한 줄로 세운다(R1-10).
-         * 먼저 온 요청이 회전을 끝내고 응답을 저장하면, 다음 요청은 재사용 간격(30초) 안의 같은 응답을 받는다.
-         * 줄 세우지 않으면 회전 도중의 두 번째 요청이 invalid_grant 로 실패한다. 잠금은 토큰 해시로만 건다(인스턴스 공용)
+         * 같은 갱신 토큰으로 동시에 온 요청(ChatGPT 의 동시 갱신·재시도)은 이 인스턴스 안에서 한 줄로 세운다(R1-10).
+         * 먼저 온 요청이 회전을 끝내면, 다음 요청은 재사용 간격(30초) 안이라 같은 연결을 이어 간다.
+         * DB 잠금을 쓰지 않는다: 잠금 연결을 잡은 채 인증 처리가 두 번째 연결을 기다리면 작은 풀이 교착된다(병합 검토).
+         * 인스턴스 사이의 드문 동시 요청은 재사용 간격이 받는다.
          */
         const refreshToken = isToken ? refreshTokenOf(request.body) : null;
         if (refreshToken) {
-          const key = `oauth-refresh:${createHash('sha256').update(refreshToken).digest('hex')}`;
-          const res = await db.transaction(async (tx) => {
-            await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
-            return auth.handler(toWebRequest(request, env.BETTER_AUTH_URL));
-          });
-          return sendWeb(reply, Promise.resolve(res));
+          const key = createHash('sha256').update(refreshToken).digest('hex');
+          return sendWeb(reply, refreshQueue.run(key, () => auth.handler(toWebRequest(request, env.BETTER_AUTH_URL))));
         }
         return sendWeb(reply, auth.handler(toWebRequest(request, env.BETTER_AUTH_URL)));
       },

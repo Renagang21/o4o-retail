@@ -2,6 +2,7 @@
 # - 손으로만 실행한다(workflow_dispatch). main 브랜치만. GitHub 환경 'production' 승인이 있어야 진행된다.
 # - 지금 운영에 배포된 이미지로 일회용 작업 o4o-retail-review 를 정의해 review-seed 를 실행한다.
 # - 되돌리기: reset-preview(되돌릴 것 보기, 읽기 전용) → reset(백업 후 심사 사례 전 상태로). 시험·심사용 사업체 자료만 고친다.
+# - 취급 제외 상품 조사: policy-scan(읽기 전용, 이름 없이 건수·규칙·상품 ID).
 # - 정리: cleanup-preview(지울 것 보기, 읽기 전용) → 대표자 승인 → cleanup(백업 후 정리).
 #   지우는 범위는 시험·심사용(sandbox) 사업체와 그 자료, 지정한 심사·격리 확인 계정, 내부 심사 계정(review-…@내부 도메인)뿐이다.
 #   실제 사업체(sandbox 아님)가 하나라도 섞이면 정리하지 않고 멈춘다(review-seed 의 막힘 확인).
@@ -13,11 +14,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'preview(만들 것 보기) | check(남은 심사 자료) | isolation-check(실제↔심사 섞임, 읽기 전용) | apply(백업 후 생성) | reset-preview(되돌릴 것 보기) | reset(백업 후 심사 사례 전 상태로) | cleanup-preview(지울 것 보기) | cleanup(백업 후 심사 자료 정리)'
+        description: 'preview(만들 것 보기) | check(남은 심사 자료) | isolation-check(실제↔심사 섞임, 읽기 전용) | policy-scan(취급 제외 상품 조사, 읽기 전용) | apply(백업 후 생성) | reset-preview(되돌릴 것 보기) | reset(백업 후 심사 사례 전 상태로) | cleanup-preview(지울 것 보기) | cleanup(백업 후 심사 자료 정리)'
         required: true
         default: preview
         type: choice
-        options: [preview, check, isolation-check, apply, reset-preview, reset, cleanup-preview, cleanup]
+        options: [preview, check, isolation-check, policy-scan, apply, reset-preview, reset, cleanup-preview, cleanup]
       reviewer:
         description: '심사 계정 이메일(비우면 저장소 변수 REVIEW_EMAIL)'
         required: false
@@ -140,6 +141,12 @@ jobs:
       - name: Isolation check (read only)
         if: env.MODE == 'isolation-check' || env.MODE == 'apply'
         run: '"$RUNNER_TEMP/run_review.sh" "dist/scripts/review-seed.js,--isolation-check"'
+
+      # 플랫폼 취급 제외 상품(담배·니코틴·의약품) 기존 자료 조사. 아무것도 고치지 않는다.
+      # 공개 저장소 로그이므로 상품 이름 없이 건수·규칙·상품 ID 만 출력한다(--summary). 이름은 관리자 화면에서 ID 로 본다
+      - name: Product policy scan (read only)
+        if: env.MODE == 'policy-scan'
+        run: '"$RUNNER_TEMP/run_review.sh" "dist/scripts/product-policy-scan.js,--summary"'
 
       - name: Cleanup preview (read only)
         if: env.MODE == 'cleanup-preview' || env.MODE == 'cleanup'
