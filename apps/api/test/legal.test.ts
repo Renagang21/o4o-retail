@@ -172,6 +172,13 @@ describe('약관 판 관리', () => {
     expect(String(file.headers['content-disposition'])).toContain('attachment');
     expect(file.body).toContain('적용 기간:');
     expect(file.body).toContain('시험용 가상 terms 본문입니다.');
+    // 스크립트 없이 읽는 지금 판 글: 내려받기와 같은 글, 첨부 아님(웹 noscript 가 가리킴)
+    const text = await pub('/api/public/policies/terms/text');
+    expect(text.status).toBe(200);
+    expect(String(text.headers['content-type'])).toContain('text/plain');
+    expect(text.headers['content-disposition']).toBeUndefined();
+    expect(text.body).toBe(file.body);
+    expect((await pub('/api/public/policies/participation/text')).status).toBe(404);
     await admin.request('DELETE', `/api/admin/policies/${another}`);
   });
 
