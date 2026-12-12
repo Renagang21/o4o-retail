@@ -8,6 +8,7 @@
 
 | 날짜 | 범위 | 요약 |
 | --- | --- | --- |
+| 2026-12-12 | 관리자·운영자 전면 정비 조사·설계(1-12, IR-O4O-RETAIL-ADMIN-OPERATOR-FULL-RESTRUCTURE-V1) | 약국 관리자 체계(읽기 전용)·Retail 관리자 전수 조사, 전체 관리자/업무 운영자 2단계 설계, `/admin`·`/operations` 메뉴안, 화면·Core·권한 개선안, 단계 WO A1~A6, 약국 역도입 후보, 대표자 결정 D1~D8. **조사·설계만 — 권한 구조·운영 환경 변경 없음** |
 | 2026-12-12 | 시험·심사용 사업체 격리(1-11-2) | 사업체 설정 `organizations.sandbox`(운영자만, 승인 전에만 바꿈). 켜진 사업체와 그 자료는 공통 상품 검색·바코드 대조·공급 상품·발주·발주 추천·공급자 콘텐츠·조합 찾기·가입·공급 제안·모집·펀딩·캠페인·이용실적 증빙·사이트맵에서 실제 회원 쪽과 양방향으로 갈린다. 공개 화면은 주소로만 열리고 색인 안 됨. `review-seed` 는 승인 전에 지정하고, 칸이 없는 DB 에서는 실행 거절. **마이그레이션 0034**. 시험 `review-sandbox.test.ts` |
 | 2026-12-12 | ChatGPT 플러그인 V2 개발 (WO-V2 W1~W6, 1-11장) | 연결·인증: 갱신 토큰(`offline_access`·baseScopes), 해제 때 접근·갱신 토큰 함께 폐기·활동 기록, 없는 사용자 401 인증 안내, iss 확인, 콜백 허용 목록(배포 변수 `OAUTH_REDIRECT_ALLOWLIST`, 비우면 제한 없음), 동의 화면 연결 계정·다른 계정 로그인·범위 설명. 도구 계약(**Core 계약 넓히기**): 모든 도구 outputSchema·structuredContent·도구별 OAuth 표시(securitySchemes)·추가 동의 요청(`mcp/www_authenticate`)·입력 오류 안내·모든 오류 nextAction·목록 hasMore·만드는 도구 requestId 재시도. 새 도구 8개(계획 7 + 약국 재대조로 `request_products`) → **도구 59개**. 제출 패키지: skill·composerIcon·brandColor·사례 5+3·상거래 설명·도구 근거표 자동 생성·ZIP 스크립트. 심사 스크립트: 약관 동의 기록·가상 자료·확인/정리·차단 계정. 마이그레이션 없음 |
 | 2026-12-11 | ChatGPT 플러그인 도입 V2 조사 (1-11장) | 약국 플러그인 성과(읽기만)·Retail 현재 상태·OpenAI 최신 기준(2026-12-11) 대조. 결론: 구조(플러그인 1·MCP 1·호출마다 권한 판정)는 맞고, 실제 연결·심사 빈 곳은 갱신 토큰(`offline_access`)·구조화 결과·도구별 인증 표시·해제 때 갱신 토큰 폐기·동의 화면 문구·제출 패키지(skill·baseScopes)·심사 자료. 새 도구 7개 첫 제출 전 추가 권장. WO V2·연결 시험·심사 환경·대표자 조치·제출 목록 작성. Dec-9 제출 문서 16곳 불일치 표시 |
@@ -386,6 +387,17 @@
 Core 계약 변경(넓히기): `organizations` 표에 칸 추가, `OrgScope.org.sandbox`(선택 값). 소비처: 공통 상품(`catalog.ts`·`product-data.ts`), 발주(`ordering.ts`), 매장 자료(`store-data.ts`), 콘텐츠(`content.ts`), 협업체(`coop.ts`·`cooperatives.ts`), 협력(`cooperation.ts`), 커뮤니티(`community.ts`), 공개 화면(`public-pages.ts`), 이용실적(`billing.ts`), MCP·내장 AI(같은 함수). 기존 사업체는 모두 false 라 응답·동작이 바뀌지 않음(기존 시험 전부 통과).
 
 배포 주의: **마이그레이션 0034**(칸 추가, 기본값 false — 기존 행 영향 없음). 새 배포 변수 없음. 운영 `review-seed` 실행은 이 PR 배포 뒤, 대표자 승인 후.
+
+## 1-12. 관리자·운영자 전면 정비 (IR-O4O-RETAIL-ADMIN-OPERATOR-FULL-RESTRUCTURE-V1, 2026-12-12)
+
+조사·설계 문서: [IR](../investigations/IR-O4O-RETAIL-ADMIN-OPERATOR-FULL-RESTRUCTURE-V1.md), 개발 순서: [WO](../work-orders/WO-O4O-RETAIL-ADMIN-OPERATOR-RESTRUCTURE-V1.md).
+
+- 상태: **대표자 검토 대기.** 검토 전에는 관리자 권한 구조·운영 환경을 바꾸지 않는다.
+- 현재 Retail: 관리자 한 종류(`platform_admins`), 관리자 API 75개 모두 같은 가드, 긴 한 페이지 16개 메뉴(주소 없음), 운영자 지정·해제·감사 기록 조회·사업체 상세·최종 삭제 화면 없음.
+- 제안: 전체 관리자(Admin)·업무 운영자(Operator) 2단계, `platform_admins` 넓혀 재사용, 관리자 업무 등록부 하나로 메뉴·서버 판정·오늘 할 일, `/admin`·`/operations` 두 업무환경.
+- 단계: A1 권한 기반(마이그레이션) → A2 두 업무환경 → A3 업무 화면 표준화 → A4 관리 기능 보강 → A5 재점검 → A6 약국 인계.
+- 대표자 결정 대기: D1~D8(IR 11장).
+- 약국 보안 관련 발견은 공개 저장소에 적지 않고 대표자에게 따로 보고.
 
 ## 2. 수용시험 결과 (WO 4장 · ARCH 6장)
 
