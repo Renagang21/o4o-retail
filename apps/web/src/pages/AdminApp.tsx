@@ -159,6 +159,8 @@ function AdminShell({ session, onSignOut }: { session: AdminSession; onSignOut: 
   const screen = screenAt(path);
   const space: AdminSpace = screen?.space ?? (path.startsWith('/admin') ? 'admin' : 'operations');
   const allowed = !!screen && canSeeScreen(screen, works);
+  // 두 업무환경을 다 쓸 수 있으면 머리글에 전환(업무 운영자만인 계정은 전체 관리자 쪽이 없다)
+  const spaces = (['admin', 'operations'] as const).filter((sp) => visibleScreens(sp, works).length > 0);
   const heading = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
   useEffect(() => {
@@ -184,6 +186,15 @@ function AdminShell({ session, onSignOut }: { session: AdminSession; onSignOut: 
         <main className="main" onClick={onClick}>
           <ConfirmHost />
           <div className="page">
+            {spaces.length > 1 && (
+              <nav className="space-switch" aria-label="업무환경 바꾸기(머리글)">
+                {spaces.map((sp) => (
+                  <button key={sp} type="button" aria-current={space === sp ? 'page' : undefined} onClick={() => space !== sp && go(sp === 'admin' ? '/admin' : '/operations')}>
+                    {sp === 'admin' ? '전체 관리자' : '업무 운영'}
+                  </button>
+                ))}
+              </nav>
+            )}
             <header className="page-head">
               <div>
                 {screen && screen.group !== screen.label && <p className="muted small">{screen.space === 'admin' ? '전체 관리자' : '업무 운영'} · {screen.group}</p>}

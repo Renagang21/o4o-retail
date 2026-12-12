@@ -162,3 +162,10 @@
   .brand-mark { width: 30px; height: 30px; }
   .topbar-brand .brand-word { display: none; }
 }
+
+/* 운영 관리: 전체 관리자 ↔ 업무 운영 전환(머리글, 두 곳을 다 쓸 수 있는 사람에게만) */
+.space-switch { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--surface); margin-bottom: var(--space-3); max-width: 100%; }
+.space-switch button { background: none; border: 0; padding: 6px var(--space-3); border-radius: var(--radius-full); color: var(--muted); font-weight: var(--weight-semibold); white-space: nowrap; }
+.space-switch button[aria-current] { background: var(--accent); color: var(--accent-ink); }
+.space-switch button:not([aria-current]):hover { background: var(--accent-soft); color: var(--text); }
+@media (max-width: 639px) { .space-switch { display: flex; } .space-switch button { flex: 1; min-width: 0; } }

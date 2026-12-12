@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { adminDuties, adminDutyLabel, adminScreens, allowedAdminWorks } from '@o4o-retail/shared';
-import { BASE, signIn } from './helpers';
+import { ADMIN, BASE, signIn } from './helpers';
 
 /*
  * A5 화면 권한 점검: 담당 업무를 하나만 맡은 운영자가 볼 수 있는 화면을 모두 열어,
@@ -43,3 +43,26 @@ for (const duty of adminDuties) {
     await ctx.close();
   });
 }
+
+test('머리글 업무환경 전환: 전체 관리자는 /admin ↔ /operations 를 오가고, 업무 운영자에게는 보이지 않는다', async ({ browser }) => {
+  const ctx = await browser.newContext({ baseURL: BASE });
+  await signIn(ctx.request, ADMIN.email, ADMIN.password);
+  const page = await ctx.newPage();
+  await page.goto('/admin');
+  const sw = page.getByRole('navigation', { name: '업무환경 바꾸기(머리글)' });
+  await expect(sw.getByRole('button', { name: '전체 관리자' })).toHaveAttribute('aria-current', 'page');
+  await sw.getByRole('button', { name: '업무 운영' }).click();
+  await expect(page).toHaveURL(/\/operations$/);
+  await expect(sw.getByRole('button', { name: '업무 운영' })).toHaveAttribute('aria-current', 'page');
+  await sw.getByRole('button', { name: '전체 관리자' }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await ctx.close();
+
+  const op = await browser.newContext({ baseURL: BASE });
+  await signIn(op.request, 'e2e-op-support@example.test', 'e2e-operator-password-1');
+  const p2 = await op.newPage();
+  await p2.goto('/operations');
+  await expect(p2.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(p2.getByRole('navigation', { name: '업무환경 바꾸기(머리글)' })).toHaveCount(0);
+  await op.close();
+});
