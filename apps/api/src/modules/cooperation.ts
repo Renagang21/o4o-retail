@@ -828,7 +828,7 @@ export async function getCreatorProfile(db: DbOrTx, userId: string) {
   return (await db.query.creatorProfiles.findFirst({ where: eq(creatorProfiles.userId, userId) })) ?? null;
 }
 
-export async function saveCreatorProfile(db: Db, actor: Actor, input: z.infer<typeof creatorProfileInput>, meta: { ip?: string | null; userAgent?: string | null } = {}) {
+export async function saveCreatorProfile(db: Db, actor: Actor, input: z.infer<typeof creatorProfileInput>) {
   const { policyDocumentIds, ...profile } = input;
   const values = { ...profile, updatedAt: new Date() };
   return db.transaction(async (tx) => {
@@ -840,7 +840,7 @@ export async function saveCreatorProfile(db: Db, actor: Actor, input: z.infer<ty
       .values({ userId: actor.userId, ...values })
       .onConflictDoUpdate({ target: creatorProfiles.userId, set: values })
       .returning();
-    await recordResponses(tx, { userId: actor.userId, docs, decision: 'accepted', method: 'participation', ...meta });
+    await recordResponses(tx, { userId: actor.userId, docs, decision: 'accepted', method: 'participation' });
     await audit(tx, { actorUserId: actor.userId, action: 'creator.profile', targetType: 'creator_profile', targetId: actor.userId });
     return row!;
   });
@@ -1416,7 +1416,7 @@ export function cooperationRoutes(app: FastifyInstance, ctx: RequestContext) {
   // 크리에이터 (로그인 사용자 본인)
   app.get('/api/creator/profile', async (request) => ({ profile: await getCreatorProfile(db, (await requireActor(ctx, request)).userId) }));
   app.post('/api/creator/profile', async (request) =>
-    saveCreatorProfile(db, await requireActor(ctx, request), creatorProfileInput.parse(request.body), { ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '') || null }),
+    saveCreatorProfile(db, await requireActor(ctx, request), creatorProfileInput.parse(request.body)),
   );
   app.get('/api/creator/campaigns', async (request) => listOpenCampaigns(db, await requireActor(ctx, request)));
   app.post('/api/creator/campaigns/:id/apply', async (request, reply) => {

@@ -20,7 +20,6 @@ export interface SystemConfigFlags {
   ai: boolean;
   kakaoLogin: boolean;
   adminGoogleOnly: boolean;
-  retentionPurge: boolean;
 }
 
 export function opsRoutes(

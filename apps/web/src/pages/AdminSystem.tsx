@@ -12,7 +12,7 @@ interface SystemView {
   organizations: Record<string, number>;
   users: { n: number; withdrawn: number };
   staff: Record<string, number>;
-  config: { mail: boolean; fileStorage: 'cloud' | 'database'; payments: boolean; ai: boolean; kakaoLogin: boolean; adminGoogleOnly: boolean; retentionPurge: boolean } | null;
+  config: { mail: boolean; fileStorage: 'cloud' | 'database'; payments: boolean; ai: boolean; kakaoLogin: boolean; adminGoogleOnly: boolean } | null;
   kakaoAlerts: boolean;
 }
 
@@ -71,8 +71,6 @@ export function AdminSystem() {
               <dd>{onOff(s.config.kakaoLogin)}</dd>
               <dt>관리자 Google 전용</dt>
               <dd>{onOff(s.config.adminGoogleOnly)}</dd>
-              <dt>보존기간 자동 정리</dt>
-              <dd>{onOff(s.config.retentionPurge)}</dd>
               <dt>카카오톡 알림</dt>
               <dd>{onOff(s.kakaoAlerts)}</dd>
             </dl>
@@ -156,7 +154,6 @@ export function AdminConnections() {
 interface PurgeView {
   sandbox: { orgs: { id: string; name: string; kind: string }[]; rows: Record<string, number>; products: number; blocks: { message: string }[]; oauthClients: number; deletable: number };
   closed: { orgs: { id: string; name: string }[]; rows: Record<string, number>; blocks: { orgId: string; message: string }[]; deletable: number };
-  retention: { counts: Record<string, number>; deletable: number };
   keeps: { item: string; why: string }[];
   confirmText: string;
 }
@@ -164,7 +161,6 @@ interface PurgeView {
 const purgeTitles = {
   sandbox: '시험·심사용 자료',
   closed: '해지 사업체 자료',
-  retention: '보존기간 만료 자료',
 } as const;
 type PurgeCategory = keyof typeof purgeTitles;
 
@@ -231,12 +227,6 @@ export function AdminPurge() {
             ))}
             <button className="btn btn-danger" disabled={action.busy || v.closed.deletable === 0} onClick={() => void run('closed', v.closed.deletable)}>
               {v.closed.deletable}곳 삭제
-            </button>
-          </Section>
-          <Section title={purgeTitles.retention} aside={<span className="muted small">보존기간이 지난 기록</span>}>
-            <p className="small muted">{rowsText(v.retention.counts)}</p>
-            <button className="btn btn-danger" disabled={action.busy || v.retention.deletable === 0} onClick={() => void run('retention', v.retention.deletable)}>
-              {v.retention.deletable}건 삭제
             </button>
           </Section>
           <Section title="어떤 삭제에서도 남기는 것">

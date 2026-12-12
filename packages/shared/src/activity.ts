@@ -155,7 +155,6 @@ const verbLabel: Record<string, string> = {
   files_purged: '파일 정리',
   replaced_photos_purged: '바뀐 사진 정리',
   withdrawn: '탈퇴 처리',
-  withdrawn_lookup: '탈퇴 회원 조회',
   social_linked: '소셜 계정 연결',
   social_unlinked: '소셜 계정 해제',
   price_set: '이용료 설정',

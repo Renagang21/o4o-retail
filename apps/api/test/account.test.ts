@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { anonymizedEmail } from '../src/account.js';
-import { auditLogs, memberships, policyAcceptances, policyDocuments, user, verification, withdrawnAccounts } from '../src/db/schema/index.js';
+import { auditLogs, memberships, policyAcceptances, policyDocuments, user, verification } from '../src/db/schema/index.js';
 import { contentHash, kstToday } from '../src/policy.js';
 import { runRetention } from '../src/retention.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
@@ -61,9 +61,9 @@ describe('회원 탈퇴', () => {
     const [mine] = await t.db.insert(verification).values({ id: `v-${staff.userId}`, identifier: 'reset-password:mine', value: staff.userId, expiresAt: soon }).returning();
     const [others] = await t.db.insert(verification).values({ id: `v-${owner.userId}`, identifier: 'reset-password:others', value: owner.userId, expiresAt: soon }).returning();
 
-    const res = await staff.request('POST', '/api/me/withdraw', { body: { confirm: '탈퇴', reason: '폐업' } });
+    const res = await staff.request('POST', '/api/me/withdraw', { body: { confirm: '탈퇴' } });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
-    expect(res.body.retainUntil).toBe(`${Number(kstToday().slice(0, 4)) + 5}${kstToday().slice(4)}`);
+    expect(res.body).toEqual({ withdrawn: true });
 
     const u = await t.db.query.user.findFirst({ where: eq(user.id, staff.userId) });
     expect(u?.email).toBe(anonymizedEmail(staff.userId));
@@ -83,9 +83,9 @@ describe('회원 탈퇴', () => {
 
     const acc = await t.db.select().from(policyAcceptances).where(eq(policyAcceptances.userId, staff.userId));
     expect(acc).toHaveLength(1);
-    const kept = await t.db.query.withdrawnAccounts.findFirst({ where: eq(withdrawnAccounts.userId, staff.userId) });
-    expect(kept?.email).toBe(staff.email);
-    expect(kept?.processedBy).toBe('self');
+    // 이름·이메일은 어디에도 따로 남기지 않는다(감사 기록에도)
+    const logs = await t.db.select().from(auditLogs).where(eq(auditLogs.targetId, staff.userId));
+    expect(JSON.stringify(logs)).not.toContain(staff.email);
 
     // 같은 이메일로 새로 가입할 수 있다(이전 계정과 섞이지 않음)
     const again = await t.app.inject({
@@ -101,7 +101,7 @@ describe('회원 탈퇴', () => {
     await t.db.execute(sql`delete from policy_documents where id = ${doc!.id}`);
   });
 
-  it('운영자 탈퇴 처리·회원 목록·보존 정보 조회(감사 기록)', async () => {
+  it('운영자 탈퇴 처리·회원 목록', async () => {
     const member = await signUp(t, 'wmember');
     const other = await signUp(t, 'wother');
     expect((await other.request('POST', `/api/admin/users/${member.userId}/withdraw`, { body: { reason: '요청' } })).status).toBe(403);
@@ -120,10 +120,7 @@ describe('회원 탈퇴', () => {
     const only = await admin.request('GET', `/api/admin/users?withdrawn=only&q=${member.userId.slice(0, 6).toLowerCase()}`);
     expect(only.status).toBe(200);
 
-    const found = await admin.request('GET', `/api/admin/withdrawn-accounts?email=${encodeURIComponent(member.email)}`);
-    expect(found.body[0].processedBy).toBe(`admin:${admin.userId}`);
-    const logs = await t.db.select().from(auditLogs).where(eq(auditLogs.action, 'account.withdrawn_lookup'));
-    expect(logs.length).toBeGreaterThan(0);
+    expect((await admin.request('GET', `/api/admin/withdrawn-accounts?email=${encodeURIComponent(member.email)}`)).status).toBe(404);
 
     // 운영자 본인은 탈퇴할 수 없다
     expect((await admin.request('POST', '/api/me/withdraw', { body: { confirm: '탈퇴' } })).body.error.code).toBe('ADMIN_ACCOUNT');
@@ -131,17 +128,18 @@ describe('회원 탈퇴', () => {
 });
 
 describe('보존기간 정리', () => {
-  it('기본은 건수만 보고하고, purge 일 때 기한 지난 기록만 지운다', async () => {
+  it('dryRun 은 건수만 보고하고, 기본은 기한 지난 기록만 지운다', async () => {
     const old = new Date(Date.now() - 800 * 86400_000);
     const [row] = await t.db.insert(auditLogs).values({ actorUserId: null, action: 'retention.test', targetType: 'system', targetId: 'x', createdAt: old }).returning();
     const fresh = await t.db.insert(auditLogs).values({ actorUserId: null, action: 'retention.test', targetType: 'system', targetId: 'y' }).returning();
 
-    const report = await runRetention(t.db);
+    const report = await runRetention(t.db, { dryRun: true });
     expect(report.purged).toBe(false);
     expect(report.counts.auditLogs).toBeGreaterThanOrEqual(1);
     expect(await t.db.query.auditLogs.findFirst({ where: eq(auditLogs.id, row!.id) })).toBeTruthy();
 
-    const done = await runRetention(t.db, { purge: true });
+    const done = await runRetention(t.db);
+    expect(done.purged).toBe(true);
     expect(done.counts.auditLogs).toBeGreaterThanOrEqual(1);
     expect(await t.db.query.auditLogs.findFirst({ where: eq(auditLogs.id, row!.id) })).toBeUndefined();
     expect(await t.db.query.auditLogs.findFirst({ where: eq(auditLogs.id, fresh[0]!.id) })).toBeTruthy();

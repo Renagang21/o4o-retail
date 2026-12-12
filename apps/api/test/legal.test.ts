@@ -86,7 +86,7 @@ describe('약관 판 관리', () => {
     await expect(t.db.execute(sql`delete from policy_documents where id = ${termsV1}`)).rejects.toThrow();
   });
 
-  it('처음 가입한 회원만 작업공간 전에 동의하고, 동의 기록에 IP·브라우저가 남는다', async () => {
+  it('처음 가입한 회원만 작업공간 전에 동의하고, 동의 기록에는 IP·브라우저를 남기지 않는다', async () => {
     member = await signUp(t, 'member');
     // 가입 화면은 이용약관(동의)과 개인정보처리방침(안내)을 함께 보여 준다
     const signupList = await pub('/api/public/policies');
@@ -107,9 +107,10 @@ describe('약관 판 관리', () => {
     me = await member.request('GET', '/api/me');
     expect(me.body.pendingPolicies).toEqual([]);
     expect(me.body.ageConfirmRequired).toBe(false);
-    const [row] = (await t.db.execute(sql`select method, decision, ip from policy_acceptances where user_id = ${member.userId} and document_id = ${termsV1}`)).rows as { method: string; decision: string; ip: string }[];
+    const [row] = (await t.db.execute(sql`select * from policy_acceptances where user_id = ${member.userId} and document_id = ${termsV1}`)).rows as Record<string, unknown>[];
     expect(row).toMatchObject({ method: 'signup', decision: 'accepted' });
-    expect(row!.ip).toBeTruthy();
+    expect(row).not.toHaveProperty('ip');
+    expect(row).not.toHaveProperty('user_agent');
   });
 
   it('개정은 사유가 있어야 하고 일반 7일·중대 30일 전에 공지해야 한다', async () => {

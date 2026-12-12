@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { aiConnectionUsage, oauthClient, oauthConsent, oauthRefreshToken, organizations, platformAdmins } from '../src/db/schema/index.js';
+import { aiConnectionUsage, oauthAccessToken, oauthClient, oauthConsent, oauthRefreshToken, organizations, platformAdmins, session } from '../src/db/schema/index.js';
 import { errorKindOf, normalizeErrorCode, summarizeAiConnections, usageRecorder, usageWriteLimit, AI_SUMMARY_MIN_GROUP } from '../src/modules/ai-connections.js';
 import { runRetention } from '../src/retention.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
@@ -305,7 +305,7 @@ describe('MCP 최근 호출 기록', () => {
     expect(await t.db.select().from(aiConnectionUsage).where(eq(aiConnectionUsage.userId, u.userId))).toHaveLength(0);
   });
 
-  it('보존기간 정리: 연결이 남은 기록은 지우지 않고, 해제 뒤 90일 지난 기록만', async () => {
+  it('연결 해제 때 이용 기록을 바로 지우고, 정리 작업은 동의 없는 기록을 지운다', async () => {
     const u = await signUp(t, 'aic-retention');
     const kept = await gpt.connect(u, 'retail:read');
     const gone = await claude.connect(u, 'retail:read');
@@ -315,11 +315,29 @@ describe('MCP 최근 호출 기록', () => {
       { userId: u.userId, clientId: gone.clientId, lastCallAt: long, lastCallOk: true },
     ]);
     await claude.revokeConsent(u, gone.clientId);
-    const preview = await runRetention(t.db);
-    expect(preview.counts.aiConnectionUsage).toBeGreaterThanOrEqual(1);
-    await runRetention(t.db, { purge: true });
+    expect((await t.db.select().from(aiConnectionUsage).where(eq(aiConnectionUsage.userId, u.userId))).map((r) => r.clientId)).toEqual([kept.clientId]);
+    await runRetention(t.db);
     const left = await t.db.select({ clientId: aiConnectionUsage.clientId }).from(aiConnectionUsage).where(eq(aiConnectionUsage.userId, u.userId));
     expect(left.map((r) => r.clientId)).toEqual([kept.clientId]);
+  });
+});
+
+describe('개인정보 단순화', () => {
+  it('정리 작업은 끝난 토큰만 지우고 살아 있는 토큰은 둔다', async () => {
+    const u = await signUp(t, 'aic-tokens');
+    await gpt.connect(u, 'retail:read offline_access');
+    const old = new Date(Date.now() - 3 * 86400_000);
+    await t.db.update(oauthAccessToken).set({ expiresAt: old }).where(eq(oauthAccessToken.userId, u.userId));
+    await runRetention(t.db);
+    expect(await t.db.select().from(oauthAccessToken).where(eq(oauthAccessToken.userId, u.userId))).toHaveLength(0);
+    expect(await t.db.select().from(oauthRefreshToken).where(eq(oauthRefreshToken.userId, u.userId))).toHaveLength(1);
+  });
+
+  it('회원 로그인 세션에 IP·브라우저 정보를 남기지 않는다', async () => {
+    const u = await signUp(t, 'aic-session');
+    const rows = await t.db.select().from(session).where(eq(session.userId, u.userId));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) expect([r.ipAddress, r.userAgent]).toEqual([null, null]);
   });
 });
 

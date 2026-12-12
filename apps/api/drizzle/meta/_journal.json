@@ -274,6 +274,13 @@
       "when": 1797064368494,
       "tag": "0038_ai_connection_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797080108735,
+      "tag": "0039_privacy_simplification",
+      "breakpoints": true
     }
   ]
 }
