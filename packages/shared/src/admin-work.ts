@@ -3,7 +3,7 @@
  * 서버 판정(requireAdminWork)·화면 메뉴·운영자 담당 업무 선택이 모두 이 표 하나를 쓴다.
  * - 전체 관리자(admin): 모든 업무.
  * - 업무 운영자(operator): level 'operator' 업무 중 자기 담당 묶음(duty)에 든 것만. 'any' 는 로그인한 관리자·운영자 모두.
- * 바꾸면 test/admin-work.test.ts 의 고정 표가 깨진다: PR·CHECK 에 'Core 계약 변경(권한 의미)'과 소비처를 적는다.
+ * 바꾸면 test/admin-staff.test.ts 의 고정 표가 깨진다: PR·CHECK 에 'Core 계약 변경(권한 의미)'과 소비처를 적는다.
  */
 
 export const adminRoles = ['admin', 'operator'] as const;
@@ -94,6 +94,7 @@ export const adminWorks = {
   'admin.legal': admin('약관·사업자 정보'),
   'admin.community.forums': admin('포럼 직접 개설·보관'),
   'admin.ai': admin('AI 설정'),
+  'admin.system': admin('시스템 상태·정기 작업 오류 알림'),
   'admin.audit': admin('감사 기록'),
   'admin.purge': admin('최종 삭제'),
 } as const satisfies Record<string, AdminWork>;
@@ -119,3 +120,97 @@ export function canDoAdminWork(grant: AdminGrant | null | undefined, key: AdminW
 export function normalizeDuties(input: readonly string[]): AdminDuty[] {
   return adminDuties.filter((d) => input.includes(d));
 }
+
+/** 이 관리자·운영자가 할 수 있는 업무 키 전체(화면 메뉴·세션 응답) */
+export function allowedAdminWorks(grant: AdminGrant | null | undefined): AdminWorkKey[] {
+  return (Object.keys(adminWorks) as AdminWorkKey[]).filter((k) => canDoAdminWork(grant, k));
+}
+
+/**
+ * 관리자 화면 등록부(IR 5장). 메뉴·주소·알림 링크가 이 표 하나를 쓴다.
+ * - space 'admin' = 전체 관리자 업무(`/admin/...`), 'operations' = 업무 운영(`/operations/...`).
+ * - works 중 하나라도 할 수 있으면 메뉴에 보인다. 화면 안의 쓰기 단추는 각 업무 키로 따로 거른다.
+ */
+export type AdminSpace = 'admin' | 'operations';
+export interface AdminScreen {
+  id: string;
+  space: AdminSpace;
+  path: string;
+  label: string;
+  group: string;
+  works: readonly AdminWorkKey[];
+}
+const screen = (id: string, space: AdminSpace, path: string, group: string, label: string, works: AdminWorkKey[]): AdminScreen => ({ id, space, path, group, label, works });
+
+export const adminScreens: readonly AdminScreen[] = [
+  // 업무 운영(모든 관리자·운영자. 담당 묶음만 보인다)
+  screen('ops.home', 'operations', '/operations', '운영 홈', '오늘 할 일', ['home.overview']),
+  screen('members.approvals', 'operations', '/operations/members/approvals', adminDutyLabel.members, '사업 참여 승인', ['members.orgs.review']),
+  screen('members.orgs', 'operations', '/operations/members/orgs', adminDutyLabel.members, '사업체', ['members.orgs.read']),
+  screen('members.users', 'operations', '/operations/members/users', adminDutyLabel.members, '회원 찾기', ['members.users.read']),
+  screen('products.review', 'operations', '/operations/products/review', adminDutyLabel.products, '상품 검수', ['products.review']),
+  screen('products.info', 'operations', '/operations/products/info', adminDutyLabel.products, '상품 AI 자료', ['products.info']),
+  screen('products.corrections', 'operations', '/operations/products/corrections', adminDutyLabel.products, '정보 정정 요청', ['products.corrections']),
+  screen('cooperation.fundings', 'operations', '/operations/cooperation/fundings', adminDutyLabel.cooperation, '펀딩', ['cooperation.fundings', 'cooperation.funding_accounts']),
+  screen('cooperation.campaigns', 'operations', '/operations/cooperation/campaigns', adminDutyLabel.cooperation, '캠페인·크리에이터', ['cooperation.campaigns']),
+  screen('content.community', 'operations', '/operations/content/community', adminDutyLabel.content, '커뮤니티', ['content.community']),
+  screen('content.qr', 'operations', '/operations/content/qr', adminDutyLabel.content, 'QR 막기', ['content.qr']),
+  screen('support.inquiries', 'operations', '/operations/support/inquiries', adminDutyLabel.support, '문의함', ['support.inquiries']),
+  screen('support.mail', 'operations', '/operations/support/mail', adminDutyLabel.support, '메일·알림 기록', ['support.mail']),
+  screen('usage.billing', 'operations', '/operations/usage/billing', adminDutyLabel.usage, '구독·결제·이용실적', ['usage.billing', 'usage.report']),
+  screen('usage.contracts', 'operations', '/operations/usage/contracts', adminDutyLabel.usage, '이용계약 현황', ['usage.contracts']),
+  screen('usage.ai', 'operations', '/operations/usage/ai', adminDutyLabel.usage, 'AI 사용량', ['usage.ai']),
+
+  // 전체 관리자
+  screen('admin.home', 'admin', '/admin', '관리자 홈', '관리자 홈', ['admin.system']),
+  screen('admin.staff', 'admin', '/admin/staff', '계정·권한', '관리자·운영자', ['admin.staff']),
+  screen('admin.users', 'admin', '/admin/users', '계정·권한', '회원 탈퇴·보존 정보', ['admin.users.withdraw']),
+  screen('admin.security', 'admin', '/admin/security', '계정·권한', '로그인·보안 기록', ['admin.security']),
+  screen('admin.orgs', 'admin', '/admin/orgs', '사업·정책', '사업체 해지·시험용', ['admin.orgs.termination', 'admin.orgs.sandbox']),
+  screen('admin.billing', 'admin', '/admin/billing', '사업·정책', '이용료·환불', ['admin.billing.price', 'admin.billing.refund']),
+  screen('admin.legal', 'admin', '/admin/legal', '사업·정책', '약관·사업자 정보', ['admin.legal']),
+  screen('admin.products', 'admin', '/admin/products', '공통 관리', '공통 상품 고치기', ['admin.products.edit']),
+  screen('admin.ai', 'admin', '/admin/ai', '시스템', 'AI 설정', ['admin.ai']),
+];
+
+export function adminScreen(id: string): AdminScreen {
+  const s = adminScreens.find((x) => x.id === id);
+  if (!s) throw new Error(`알 수 없는 관리자 화면: ${id}`);
+  return s;
+}
+
+/** 옛 관리자 주소(한 페이지 + #admin-구역)를 새 화면 주소로 */
+export const legacyAdminAnchors: Record<string, string> = {
+  overview: 'ops.home',
+  inquiries: 'support.inquiries',
+  users: 'members.users',
+  mail: 'support.mail',
+  approvals: 'members.approvals',
+  products: 'products.review',
+  orgs: 'members.orgs',
+  productInfo: 'products.info',
+  productEdit: 'admin.products',
+  productCorrections: 'products.corrections',
+  qr: 'content.qr',
+  cooperation: 'cooperation.fundings',
+  community: 'content.community',
+  ai: 'admin.ai',
+  legal: 'admin.legal',
+  billing: 'admin.billing',
+};
+
+/**
+ * 오늘 할 일 건수(/api/admin/overview) → 처리하는 업무·화면·이름.
+ * 운영자 홈은 담당 업무의 건수만 받고(서버가 거른다), 건수를 누르면 그 화면이 열린다. 알림 메일·카카오톡도 같은 표를 쓴다.
+ */
+export const adminOverviewItems = {
+  orgsPending: { work: 'members.orgs.review', screen: 'members.approvals', label: '승인 대기 사업체' },
+  productsUnverified: { work: 'products.review', screen: 'products.review', label: '검수 대기 상품' },
+  productInfoPending: { work: 'products.info', screen: 'products.info', label: '상품 AI 자료 검토 대기' },
+  fundingsSubmitted: { work: 'cooperation.fundings', screen: 'cooperation.fundings', label: '펀딩 승인 대기' },
+  fundingAccountsPending: { work: 'cooperation.funding_accounts', screen: 'cooperation.fundings', label: '펀딩 계좌 확인 대기' },
+  inquiriesOpen: { work: 'support.inquiries', screen: 'support.inquiries', label: '답변 대기 문의' },
+  withdrawalsOpen: { work: 'admin.users.withdraw', screen: 'admin.users', label: '탈퇴 요청' },
+  publicInquiriesOpen: { work: 'support.inquiries', screen: 'support.inquiries', label: '공개 문의(협업체·홈페이지)' },
+} as const satisfies Record<string, { work: AdminWorkKey; screen: string; label: string }>;
+export type AdminOverviewKey = keyof typeof adminOverviewItems;

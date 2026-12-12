@@ -1,4 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
+import { adminScreens } from '@o4o-retail/shared';
 import { ADMIN, BASE, activeOrg, call, openWork, signIn, signUp } from './helpers';
 
 /*
@@ -105,7 +106,7 @@ test('운영 관리: 회원 표 정렬·검색 주소 유지·휴대폰 카드·
     await r.dispose();
   }
   const page = await ctx.newPage();
-  await page.goto('/admin');
+  await page.goto('/operations/members/users');
   const users = page.getByRole('table', { name: '회원 목록' });
   await expect(users).toBeVisible();
 
@@ -133,20 +134,25 @@ test('운영 관리: 회원 표 정렬·검색 주소 유지·휴대폰 카드·
   await expect(users.locator('tbody td[data-label="이메일"]').first()).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(1);
 
-  // 서랍 메뉴: 열면 첫 메뉴에 포커스, Esc 로 닫으면 단추로 돌아오고, 메뉴를 고르면 그 묶음으로 옮긴다
+  // 서랍 메뉴: 열면 첫 메뉴에 포커스, Esc 로 닫으면 단추로 돌아오고, 메뉴를 고르면 그 화면 주소로 옮긴다
   await page.setViewportSize({ width: 768, height: 900 });
   const menu = page.getByRole('button', { name: /메뉴/ });
-  await expect(page.getByRole('navigation', { name: '운영 관리 바로가기' })).toBeHidden();
+  await expect(page.getByRole('navigation', { name: '업무 운영 메뉴' })).toBeHidden();
   await menu.click();
-  const nav = page.getByRole('navigation', { name: '운영 관리 바로가기' });
+  const nav = page.getByRole('navigation', { name: '업무 운영 메뉴' });
   await expect(nav.getByRole('button').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(nav).toBeHidden();
   await expect(menu).toBeFocused();
   await menu.click();
-  await nav.getByRole('button', { name: '회원', exact: true }).click();
+  await nav.getByRole('button', { name: '문의함', exact: true }).click();
   await expect(nav).toBeHidden();
-  await expect(page.locator('#admin-users')).toBeFocused();
+  await expect(page).toHaveURL(/\/operations\/support\/inquiries$/);
+  await expect(page.getByRole('heading', { level: 1, name: '문의함' })).toBeFocused();
+  // 뒤로 가기는 운영 관리 안에서 앞 화면으로
+  await page.goBack();
+  await expect(page).toHaveURL(/\/operations\/members\/users/);
+  await expect(page.getByRole('heading', { level: 1, name: '회원 찾기' })).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(1);
 
   // PC: 왼쪽 메뉴가 늘 보이고 '메뉴' 단추는 없다
@@ -244,11 +250,29 @@ test('입력칸 이름: 매장 업무 모든 세부 화면·관리 메뉴·운�
   }
   const ap = await browser.newPage({ baseURL: BASE });
   await signIn(ap.request, ADMIN.email, ADMIN.password);
-  await ap.goto('/admin');
-  await expect(ap.locator('input').first()).toBeVisible();
-  await check(ap, 'admin');
+  for (const s of adminScreens) {
+    await ap.goto(s.path);
+    await expect(ap.getByRole('heading', { level: 1, name: s.label })).toBeVisible();
+    await check(ap, `운영 관리 ${s.path}`);
+  }
   await ap.close();
   await admin.dispose();
+});
+
+test('운영 관리 모든 화면(등록부): PC 1280·휴대폰 390 에서 가로로 넘치지 않는다', async ({ browser }) => {
+  const ctx = await browser.newContext({ baseURL: BASE });
+  await signIn(ctx.request, ADMIN.email, ADMIN.password);
+  const page = await ctx.newPage();
+  for (const s of adminScreens) {
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(s.path);
+      await expect(page.getByRole('heading', { level: 1, name: s.label })).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      expect(await overflow(page), `${s.path} @${width}`).toBeLessThanOrEqual(1);
+    }
+  }
+  await ctx.close();
 });
 
 test('200% 확대(PC 1280 → 640px 폭): 업무·공개 화면이 가로로 넘치지 않는다(DS-4)', async ({ page }) => {

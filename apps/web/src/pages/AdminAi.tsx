@@ -19,8 +19,12 @@ interface UsageRow {
 }
 
 /** 운영자: 업무 AI 제공자·모델·음성·한도·단가, 사용량·비용 */
-export function AdminAi() {
-  const cur = useLoad(() => api<{ settings: AiSettings; keyConfigured: boolean; voiceConfigured: boolean }>('/api/admin/ai/settings'), []);
+export function AdminAi({ usageOnly = false }: { usageOnly?: boolean }) {
+  // 이용 현황 담당 운영자는 사용량만 본다(설정은 전체 관리자 업무 admin.ai)
+  const cur = useLoad(
+    () => (usageOnly ? Promise.resolve(null) : api<{ settings: AiSettings; keyConfigured: boolean; voiceConfigured: boolean }>('/api/admin/ai/settings')),
+    [usageOnly],
+  );
   const [month, setMonth] = useState(() => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 7));
   const usage = useLoad(() => api<{ month: string; rows: UsageRow[]; totals: { requests: number; costWon: number; unpriced: number } }>(`/api/admin/ai/usage?month=${month}`), [month]);
   const [form, setForm] = useState<AiSettings | null>(null);
@@ -44,6 +48,7 @@ export function AdminAi() {
     });
   return (
     <>
+      {!usageOnly && (
       <Section
         title="업무 AI 설정"
         aside={
@@ -109,6 +114,7 @@ export function AdminAi() {
           {saved && <span className="small muted">저장했습니다.</span>}
         </div>
       </Section>
+      )}
       <Section title="업무 AI 사용량·비용" aside={<input aria-label="조회 월" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />}>
         <ErrorNote error={usage.error} loads={[usage]} />
         {usage.data && (

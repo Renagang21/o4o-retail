@@ -33,7 +33,7 @@ export function AdminAlerts() {
           {list.map((a) => (
             <li key={a.key}>
               <Badge tone={a.level === 'urgent' ? 'bad' : 'warn'}>{a.level === 'urgent' ? '급함' : '대기'}</Badge>{' '}
-              <a href={a.path.replace('/admin', '')}>{a.message}</a>
+              <a href={a.path}>{a.message}</a>
             </li>
           ))}
         </ul>

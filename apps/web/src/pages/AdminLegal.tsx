@@ -1,3 +1,4 @@
+import { useCan } from './adminNav';
 import {
   policyAudienceLabel,
   policyAudiences,
@@ -46,7 +47,7 @@ const today = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 1
 const plusDays = (n: number) => new Date(Date.now() + 9 * 3600_000 + n * 86_400_000).toISOString().slice(0, 10);
 const phaseTone: Record<PolicyPhase, 'ok' | 'warn' | 'bad' | 'neutral'> = { draft: 'neutral', scheduled: 'warn', current: 'ok', ended: 'neutral', withdrawn: 'bad' };
 
-/** 운영자: 약관 판 작성·게시·게시 취소, 응답 집계, 회원별 조회, 계약 해지 현황, 하단 사업자 정보 */
+/** 전체 관리자: 약관 판 작성·게시·게시 취소, 응답 집계, 회원별 조회, 결제 연동 점검, 하단 사업자 정보(계약 해지 현황은 사업체 화면) */
 export function AdminLegal() {
   const [ver, setVer] = useState(0);
   return (
@@ -54,7 +55,6 @@ export function AdminLegal() {
       <PgReadiness version={ver} />
       <PolicyAdmin onChanged={() => setVer((n) => n + 1)} />
       <MemberPolicyLookup />
-      <ContractsAdmin />
       <LegalProfileForm onSaved={() => setVer((n) => n + 1)} />
     </>
   );
@@ -360,7 +360,8 @@ interface ContractRow {
 }
 
 /** 이용계약 해지 현황과 운영자 지정 해지 */
-function ContractsAdmin() {
+export function ContractsAdmin() {
+  const can = useCan();
   const list = useLoad(() => api<ContractRow[]>('/api/admin/contracts'), []);
   const action = useAction();
   const [form, setForm] = useState({ orgId: '', endsOn: plusDays(30), reason: '' });
@@ -380,7 +381,7 @@ function ContractsAdmin() {
               <td>파기 {r.purgeOn ?? '—'}{r.filesPurgedAt ? ' (완료)' : ''}</td>
               <td>{r.status === 'closed' ? '종료됨' : '진행 중'}</td>
               <td className="actions">
-                {r.status !== 'closed' && (
+                {can('admin.orgs.termination') && r.status !== 'closed' && (
                   <button className="btn btn-sm" disabled={action.busy} onClick={() => void action.run(async () => (await api(`/api/admin/organizations/${r.id}/termination/cancel`, { method: 'POST' }), await list.reload()))}>
                     철회
                   </button>
@@ -390,8 +391,9 @@ function ContractsAdmin() {
           ))}
         </tbody>
       </table>
+      {can('admin.orgs.termination') && (
       <details>
-        <summary className="small">운영자 해지 지정(약관 위반 등)</summary>
+        <summary className="small">해지 지정(약관 위반 등, 전체 관리자)</summary>
         <div className="form grid-2">
           <label>
             사업체 ID
@@ -419,6 +421,7 @@ function ContractsAdmin() {
           해지 지정
         </button>
       </details>
+      )}
     </Section>
   );
 }

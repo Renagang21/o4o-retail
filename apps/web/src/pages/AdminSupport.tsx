@@ -1,45 +1,33 @@
-import { inquiryCategoryLabel, inquiryStatusLabel, publicInquiryKindLabel, type InquiryStatus, type PublicInquiryKind } from '@o4o-retail/shared';
+import { adminOverviewItems, adminScreen, type AdminOverviewKey, inquiryCategoryLabel, inquiryStatusLabel, publicInquiryKindLabel, type InquiryStatus, type PublicInquiryKind } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 import { inquiryTone, type Inquiry } from './Account';
 
-interface Overview {
-  orgsPending: number;
-  productsUnverified: number;
-  productInfoPending: number;
-  fundingsSubmitted: number;
-  fundingAccountsPending: number;
-  inquiriesOpen: number;
-  withdrawalsOpen: number;
-  publicInquiriesOpen: number;
-}
+type Overview = Partial<Record<AdminOverviewKey, number>>;
 
-const overviewItems: [keyof Overview, string][] = [
-  ['orgsPending', '사업 참여 승인'],
-  ['productsUnverified', '상품 검수'],
-  ['productInfoPending', '상품 AI 자료 검토'],
-  ['fundingsSubmitted', '펀딩 검토'],
-  ['fundingAccountsPending', '펀딩 계좌 확인'],
-  ['inquiriesOpen', '답변 대기 문의'],
-  ['withdrawalsOpen', '탈퇴 요청'],
-  ['publicInquiriesOpen', '도입·제휴 문의'],
-];
-
-/** 운영자 할 일 요약 */
+/**
+ * 오늘 할 일: 담당 업무의 건수만 온다(서버가 거른다). 건수를 누르면 그 처리 화면이 열린다.
+ */
 export function AdminOverview() {
   const o = useLoad(() => api<Overview>('/api/admin/overview'), []);
+  const keys = o.data ? (Object.keys(adminOverviewItems) as AdminOverviewKey[]).filter((k) => o.data![k] !== undefined) : [];
   return (
     <Section title="오늘 할 일">
       <ErrorNote error={o.error} loads={[o]} />
-      {o.data && (
+      {o.data && keys.length === 0 && <Empty>맡은 업무가 아직 없습니다. 전체 관리자에게 담당 업무 지정을 요청하세요.</Empty>}
+      {keys.length > 0 && (
         <div className="overview-grid">
-          {overviewItems.map(([k, label]) => (
-            <div key={k} className={o.data![k] > 0 ? 'is-hot' : ''}>
-              <strong>{o.data![k]}</strong>
-              <span className="muted small">{label}</span>
-            </div>
-          ))}
+          {keys.map((k) => {
+            const n = o.data![k] ?? 0;
+            const item = adminOverviewItems[k];
+            return (
+              <a key={k} href={adminScreen(item.screen).path} className={`overview-item${n > 0 ? ' is-hot' : ''}`}>
+                <strong>{n}</strong>
+                <span className="muted small">{item.label}</span>
+              </a>
+            );
+          })}
         </div>
       )}
     </Section>

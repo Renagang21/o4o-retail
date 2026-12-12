@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { operatorKakaoConnections, opsAlertState } from '../src/db/schema/index.js';
+import { operatorKakaoConnections, opsAlertState, platformAdmins } from '../src/db/schema/index.js';
 import type { Mailer, MailMessage } from '../src/mail/mailer.js';
 import { runOpsAlerts } from '../src/modules/ops-alerts.js';
 import { createGrantBox, KakaoGatewayError, type Grant, type KakaoGateway } from '../src/ops-kakao.js';
@@ -74,12 +74,21 @@ describe('운영자 알림', () => {
   it('같은 내용은 한 번, 6시간 뒤 다시, 하루 요약은 9시 이후 하루 한 번', async () => {
     memos.length = 0;
     sent.length = 0;
+    // 상품 운영만 맡은 운영자: 승인 대기·정기 작업 오류는 받지 않는다
+    const op = await signUp(t, 'ops-duty-products');
+    await t.db.insert(platformAdmins).values({ userId: op.userId, role: 'operator', duties: ['products'] });
     const at10 = new Date('2026-12-09T01:00:00Z'); // 한국 10시
     const first = await runOpsAlerts(t.db, deps(at10));
     expect(first).toMatchObject({ urgentSent: true, digestSent: true, kakao: 2 });
     expect(sent.some((m) => m.to === admin.email && m.subject.includes('운영 확인 필요'))).toBe(true);
     expect(sent.some((m) => m.subject.includes('오늘 처리 대기'))).toBe(true);
     expect(memos.every((m) => m.text.length <= 200)).toBe(true);
+    const opMails = sent.filter((m) => m.to === op.email);
+    expect(opMails.some((m) => m.subject.includes('운영 확인 필요'))).toBe(false);
+    expect(opMails.every((m) => !m.text.includes('승인 대기 사업체') && !m.text.includes('정기 작업'))).toBe(true);
+    // 운영자 메일 링크는 새 화면 주소
+    const bossDigest = sent.find((m) => m.to === admin.email && m.subject.includes('오늘 처리 대기'));
+    expect(bossDigest?.text).toMatch(/\/operations\//);
     // 바로 다시: 보내지 않는다
     const again = await runOpsAlerts(t.db, deps(new Date(at10.getTime() + 10 * 60_000)));
     expect(again).toMatchObject({ urgentSent: false, digestSent: false, kakao: 0 });

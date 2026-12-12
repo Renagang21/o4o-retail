@@ -1,3 +1,4 @@
+import { useCan } from './adminNav';
 import { useState, type FormEvent } from 'react';
 import { api, downloadFile } from '../api';
 import { Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
@@ -54,18 +55,23 @@ interface Usage {
 
 /** 운영자: 구독 가격·매장 구독 현황·지원사업 기간·이용실적 */
 export function AdminBilling() {
-  const billing = useLoad(() => api<AdminBillingView>('/api/admin/billing'), []);
-  const subsidies = useLoad(() => api<Subsidy[]>('/api/admin/subsidies'), []);
+  const can = useCan();
+  const canPrice = can('admin.billing.price');
+  const canView = can('usage.billing');
+  const billing = useLoad(() => (canView ? api<AdminBillingView>('/api/admin/billing') : Promise.resolve(null)), [canView]);
+  const subsidies = useLoad(() => (canView ? api<Subsidy[]>('/api/admin/subsidies') : Promise.resolve(null)), [canView]);
+  // 지원사업 등록용 매장 목록(가격·지원사업 등록 권한이 있을 때만)
   const stores = useLoad(
     async () =>
-      (await api<{ id: string; kind: string; name: string }[]>('/api/admin/organizations?status=active')).filter(
+      !canPrice ? [] : (await api<{ id: string; kind: string; name: string }[]>('/api/admin/organizations?status=active')).filter(
         (o) => o.kind === 'store',
       ),
-    [],
+    [canPrice],
   );
   const [period, setPeriod] = useState<{ days: number; from: string; to: string }>({ days: 30, from: '', to: '' });
   const usageQuery = period.from && period.to ? `from=${period.from}&to=${period.to}` : `days=${period.days}`;
-  const usage = useLoad(() => api<Usage>(`/api/admin/usage?${usageQuery}`), [usageQuery]);
+  const canUsage = can('usage.report');
+  const usage = useLoad(() => (canUsage ? api<Usage>(`/api/admin/usage?${usageQuery}`) : Promise.resolve(null)), [usageQuery, canUsage]);
   const action = useAction();
 
   const setPrice = (e: FormEvent<HTMLFormElement>) => {
@@ -111,6 +117,7 @@ export function AdminBilling() {
         title="구독 가격"
         aside={<span className="muted">현재 {billing.data?.priceWon == null ? '미정' : `${billing.data.priceWon.toLocaleString('ko-KR')}원`}</span>}
       >
+        {canPrice && (
         <form className="form form-inline" onSubmit={setPrice}>
           <label>
             월 이용료(원)
@@ -124,6 +131,7 @@ export function AdminBilling() {
             가격 등록
           </button>
         </form>
+        )}
         <p className="muted">이미 시작된 이용기간에는 다음 갱신부터 적용됩니다.</p>
         <table className="table table-stack">
           <tbody>
@@ -153,6 +161,7 @@ export function AdminBilling() {
         </table>
       </Section>
       <Section title="지원사업 기간">
+        {canPrice && (
         <form className="form form-inline" onSubmit={addSubsidy}>
           <label>
             매장
@@ -180,6 +189,7 @@ export function AdminBilling() {
             등록
           </button>
         </form>
+        )}
         <p className="muted">이 기간에 시작하는 이용기간은 매장에 청구하지 않고 지원사업 부담으로 기록합니다.</p>
         <table className="table table-stack">
           <tbody>

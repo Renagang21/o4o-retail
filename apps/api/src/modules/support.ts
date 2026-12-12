@@ -1,5 +1,9 @@
 import {
   answerInquiryInput,
+  adminOverviewItems,
+  canDoAdminWork,
+  type AdminGrant,
+  type AdminWorkKey,
   createCoopNoticeInput,
   createInquiryInput,
   createPublicInquiryInput,
@@ -114,8 +118,9 @@ export function supportRoutes(app: FastifyInstance, ctx: RequestContext) {
   });
 
   app.get('/api/admin/overview', async (request) => {
-    await requireAdminWork(ctx, request, 'home.overview');
-    return adminOverview(db);
+    const worker = await requireAdminWork(ctx, request, 'home.overview');
+    // 담당 업무 밖의 건수는 보내지 않는다(운영자 홈은 자기 일만)
+    return overviewFor(await adminOverview(db), worker.grant);
   });
 
   // ── 경영자 넘기기 ──
@@ -304,6 +309,17 @@ export async function adminOverview(db: DbOrTx) {
     n(db.select({ n: count() }).from(publicInquiries).where(eq(publicInquiries.status, 'open'))),
   ]);
   return { orgsPending, productsUnverified, productInfoPending, fundingsSubmitted, fundingAccountsPending, inquiriesOpen, withdrawalsOpen, publicInquiriesOpen };
+}
+
+export type AdminOverview = Awaited<ReturnType<typeof adminOverview>>;
+
+/** 오늘 할 일 건수 → 처리 업무·화면(공유 등록부) */
+export const overviewWork: Record<keyof AdminOverview, { work: AdminWorkKey; screen: string; label: string }> = adminOverviewItems;
+
+export function overviewFor(o: AdminOverview, grant: AdminGrant): Partial<AdminOverview> {
+  const out: Partial<AdminOverview> = {};
+  for (const k of Object.keys(o) as (keyof AdminOverview)[]) if (canDoAdminWork(grant, overviewWork[k].work)) out[k] = o[k];
+  return out;
 }
 
 // ── 경영자 넘기기 ──

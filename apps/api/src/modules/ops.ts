@@ -17,8 +17,8 @@ export function opsRoutes(app: FastifyInstance, ctx: RequestContext, kakao: { ga
   const available = !!(kakao.gateway && kakao.box);
 
   app.get('/api/admin/alerts', async (request) => {
-    await requireAdminWork(ctx, request, 'home.alerts');
-    return { alerts: await operatorAlerts(db, ctx.now?.() ?? new Date()) };
+    const worker = await requireAdminWork(ctx, request, 'home.alerts');
+    return { alerts: await operatorAlerts(db, ctx.now?.() ?? new Date(), worker.grant) };
   });
 
   app.get('/api/admin/kakao-alerts', async (request) => {

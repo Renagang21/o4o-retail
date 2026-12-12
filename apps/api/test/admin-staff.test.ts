@@ -1,4 +1,4 @@
-import { adminDuties, adminWorks, canDoAdminWork } from '@o4o-retail/shared';
+import { adminDuties, adminScreens, adminWorks, canDoAdminWork, legacyAdminAnchors } from '@o4o-retail/shared';
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -143,6 +143,44 @@ describe('담당 변경·해제는 다음 요청부터 반영', () => {
     expect(acc.status).toBe(200);
     expect((await op.request('GET', '/api/admin/organizations')).status).toBe(200);
     expect((await op.request('GET', '/api/admin/usage')).status).toBe(403);
+  });
+});
+
+describe('운영 홈·알림은 담당 업무만', () => {
+  it('운영자는 담당 묶음의 할 일 건수·알림만 받고, 정기 작업 오류는 전체 관리자만 본다', async () => {
+    const op = await signUp(t, 'duty-support');
+    await inviteAndAccept(op, 'operator', ['support']);
+    const ov = await op.request('GET', '/api/admin/overview');
+    expect(ov.status).toBe(200);
+    expect(Object.keys(ov.body).sort()).toEqual(['inquiriesOpen', 'publicInquiriesOpen']);
+    const all = await boss.request('GET', '/api/admin/overview');
+    expect(Object.keys(all.body)).toContain('orgsPending');
+    expect(Object.keys(all.body)).toContain('withdrawalsOpen');
+    // 처리 대기 만들기: 승인 대기 사업체(회원·사업체 담당 일)
+    const owner = await signUp(t, 'duty-owner');
+    expect((await owner.request('POST', '/api/organizations', { body: { kind: 'store', name: '담당 알림 시험 매장' } })).status).toBe(201);
+    const bossAlerts = (await boss.request('GET', '/api/admin/alerts')).body.alerts as { key: string; path: string; work: string }[];
+    const pending = bossAlerts.find((a) => a.key === 'pending:orgsPending');
+    expect(pending?.path).toBe('/operations/members/approvals');
+    const opAlerts = (await op.request('GET', '/api/admin/alerts')).body.alerts as { key: string; work: string }[];
+    expect(opAlerts.some((a) => a.key === 'pending:orgsPending')).toBe(false);
+    expect(opAlerts.some((a) => a.key.startsWith('job-'))).toBe(false);
+    expect(opAlerts.every((a) => a.work.startsWith('support.'))).toBe(true);
+    // 세션 응답의 works 는 등록부 판정과 같다
+    const sess = (await op.request('GET', '/api/admin/session')).body;
+    expect(sess).toMatchObject({ role: 'operator', duties: ['support'] });
+    expect(sess.works).toEqual(Object.keys(adminWorks).filter((k) => canDoAdminWork({ role: 'operator', duties: ['support'] }, k as keyof typeof adminWorks)));
+  });
+
+  it('화면 등록부: 모든 화면 주소는 /admin·/operations 아래이고, 옛 구역 주소는 모두 새 화면으로 간다', () => {
+    for (const s of adminScreens) {
+      expect(s.path.startsWith(s.space === 'admin' ? '/admin' : '/operations')).toBe(true);
+      for (const w of s.works) expect(adminWorks[w]).toBeTruthy();
+    }
+    expect(new Set(adminScreens.map((s) => s.path)).size).toBe(adminScreens.length);
+    for (const id of Object.values(legacyAdminAnchors)) expect(adminScreens.some((s) => s.id === id)).toBe(true);
+    // 운영자 묶음 6개 모두 화면이 있다
+    for (const d of adminDuties) expect(adminScreens.some((s) => s.space === 'operations' && s.works.some((w) => (adminWorks[w] as { duty?: string }).duty === d))).toBe(true);
   });
 });
 

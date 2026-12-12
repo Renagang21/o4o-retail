@@ -1,4 +1,4 @@
-import { adminWorks, canDoAdminWork, type AdminWorkKey } from '@o4o-retail/shared';
+import { allowedAdminWorks } from '@o4o-retail/shared';
 import { contentRoutes } from './modules/content.js';
 import { staffRoutes } from './modules/staff.js';
 import { cooperationRoutes } from './modules/cooperation.js';
@@ -151,7 +151,7 @@ export async function buildApp(
       user: { id: actor.userId, email: actor.email, name: actor.name },
       role: actor.grant.role,
       duties: actor.grant.duties,
-      works: (Object.keys(adminWorks) as AdminWorkKey[]).filter((k) => canDoAdminWork(actor.grant, k)),
+      works: allowedAdminWorks(actor.grant),
       sessionHours: adminAuth ? ADMIN_IDLE_SECONDS / 3600 : null,
       absoluteHours: adminAuth ? ADMIN_ABSOLUTE_SECONDS / 3600 : null,
     };

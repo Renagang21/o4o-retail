@@ -1,3 +1,4 @@
+import { adminScreen, canDoAdminWork, normalizeDuties, type AdminGrant, type AdminWorkKey } from '@o4o-retail/shared';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { opsAlertState, operatorKakaoConnections, platformAdmins, user } from '../db/schema/index.js';
@@ -5,7 +6,7 @@ import { jobStatus } from '../jobs.js';
 import type { Mailer } from '../mail/mailer.js';
 import { sendDirect } from '../mail/outbox.js';
 import { opsAlertMail } from '../mail/templates.js';
-import { adminOverview } from './support.js';
+import { adminOverview, overviewWork } from './support.js';
 import { KakaoGatewayError, memoText, type GrantBox, type KakaoGateway } from '../ops-kakao.js';
 import { kstDate, kstHour } from '../time.js';
 
@@ -21,33 +22,29 @@ export interface OpsAlert {
   level: 'urgent' | 'pending';
   message: string;
   count?: number;
-  /** 관리자 화면에서 열 곳 */
+  /** 관리자 화면에서 열 곳(화면 등록부 주소) */
   path: string;
+  /** 이 일을 처리하는 업무: 담당자에게만 보이고 보낸다 */
+  work: AdminWorkKey;
 }
 
-const pendingLabels: Record<keyof Awaited<ReturnType<typeof adminOverview>>, [string, string]> = {
-  orgsPending: ['승인 대기 사업체', '/admin#admin-approvals'],
-  productsUnverified: ['검수 대기 상품', '/admin#admin-products'],
-  productInfoPending: ['상품 AI 자료 검토 대기', '/admin#admin-productInfo'],
-  fundingsSubmitted: ['펀딩 승인 대기', '/admin#admin-cooperation'],
-  fundingAccountsPending: ['펀딩 계좌 확인 대기', '/admin#admin-cooperation'],
-  inquiriesOpen: ['답변 대기 문의', '/admin#admin-inquiries'],
-  withdrawalsOpen: ['탈퇴 요청', '/admin#admin-inquiries'],
-  publicInquiriesOpen: ['공개 문의(협업체·홈페이지)', '/admin#admin-inquiries'],
-};
-
-export async function operatorAlerts(db: Db, now = new Date()): Promise<OpsAlert[]> {
+/**
+ * 알림 목록. grant 를 주면 그 사람이 처리할 수 있는 일만 남긴다(운영자는 담당 업무만, 정기 작업 오류는 전체 관리자만).
+ */
+export async function operatorAlerts(db: Db, now = new Date(), grant?: AdminGrant): Promise<OpsAlert[]> {
   const out: OpsAlert[] = [];
+  const home = adminScreen('admin.home').path;
   const { jobs } = await jobStatus(db, now);
   for (const j of jobs) {
-    if (j.lastStatus === 'failed') out.push({ key: `job-failed:${j.job}`, level: 'urgent', message: `정기 작업 실패: ${j.label}`, path: '/admin#admin-overview' });
-    else if (j.stale) out.push({ key: `job-stale:${j.job}`, level: 'urgent', message: `정기 작업 지연(마지막 성공이 오래됨): ${j.label}`, path: '/admin#admin-overview' });
+    if (j.lastStatus === 'failed') out.push({ key: `job-failed:${j.job}`, level: 'urgent', message: `정기 작업 실패: ${j.label}`, path: home, work: 'admin.system' });
+    else if (j.stale) out.push({ key: `job-stale:${j.job}`, level: 'urgent', message: `정기 작업 지연(마지막 성공이 오래됨): ${j.label}`, path: home, work: 'admin.system' });
   }
   const o = await adminOverview(db);
-  for (const [k, [label, path]] of Object.entries(pendingLabels) as [keyof typeof o, [string, string]][]) {
-    if (o[k] > 0) out.push({ key: `pending:${k}`, level: 'pending', message: `${label} ${o[k]}건`, count: o[k], path });
+  for (const k of Object.keys(overviewWork) as (keyof typeof o)[]) {
+    const { label, screen, work } = overviewWork[k];
+    if (o[k] > 0) out.push({ key: `pending:${k}`, level: 'pending', message: `${label} ${o[k]}건`, count: o[k], path: adminScreen(screen).path, work });
   }
-  return out;
+  return grant ? out.filter((a) => canDoAdminWork(grant, a.work)) : out;
 }
 
 export interface OpsAlertDeps {
@@ -99,17 +96,24 @@ export async function runOpsAlerts(db: Db, deps: OpsAlertDeps) {
 }
 
 async function deliver(db: Db, deps: OpsAlertDeps, now: Date, title: string, items: OpsAlert[]) {
-  const admins = await db.select({ id: user.id, email: user.email }).from(platformAdmins).innerJoin(user, eq(user.id, platformAdmins.userId)).where(isNull(platformAdmins.revokedAt));
-  const url = `${deps.appOrigin}${items[0]?.path ?? '/admin'}`;
+  const admins = await db
+    .select({ id: user.id, email: user.email, role: platformAdmins.role, duties: platformAdmins.duties })
+    .from(platformAdmins)
+    .innerJoin(user, eq(user.id, platformAdmins.userId))
+    .where(and(isNull(platformAdmins.revokedAt), isNull(user.withdrawnAt)));
   let emails = 0;
   let kakao = 0;
   let kakaoFailed = 0;
   for (const a of admins) {
-    if (deps.mailer && (await sendDirect(db, deps.mailer, 'ops.alert', opsAlertMail(a.email, title, items.map((i) => i.message), url), { userId: a.id }))) emails++;
-  }
-  if (deps.kakao && deps.box) {
-    const text = memoText(`[O4O Retail 운영] ${title}: ${items.map((i) => i.message).join(', ')}`, url);
-    for (const a of admins) {
+    // 받는 사람마다 자기 담당 일만(없으면 보내지 않는다)
+    const grant: AdminGrant = { role: a.role === 'admin' ? 'admin' : 'operator', duties: normalizeDuties(a.duties) };
+    const mine = items.filter((i) => canDoAdminWork(grant, i.work));
+    if (!mine.length) continue;
+    const url = `${deps.appOrigin}${mine[0]!.path}`;
+    const heading = mine.length === items.length ? title : `${title.replace(/ \d+건$/, '')} ${mine.reduce((n, i) => n + (i.count ?? 1), 0)}건`;
+    if (deps.mailer && (await sendDirect(db, deps.mailer, 'ops.alert', opsAlertMail(a.email, heading, mine.map((i) => i.message), url), { userId: a.id }))) emails++;
+    if (deps.kakao && deps.box) {
+      const text = memoText(`[O4O Retail 운영] ${heading}: ${mine.map((i) => i.message).join(', ')}`, url);
       const r = await sendOperatorKakao(db, deps, a.id, text, now);
       if (r === 'sent') kakao++;
       else if (r === 'failed') kakaoFailed++;
