@@ -11,6 +11,7 @@ import { runMigrations } from '../../api/src/db/migrate.js';
 import { account, platformAdmins } from '../../api/src/db/schema/index.js';
 import { loadEnv } from '../../api/src/env.js';
 import { createMemoryStore } from '../../api/src/storage.js';
+import { adminDuties } from '@o4o-retail/shared';
 
 const port = Number(process.env.E2E_PORT ?? 4173);
 const origin = `http://127.0.0.1:${port}`;
@@ -40,10 +41,20 @@ const res = await app.inject({ method: 'POST', url: '/api/auth/sign-up/email', h
 if (res.statusCode !== 200) throw new Error(`admin sign-up failed ${res.body}`);
 const adminId = (JSON.parse(res.body) as { user: { id: string } }).user.id;
 await db.insert(platformAdmins).values({ userId: adminId }).onConflictDoNothing();
-// 시험용 운영자는 만 14세 이상 확인을 마친 것으로 둔다(첫 동의 화면에 막히지 않게)
+// 담당 업무 하나씩만 맡은 업무 운영자(묶음마다 한 명, A5 화면 권한 점검용). 가짜 이메일·비밀번호
+const staffIds = [adminId];
+for (const duty of adminDuties) {
+  const op = { email: `e2e-op-${duty}@example.test`, password: 'e2e-operator-password-1', name: `시험 ${duty} 운영자` };
+  const r = await app.inject({ method: 'POST', url: '/api/auth/sign-up/email', headers: { origin }, payload: op });
+  if (r.statusCode !== 200) throw new Error(`operator sign-up failed ${r.body}`);
+  const id = (JSON.parse(r.body) as { user: { id: string } }).user.id;
+  await db.insert(platformAdmins).values({ userId: id, role: 'operator', duties: [duty] }).onConflictDoNothing();
+  staffIds.push(id);
+}
+// 시험용 관리자·운영자는 만 14세 이상 확인을 마친 것으로 둔다(첫 동의 화면에 막히지 않게)
 {
   const c = createDb(dbUrl);
-  await c.pool.query('update auth_user set age_confirmed_at = now() where id = $1', [adminId]);
+  await c.pool.query('update auth_user set age_confirmed_at = now() where id = any($1)', [staffIds]);
   await c.pool.end();
 }
 

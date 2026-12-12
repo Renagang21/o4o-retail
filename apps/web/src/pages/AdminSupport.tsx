@@ -1,8 +1,9 @@
-import { adminOverviewItems, adminScreen, type AdminOverviewKey, inquiryCategoryLabel, inquiryStatusLabel, publicInquiryKindLabel, type InquiryStatus, type PublicInquiryKind } from '@o4o-retail/shared';
+import { type AdminPage, adminOverviewItems, adminScreen, type AdminOverviewKey, inquiryCategoryLabel, inquiryStatusLabel, publicInquiryKindLabel, type InquiryStatus, type PublicInquiryKind } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 import { inquiryTone, type Inquiry } from './Account';
+import { Pager } from '../parts/AdminTask';
 
 type Overview = Partial<Record<AdminOverviewKey, number>>;
 
@@ -37,7 +38,11 @@ export function AdminOverview() {
 /** 운영자 문의함: 답변하거나 처리 완료(탈퇴 처리 등)로 닫는다 */
 export function AdminInquiries() {
   const [status, setStatus] = useState<InquiryStatus | ''>('open');
-  const list = useLoad(() => api<(Inquiry & { userName: string; userEmail: string })[]>(`/api/admin/inquiries${status ? `?status=${status}` : ''}`), [status]);
+  const [page, setPage] = useState(1);
+  const list = useLoad(
+    () => api<AdminPage<Inquiry & { userName: string; userEmail: string }>>(`/api/admin/inquiries?page=${page}${status ? `&status=${status}` : ''}`),
+    [status, page],
+  );
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const action = useAction();
   const answer = (id: string, next: 'answered' | 'closed') =>
@@ -53,7 +58,10 @@ export function AdminInquiries() {
       aside={
         <div className="tabs tabs-sm" role="tablist">
           {(['open', 'answered', 'closed', ''] as const).map((s) => (
-            <button key={s || 'all'} role="tab" aria-selected={status === s} className={status === s ? 'is-active' : ''} onClick={() => setStatus(s)}>
+            <button key={s || 'all'} role="tab" aria-selected={status === s} className={status === s ? 'is-active' : ''} onClick={() => {
+                setStatus(s);
+                setPage(1);
+              }}>
               {s ? inquiryStatusLabel[s] : '전체'}
             </button>
           ))}
@@ -61,9 +69,9 @@ export function AdminInquiries() {
       }
     >
       <ErrorNote error={action.error ?? list.error} loads={[list]} />
-      {list.data?.length === 0 && <Empty>해당하는 문의가 없습니다.</Empty>}
+      {list.data?.items.length === 0 && <Empty>해당하는 문의가 없습니다.</Empty>}
       <ul className="plain notice-list">
-        {list.data?.map((q) => (
+        {list.data?.items.map((q) => (
           <li key={q.id}>
             <div className="notice-head">
               <Badge tone={q.category === 'withdrawal' ? 'bad' : 'neutral'}>{inquiryCategoryLabel[q.category]}</Badge>
@@ -99,6 +107,7 @@ export function AdminInquiries() {
           </li>
         ))}
       </ul>
+      <Pager page={list.data} onPage={setPage} />
     </Section>
   );
 }
@@ -120,7 +129,8 @@ interface PublicInquiry {
 /** 로그인 전 도입·제휴 문의: 운영자가 메일·전화로 답하고 처리 상태를 남긴다(접수 1년 뒤 자동 파기) */
 export function AdminPublicInquiries() {
   const [status, setStatus] = useState<InquiryStatus | ''>('open');
-  const list = useLoad(() => api<PublicInquiry[]>(`/api/admin/public-inquiries${status ? `?status=${status}` : ''}`), [status]);
+  const [page, setPage] = useState(1);
+  const list = useLoad(() => api<AdminPage<PublicInquiry>>(`/api/admin/public-inquiries?page=${page}${status ? `&status=${status}` : ''}`), [status, page]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const action = useAction();
   const handle = (id: string, next: 'answered' | 'closed') =>
@@ -132,15 +142,18 @@ export function AdminPublicInquiries() {
     <Section title="도입·제휴 문의(로그인 전)">
       <div className="tabs tabs-sm" role="tablist">
         {(['open', 'answered', 'closed', ''] as const).map((st) => (
-          <button key={st || 'all'} role="tab" aria-selected={status === st} className={status === st ? 'is-active' : ''} onClick={() => setStatus(st)}>
+          <button key={st || 'all'} role="tab" aria-selected={status === st} className={status === st ? 'is-active' : ''} onClick={() => {
+              setStatus(st);
+              setPage(1);
+            }}>
             {st ? inquiryStatusLabel[st] : '전체'}
           </button>
         ))}
       </div>
       <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      {list.data?.length === 0 && <Empty>문의가 없습니다.</Empty>}
+      {list.data?.items.length === 0 && <Empty>문의가 없습니다.</Empty>}
       <ul className="plain stack">
-        {list.data?.map((q) => (
+        {list.data?.items.map((q) => (
           <li key={q.id} className="detail">
             <div>
               <Badge>{publicInquiryKindLabel[q.kind]}</Badge> <strong>{q.companyName}</strong> · {q.contactName} ·{' '}
@@ -163,6 +176,7 @@ export function AdminPublicInquiries() {
           </li>
         ))}
       </ul>
+      <Pager page={list.data} onPage={setPage} />
     </Section>
   );
 }
