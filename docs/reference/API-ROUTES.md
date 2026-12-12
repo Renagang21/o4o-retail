@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 369개
+전체 379개
 
 ## /.well-known
 
@@ -73,6 +73,12 @@
 | POST | `/api/admin/community/posts/:id/moderate` | 관리 업무 `content.community` | modules/community.ts |
 | GET | `/api/admin/community/reports` | 관리 업무 `content.community` | modules/community.ts |
 | POST | `/api/admin/community/reports/:id/resolve` | 관리 업무 `content.community` | modules/community.ts |
+
+## /api/admin/connections
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/admin/connections` | 관리 업무 `admin.system` | modules/getting-started.ts |
 
 ## /api/admin/contracts
 
@@ -371,6 +377,8 @@
 | GET | `/api/me` | 로그인 | modules/organizations.ts |
 | GET | `/api/me/ai-pending` | 로그인 | modules/ai.ts |
 | POST | `/api/me/ai-pending/:id` | 로그인 | modules/ai.ts |
+| GET | `/api/me/getting-started` | 로그인 | modules/getting-started.ts |
+| POST | `/api/me/getting-started/marks` | 로그인 | modules/getting-started.ts |
 | GET | `/api/me/mail-settings` | 로그인 | modules/mail.ts |
 | POST | `/api/me/mail-settings` | 로그인 | modules/mail.ts |
 | GET | `/api/me/notices` | 로그인 | modules/organizations.ts |
@@ -550,6 +558,12 @@
 | POST | `/api/org/fundings/:id/submit` | 사업체 권한 `fundings.manage` | modules/cooperation.ts |
 | POST | `/api/org/fundings/:id/withdraw` | 사업체 권한 `fundings.join` | modules/cooperation.ts |
 
+## /api/org/getting-started
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/getting-started` | 사업체 권한 `org.read` | modules/getting-started.ts |
+
 ## /api/org/home
 
 | 방식 | 주소 | 접근 | 코드 |
@@ -675,6 +689,16 @@
 | --- | --- | --- | --- |
 | GET | `/api/org/profile` | 사업체 권한 `org.read` | modules/organizations.ts |
 | POST | `/api/org/profile` | 사업체 권한 `org.profile` | modules/organizations.ts |
+
+## /api/org/program-manuals
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/org/program-manuals` | 사업체 권한 `pc.use` | modules/program-manuals.ts |
+| POST | `/api/org/program-manuals` | 사업체 권한 `pc.use` | modules/program-manuals.ts |
+| GET | `/api/org/program-manuals/:id` | 사업체 권한 `pc.use` | modules/program-manuals.ts |
+| POST | `/api/org/program-manuals/:id` | 사업체 권한 `pc.use` | modules/program-manuals.ts |
+| POST | `/api/org/program-manuals/:id/archive` | 사업체 권한 `pc.use` | modules/program-manuals.ts |
 
 ## /api/org/public-stats
 
@@ -841,6 +865,12 @@
 | --- | --- | --- | --- |
 | GET | `/api/products` | 사업체 권한 `org.read` | modules/catalog.ts |
 | GET | `/api/products/:id` | 사업체 권한 `org.read` | modules/product-data.ts |
+
+## /api/public/ai-connect
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/public/ai-connect` | 공개 | modules/getting-started.ts |
 
 ## /api/public/features
 

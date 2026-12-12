@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api, type MembershipView } from '../api';
 import { download, handOffPcSheet, type Cell } from '../sheet';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
+import { PcCheck, ProgramManuals } from './PcSupport';
 
 interface Device {
   id: string;
@@ -139,6 +140,7 @@ export function PcWork({ m }: { m: MembershipView }) {
 
   return (
     <div className="stack">
+      <PcCheck devices={ov.data?.devices} jobs={jobs.data ?? undefined} onRecheck={() => Promise.all([ov.reload(), jobs.reload()])} busy={ov.loading} />
       <Connection m={m} ov={ov.data} reload={reload} />
       <ErrorNote error={ov.error ?? jobs.error ?? action.error} loads={[ov, jobs]} />
       {ov.data?.designated && (
@@ -266,6 +268,7 @@ export function PcWork({ m }: { m: MembershipView }) {
           </tbody>
         </table>
       </Section>
+      <ProgramManuals m={m} />
     </div>
   );
 }

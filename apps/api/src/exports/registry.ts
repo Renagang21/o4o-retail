@@ -3,6 +3,7 @@ import type { Db } from '../db/client.js';
 import type { OrgScope } from '../http/context.js';
 import { coopOrdersCsv } from '../modules/coop.js';
 import { orderLines } from '../modules/ordering.js';
+import { programManualsCsv } from '../modules/program-manuals.js';
 import { storeDataCsv } from '../modules/store-data.js';
 import { campaignsCsv, contentsCsv, coopMembersCsv, coopNoticesCsv, fundingsCsv, listingsCsv, offersCsv, paymentsCsv, recruitmentsCsv, supplyProposalsCsv, tradeLedgerCsv } from './csv.js';
 
@@ -42,6 +43,7 @@ export const dataExports: readonly DataExport[] = [
   { key: 'campaigns', file: '크리에이터캠페인.csv', kinds: ['supplier'], tables: ['campaigns'], build: campaignsCsv },
   // 매장·공급자
   { key: 'contents', file: '콘텐츠.csv', kinds: ['store', 'supplier'], tables: ['content_items'], build: contentsCsv },
+  { key: 'program-manuals', file: 'PC프로그램매뉴얼.csv', kinds: ['store', 'supplier'], tables: ['program_manuals'], build: programManualsCsv },
   // 협업체
   { key: 'coop-members', file: '참여매장.csv', kinds: ['cooperative'], tables: ['cooperative_memberships'], build: coopMembersCsv },
   { key: 'coop-notices', file: '조합공지.csv', kinds: ['cooperative'], tables: ['cooperative_notices'], build: coopNoticesCsv },

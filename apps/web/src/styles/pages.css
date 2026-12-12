@@ -97,8 +97,15 @@
 .readiness { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px var(--space-3); }
 .readiness li { display: flex; gap: var(--space-2); align-items: center; }
 .onboarding { margin: var(--space-1) 0 var(--space-2h); }
-.onboarding-steps { margin: var(--space-2) 0 0; padding-left: 20px; display: grid; gap: 6px; }
-.onboarding-steps .is-done .link { color: var(--muted); text-decoration: line-through; }
+.onboarding .start-all { margin-left: auto; }
+/* 처음 시작하기: 항목(상태 배지·이름·설명·나중에/해당 없음) */
+.start-list { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-2h); }
+.start-item { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.start-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.start-item.is-done .start-head .link,
+.start-item.is-na .start-head .link { color: var(--muted); }
+.first-tasks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2h); margin-top: var(--space-2); }
+.first-task { border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--space-2h); display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 
 /* 약관·계약 */
 .policy-scroll { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: var(--space-2); background: var(--surface); }
@@ -129,6 +136,7 @@
 }
 
 @media (max-width: 639px) {
+  .first-tasks { grid-template-columns: minmax(0, 1fr); }
   /* 작은 휴대폰(320~): 로그인 상자 바깥·안쪽 여백을 줄여 입력칸 폭을 확보 */
   .auth { padding: var(--space-2h); }
   .auth-panel { padding: var(--space-4); }

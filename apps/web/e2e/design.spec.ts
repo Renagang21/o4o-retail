@@ -11,7 +11,7 @@ import { ADMIN, BASE, activeOrg, call, openWork, signIn, signUp } from './helper
 const WIDTHS = [1280, 1024, 768, 390, 320];
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-for (const path of ['/about', '/pricing', '/support', '/login', '/terms', '/privacy']) {
+for (const path of ['/about', '/ai', '/pricing', '/support', '/login', '/terms', '/privacy']) {
   test(`화면 폭 ${path}`, async ({ page }) => {
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 900 });
@@ -29,9 +29,11 @@ test('화면 폭: My Home·매장 업무 공간의 모든 영역(1024·768)', as
   const store = await activeOrg(page.request, admin, 'store', '폭 시험 매장');
   for (const width of [1024, 768]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto('/my');
-    await expect(page.getByRole('navigation').first()).toBeVisible();
-    expect(await overflow(page), `my @${width}`).toBeLessThanOrEqual(1);
+    for (const my of ['/my', '/my/start', '/my/ai']) {
+      await page.goto(my);
+      await expect(page.getByRole('navigation').first()).toBeVisible();
+      expect(await overflow(page), `${my} @${width}`).toBeLessThanOrEqual(1);
+    }
     await page.goto(`/?org=${store}`);
     const tabs = page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab');
     await expect(tabs.first()).toBeVisible();
