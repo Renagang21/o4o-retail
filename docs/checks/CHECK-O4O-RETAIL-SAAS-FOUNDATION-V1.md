@@ -8,6 +8,7 @@
 
 | 날짜 | 범위 | 요약 |
 | --- | --- | --- |
+| 2026-12-12 | 심사 환경 실행 워크플로(1-11-2) | `review-env` workflow_dispatch(preview·check·isolation-check·apply, main·production 승인, 배포된 이미지, apply 전 Cloud SQL 백업, cleanup 없음, 이메일 가림), `review-seed --isolation-check`(읽기 전용 운영 격리 점검, 섞임 0 아니면 종료 1), `--check` 의 notSandbox>0 이면 종료 1. 외부 준비: Secret Manager `retail-review-password`(·`retail-review-isolation-password`)+실행 계정 읽기 권한, 배포 계정 logging.viewer |
 | 2026-12-12 | 시험·심사용 사업체 격리(1-11-2) | 사업체 설정 `organizations.sandbox`(운영자만, 승인 전에만 바꿈). 켜진 사업체와 그 자료는 공통 상품 검색·바코드 대조·공급 상품·발주·발주 추천·공급자 콘텐츠·조합 찾기·가입·공급 제안·모집·펀딩·캠페인·이용실적 증빙·사이트맵에서 실제 회원 쪽과 양방향으로 갈린다. 공개 화면은 주소로만 열리고 색인 안 됨. `review-seed` 는 승인 전에 지정하고, 칸이 없는 DB 에서는 실행 거절. **마이그레이션 0034**. 시험 `review-sandbox.test.ts` |
 | 2026-12-12 | ChatGPT 플러그인 V2 개발 (WO-V2 W1~W6, 1-11장) | 연결·인증: 갱신 토큰(`offline_access`·baseScopes), 해제 때 접근·갱신 토큰 함께 폐기·활동 기록, 없는 사용자 401 인증 안내, iss 확인, 콜백 허용 목록(배포 변수 `OAUTH_REDIRECT_ALLOWLIST`, 비우면 제한 없음), 동의 화면 연결 계정·다른 계정 로그인·범위 설명. 도구 계약(**Core 계약 넓히기**): 모든 도구 outputSchema·structuredContent·도구별 OAuth 표시(securitySchemes)·추가 동의 요청(`mcp/www_authenticate`)·입력 오류 안내·모든 오류 nextAction·목록 hasMore·만드는 도구 requestId 재시도. 새 도구 8개(계획 7 + 약국 재대조로 `request_products`) → **도구 59개**. 제출 패키지: skill·composerIcon·brandColor·사례 5+3·상거래 설명·도구 근거표 자동 생성·ZIP 스크립트. 심사 스크립트: 약관 동의 기록·가상 자료·확인/정리·차단 계정. 마이그레이션 없음 |
 | 2026-12-11 | ChatGPT 플러그인 도입 V2 조사 (1-11장) | 약국 플러그인 성과(읽기만)·Retail 현재 상태·OpenAI 최신 기준(2026-12-11) 대조. 결론: 구조(플러그인 1·MCP 1·호출마다 권한 판정)는 맞고, 실제 연결·심사 빈 곳은 갱신 토큰(`offline_access`)·구조화 결과·도구별 인증 표시·해제 때 갱신 토큰 폐기·동의 화면 문구·제출 패키지(skill·baseScopes)·심사 자료. 새 도구 7개 첫 제출 전 추가 권장. WO V2·연결 시험·심사 환경·대표자 조치·제출 목록 작성. Dec-9 제출 문서 16곳 불일치 표시 |
@@ -384,6 +385,8 @@
 - 남은 확인: 이미 서로 연결된 관계(발주·가입)를 통한 알림·집계는 같은 쪽끼리만 생기므로 따로 막지 않았다. 운영 화면(관리자 사업체 목록 등)은 운영자에게 모두 보인다.
 
 Core 계약 변경(넓히기): `organizations` 표에 칸 추가, `OrgScope.org.sandbox`(선택 값). 소비처: 공통 상품(`catalog.ts`·`product-data.ts`), 발주(`ordering.ts`), 매장 자료(`store-data.ts`), 콘텐츠(`content.ts`), 협업체(`coop.ts`·`cooperatives.ts`), 협력(`cooperation.ts`), 커뮤니티(`community.ts`), 공개 화면(`public-pages.ts`), 이용실적(`billing.ts`), MCP·내장 AI(같은 함수). 기존 사업체는 모두 false 라 응답·동작이 바뀌지 않음(기존 시험 전부 통과).
+
+운영 실행(2026-12-12 추가): 병합·배포 세션은 GitHub Actions `review-env` 로 실행한다(운영 V2 문서 3장). `--isolation-check` 는 섞인 연결 행·실제 사업체 소유 `[심사용]` 자료를 세는 읽기 전용 점검이다. 외부 준비(대표자): Secret Manager `retail-review-password`·`retail-review-isolation-password`, 실행 계정 secretAccessor, 배포 계정 `roles/logging.viewer`.
 
 배포 주의: **마이그레이션 0034**(칸 추가, 기본값 false — 기존 행 영향 없음). 새 배포 변수 없음. 운영 `review-seed` 실행은 이 PR 배포 뒤, 대표자 승인 후.
 
