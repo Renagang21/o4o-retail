@@ -392,6 +392,8 @@ Core 계약 변경(넓히기): `organizations` 표에 칸 추가, `OrgScope.org.
 
 운영 실행(2026-12-12 추가): 병합·배포 세션은 GitHub Actions `review-env` 로 실행한다(운영 V2 문서 3장). `--isolation-check` 는 섞인 연결 행·실제 사업체 소유 `[심사용]` 자료를 세는 읽기 전용 점검이다. 외부 준비(대표자): Secret Manager `retail-review-password`·`retail-review-isolation-password`, 실행 계정 secretAccessor, 배포 계정 `roles/logging.viewer`.
 
+첫 운영 apply 실패(2026-12-12, run 48940472649) 원인·수정: 운영은 대표 주소와 공개 주소(pub.)가 달라 호스트별 요청 나누기가 켜지는데, 심사 환경 만들기의 서버 안 요청(app.inject)에 Host 헤더가 없어 첫 가입이 404 로 막혔다(자료는 남지 않음, check 로 확인). 서버 안 요청을 대표 주소 호스트로, 손님 화면 직원 호출은 공개 주소 호스트로 보내도록 고쳤고, 운영과 같은 주소 설정으로 만드는 시험 `review-seed-hosts.test.ts`(고치기 전 같은 404 재현)를 더했다. 수정 배포 뒤 병합·배포 세션이 apply 를 다시 실행한다.
+
 배포 주의: **마이그레이션 0034**(칸 추가, 기본값 false — 기존 행 영향 없음). 새 배포 변수 없음. 운영 `review-seed` 실행은 이 PR 배포 뒤, 대표자 승인 후.
 
 ## 1-12. 관리자·운영자 전면 정비 (IR-O4O-RETAIL-ADMIN-OPERATOR-FULL-RESTRUCTURE-V1, 2026-12-12)
