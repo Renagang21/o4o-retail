@@ -240,7 +240,8 @@ export function billingRoutes(app: FastifyInstance, ctx: RequestContext, billing
       left join a on a.org_id = o.id
       left join ai on ai.org_id = o.id
       left join pc on pc.org_id = o.id
-      where a.org_id is not null or ai.org_id is not null or pc.org_id is not null
+      -- 시험·심사용 사업체는 지원사업 증빙 실적에 넣지 않는다
+      where not o.sandbox and (a.org_id is not null or ai.org_id is not null or pc.org_id is not null)
       order by coalesce(a.actions, 0) desc
       limit 2000`);
     if (q.format === 'csv') {

@@ -25,6 +25,7 @@ import { z } from 'zod';
 import { audit } from '../audit.js';
 import { assetIdsIn, sanitizeContentHtml } from '../content/sanitize.js';
 import type { Db, DbOrTx } from '../db/client.js';
+import { sameSandboxAsOrg, verifiedProductForOrg } from '../db/sandbox.js';
 import {
   contentAssets,
   contentItems,
@@ -76,7 +77,7 @@ async function assertProducts(db: DbOrTx, orgId: string, ids: string[]) {
     .where(
       and(
         inArray(products.id, ids),
-        or(eq(products.status, 'verified'), and(eq(products.status, 'unverified'), eq(products.submittedByOrgId, orgId))),
+        or(verifiedProductForOrg(orgId), and(eq(products.status, 'unverified'), eq(products.submittedByOrgId, orgId))),
       ),
     );
   const ok = new Set(rows.map((r) => r.id));
@@ -281,6 +282,7 @@ const sharedWhere = (storeOrgId: string) =>
     eq(contentItems.origin, 'original'),
     eq(contentItems.status, 'ready'),
     eq(organizations.status, 'active'),
+    sameSandboxAsOrg(storeOrgId),
     or(
       eq(organizations.kind, 'supplier'),
       and(

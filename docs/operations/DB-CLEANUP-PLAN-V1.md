@@ -19,7 +19,7 @@
 | --- | --- | --- |
 | 남김 | 운영자 계정(`platform_admins`), 로그인 연결(`auth_account`) | 그대로 둔다 |
 | 남김 | 외부 AI 클라이언트 등록(`oauth_client`) | **지우지 않는다**(ChatGPT 플러그인 V2). 지우면 ChatGPT·Claude 에 저장된 연결이 `invalid_client` 로 끊기고 OpenAI 매일 재검사가 실패한다. 사람별 연결은 동의·토큰(`oauth_consent`·`oauth_access_token`·`oauth_refresh_token`)을 해제해 끊는다. 코드에 `oauth_client` 삭제가 없는지 시험(`mcp-v2.test.ts`)이 확인한다 |
-| 남김 | ChatGPT 심사 환경(`[심사용]` 사업체·심사 계정) | 게시 뒤에도 매일 재검사가 있어 남긴다. 지울 때는 `review-seed --cleanup`(미리보기) → 대표자 승인 → `--apply` → `--check` |
+| 남김 | ChatGPT 심사 환경(`[심사용]` 사업체·심사 계정, 시험·심사용 지정 `organizations.sandbox`) | 게시 뒤에도 매일 재검사가 있어 남긴다. 시험·심사용 지정으로 실제 회원 자료와 섞이지 않는다. 지울 때는 `review-seed --cleanup`(미리보기) → 대표자 승인 → `--apply` → `--check` |
 | 남김 | 약관 판·공지·동의 기록(`policy_documents`·`policy_notices`·`policy_acceptances`) | 동의 증빙이라 그대로 둔다 |
 | 남김 | 사업자 정보(`legal_profile`), 운영 설정(`ai_settings`·`subscription_prices`) | 그대로 둔다 |
 | 남김 | 검수 완료 공통 상품(`products` verified)·상품 안내(`product_guides`) | 지울 사업체가 제출한 상품은 `--move-products-to` 사업체로 옮긴다 |

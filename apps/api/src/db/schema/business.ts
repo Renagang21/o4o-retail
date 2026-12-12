@@ -10,6 +10,7 @@ import {
 } from '@o4o-retail/shared';
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   date,
   index,
@@ -93,6 +94,12 @@ export const organizations = pgTable(
     phone: text('phone'),
     address: text('address'),
     businessHours: text('business_hours'),
+    /**
+     * 시험·심사용 사업체(앱 심사 환경 등). 켜져 있으면 이 사업체와 이 사업체가 만든 공용 자료
+     * (공통 상품·공급 상품·공개 화면·찾기 목록)는 다른 시험·심사용 사업체에만 보인다.
+     * 운영자만 켜고 끈다.
+     */
+    sandbox: boolean('sandbox').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

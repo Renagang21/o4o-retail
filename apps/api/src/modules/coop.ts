@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
+import { sameSandboxOrg, viewerSandbox } from '../db/sandbox.js';
 import {
   cooperativeMemberships,
   cooperativeProfiles,
@@ -79,14 +80,14 @@ export function coopRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   // ── 조합 찾기 (로그인한 누구나: 매장 가입·공급자 제안) ──
   app.get('/api/coop-directory', async (request) => {
-    await requireActor(ctx, request);
-    return coopDirectory(db, coopDirectoryQuery.parse(request.query));
+    const actor = await requireActor(ctx, request);
+    return coopDirectory(db, coopDirectoryQuery.parse(request.query), { sandbox: await viewerSandbox(db, actor.userId) });
   });
   /** 가입 전 읽는 소개·가입기준·운영 규칙(공개된 조합만) */
   app.get('/api/coop-directory/:id', async (request) => {
-    await requireActor(ctx, request);
+    const actor = await requireActor(ctx, request);
     const id = idParam(request.params);
-    const p = await loadProfile(db, id);
+    const p = await loadProfile(db, id, await viewerSandbox(db, actor.userId));
     if (!p.profile?.published) throw notFound('협동조합');
     return { id, name: p.name, ...p.profile };
   });
@@ -94,7 +95,7 @@ export function coopRoutes(app: FastifyInstance, ctx: RequestContext) {
   // ── 공급자: 조합 공급 조건 제안 ──
   app.get('/api/org/supply-proposals/cooperatives', async (request) => {
     const scope = await requireOrg(ctx, request, 'supply_proposals.read');
-    return coopDirectory(db, { ...coopDirectoryQuery.parse(request.query), purpose: 'supply' }, scope.org.id);
+    return coopDirectory(db, { ...coopDirectoryQuery.parse(request.query), purpose: 'supply' }, { supplierOrgId: scope.org.id, sandbox: scope.org.sandbox });
   });
   app.get('/api/org/supply-proposals', async (request) => {
     const scope = await requireOrg(ctx, request, 'supply_proposals.read');
@@ -136,9 +137,14 @@ export function coopRoutes(app: FastifyInstance, ctx: RequestContext) {
 
 // ── 조합 소개 ──
 
-export async function loadProfile(db: DbOrTx, orgId: string) {
-  const [org] = await db.select({ name: organizations.name, kind: organizations.kind, status: organizations.status }).from(organizations).where(eq(organizations.id, orgId));
+/** viewSandbox: 다른 사업체·사람이 볼 때 그 쪽(시험·심사용 여부). 자기 조합을 볼 때는 넘기지 않는다 */
+export async function loadProfile(db: DbOrTx, orgId: string, viewSandbox?: boolean) {
+  const [org] = await db
+    .select({ name: organizations.name, kind: organizations.kind, status: organizations.status, sandbox: organizations.sandbox })
+    .from(organizations)
+    .where(eq(organizations.id, orgId));
   if (!org || org.kind !== 'cooperative' || org.status !== 'active') throw notFound('협동조합');
+  if (viewSandbox !== undefined && org.sandbox !== viewSandbox) throw notFound('협동조합');
   const [profile] = await db.select().from(cooperativeProfiles).where(eq(cooperativeProfiles.orgId, orgId));
   return { name: org.name, profile: profile ? { ...profile, features: readCoopFeatures(profile.features) } : null };
 }
@@ -200,10 +206,12 @@ async function saveProfile(db: Db, scope: OrgScope, input: z.infer<typeof coopPr
 // ── 조합 찾기 ──
 
 /** 공개된 조합을 이름·업종·지역으로 서버에서 찾고 나눠 준다. supplierOrgId 가 있으면 그 공급자의 제안 상태도 붙인다 */
-export async function coopDirectory(db: DbOrTx, q: CoopDirectoryQuery, supplierOrgId?: string) {
+export async function coopDirectory(db: DbOrTx, q: CoopDirectoryQuery, opts: { supplierOrgId?: string; sandbox?: boolean } = {}) {
+  const { supplierOrgId } = opts;
   const where = and(
     eq(organizations.kind, 'cooperative'),
     eq(organizations.status, 'active'),
+    sameSandboxOrg(opts.sandbox),
     eq(cooperativeProfiles.published, true),
     q.industry ? eq(cooperativeProfiles.industry, q.industry) : undefined,
     q.collabType ? eq(cooperativeProfiles.collabType, q.collabType) : undefined,
@@ -286,7 +294,13 @@ export async function submitProposals(db: Db, scope: OrgScope, input: SupplyProp
       await db
         .select({ id: organizations.id, name: organizations.name })
         .from(organizations)
-        .where(inArray(organizations.id, input.cooperatives.map((c) => c.cooperativeOrgId)))
+        .where(
+          and(
+            inArray(organizations.id, input.cooperatives.map((c) => c.cooperativeOrgId)),
+            eq(organizations.kind, 'cooperative'),
+            sameSandboxOrg(scope.org.sandbox),
+          ),
+        )
     ).map((o) => [o.id, o.name]),
   );
 
@@ -301,11 +315,13 @@ export async function submitProposals(db: Db, scope: OrgScope, input: SupplyProp
     try {
       const saved = await db.transaction(async (tx) => {
         const [coop] = await tx
-          .select({ status: organizations.status, kind: organizations.kind, published: cooperativeProfiles.published, features: cooperativeProfiles.features })
+          .select({ status: organizations.status, kind: organizations.kind, sandbox: organizations.sandbox, published: cooperativeProfiles.published, features: cooperativeProfiles.features })
           .from(organizations)
           .leftJoin(cooperativeProfiles, eq(cooperativeProfiles.orgId, organizations.id))
           .where(eq(organizations.id, c.cooperativeOrgId));
-        if (!coop || coop.kind !== 'cooperative' || coop.status !== 'active' || !coop.published) throw notFound('협동조합');
+        if (!coop || coop.kind !== 'cooperative' || coop.status !== 'active' || !coop.published || coop.sandbox !== (scope.org.sandbox === true)) {
+          throw notFound('협동조합');
+        }
         // 공급 기능을 끄면 새 제안만 막는다(이미 승인된 조건은 끝날 때까지 유지, 8-1)
         if (!readCoopFeatures(coop.features).supply) throw conflict('SUPPLY_CLOSED', '이 협업체는 지금 공급 조건 제안을 받지 않습니다.');
         const terms = c.terms ?? input.terms;

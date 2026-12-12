@@ -25,6 +25,7 @@ import { audit } from '../audit.js';
 import { notify } from '../notify.js';
 import { orderItems, orders, organizations, productCorrections, products, storeListings } from '../db/schema/index.js';
 import type { Db, DbOrTx } from '../db/client.js';
+import { sameSandboxOrg, verifiedProductFor } from '../db/sandbox.js';
 import { requireOrg, requirePlatformAdmin, type OrgScope, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
 import { checkDraftItems, listStoreOrders, loadStoreOrder } from './ordering.js';
@@ -61,7 +62,7 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
     const input = createProductInput.parse(request.body);
     if (input.barcode) {
       const existing = await db.query.products.findFirst({
-        where: and(eq(products.barcode, input.barcode), eq(products.status, 'verified')),
+        where: and(eq(products.barcode, input.barcode), verifiedProductFor(scope.org.sandbox)),
         columns: { id: true, name: true },
       });
       if (existing) {
@@ -135,9 +136,10 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
     const scope = await requireOrg(ctx, request, 'org.read');
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
     const input = productCorrectionInput.parse(request.body);
-    const product = await db.query.products.findFirst({ where: eq(products.id, id) });
-    const visible = product && (product.status === 'verified' || product.submittedByOrgId === scope.org.id);
-    if (!visible) throw notFound('상품');
+    const product = await db.query.products.findFirst({
+      where: and(eq(products.id, id), or(verifiedProductFor(scope.org.sandbox), eq(products.submittedByOrgId, scope.org.id))),
+    });
+    if (!product) throw notFound('상품');
     if (input.fields.barcode && !normalizeGtin(input.fields.barcode))
       throw badRequest('INVALID_BARCODE', '바코드 형식(체크숫자)이 맞지 않습니다.', '포장에 적힌 숫자를 다시 확인하세요.');
     const created = await db.transaction(async (tx) => {
@@ -382,7 +384,7 @@ export const productQuery = z.object({
  */
 export async function searchProducts(db: Db, scope: OrgScope, q: z.infer<typeof productQuery>) {
   const visible = or(
-    eq(products.status, 'verified'),
+    verifiedProductFor(scope.org.sandbox),
     and(eq(products.submittedByOrgId, scope.org.id), ne(products.status, 'rejected')),
   );
   const filters = [visible];
@@ -415,10 +417,13 @@ export async function listListings(db: Db, scope: OrgScope) {
 }
 
 export async function createListing(db: Db, scope: OrgScope, input: CreateListingInput, channel?: string) {
-  const product = await db.query.products.findFirst({ where: eq(products.id, input.productId) });
-  const usable =
-    product &&
-    (product.status === 'verified' || (product.status === 'unverified' && product.submittedByOrgId === scope.org.id));
+  const product = await db.query.products.findFirst({
+    where: and(
+      eq(products.id, input.productId),
+      or(verifiedProductFor(scope.org.sandbox), and(eq(products.status, 'unverified'), eq(products.submittedByOrgId, scope.org.id))),
+    ),
+  });
+  const usable = Boolean(product);
   if (!usable) throw notFound('상품');
   return db.transaction(async (tx) => {
     const [row] = await tx
@@ -498,6 +503,7 @@ export async function createOrderDraft(db: Db, scope: OrgScope, input: CreateOrd
         eq(organizations.id, input.supplierOrgId),
         eq(organizations.kind, 'supplier'),
         eq(organizations.status, 'active'),
+        sameSandboxOrg(scope.org.sandbox),
       ),
       columns: { id: true },
     });

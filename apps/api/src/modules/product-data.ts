@@ -25,6 +25,7 @@ import { z } from 'zod';
 import { audit } from '../audit.js';
 import { notify } from '../notify.js';
 import type { Db, DbOrTx } from '../db/client.js';
+import { verifiedProductFor } from '../db/sandbox.js';
 import {
   productInfoSubmissions,
   products,
@@ -50,8 +51,8 @@ const nameKeySql = sql`regexp_replace(lower(${products.name}), '\\s+', '', 'g')`
 const fingerprint = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 
 /** 이 사업체가 볼 수 있는 상품: 검수 완료 + 자기 사업체가 요청한 미검수 */
-const visibleTo = (orgId: string) =>
-  or(eq(products.status, 'verified'), and(eq(products.submittedByOrgId, orgId), ne(products.status, 'rejected')));
+const visibleTo = (org: OrgScope['org']) =>
+  or(verifiedProductFor(org.sandbox), and(eq(products.submittedByOrgId, org.id), ne(products.status, 'rejected')));
 
 // ── 매장 엑셀 대조 ───────────────────────────────
 
@@ -76,13 +77,13 @@ export async function matchProducts(db: DbOrTx, scope: OrgScope, rows: MatchProd
   };
   const [byBarcode, byName] = await Promise.all([
     barcodes.length
-      ? db.select(columns).from(products).where(and(visibleTo(scope.org.id), inArray(products.barcode, barcodes)))
+      ? db.select(columns).from(products).where(and(visibleTo(scope.org), inArray(products.barcode, barcodes)))
       : [],
     keys.length
       ? db
           .select(columns)
           .from(products)
-          .where(and(visibleTo(scope.org.id), sql`${nameKeySql} in ${keys}`))
+          .where(and(visibleTo(scope.org), sql`${nameKeySql} in ${keys}`))
           .orderBy(products.name)
       : [],
   ]);
@@ -124,7 +125,7 @@ export async function matchProducts(db: DbOrTx, scope: OrgScope, rows: MatchProd
 export async function bulkCreateListings(db: Db, scope: OrgScope, items: BulkListingsInput['items'], channel = 'web') {
   const ids = [...new Set(items.map((i) => i.productId))];
   const usable = new Set(
-    (await db.select({ id: products.id }).from(products).where(and(inArray(products.id, ids), visibleTo(scope.org.id)))).map(
+    (await db.select({ id: products.id }).from(products).where(and(inArray(products.id, ids), visibleTo(scope.org)))).map(
       (p) => p.id,
     ),
   );
@@ -178,7 +179,7 @@ export async function requestProductsInTx(tx: DbOrTx, scope: OrgScope, items: Bu
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`product-request:${scope.org.id}`}))`);
     const results: { index: number; outcome: 'requested' | 'exists'; productId: string; status: string }[] = [];
     for (const [index, item] of items.entries()) {
-      const existing = await findExistingProduct(tx, scope.org.id, item.barcode, item.name);
+      const existing = await findExistingProduct(tx, scope.org, item.barcode, item.name);
       if (existing) {
         results.push({ index, outcome: 'exists', productId: existing.id, status: existing.status });
         continue;
@@ -211,14 +212,14 @@ export async function requestProductsInTx(tx: DbOrTx, scope: OrgScope, items: Bu
 }
 
 /** 바코드가 있으면 바코드로(검수 상품 → 자기 요청 상품), 없으면 자기 요청 상품 중 같은 상품명 */
-async function findExistingProduct(db: DbOrTx, orgId: string, barcode: string | undefined, name: string) {
-  const own = and(eq(products.submittedByOrgId, orgId), ne(products.status, 'rejected'));
+async function findExistingProduct(db: DbOrTx, org: OrgScope['org'], barcode: string | undefined, name: string) {
+  const own = and(eq(products.submittedByOrgId, org.id), ne(products.status, 'rejected'));
   const cols = { id: products.id, status: products.status, name: products.name };
   if (barcode) {
     const [hit] = await db
       .select(cols)
       .from(products)
-      .where(and(eq(products.barcode, barcode), or(eq(products.status, 'verified'), own)))
+      .where(and(eq(products.barcode, barcode), or(verifiedProductFor(org.sandbox), own)))
       .orderBy(sql`${products.status} = 'verified' desc`)
       .limit(1);
     return hit ?? null;
@@ -354,7 +355,7 @@ export async function planSupplierRows(db: DbOrTx, scope: OrgScope, rawRows: Rec
   for (const p of ok) {
     const d = p.data!;
     const byCode = d.supplierCode ? offersByCode.get(d.supplierCode) : undefined;
-    const product = await findExistingProduct(db, scope.org.id, d.barcode, d.name);
+    const product = await findExistingProduct(db, scope.org, d.barcode, d.name);
     if (byCode) {
       if (d.barcode && product && product.id !== byCode.productId) {
         p.status = 'error';
@@ -535,7 +536,7 @@ export function productDataRoutes(app: FastifyInstance, ctx: RequestContext) {
         infoUpdatedAt: products.infoUpdatedAt,
       })
       .from(products)
-      .where(and(eq(products.id, id), visibleTo(scope.org.id)));
+      .where(and(eq(products.id, id), visibleTo(scope.org)));
     if (!row) throw notFound('상품');
     return row;
   });

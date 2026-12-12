@@ -33,6 +33,7 @@ import { notify } from '../notify.js';
 import { queueUserMail } from '../mail/outbox.js';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
+import { sameSandboxOrg, viewerSandbox } from '../db/sandbox.js';
 import {
   campaignMessages,
   campaignParticipations,
@@ -135,6 +136,7 @@ export async function listRecruitments(db: Db, scope: OrgScope, query: z.infer<t
     .where(
       and(
         eq(organizations.status, 'active'),
+        sameSandboxOrg(scope.org.sandbox),
         query.only === 'applied'
           ? appliedIds.length
             ? inArray(recruitments.id, appliedIds)
@@ -216,7 +218,7 @@ export async function applyRecruitment(db: Db, scope: OrgScope, id: string, mess
     .select({ status: recruitments.status, orgStatus: organizations.status, supplierOrgId: recruitments.supplierOrgId, title: recruitments.title })
     .from(recruitments)
     .innerJoin(organizations, eq(organizations.id, recruitments.supplierOrgId))
-    .where(eq(recruitments.id, id));
+    .where(and(eq(recruitments.id, id), sameSandboxOrg(scope.org.sandbox)));
   if (!r || r.orgStatus !== 'active') throw notFound('모집');
   if (r.status !== 'recruiting') throw conflict('RECRUITMENT_CLOSED', '모집이 마감되었습니다.');
   return db.transaction(async (tx) => {
@@ -535,6 +537,7 @@ export async function listFundings(db: Db, scope: OrgScope) {
     .where(
       and(
         eq(organizations.status, 'active'),
+        sameSandboxOrg(scope.org.sandbox),
         // 모집 중과 우리 매장이 참여한 펀딩은 항상, 끝난 펀딩은 최근 것만(오래 모집 중인 펀딩이 밀려나지 않게)
         or(
           eq(fundings.status, 'recruiting'),
@@ -698,8 +701,8 @@ export async function joinFunding(db: Db, scope: OrgScope, id: string, input: z.
     // 정원 확인과 등록이 겹치지 않게 펀딩 행을 잠근다
     const [f] = await tx.select().from(fundings).where(eq(fundings.id, id)).for('update');
     if (!f || f.status === 'draft' || f.status === 'submitted') throw notFound('펀딩');
-    const supplier = await tx.query.organizations.findFirst({ where: eq(organizations.id, f.supplierOrgId), columns: { status: true } });
-    if (supplier?.status !== 'active') throw notFound('펀딩');
+    const supplier = await tx.query.organizations.findFirst({ where: eq(organizations.id, f.supplierOrgId), columns: { status: true, sandbox: true } });
+    if (supplier?.status !== 'active' || supplier.sandbox !== (scope.org.sandbox === true)) throw notFound('펀딩');
     const today = todayKst();
     if (f.status !== 'recruiting' || today < f.startsOn || today > f.endsOn) {
       throw conflict('FUNDING_NOT_OPEN', '지금은 참여할 수 있는 기간이 아닙니다.');
@@ -1124,6 +1127,7 @@ export async function listOpenCampaigns(db: Db, actor: Actor) {
   const now = new Date();
   const mine = await db.select().from(campaignParticipations).where(eq(campaignParticipations.userId, actor.userId));
   const mineIds = mine.map((m) => m.campaignId);
+  const sandbox = await viewerSandbox(db, actor.userId);
   const rows = await db
     .select({ c: campaigns, supplierName: organizations.name, productName: products.name })
     .from(campaigns)
@@ -1132,6 +1136,7 @@ export async function listOpenCampaigns(db: Db, actor: Actor) {
     .where(
       and(
         eq(organizations.status, 'active'),
+        sameSandboxOrg(sandbox),
         // 모집 중이거나 내가 지원한 캠페인만(초안·마감이 많아도 모집 중이 밀려나지 않게 SQL 에서 거른다)
         or(
           and(eq(campaigns.status, 'open'), isNull(campaigns.hiddenAt), gt(campaigns.recruitEndsAt, now)),
@@ -1164,7 +1169,7 @@ export async function applyCampaign(db: Db, actor: Actor, campaignId: string, me
     .select({ c: campaigns, orgStatus: organizations.status })
     .from(campaigns)
     .innerJoin(organizations, eq(organizations.id, campaigns.supplierOrgId))
-    .where(eq(campaigns.id, campaignId));
+    .where(and(eq(campaigns.id, campaignId), sameSandboxOrg(await viewerSandbox(db, actor.userId))));
   if (!row || row.orgStatus !== 'active' || row.c.status === 'draft' || row.c.hiddenAt) throw notFound('캠페인');
   if (row.c.status !== 'open' || !row.c.recruitEndsAt || row.c.recruitEndsAt <= new Date()) {
     throw conflict('CAMPAIGN_CLOSED', '모집이 끝난 캠페인입니다.');

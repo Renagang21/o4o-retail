@@ -274,6 +274,8 @@ export interface SiteStoreRow {
   hours: string | null;
   ceoName: string | null;
   bizNo: string | null;
+  /** 시험·심사용 사업체: 주소를 아는 사람에게만 보이고 검색 색인·사이트맵에서 빠진다 */
+  sandbox: boolean;
 }
 
 const siteRowColumns = {
@@ -287,6 +289,7 @@ const siteRowColumns = {
   hours: organizations.businessHours,
   ceoName: organizations.ceoName,
   bizNo: organizations.bizNo,
+  sandbox: organizations.sandbox,
 };
 
 export async function siteStoreRow(db: Db, orgId: string): Promise<SiteStoreRow | null> {
@@ -429,7 +432,7 @@ export async function renderSitePage(
   ].join('');
   return page(reply, mode, {
     title,
-    index: mode === 'public',
+    index: mode === 'public' && !row.sandbox,
     bare: true,
     head,
     style: SITE_STYLE + doc.css,
@@ -534,7 +537,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext, publicO
     const parsed = z.object({ key }).safeParse(request.params);
     if (!parsed.success) return missing(reply);
     const [row] = await db
-      .select({ c: contentItems, storeName: organizations.name })
+      .select({ c: contentItems, storeName: organizations.name, sandbox: organizations.sandbox })
       .from(contentItems)
       .innerJoin(organizations, eq(organizations.id, contentItems.orgId))
       .where(and(eq(contentItems.publicKey, parsed.data.key), publicContent));
@@ -543,7 +546,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext, publicO
     await countView(db, request, row.c.orgId, 'content', row.c.id);
     return page(reply, 'public', {
       title: row.c.title,
-      index: row.c.onHomepage,
+      index: row.c.onHomepage && !row.sandbox,
       html: `<p class="store">${esc(row.storeName)}</p>${contentBlock(row.c)}`,
     });
   });
@@ -752,7 +755,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext, publicO
     const homeUrl = siteUrl(publicOrigin, site.slug, '');
     return page(reply, 'public', {
       title: site.title,
-      index: true,
+      index: !store.sandbox,
       head: `${site.intro ? `<meta name="description" content="${esc(site.intro)}">` : ''}<link rel="canonical" href="${esc(homeUrl)}">${storeJsonLd(store, homeUrl)}`,
       html: `<p class="store">${esc(store.storeName)}</p><h1>${esc(site.title)}</h1>${site.intro ? `<p class="summary">${esc(site.intro)}</p>` : ''}${list}${visitList(store, 'visit')}<footer>${[
         `상호 ${esc(store.storeName)}`,
@@ -779,7 +782,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext, publicO
     const parsed = z.object({ slug: z.string().regex(/^[a-z0-9-]{3,40}$/) }).safeParse(request.params);
     if (!parsed.success) return missing(reply);
     const [row] = await db
-      .select({ p: cooperativeProfiles, name: organizations.name, status: organizations.status })
+      .select({ p: cooperativeProfiles, name: organizations.name, status: organizations.status, sandbox: organizations.sandbox })
       .from(cooperativeProfiles)
       .innerJoin(organizations, eq(organizations.id, cooperativeProfiles.orgId))
       .where(eq(cooperativeProfiles.slug, parsed.data.slug));
@@ -790,7 +793,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext, publicO
     const collab = collabTypeLabel[row.p.collabType as CollabType] ?? '협업체';
     return page(reply, 'public', {
       title: `${row.name} — ${collab}`,
-      index: true,
+      index: !row.sandbox,
       head: jsonLd({ '@type': 'Organization', name: row.name, description: row.p.intro || undefined, areaServed: row.p.region, knowsAbout: industry }),
       html: `<p class="store">${esc(collab)} · ${esc(industry)} · ${esc(row.p.region)}</p><h1>${esc(row.name)}</h1>${row.p.intro ? `<p class="summary guide">${esc(row.p.intro)}</p>` : ''}${section(`가입기준 (${row.p.version}판)`, row.p.eligibility)}${section('운영 규칙', row.p.policyText)}${row.p.contact ? `<dl class="visit"><dt>연락</dt><dd>${esc(row.p.contact)}</dd></dl>` : ''}<p class="summary">가입 신청은 O4O Retail 매장 업무 화면의 ‘협업체’에서 할 수 있습니다. 회비는 협업체에 직접 냅니다.</p><footer>O4O Retail</footer>`,
     });
@@ -827,6 +830,7 @@ function searchRoutes(app: FastifyInstance, db: Db, opts: { publicOrigin: string
         and(
           eq(storeSites.enabled, true),
           eq(organizations.status, 'active'),
+          eq(organizations.sandbox, false),
           limited ? sql`exists (select 1 from subscriptions s where s.org_id = ${storeSites.orgId} and s.status in ('active','past_due','canceled'))` : undefined,
         ),
       )
@@ -848,7 +852,7 @@ function searchRoutes(app: FastifyInstance, db: Db, opts: { publicOrigin: string
       .select({ slug: cooperativeProfiles.slug, updatedAt: cooperativeProfiles.updatedAt })
       .from(cooperativeProfiles)
       .innerJoin(organizations, eq(organizations.id, cooperativeProfiles.orgId))
-      .where(and(eq(cooperativeProfiles.published, true), eq(organizations.status, 'active')))
+      .where(and(eq(cooperativeProfiles.published, true), eq(organizations.status, 'active'), eq(organizations.sandbox, false)))
       .limit(5000);
     for (const c of coops) urls.push({ loc: `${opts.publicOrigin}/pub/coop/${c.slug}`, lastmod: c.updatedAt });
     const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls

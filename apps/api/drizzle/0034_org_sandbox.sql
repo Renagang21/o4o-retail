@@ -1,0 +1,1 @@
+ALTER TABLE "organizations" ADD COLUMN "sandbox" boolean DEFAULT false NOT NULL;

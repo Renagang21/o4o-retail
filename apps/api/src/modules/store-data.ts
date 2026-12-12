@@ -14,6 +14,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import type { Db } from '../db/client.js';
+import { sameSandboxAsOrg, verifiedProductForOrg } from '../db/sandbox.js';
 import {
   pcJobs,
   products,
@@ -67,7 +68,7 @@ async function matchProducts(db: Db, storeOrgId: string, gtins: string[], codes:
         )
     : [];
   const verified = gtins.length
-    ? await db.select({ id: products.id, barcode: products.barcode }).from(products).where(and(eq(products.status, 'verified'), inArray(products.barcode, gtins)))
+    ? await db.select({ id: products.id, barcode: products.barcode }).from(products).where(and(verifiedProductForOrg(storeOrgId), inArray(products.barcode, gtins)))
     : [];
   const byBarcode = new Map<string, string>();
   for (const p of verified) if (p.barcode) byBarcode.set(p.barcode, p.id);
@@ -288,9 +289,10 @@ export async function storeDataRecommendations(db: Db, orgId: string, q: { days:
           and(
             inArray(supplierOffers.productId, ids),
             eq(supplierOffers.active, true),
-            eq(products.status, 'verified'),
+            verifiedProductForOrg(orgId),
             eq(organizations.status, 'active'),
             eq(organizations.kind, 'supplier'),
+            sameSandboxAsOrg(orgId),
           ),
         )
         .orderBy(supplierOffers.supplyPriceWon, organizations.name)

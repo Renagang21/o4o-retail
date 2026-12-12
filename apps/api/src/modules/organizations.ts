@@ -7,7 +7,7 @@ import {
   inviteMemberInput,
   updateOrgProfileInput,
 } from '@o4o-retail/shared';
-import { and, desc, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, ne, sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { closeNow } from '../contract.js';
@@ -108,6 +108,33 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
       where: eq(organizations.status, status),
       orderBy: desc(organizations.createdAt),
       limit: 200,
+    });
+  });
+
+  /**
+   * 시험·심사용(sandbox) 지정. 승인 전(pending) 사업체만 바꿀 수 있다:
+   * 승인 뒤 실제 거래가 생긴 사업체를 숨기거나, 시험 자료를 실제 회원 쪽에 드러내지 않게 하려는 것.
+   */
+  app.post('/api/admin/organizations/:id/sandbox', async (request) => {
+    const actor = await requirePlatformAdmin(ctx, request);
+    const id = z.object({ id: z.uuid() }).parse(request.params).id;
+    const { sandbox } = z.object({ sandbox: z.boolean() }).parse(request.body);
+    return db.transaction(async (tx) => {
+      const [org] = await tx.select().from(organizations).where(eq(organizations.id, id)).for('update');
+      if (!org) throw notFound('사업체');
+      if (org.status !== 'pending') {
+        throw conflict('INVALID_STATE', '시험·심사용 지정은 승인 전 사업체에서만 바꿀 수 있습니다.');
+      }
+      const [updated] = await tx.update(organizations).set({ sandbox, updatedAt: new Date() }).where(eq(organizations.id, id)).returning();
+      await audit(tx, {
+        actorUserId: actor.userId,
+        orgId: id,
+        action: 'organization.sandbox',
+        targetType: 'organization',
+        targetId: id,
+        detail: { sandbox },
+      });
+      return updated;
     });
   });
 
@@ -282,6 +309,22 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
       });
       if (existing && existing.status !== 'revoked') {
         throw conflict('ALREADY_MEMBER', '이미 이 사업체의 구성원입니다.');
+      }
+      // 한 사람은 시험·심사용 사업체와 실제 사업체에 함께 속하지 않는다(공용 목록의 보는 쪽이 섞이지 않게)
+      const [mixed] = await tx
+        .select({ id: memberships.id })
+        .from(memberships)
+        .innerJoin(organizations, eq(organizations.id, memberships.orgId))
+        .where(
+          and(
+            eq(memberships.userId, actor.userId),
+            ne(memberships.status, 'revoked'),
+            sql`${organizations.sandbox} <> (select o2.sandbox from ${organizations} o2 where o2.id = ${inv.orgId})`,
+          ),
+        )
+        .limit(1);
+      if (mixed) {
+        throw conflict('SANDBOX_MIXED', '시험·심사용 사업체와 실제 사업체에 함께 속할 수 없습니다.', '다른 계정으로 초대를 받으세요.');
       }
       const values = {
         role: inv.role,
