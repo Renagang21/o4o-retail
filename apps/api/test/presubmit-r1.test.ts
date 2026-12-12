@@ -150,6 +150,11 @@ describe('연결 종류 판정', () => {
     }
     expect(instructionsFor('chatgpt')).not.toContain('get_pc_connection');
     expect(instructionsFor('general')).toContain('get_pc_connection');
+    // 안내 번호는 연결 종류마다 빠짐없이 이어진다(ChatGPT 는 PC 안내가 빠져도 11 다음 12 가 비지 않음)
+    for (const ch of ['chatgpt', 'general'] as const) {
+      const nums = [...instructionsFor(ch).matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
+      expect(nums, ch).toEqual(nums.map((_, i) => i + 1));
+    }
   });
 });
 

@@ -801,6 +801,8 @@ describe('OpenAI 제출 도메인 확인', () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toContain('text/plain');
     expect(res.body).toBe('test-challenge-token-1234');
+    // 값을 바꾼 뒤 옛 값이 중간 캐시에 남으면 확인이 실패한다
+    expect(res.headers['cache-control']).toBe('no-store');
     await t2.app.close();
   });
 });

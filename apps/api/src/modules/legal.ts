@@ -55,6 +55,22 @@ const clientMeta = (request: FastifyRequest) => ({ ip: request.ip ?? null, userA
 /** 공개 화면용 판(원문 포함) */
 const fullDoc = (d: PolicyDoc, today: string) => ({ ...policyBrief(d, today), content: d.content, comparison: d.comparison, contentHash: d.contentHash });
 
+/** 원문 글(BOM + 머리말 + 본문, 줄바꿈 CRLF). 내려받기와 바로 읽기가 같은 글을 쓴다 */
+function policyText(doc: typeof policyDocuments.$inferSelect) {
+  const period = `${doc.effectiveDate} ~ ${doc.effectiveTo ?? ''}`;
+  const header = [
+    doc.title,
+    `${policyKindLabel[doc.kind]} · ${policyAudienceLabel[doc.audience]} · 제${doc.version}판 (${policyChangeTypeLabel[doc.changeType]})`,
+    `적용 기간: ${period}`,
+    ...(doc.changeReason ? [`개정 사유: ${doc.changeReason}`] : []),
+    `원문 해시(SHA-256): ${doc.contentHash}`,
+    '',
+    '----------------------------------------',
+    '',
+  ].join('\r\n');
+  return `\ufeff${header}${doc.content.replace(/\r?\n/g, '\r\n')}\r\n`;
+}
+
 async function findVersion(ctx: RequestContext, kind: (typeof policyKinds)[number], audience: (typeof policyAudiences)[number], version: number) {
   const [doc] = await livePolicies(ctx.db, { kind, audience }).then((rows) => rows.filter((r) => r.version === version));
   if (!doc) throw notFound('게시된 판');
@@ -118,22 +134,25 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
     const { kind, version } = versionParam.parse(request.params);
     const { audience } = scopeQuery.parse(request.query);
     const doc = await findVersion(ctx, kind, audience, version);
-    const period = `${doc.effectiveDate} ~ ${doc.effectiveTo ?? ''}`;
-    const header = [
-      doc.title,
-      `${policyKindLabel[doc.kind]} · ${policyAudienceLabel[doc.audience]} · 제${doc.version}판 (${policyChangeTypeLabel[doc.changeType]})`,
-      `적용 기간: ${period}`,
-      ...(doc.changeReason ? [`개정 사유: ${doc.changeReason}`] : []),
-      `원문 해시(SHA-256): ${doc.contentHash}`,
-      '',
-      '----------------------------------------',
-      '',
-    ].join('\r\n');
     const name = `o4o-retail-${doc.kind}-${doc.audience}-v${doc.version}-${doc.effectiveDate}.txt`;
     return reply
       .header('content-type', 'text/plain; charset=utf-8')
       .header('content-disposition', `attachment; filename="${name}"`)
-      .send(`﻿${header}${doc.content.replace(/\r?\n/g, '\r\n')}\r\n`);
+      .send(policyText(doc));
+  });
+
+  /**
+   * 지금 판 원문을 화면 안에서 바로 읽는 글로 (스크립트 없이 여는 도구·검사기용, 웹 index.html 의 noscript 가 가리킨다).
+   * 지금 판이 없으면 시행 예정 판.
+   */
+  app.get('/api/public/policies/:kind/text', async (request, reply) => {
+    const { kind } = kindParam.parse(request.params);
+    const { audience } = scopeQuery.parse(request.query);
+    const today = todayKst();
+    const docs = await livePolicies(db, { kind, audience });
+    const shown = docs.find((d) => phaseOf(d, today) === 'current') ?? docs.find((d) => phaseOf(d, today) === 'scheduled');
+    if (!shown) throw notFound('게시된 문서');
+    return reply.header('content-type', 'text/plain; charset=utf-8').header('cache-control', 'no-cache').send(policyText(shown));
   });
 
   /** 신구 비교: 바로 앞 판과 줄 단위 비교 + 운영자가 쓴 대조 설명 */
