@@ -30,6 +30,7 @@ import { sameSandboxOrg, verifiedProductFor } from '../db/sandbox.js';
 import { requireOrg, requireAdminWork, type OrgScope, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
 import { checkDraftItems, listStoreOrders, loadStoreOrder } from './ordering.js';
+import { assertProductAllowed } from '../product-policy.js';
 
 const productColumns = {
   id: products.id,
@@ -61,6 +62,8 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
   app.post('/api/org/products', async (request, reply) => {
     const scope = await requireOrg(ctx, request, 'products.submit');
     const input = createProductInput.parse(request.body);
+    // 플랫폼 취급 제외 상품(담배·니코틴·의약품)은 공통 상품으로 받지 않는다(분류와 무관하게 이름·브랜드로 판정)
+    assertProductAllowed(input);
     if (input.barcode) {
       const existing = await db.query.products.findFirst({
         where: and(eq(products.barcode, input.barcode), verifiedProductFor(scope.org.sandbox)),
@@ -287,6 +290,8 @@ export function catalogRoutes(app: FastifyInstance, ctx: RequestContext) {
       const product = await tx.query.products.findFirst({ where: eq(products.id, id) });
       if (!product) throw notFound('상품');
       if (product.status !== 'unverified') throw conflict('INVALID_STATE', '검수 대기 상품이 아닙니다.');
+      // 취급 제외 상품은 검수 승인할 수 없다(반려만)
+      if (decision === 'verified') assertProductAllowed(product);
       if (decision === 'verified' && product.barcode) {
         const dup = await tx.query.products.findFirst({
           where: and(eq(products.barcode, product.barcode), eq(products.status, 'verified')),
@@ -429,6 +434,7 @@ export async function createListing(db: Db, scope: OrgScope, input: CreateListin
   });
   const usable = Boolean(product);
   if (!usable) throw notFound('상품');
+  assertProductAllowed(product!);
   return db.transaction(async (tx) => {
     const [row] = await tx
       .insert(storeListings)
@@ -582,6 +588,12 @@ export async function applyProductEdit(tx: DbOrTx, actorUserId: string, id: stri
     });
     if (dup) throw conflict('PRODUCT_EXISTS', '같은 바코드의 검수 상품이 이미 있습니다.', '중복 상품이면 한쪽을 반려하세요.');
   }
+  // 고친 뒤 글자가 취급 제외 상품이 되면 받지 않는다(이름 바꿔 우회 방지)
+  assertProductAllowed({
+    name: input.name ?? before.name,
+    brand: input.brand !== undefined ? input.brand || null : before.brand,
+    spec: input.spec !== undefined ? input.spec || null : before.spec,
+  });
   const set: Partial<typeof products.$inferInsert> = { updatedAt: new Date() };
   if (input.name !== undefined) set.name = input.name;
   if (input.brand !== undefined) set.brand = input.brand || null;

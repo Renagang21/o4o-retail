@@ -23,7 +23,7 @@ These are never done from ChatGPT. Create a draft when a tool allows it, then gi
 - payments: purchase-order payments are made directly between the store and the supplier, outside O4O Retail. Never say a payment was made.
 
 ## 4. Requests that wait for the user's confirmation
-- Some tools only create a request that waits for confirmation in the web app (for example, store PC tasks or recruitment decisions). The result says so in `nextAction`. Tell the user it is waiting, and do not report it as done.
+- Some tools only create a request that waits for confirmation in the web app (for example, supplier decisions on store applications). The result says so in `nextAction`. Tell the user it is waiting, and do not report it as done.
 
 ## 5. Writing safely
 - Before a create tool, confirm the details with the user. Send a new `requestId` for each new request and reuse the same one only when retrying the same request.

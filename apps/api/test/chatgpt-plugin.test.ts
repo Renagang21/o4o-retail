@@ -103,7 +103,8 @@ describe('ChatGPT 플러그인 제출 패키지', () => {
       client: { mode: 'dcr' },
     });
     // 처음 연결 때 모든 동의 범위와 갱신 토큰(offline_access)을 함께 요청한다
-    expect(a.baseScopes).toEqual([...MCP_SCOPES, MCP_OFFLINE_SCOPE]);
+    // ChatGPT 연결은 범용 PC 도구를 쓰지 않으므로 pc:use 를 요청하지 않는다(R1-6)
+    expect(a.baseScopes).toEqual([...MCP_SCOPES.filter((s) => s !== 'pc:use'), MCP_OFFLINE_SCOPE]);
   });
 });
 

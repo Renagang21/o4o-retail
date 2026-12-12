@@ -354,7 +354,7 @@ describe('V2 심사 시나리오(새 도구, 심어 둔 가상 자료 기준)', 
     const open = await tool(rw, 'list_consult_requests', { orgId: seeded.orgs.store, status: 'open' });
     expect(itemsOf(open.ok && open.data).map((x: { id: string }) => x.id)).toEqual([seeded.consultRequestId]);
     const done = await tool(rw, 'complete_consult_request', { orgId: seeded.orgs.store, consultRequestId: seeded.consultRequestId });
-    expect(done.ok && done.data).toEqual({ id: seeded.consultRequestId, status: 'done', changed: true });
+    expect(done.ok && done.data).toMatchObject({ id: seeded.consultRequestId, status: 'done', changed: true, org: { kind: 'store' } });
     const tasks = await tool(rw, 'get_today_tasks', { orgId: seeded.orgs.store });
     expect((tasks.ok ? tasks.data.tasks : []).some((x: { key: string }) => x.key === 'consult.open')).toBe(false);
   });

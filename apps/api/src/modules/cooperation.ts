@@ -23,6 +23,7 @@ import {
   type SaveRecruitmentInput,
   type CreatorNoticeKind,
   creatorNoticeKindLabel,
+  platformExcludedRule,
 } from '@o4o-retail/shared';
 import { and, asc, desc, eq, gt, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 
@@ -30,6 +31,7 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { notify } from '../notify.js';
+import { assertProductIdsAllowed } from '../product-policy.js';
 import { queueUserMail } from '../mail/outbox.js';
 import { finishAdminTask } from '../admin-tasks.js';
 import { audit } from '../audit.js';
@@ -84,6 +86,8 @@ async function assertOfferedProduct(db: DbOrTx, supplierOrgId: string, productId
   if (!offer) {
     throw new AppError(400, 'PRODUCT_NOT_OFFERED', '공급 상품에 없는 상품입니다.', '공급 상품 메뉴에서 먼저 등록한 상품만 고를 수 있습니다.');
   }
+  // 플랫폼 취급 제외 상품은 모집·펀딩·캠페인에도 쓰지 않는다
+  await assertProductIdsAllowed(db, [productId]);
 }
 
 const productCols = { id: products.id, name: products.name, barcode: products.barcode };
@@ -304,7 +308,7 @@ export async function decideApplication(db: Db, scope: OrgScope, applicationId: 
     let listing: 'created' | 'exists' | 'skipped' | undefined;
     if (to === 'approved') {
       const product = await tx.query.products.findFirst({ where: eq(products.id, target.r.productId) });
-      if (product?.status !== 'verified') {
+      if (product?.status !== 'verified' || platformExcludedRule(product)) {
         listing = 'skipped';
       } else {
         const [l] = await tx

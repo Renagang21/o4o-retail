@@ -29,6 +29,7 @@ import { configureServiceGate } from './http/service-gate.js';
 import { ADMIN_ABSOLUTE_SECONDS, ADMIN_AUTH_BASE_PATH, ADMIN_IDLE_SECONDS, createAdminAuth, type GoogleOverride } from './admin-auth.js';
 import { adminRefreshCookies, requireAdminWork } from './http/context.js';
 import { serveWebApp } from './http/static.js';
+import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { createSecretBox } from './billing/crypto.js';
 import { createBilling } from './billing/service.js';
@@ -41,7 +42,7 @@ import { aiRoutes } from './modules/ai.js';
 import { rateLimitsOn, type Env } from './env.js';
 import type { RequestContext } from './http/context.js';
 import { registerErrorHandler } from './http/errors.js';
-import { applyOverrides, createLimiter, LIMIT_RULES, registerRateLimits } from './http/rate-limit.js';
+import { applyOverrides, createLimiter, LIMIT_RULES, oauthClientIdOf, refreshTokenOf, registerRateLimits, sendLimited } from './http/rate-limit.js';
 import { billingRoutes } from './modules/billing.js';
 import { orderingRoutes } from './modules/ordering.js';
 import { supportRoutes } from './modules/support.js';
@@ -130,7 +131,32 @@ export async function buildApp(
     authScope.route({
       method: ['GET', 'POST'],
       url: '/api/auth/*',
-      handler: (request, reply) => sendWeb(reply, auth.handler(toWebRequest(request, env.BETTER_AUTH_URL))),
+      handler: async (request, reply) => {
+        const isToken = request.method === 'POST' && request.url.split('?')[0] === '/api/auth/oauth2/token';
+        // 토큰 교환·갱신은 연결(OAuth 클라이언트)마다 센다(공용 IP 한도는 onRequest 규칙 oauth-token)
+        if (limiter && isToken) {
+          const clientId = oauthClientIdOf(request.headers.authorization, request.body);
+          if (clientId) {
+            const r = await limiter.hit('oauth-token-client', clientId, request.log);
+            if (r) return sendLimited(reply, r);
+          }
+        }
+        /*
+         * 같은 갱신 토큰으로 동시에 온 요청(ChatGPT 의 동시 갱신·재시도)은 한 줄로 세운다(R1-10).
+         * 먼저 온 요청이 회전을 끝내고 응답을 저장하면, 다음 요청은 재사용 간격(30초) 안의 같은 응답을 받는다.
+         * 줄 세우지 않으면 회전 도중의 두 번째 요청이 invalid_grant 로 실패한다. 잠금은 토큰 해시로만 건다(인스턴스 공용)
+         */
+        const refreshToken = isToken ? refreshTokenOf(request.body) : null;
+        if (refreshToken) {
+          const key = `oauth-refresh:${createHash('sha256').update(refreshToken).digest('hex')}`;
+          const res = await db.transaction(async (tx) => {
+            await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
+            return auth.handler(toWebRequest(request, env.BETTER_AUTH_URL));
+          });
+          return sendWeb(reply, Promise.resolve(res));
+        }
+        return sendWeb(reply, auth.handler(toWebRequest(request, env.BETTER_AUTH_URL)));
+      },
     });
   });
 
