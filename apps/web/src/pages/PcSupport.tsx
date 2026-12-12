@@ -25,7 +25,11 @@ interface CheckJob {
   status: string;
   startedAt?: string | null;
   createdAt: string;
+  reviewedAt?: string | null;
 }
+
+/** 실패·확인 필요 업무를 점검 요약에 올리는 기간 */
+const RECENT_FAIL_MS = 24 * 60 * 60 * 1000;
 
 /** 서버 기준과 같은 값(modules/pc.ts PC_LEASE_MS·getting-started PC_STALE_MS) */
 const LEASE_MS = 120_000;
@@ -61,6 +65,9 @@ export function PcCheck({ devices, jobs, onRecheck, busy }: { devices: CheckDevi
   const running = (jobs ?? []).filter((j) => j.status === 'running');
   const stuck = running.filter((j) => j.startedAt && checkedAt - new Date(j.startedAt).getTime() > LEASE_MS);
   const queued = (jobs ?? []).filter((j) => j.status === 'queued');
+  const failed = (jobs ?? []).filter((j) => j.status === 'failed' && checkedAt - new Date(j.createdAt).getTime() < RECENT_FAIL_MS);
+  const review = (jobs ?? []).filter((j) => j.status === 'needs_review' && !j.reviewedAt);
+  const revoked = devices.filter((d) => d.status === 'revoked').length;
   return (
     <Section
       title="연결 점검"
@@ -93,13 +100,24 @@ export function PcCheck({ devices, jobs, onRecheck, busy }: { devices: CheckDevi
           {active.length > 1 && <p className="small muted">연결된 PC {active.length}대 중 지정 PC 기준입니다. 각 PC 상태는 아래 목록에서 봅니다.</p>}
         </div>
       )}
-      {(queued.length > 0 || running.length > 0) && (
+      {!target && revoked > 0 && <p className="small muted">연결을 해제한 PC {revoked}대는 더 이상 업무를 받지 않습니다. PC 를 바꿨다면 새 PC 를 연결하세요. 저장한 작업 절차·매뉴얼은 그대로 씁니다.</p>}
+      {(queued.length > 0 || running.length > 0 || failed.length > 0 || review.length > 0) && (
         <ul className="plain small">
           {queued.length > 0 && <li>대기 중인 업무 {queued.length}건: {h?.tone === 'ok' ? '곧 처리됩니다.' : 'PC 가 연결되면 처리됩니다. 다른 PC 로 넘기지 않습니다.'}</li>}
           {running.length - stuck.length > 0 && <li>실행 중인 업무 {running.length - stuck.length}건</li>}
           {stuck.length > 0 && (
             <li>
               <Badge tone="warn">응답 없음 {stuck.length}건</Badge> PC 가 2분 넘게 결과를 보내지 않았습니다. 정기 정리가 최대 10분 안에 ‘실패’ 또는 ‘확인 필요’로 바꿉니다. 바뀐 뒤 아래 PC 업무에서 다시 요청하세요.
+            </li>
+          )}
+          {failed.length > 0 && (
+            <li>
+              <Badge tone="bad">실패 {failed.length}건(24시간)</Badge> 아래 PC 업무에서 사유를 확인하세요. 연결 상태가 ‘연결됨’이면 같은 업무를 다시 요청하면 됩니다. PC 연결 문제와 업무 실패는 따로 봅니다.
+            </li>
+          )}
+          {review.length > 0 && (
+            <li>
+              <Badge tone="warn">확인 필요 {review.length}건</Badge> PC 에서 끝까지 실행됐는지 알 수 없는 업무입니다. PC 화면을 직접 보고 ‘PC 에서 확인함’을 누른 뒤 필요하면 다시 요청하세요.
             </li>
           )}
         </ul>

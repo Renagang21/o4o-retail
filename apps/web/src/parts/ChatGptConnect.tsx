@@ -61,14 +61,21 @@ export function useAiConnections() {
 
 type Account = 'none' | 'connected' | 'problem' | 'unknown';
 
-/** 연결 하나의 이용 상태 문구. 확인 수단이 없으면 정상이라고 하지 않는다 */
+/**
+ * 연결 하나의 이용 상태 문구(WO 6가지: 연결되지 않음은 목록에 없음, 연결 해제는 목록에서 사라짐).
+ * 확인 수단이 없으면 정상이라고 하지 않는다.
+ *  - 상태 API 없음 → 확인 준비 중 / 호출 기록 없음 → 연결됨·실제 이용 미확인
+ *  - 최근 호출 성공 → 정상 이용 확인 / 실패 → 최근 이용 오류(코드)
+ *  - 토큰 만료·클라이언트 차단 → 연결 사용 불가 / 동의 철회 → 연결 해제됨
+ */
 export function usageOf(s: AiConnectionStatus | undefined): { tone: 'ok' | 'warn' | 'bad' | 'neutral'; label: string } {
   if (!s) return { tone: 'neutral', label: '이용 상태 확인 준비 중' };
-  if (s.clientDisabled) return { tone: 'bad', label: '연결 차단됨' };
-  if (s.tokenState === 'revoked' || s.tokenState === 'expired') return { tone: 'warn', label: '다시 연결 필요' };
-  if (s.lastCallOk === false) return { tone: 'warn', label: `최근 호출 오류${s.lastErrorCode ? ` (${s.lastErrorCode})` : ''}` };
-  if (s.lastCallOk === true) return { tone: 'ok', label: '최근 호출 정상' };
-  return { tone: 'neutral', label: '아직 이용 기록 없음' };
+  if (s.tokenState === 'revoked') return { tone: 'warn', label: '연결 해제됨 — 다시 연결 필요' };
+  if (s.clientDisabled) return { tone: 'bad', label: '연결 사용 불가(차단됨)' };
+  if (s.tokenState === 'expired') return { tone: 'warn', label: '토큰 만료 — 다시 연결 필요' };
+  if (s.lastCallOk === false) return { tone: 'warn', label: `최근 이용 오류${s.lastErrorCode ? ` (${s.lastErrorCode})` : ''}` };
+  if (s.lastCallOk === true) return { tone: 'ok', label: '정상 이용 확인' };
+  return { tone: 'neutral', label: '연결됨 · 실제 이용 미확인' };
 }
 
 function accountState(data: ReturnType<typeof useAiConnections>['data'], error: unknown): Account {

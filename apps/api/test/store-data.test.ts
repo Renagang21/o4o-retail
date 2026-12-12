@@ -166,7 +166,7 @@ describe('첫 사용 안내', () => {
     expect(after.filter((s) => s.done).map((s) => s.key)).toEqual(['profile', 'sales', 'members']);
 
     // 직원은 자기가 할 수 있는 일만
-    expect((await steps(staff, org)).map((s) => s.key)).toEqual(['order', 'pc']);
+    expect((await steps(staff, org)).map((s) => s.key)).toEqual(['pc']);
     expect((await staff.request('POST', '/api/org/onboarding/purposes', { org, body: { purposes: ['ordering'] } })).status).toBe(403);
 
     const sup = await signUp(t, 'onb-sup');

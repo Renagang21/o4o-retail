@@ -4,37 +4,47 @@ import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, useAction,
 import { scopeLabel } from './Consent';
 import { chatgptTroubleshooting } from './chatgpt-guide';
 
-/** 업무별 외부 AI 활용 안내. 등록·확정·공개·PC 위험 업무는 언제나 사람이 화면에서 마무리한다 */
-const guides: { title: string; scope: string; ask: string[]; done: string }[] = [
+/**
+ * 업무별 외부 AI 활용 안내. 등록·확정·공개·PC 위험 업무는 언제나 사람이 화면에서 마무리한다.
+ * ChatGPT 연결에 실제로 들어 있는 도구로 할 수 있는 말만 적는다(docs/reference/CHATGPT-SUBMISSION-TOOLS.md).
+ * 동의는 범위를 고르지 않고 전체 허용/거부이므로, '누가' 쓸 수 있는지는 사업체의 내 역할로 정해진다.
+ */
+const guides: { title: string; who: string; ask: string[]; done: string }[] = [
   {
     title: '상품 정리·발주 초안',
-    scope: '기본 업무',
+    who: '매장 · 대조는 경영자·관리자·직원, 상품 추가는 경영자·관리자',
     ask: ['POS 에서 내보낸 상품 엑셀을 붙여 넣고 “우리 매장 취급상품과 대조해 줘”', '“수분크림 파는 공급자 찾아서 10개 발주 초안 만들어 줘”'],
     done: 'AI 는 대조 결과·발주 초안까지만 만듭니다. 공급자에게 보내기는 경영자·관리자가 화면에서 하고, 대금은 공급자와 직접 주고받습니다.',
   },
   {
     title: '거래명세서(사진 거래장)',
-    scope: '경영자료(거래장)',
+    who: '매장 · 경영자·관리자',
     ask: ['거래명세서 사진을 AI 에 올리고 “O4O 거래장 초안으로 넣어 줘”', '“이번 달 거래처별 매입 순위 알려 줘”'],
     done: '읽지 못한 값은 비워 두고, 사람이 사진과 대조해 확정합니다.',
   },
   {
     title: '안내문·POP·홈페이지 콘텐츠',
-    scope: '콘텐츠',
+    who: '매장 · 경영자·관리자',
     ask: ['“이 상품 안내문을 매장 POP 용으로 써서 O4O 에 초안 저장해 줘”'],
     done: 'AI 는 비공개 초안만 저장합니다. 공개·QR·화면 연결은 사람이 합니다.',
   },
   {
     title: '공급자 업무',
-    scope: '기본 업무',
+    who: '공급자 · 조회는 모든 구성원, 등록·수정은 경영자·관리자',
     ask: ['공급 상품 엑셀을 붙여 넣고 “O4O 공급 상품 등록 전에 오류 검사해 줘”', '“접수 대기 발주와 품절 상품 보여 줘”', '“이 표대로 공급가·재고 고쳐 줘”'],
     done: '등록·승인·공급가 수정은 확인 단계를 거쳐 실행합니다. 발주 접수·출고 기록은 사람이 화면에서 합니다.',
   },
   {
+    title: '협업체 운영',
+    who: '협업체 · 경영자·관리자(공급 제안 보기는 직원도)',
+    ask: ['“우리 조합 참여 매장 목록 보여 줘”', '“검토 대기 중인 공급 제안 보여 줘”', '“이번 달 조합 조건 발주를 매장별로 합계 내 줘”'],
+    done: 'AI 는 조회·집계까지입니다. 가입 승인·공지 보내기·공급 제안 승인은 사람이 화면에서 합니다.',
+  },
+  {
     title: '매장 PC 업무(Claude 등, ChatGPT 연결에는 없음)',
-    scope: '매장 PC',
+    who: '매장·공급자 · PC 를 연결한 경우',
     ask: ['“지정 PC 의 거래처 폴더에서 최신 엑셀 읽어 줘”', '“저장해 둔 ‘포스에서 상품 찾기’ 절차 실행해 줘”'],
-    done: '파일 읽기는 바로, 웹 열기·프로그램 실행·창 조작은 매장 PC 메뉴에서 사람이 확인해야 실행됩니다.',
+    done: 'ChatGPT 에서는 PC 업무를 요청할 수 없습니다. Claude 등 다른 연결에서도 웹 열기·프로그램 실행·창 조작은 매장 PC 메뉴에서 사람이 확인해야 실행됩니다.',
   },
 ];
 
@@ -55,9 +65,7 @@ export function AiConnections({ mcpUrl, email }: { mcpUrl: string; email: string
 
   return (
     <div className="page">
-      <header className="page-head">
-        <h1>AI 연결</h1>
-      </header>
+      {/* 제목(AI 연결)은 My Home 머리글이 보인다 */}
       <PendingActions />
       <ChatGptConnect variant="full" signedIn />
       <Section title="연결된 AI" aside={<button className="btn btn-sm" disabled={conns.loading} onClick={() => void conns.reload()}>다시 확인</button>}>
@@ -116,7 +124,7 @@ export function AiConnections({ mcpUrl, email }: { mcpUrl: string; email: string
         <div className="stack">
           {guides.map((g) => (
             <div key={g.title} className="review">
-              <strong>{g.title}</strong> <span className="small muted">· {g.scope}</span>
+              <strong>{g.title}</strong> <span className="small muted">· {g.who}</span>
               <ul className="small">
                 {g.ask.map((a) => (
                   <li key={a}>{a}</li>

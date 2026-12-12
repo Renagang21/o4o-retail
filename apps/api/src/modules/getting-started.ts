@@ -88,7 +88,9 @@ async function personalItems(db: Db, actor: Actor, rows: MembershipRow[]): Promi
       ? `연결 동의 ${usable}개. 실제 이용 상태는 AI 연결 화면에서 확인합니다.`
       : consents.length
         ? '연결된 AI 가 운영자에 의해 막혔습니다. AI 연결 화면에서 해제하고 다시 연결하세요.'
-        : null,
+        : working.length
+          ? null
+          : '참여 사업체가 없으면 ChatGPT 로 할 수 있는 업무가 없습니다. 매장·공급자·협업체 승인을 받은 뒤 연결하세요.',
     href: '/my/ai',
     marks: ['later', 'na'],
   });
@@ -116,7 +118,7 @@ async function orgItems(db: Db, scope: OrgScope, now: Date): Promise<{ items: St
   const { steps, purposes } = await onboardingSteps(db, scope);
   const out: StartItem[] = [];
   for (const s of steps) {
-    const base = item({ key: s.key, label: s.label, hint: s.hint, state: s.done ? 'done' : 'todo', optional: s.optional, tab: s.tab, marks: s.optional ? ['later', 'na'] : [] });
+    const base = item({ key: s.key, label: s.label, hint: s.hint, state: s.done ? 'done' : 'todo', optional: s.optional, tab: s.tab, marks: s.optional && !s.done ? ['later', 'na'] : [] });
     out.push(s.key === 'pc' ? await pcItem(db, scope, base, now) : base);
   }
   // PC 를 쓰는 사업체: 업무 프로그램 매뉴얼(선택, 없으면 해당 없음)
@@ -126,7 +128,7 @@ async function orgItems(db: Db, scope: OrgScope, now: Date): Promise<{ items: St
       item({
         key: 'manual',
         label: 'PC 업무 프로그램 매뉴얼 등록',
-        hint: 'POS·회계 등 PC 업무 프로그램의 매뉴얼이 있으면 등록해 두세요. 없으면 ‘해당 없음’으로 두고 나중에 추가할 수 있습니다.',
+        hint: 'POS·회계·ERP 등 PC 업무 프로그램의 매뉴얼이 있으면 등록해 두세요. 없으면 ‘해당 없음’으로 두고 나중에 추가할 수 있습니다.',
         state: n ? 'done' : 'todo',
         optional: true,
         detail: n ? `등록 ${n}건` : null,

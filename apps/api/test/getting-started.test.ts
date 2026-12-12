@@ -33,7 +33,7 @@ async function member(owner: Client, org: string, label: string, role: 'manager'
   const inv = await owner.request('POST', '/api/org/invitations', { org, body: { email: c.email, role } });
   const acc = await c.request('POST', '/api/invitations/accept', { body: { token: inv.body.token } });
   await owner.request('POST', `/api/org/members/${acc.body.membershipId}/approve`, { org });
-  return c;
+  return Object.assign(c, { membershipId: acc.body.membershipId as string });
 }
 
 async function device(org: string, userId: string, lastSeenAt: Date | null) {
@@ -68,6 +68,11 @@ describe('처음 시작하기', () => {
     expect((await u.request('POST', '/api/me/getting-started/marks', { body: { scope: 'me', key: '*', mark: 'later' } })).status).toBe(400);
     expect((await u.request('POST', '/api/me/getting-started/marks', { body: { scope: 'me', key: 'DROP TABLE', mark: 'later' } })).status).toBe(400);
     expect((await t.app.inject({ method: 'GET', url: '/api/me/getting-started' })).statusCode).toBe(401);
+  });
+
+  it('사업체가 없는 회원에게는 ChatGPT 로 할 업무가 없다고 알린다', async () => {
+    const c = await signUp(t, 'gs-noorg');
+    expect(itemOf((await gs(c)).personal, 'ai')!.detail).toContain('참여 사업체가 없으면');
   });
 
   it('외부 AI: 연결 동의가 있으면 완료(이용 상태는 따로), 막힌 연결만 있으면 재점검', async () => {
@@ -106,6 +111,12 @@ describe('처음 시작하기', () => {
     expect(itemOf(so, 'profile')).toBeUndefined();
     expect(itemOf(so, 'billing')).toBeUndefined();
     expect(so.firstTasks.map((x) => x.key)).toEqual(['today', 'search', 'order-draft', 'pc']);
+    // 직원은 발주를 보내지 못하므로 '첫 발주 보내기'를 안내하지 않는다(초안은 첫 업무에 있다). 필수 항목이 없다
+    expect(itemOf(so, 'order')).toBeUndefined();
+    expect(so.items.every((i) => i.optional)).toBe(true);
+    // 끝난 선택 항목(구성원 초대)에는 나중에·해당 없음을 고를 수 없다
+    expect(itemOf(o, 'members')).toBeTruthy();
+    expect(itemOf(orgOf(await gs(owner), store), 'members')).toMatchObject({ state: 'done', marks: [] });
 
     // 사업체 정보를 실제로 적어야 완료된다
     await t.db.update(organizations).set({ bizNo: '1234567890', phone: '0200000000', address: '서울 시험로 1' }).where(eq(organizations.id, store));
@@ -221,6 +232,42 @@ describe('PC 프로그램 매뉴얼', () => {
     expect((await owner.request('POST', `/api/org/program-manuals/${made.body.id}/archive`, { org: store })).body).toEqual({ id: made.body.id, archived: true });
     expect((await owner.request('GET', '/api/org/program-manuals', { org: store })).body).toEqual([]);
     expect(itemOf(orgOf(await gs(owner), store), 'manual')!.state).toBe('todo');
+  });
+});
+
+describe('PC 프로그램 매뉴얼: 사업체 자산 권한', () => {
+  it('관리자는 남의 매뉴얼도 고치고, 매뉴얼이 없으면 건너뛰며, 퇴사한 직원은 바로 막히고 매뉴얼은 사업체에 남는다', async () => {
+    const owner = await signUp(t, 'pm2-owner');
+    const store = await activeOrg(admin, owner, 'store', '매뉴얼 권한 매장');
+    const staff = await member(owner, store, 'pm2-staff', 'staff');
+    const manager = await member(owner, store, 'pm2-manager', 'manager');
+    const base = { programName: '회계', programVersion: '', title: '월말 정리', body: '1. 월말 메뉴\n2. 마감', sourceNote: '' };
+
+    // 매뉴얼이 없는 직원은 '해당 없음'으로 건너뛴다(자기 안내에만)
+    await staff.request('POST', '/api/me/getting-started/marks', { body: { scope: store, key: 'manual', mark: 'na' } });
+    expect(itemOf(orgOf(await gs(staff), store), 'manual')!.state).toBe('na');
+    expect(itemOf(orgOf(await gs(owner), store), 'manual')!.state).toBe('todo');
+
+    const made = (await staff.request('POST', '/api/org/program-manuals', { org: store, body: base })).body;
+    // 관리자(pc.manage)는 직원이 쓴 매뉴얼을 고칠 수 있다
+    const byManager = await manager.request('POST', `/api/org/program-manuals/${made.id}`, { org: store, body: { ...base, title: '월말 정리(관리자 수정)' } });
+    expect(byManager.status).toBe(200);
+    expect(byManager.body.canEdit).toBe(true);
+    // 매뉴얼이 생기면 자동 판단(완료)이 회원 표시(해당 없음)보다 앞선다
+    expect(itemOf(orgOf(await gs(staff), store), 'manual')!.state).toBe('done');
+
+    // 직원 퇴사(구성원 해제): 목록·보기·고치기·등록 모두 바로 막힌다
+    expect((await owner.request('POST', `/api/org/members/${staff.membershipId}/revoke`, { org: store })).status).toBe(200);
+    expect((await staff.request('GET', '/api/org/program-manuals', { org: store })).status).toBe(403);
+    expect((await staff.request('GET', `/api/org/program-manuals/${made.id}`, { org: store })).status).toBe(403);
+    expect((await staff.request('POST', `/api/org/program-manuals/${made.id}`, { org: store, body: base })).status).toBe(403);
+    expect((await staff.request('POST', '/api/org/program-manuals', { org: store, body: base })).status).toBe(403);
+    expect((await gs(staff)).orgs.find((o) => o.orgId === store)).toBeUndefined();
+    // 사업체 자산: 쓴 사람이 나가도 남고, 경영자가 관리한다
+    const left = (await owner.request('GET', '/api/org/program-manuals', { org: store })).body;
+    expect(left.map((x: { id: string }) => x.id)).toEqual([made.id]);
+    expect(left[0].canEdit).toBe(true);
+    expect((await owner.request('POST', `/api/org/program-manuals/${made.id}/archive`, { org: store })).status).toBe(200);
   });
 });
 

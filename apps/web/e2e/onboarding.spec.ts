@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
-import { ADMIN, BASE, activeOrg, openWork, signIn, signUp } from './helpers';
+import { ADMIN, BASE, activeOrg, call, openWork, signIn, signUp } from './helpers';
 
 /*
  * 처음 시작하기·ChatGPT 연결 안내·PC 연결 점검·매뉴얼(WO-O4O-RETAIL-USER-ONBOARDING-AND-CONNECTION-V1)
@@ -84,4 +84,92 @@ test('매장 경영자: 사업체 안내·첫 업무, 사업체 홈 카드 접�
   // 처음 시작하기에 반영
   await page.goto('/my/start');
   await expect(page.getByRole('region', { name: '시작 안내 매장 처음 해 둘 일' }).locator('.start-item', { hasText: 'PC 업무 프로그램 매뉴얼' }).getByText('완료')).toBeVisible();
+});
+
+/*
+ * 후속 검증(WO-O4O-RETAIL-ONBOARDING-FOLLOWUP-AND-VALIDATION-V1)
+ *  - 다른 기기: 접기·해당 없음은 서버 기록이라 새 브라우저(쿠키만 같은 새 기기)에서도 그대로
+ *  - 직원: 필수 항목이 없어도 처음 해 둘 일 카드가 사업체 홈에 보이고, 보낼 수 없는 '첫 발주 보내기'는 없다
+ *  - 로그인한 뒤 /signup?next= 는 가려던 곳으로 간다
+ *  - PC 연결 점검: 연결 프로그램을 흉내 내 등록만·연결됨·업무 실패·해제 안내(실제 Windows PC 시험은 따로)
+ */
+test('다른 기기에서도 안내 표시가 유지되고, 로그인 상태의 /signup?next= 는 그 주소로 간다', async ({ page, browser }) => {
+  await signUp(page.request, 'ob-device');
+  await page.goto('/my/start');
+  const mine = page.getByRole('region', { name: '내 계정 안내' });
+  await mine.locator('.start-item', { hasText: 'ChatGPT 등 외부 AI 연결' }).getByRole('button', { name: '나중에' }).click();
+  await expect(mine.locator('.start-item', { hasText: 'ChatGPT 등 외부 AI 연결' }).getByText('나중에 진행')).toBeVisible();
+  await expect(mine.getByText('참여 사업체가 없으면 ChatGPT 로 할 수 있는 업무가 없습니다', { exact: false })).toBeVisible();
+
+  // 새 기기: 저장소(localStorage)는 비어 있고 로그인 쿠키만 같다
+  const other = await browser.newContext({ storageState: { cookies: (await page.context().storageState()).cookies, origins: [] } });
+  const p2 = await other.newPage();
+  await p2.goto('/my/start');
+  await expect(p2.getByRole('region', { name: '내 계정 안내' }).locator('.start-item', { hasText: 'ChatGPT 등 외부 AI 연결' }).getByText('나중에 진행')).toBeVisible();
+  await p2.goto('/signup?next=%2Fmy%2Fai');
+  await expect(p2).toHaveURL(/\/my\/ai$/);
+  await other.close();
+});
+
+test('매장 직원: 사업체 홈에 처음 해 둘 일이 보이고, 발주 보내기는 안내하지 않는다', async ({ page }) => {
+  const owner = await request.newContext({ baseURL: BASE });
+  await signUp(owner, 'ob-st-owner');
+  const store = await activeOrg(owner, admin, 'store', '직원 안내 매장');
+  const staff = await signUp(page.request, 'ob-st-staff');
+  const inv = await call<{ token: string }>(owner, 'POST', '/api/org/invitations', { org: store, body: { email: staff.email, role: 'staff' } });
+  const acc = await call<{ membershipId: string }>(page.request, 'POST', '/api/invitations/accept', { body: { token: inv.token } });
+  await call(owner, 'POST', `/api/org/members/${acc.membershipId}/approve`, { org: store });
+
+  await page.goto(`/?org=${store}`);
+  const home = page.getByRole('region', { name: '첫 사용 안내' });
+  await expect(home.locator('.start-item', { hasText: '매장 PC 연결' })).toBeVisible();
+  await expect(home.locator('.start-item', { hasText: '첫 발주 보내기' })).toHaveCount(0);
+  await home.getByText('처음 해 볼 업무(ChatGPT 와 웹)').click();
+  await expect(home.getByText('ChatGPT 에게: “지난달 많이 팔린 상품으로 발주 초안 만들어 줘”')).toBeVisible();
+  // 접으면 다른 기기에서도 다시 뜨지 않는다
+  await home.getByRole('button', { name: '접기' }).click();
+  await expect(home).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '처리할 일' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '첫 사용 안내' })).toHaveCount(0);
+  await owner.dispose();
+});
+
+test('PC 연결 점검: 등록만·연결됨·업무 실패·연결 해제를 구분해 안내한다(연결 프로그램 흉내)', async ({ page }) => {
+  await signUp(page.request, 'ob-pc');
+  const sup = await activeOrg(page.request, admin, 'supplier', 'PC 점검 공급자');
+  const agent = await request.newContext({ baseURL: BASE });
+  const { code } = await call<{ code: string }>(page.request, 'POST', '/api/org/pc/pairing-codes', { org: sup });
+  const paired = await agent.post('/api/pc-agent/pair', { data: { code, name: '카운터 PC', platform: 'windows', agentVersion: '1.0.0' } });
+  expect(paired.status(), await paired.text()).toBe(200);
+  const { deviceId, credential } = (await paired.json()) as { deviceId: string; credential: string };
+  const auth = { authorization: `Bearer ${credential}` };
+  const check = page.locator('section.card', { has: page.getByRole('heading', { name: '연결 점검' }) });
+
+  // 등록만 → 통신 기록 없음
+  await page.goto(`/?org=${sup}&item=pc`);
+  await expect(check.locator('.badge', { hasText: '통신 기록 없음' })).toBeVisible();
+
+  // 통신 → 연결됨
+  const hb = await agent.post('/api/pc-agent/heartbeat', { headers: auth, data: { agentVersion: '1.0.0', folders: ['거래처'] } });
+  expect(hb.status(), await hb.text()).toBe(200);
+  await check.getByRole('button', { name: '다시 확인' }).click();
+  await expect(check.locator('.badge', { hasText: '연결됨' })).toBeVisible();
+
+  // 업무 실패: 연결 상태와 따로 알린다
+  await call(page.request, 'POST', '/api/org/pc/jobs', { org: sup, body: { requestId: crypto.randomUUID(), kind: 'files.list', input: { folder: '거래처' } } });
+  const claim = (await (await agent.post('/api/pc-agent/heartbeat', { headers: auth, data: { agentVersion: '1.0.0', folders: ['거래처'] } })).json()) as { job: { id: string } | null };
+  expect(claim.job).not.toBeNull();
+  const done = await agent.post(`/api/pc-agent/jobs/${claim.job!.id}/result`, { headers: auth, data: { status: 'failed', error: { code: 'PC_FOLDER_MISSING', message: '폴더를 찾지 못했습니다.' } } });
+  expect(done.status(), await done.text()).toBe(200);
+  await check.getByRole('button', { name: '다시 확인' }).click();
+  await expect(check.locator('.badge', { hasText: '실패 1건(24시간)' })).toBeVisible();
+  await expect(check.getByText('PC 연결 문제와 업무 실패는 따로 봅니다', { exact: false })).toBeVisible();
+
+  // PC 교체·연결 해제 → 연결한 PC 없음 + 해제 안내
+  await call(page.request, 'POST', `/api/org/pc/devices/${deviceId}/revoke`, { org: sup });
+  await check.getByRole('button', { name: '다시 확인' }).click();
+  await expect(check.getByText('연결한 PC 가 없습니다', { exact: false })).toBeVisible();
+  await expect(check.getByText('연결을 해제한 PC 1대', { exact: false })).toBeVisible();
+  await agent.dispose();
 });
