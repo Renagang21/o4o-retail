@@ -24,6 +24,7 @@ export const ledgerTools = [
       document: tradeDocument,
     },
     hints: OVERWRITE(true),
+    output: { fields: { id: '거래장 ID', state: '상태(draft)', version: '버전', document: '읽은 거래명세서', inspection: '점검 결과', nextAction: '다음에 할 일' } },
     handle: async ({ db, scope, channel }, input) => {
       const doc = await prepareTradeDocument(db, scope, input, channel);
       return { ...doc, nextAction: '사용자에게 화면의 거래장에서 사진과 대조해 확인·확정하도록 안내하세요.' };
@@ -36,6 +37,7 @@ export const ledgerTools = [
     description: '거래장 기록 하나를 내용·검사 결과(inspection)·version 과 함께 봅니다. 사진 원본은 돌려주지 않습니다.',
     input: { documentId: z.uuid() },
     hints: READ,
+    output: { fields: { id: '거래장 ID', state: '상태', version: '버전', document: '거래명세서 내용', inspection: '점검 결과', photos: '사진' } },
     handle: ({ db, scope }, { documentId }) => getTradeDocument(db, scope, documentId),
   }),
   tool({
@@ -49,6 +51,8 @@ export const ledgerTools = [
       to: z.iso.date().optional(),
     },
     hints: READ,
+    pageLimit: 500,
+    output: { list: '거래명세서(id·상태·판매처·발행일·합계)' },
     handle: ({ db, scope }, q) => listTradeDocuments(db, scope, q),
   }),
 ];

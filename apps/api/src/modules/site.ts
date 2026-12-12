@@ -162,42 +162,7 @@ export function siteRoutes(app: FastifyInstance, ctx: RequestContext, opts: { pu
   app.get('/api/org/public-stats', async (request) => {
     const scope = await requireOrg(ctx, request, 'channels.read');
     const { days } = z.object({ days: z.coerce.number().int().refine((d) => [7, 30, 90].includes(d)).catch(30).default(30) }).parse(request.query);
-    const since = sql`(now() at time zone 'Asia/Seoul')::date - ${days - 1}::int`;
-    const base = and(eq(publicViewsDaily.orgId, scope.org.id), sql`${publicViewsDaily.day} >= ${since}`);
-    const byDay = await db
-      .select({ day: publicViewsDaily.day, site: sql<number>`coalesce(sum(${publicViewsDaily.count}) filter (where ${publicViewsDaily.targetType} = 'site'), 0)::int`, content: sql<number>`coalesce(sum(${publicViewsDaily.count}) filter (where ${publicViewsDaily.targetType} = 'content'), 0)::int` })
-      .from(publicViewsDaily)
-      .where(base)
-      .groupBy(publicViewsDaily.day)
-      .orderBy(publicViewsDaily.day);
-    const sitePages = await db
-      .select({ path: publicViewsDaily.targetKey, count: sql<number>`sum(${publicViewsDaily.count})::int` })
-      .from(publicViewsDaily)
-      .where(and(base, eq(publicViewsDaily.targetType, 'site')))
-      .groupBy(publicViewsDaily.targetKey)
-      .orderBy(desc(sql`sum(${publicViewsDaily.count})`))
-      .limit(30);
-    const contentRows = await db
-      .select({ id: publicViewsDaily.targetKey, count: sql<number>`sum(${publicViewsDaily.count})::int` })
-      .from(publicViewsDaily)
-      .where(and(base, eq(publicViewsDaily.targetType, 'content')))
-      .groupBy(publicViewsDaily.targetKey)
-      .orderBy(desc(sql`sum(${publicViewsDaily.count})`))
-      .limit(20);
-    const titles = contentRows.length
-      ? await db
-          .select({ id: contentItems.id, title: contentItems.title })
-          .from(contentItems)
-          .where(and(eq(contentItems.orgId, scope.org.id), inArray(contentItems.id, contentRows.map((r) => r.id))))
-      : [];
-    const titleOf = new Map(titles.map((t) => [t.id, t.title]));
-    return {
-      days,
-      totals: { site: byDay.reduce((n, d) => n + d.site, 0), content: byDay.reduce((n, d) => n + d.content, 0) },
-      byDay,
-      sitePages,
-      contents: contentRows.map((r) => ({ ...r, title: titleOf.get(r.id) ?? '(지운 콘텐츠)' })),
-    };
+    return publicStats(db, scope.org.id, days);
   });
 
   /** 직전 게시본으로 되돌리기. 지금 게시본과 서로 바꾸므로 한 번 더 누르면 원래대로 돌아온다 */
@@ -215,4 +180,44 @@ export function siteRoutes(app: FastifyInstance, ctx: RequestContext, opts: { pu
       return { restored: true, publishedAt: s.previousPublishedAt };
     });
   });
+}
+
+/** 공개 페이지 익명 방문 수(최근 days 일): 홈페이지(페이지별)·콘텐츠 공개 페이지. 방문자 정보는 없다 */
+export async function publicStats(db: Db, orgId: string, days: number) {
+  const since = sql`(now() at time zone 'Asia/Seoul')::date - ${days - 1}::int`;
+  const base = and(eq(publicViewsDaily.orgId, orgId), sql`${publicViewsDaily.day} >= ${since}`);
+  const byDay = await db
+    .select({ day: publicViewsDaily.day, site: sql<number>`coalesce(sum(${publicViewsDaily.count}) filter (where ${publicViewsDaily.targetType} = 'site'), 0)::int`, content: sql<number>`coalesce(sum(${publicViewsDaily.count}) filter (where ${publicViewsDaily.targetType} = 'content'), 0)::int` })
+    .from(publicViewsDaily)
+    .where(base)
+    .groupBy(publicViewsDaily.day)
+    .orderBy(publicViewsDaily.day);
+  const sitePages = await db
+    .select({ path: publicViewsDaily.targetKey, count: sql<number>`sum(${publicViewsDaily.count})::int` })
+    .from(publicViewsDaily)
+    .where(and(base, eq(publicViewsDaily.targetType, 'site')))
+    .groupBy(publicViewsDaily.targetKey)
+    .orderBy(desc(sql`sum(${publicViewsDaily.count})`))
+    .limit(30);
+  const contentRows = await db
+    .select({ id: publicViewsDaily.targetKey, count: sql<number>`sum(${publicViewsDaily.count})::int` })
+    .from(publicViewsDaily)
+    .where(and(base, eq(publicViewsDaily.targetType, 'content')))
+    .groupBy(publicViewsDaily.targetKey)
+    .orderBy(desc(sql`sum(${publicViewsDaily.count})`))
+    .limit(20);
+  const titles = contentRows.length
+    ? await db
+        .select({ id: contentItems.id, title: contentItems.title })
+        .from(contentItems)
+        .where(and(eq(contentItems.orgId, orgId), inArray(contentItems.id, contentRows.map((r) => r.id))))
+    : [];
+  const titleOf = new Map(titles.map((t) => [t.id, t.title]));
+  return {
+    days,
+    totals: { site: byDay.reduce((n, d) => n + d.site, 0), content: byDay.reduce((n, d) => n + d.content, 0) },
+    byDay,
+    sitePages,
+    contents: contentRows.map((r) => ({ ...r, title: titleOf.get(r.id) ?? '(지운 콘텐츠)' })),
+  };
 }

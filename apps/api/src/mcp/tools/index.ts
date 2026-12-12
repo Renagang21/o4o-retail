@@ -7,6 +7,7 @@ import { ledgerTools } from './ledger.js';
 import { pcTools } from './pc.js';
 import { productDataTools } from './product-data.js';
 import { supportTools } from './support.js';
+import { workdayTools } from './workday.js';
 
 /**
  * 외부 AI 도구 목록(구성 루트). 영역 파일을 더할 때는 여기에만 이어 붙인다.
@@ -21,4 +22,5 @@ export const mcpTools: McpTool[] = [
   ...sharedBizTools,
   ...pcTools,
   ...supportTools,
+  ...workdayTools,
 ];

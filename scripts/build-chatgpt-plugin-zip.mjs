@@ -1,0 +1,131 @@
+#!/usr/bin/env node
+// ChatGPT 플러그인 제출 ZIP 을 만든다(WO-O4O-RETAIL-CHATGPT-PLUGIN-V2 W4-5).
+//   node scripts/build-chatgpt-plugin-zip.mjs [--out dist/o4o-retail-plugin.zip]
+// - 넣는 파일은 아래 목록으로 고정한다. 폴더에 목록 밖 파일이 있으면 실패한다(README 제외).
+// - 자격증명처럼 보이는 문자열(비밀번호·토큰·키·심사 계정 칸 등)이 있으면 실패한다.
+// - 만든 ZIP 은 커밋하지 않는다(dist/ 와 o4o-retail-plugin.zip 은 .gitignore).
+import { deflateRawSync, crc32 } from 'node:zlib';
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+export const PLUGIN_DIR = join(root, 'integrations/chatgpt-plugin');
+export const PLUGIN_FILES = ['plugin.json', 'mcp.json', 'assets/logo.png', 'skills/o4o-retail-start/SKILL.md'];
+const IGNORED = new Set(['README.md']);
+
+/** 제출 파일에 있으면 안 되는 문자열 */
+export const FORBIDDEN = [
+  /password|passwd|비밀번호|암호/i,
+  /test_credentials|reviewer_instructions/i,
+  /client_secret|api[_-]?key|secret[_-]?key|access[_-]?token|refresh[_-]?token/i,
+  /\bsk-[A-Za-z0-9_-]{16,}/,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  /\bBearer\s+[A-Za-z0-9._-]{16,}/,
+  /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/,
+];
+
+function listFiles(dir) {
+  return readdirSync(dir, { recursive: true })
+    .map(String)
+    .filter((f) => statSync(join(dir, f)).isFile())
+    .map((f) => f.split('\\').join('/'))
+    .sort();
+}
+
+/** 넣을 파일을 검사한다. 문제가 있으면 목록을 돌려준다(빈 목록이면 통과). */
+export function checkPluginFiles(dir = PLUGIN_DIR) {
+  const problems = [];
+  const present = listFiles(dir).filter((f) => !IGNORED.has(f));
+  for (const f of present) if (!PLUGIN_FILES.includes(f)) problems.push(`목록 밖 파일: ${f}`);
+  for (const f of PLUGIN_FILES) {
+    if (!present.includes(f)) {
+      problems.push(`빠진 파일: ${f}`);
+      continue;
+    }
+    if (f.endsWith('.png')) continue;
+    const text = readFileSync(join(dir, f), 'utf8');
+    for (const re of FORBIDDEN) if (re.test(text)) problems.push(`${f}: 자격증명처럼 보이는 문자열(${re.source})`);
+    if (f.endsWith('.json')) {
+      try {
+        JSON.parse(text);
+      } catch {
+        problems.push(`${f}: JSON 형식 오류`);
+      }
+    }
+  }
+  return problems;
+}
+
+/** 압축(deflate) ZIP 한 개를 만든다. 시각은 고정해 같은 입력이면 같은 파일이 나온다. */
+export function zipFiles(entries) {
+  const local = [];
+  const central = [];
+  let offset = 0;
+  const DOS_TIME = 0;
+  const DOS_DATE = (2026 - 1980) << 9 | 1 << 5 | 1;
+  for (const { name, data } of entries) {
+    const nameBuf = Buffer.from(name, 'utf8');
+    const packed = deflateRawSync(data);
+    const crc = crc32(data);
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt16LE(20, 4);
+    head.writeUInt16LE(0x0800, 6); // 이름 UTF-8
+    head.writeUInt16LE(8, 8);
+    head.writeUInt16LE(DOS_TIME, 10);
+    head.writeUInt16LE(DOS_DATE, 12);
+    head.writeUInt32LE(crc, 14);
+    head.writeUInt32LE(packed.length, 18);
+    head.writeUInt32LE(data.length, 22);
+    head.writeUInt16LE(nameBuf.length, 26);
+    head.writeUInt16LE(0, 28);
+    local.push(head, nameBuf, packed);
+    const dir = Buffer.alloc(46);
+    dir.writeUInt32LE(0x02014b50, 0);
+    dir.writeUInt16LE(20, 4);
+    dir.writeUInt16LE(20, 6);
+    dir.writeUInt16LE(0x0800, 8);
+    dir.writeUInt16LE(8, 10);
+    dir.writeUInt16LE(DOS_TIME, 12);
+    dir.writeUInt16LE(DOS_DATE, 14);
+    dir.writeUInt32LE(crc, 16);
+    dir.writeUInt32LE(packed.length, 20);
+    dir.writeUInt32LE(data.length, 24);
+    dir.writeUInt16LE(nameBuf.length, 28);
+    dir.writeUInt32LE(offset, 42);
+    central.push(dir, nameBuf);
+    offset += head.length + nameBuf.length + packed.length;
+  }
+  const centralBuf = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(centralBuf.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...local, centralBuf, end]);
+}
+
+export function buildPluginZip({ dir = PLUGIN_DIR, out } = {}) {
+  const problems = checkPluginFiles(dir);
+  if (problems.length) throw new Error(`제출 ZIP 을 만들 수 없습니다:\n- ${problems.join('\n- ')}`);
+  const zip = zipFiles(PLUGIN_FILES.map((name) => ({ name, data: readFileSync(join(dir, name)) })));
+  if (out) {
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, zip);
+  }
+  return { files: [...PLUGIN_FILES], bytes: zip.length, zip };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const at = process.argv.indexOf('--out');
+  const out = resolve(at > 0 ? process.argv[at + 1] : join(root, 'dist/o4o-retail-plugin.zip'));
+  try {
+    const r = buildPluginZip({ out });
+    console.log(`만듦: ${relative(root, out)} (${r.bytes} bytes)\n${r.files.map((f) => `  ${f}`).join('\n')}`);
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  }
+}

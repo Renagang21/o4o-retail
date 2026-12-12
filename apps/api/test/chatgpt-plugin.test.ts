@@ -1,5 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdtempSync, readFileSync, writeFileSync, cpSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { MCP_OFFLINE_SCOPE } from '@o4o-retail/shared';
+import { MCP_SCOPES } from '../src/auth.js';
 import { describe, expect, it } from 'vitest';
 import { mcpToolCatalog } from '../src/mcp.js';
 
@@ -21,11 +25,48 @@ describe('ChatGPT 플러그인 제출 패키지', () => {
     expect(i.developerName.length).toBeLessThanOrEqual(80);
     for (const k of ['websiteURL', 'supportURL', 'privacyPolicyURL', 'termsOfServiceURL']) expect(i[k], k).toMatch(/^https:\/\/o4o-retail\.co\.kr/);
     expect(i.defaultPrompt.length).toBeLessThanOrEqual(3);
+    expect(i.capabilities.length).toBeLessThanOrEqual(20);
+    for (const c of i.capabilities) expect(c.length).toBeLessThanOrEqual(120);
+    expect(plugin.name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+    expect(plugin.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(i.category).toBeTruthy();
     for (const p of i.defaultPrompt) expect(p.length).toBeLessThanOrEqual(128);
     // 공식 로고 PNG(정사각형 512): 첫 바이트가 PNG 서명이고 가로·세로가 같다
     const logo = readFileSync(resolve(dir, i.logo));
     expect(logo.subarray(1, 4).toString('latin1')).toBe('PNG');
     expect([logo.readUInt32BE(16), logo.readUInt32BE(20)]).toEqual([512, 512]);
+  });
+
+  it('composerIcon 은 정사각 PNG, brandColor 는 로고 청록(웹 --accent)이고 흰 배경 대비 2:1 이상', () => {
+    const i = ext.interface;
+    const icon = readFileSync(resolve(dir, i.composerIcon));
+    expect(icon.subarray(1, 4).toString('latin1')).toBe('PNG');
+    expect(icon.readUInt32BE(16)).toBe(icon.readUInt32BE(20));
+    expect(icon.readUInt32BE(16)).toBeGreaterThanOrEqual(48);
+    expect(i.brandColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+    const tokens = readFileSync(resolve(__dirname, '../../web/src/styles/tokens.css'), 'utf8');
+    expect(tokens.toLowerCase()).toContain(`--accent: ${i.brandColor.toLowerCase()};`);
+    const lum = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    expect((1 + 0.05) / (lum(i.brandColor) + 0.05)).toBeGreaterThanOrEqual(2);
+  });
+
+  it('온보딩 skill 하나: 이름·설명 머리말, 사업체 고르기·웹에서 하는 일·확인 대기 안내, 실제 도구 이름만', () => {
+    const md = readFileSync(resolve(dir, 'skills/o4o-retail-start/SKILL.md'), 'utf8');
+    const front = /^---\nname: ([a-z0-9-]+)\ndescription: (.+)\n---\n/.exec(md);
+    expect(front?.[1]).toBe('o4o-retail-start');
+    expect(front![2]!.length).toBeLessThanOrEqual(1024);
+    expect(md).toContain('workspace');
+    expect(md).toMatch(/web app/);
+    expect(md).toMatch(/confirm/);
+    for (const m of md.matchAll(/`([a-z_]+)`/g)) {
+      if (/^(orgId|requestId|expectedUpdatedAt|updatedAt|screenUrl|nextAction|hasMore)$/.test(m[1]!)) continue;
+      if (m[1] === m[1]!.toUpperCase()) continue;
+      expect(tools.has(m[1]!), m[1]).toBe(true);
+    }
+    expect(md).not.toMatch(/약국|pharmac/i);
   });
 
   it('설명에 가격·홍보·약국 표현이 없다', () => {
@@ -44,6 +85,8 @@ describe('ChatGPT 플러그인 제출 패키지', () => {
     for (const c of negative) expect(c.description && c.prompt).toBeTruthy();
     expect(ext.review.demo_recording_url === undefined || /^https:\/\//.test(ext.review.demo_recording_url)).toBe(true);
     expect(ext.review.commerce).toBe(false);
+    expect(ext.review.commerce_description).toMatch(/outside O4O Retail/);
+    expect(ext.publication.release_notes.length).toBeGreaterThan(20);
     expect(JSON.stringify(plugin)).not.toMatch(/password|비밀번호|test_credentials/i);
   });
 
@@ -59,5 +102,38 @@ describe('ChatGPT 플러그인 제출 패키지', () => {
       registrationUrl: 'https://o4o-retail.co.kr/api/auth/oauth2/register',
       client: { mode: 'dcr' },
     });
+    // 처음 연결 때 모든 동의 범위와 갱신 토큰(offline_access)을 함께 요청한다
+    expect(a.baseScopes).toEqual([...MCP_SCOPES, MCP_OFFLINE_SCOPE]);
+  });
+});
+
+describe('제출 ZIP 스크립트(scripts/build-chatgpt-plugin-zip.mjs)', () => {
+  const script = pathToFileURL(resolve(__dirname, '../../../scripts/build-chatgpt-plugin-zip.mjs')).href;
+
+  it('고정된 파일만 넣고, 지금 패키지는 검사를 통과한다', async () => {
+    const m = await import(script);
+    expect(m.checkPluginFiles()).toEqual([]);
+    const r = m.buildPluginZip();
+    expect(r.files).toEqual(['plugin.json', 'mcp.json', 'assets/logo.png', 'skills/o4o-retail-start/SKILL.md']);
+    // ZIP 끝 레코드의 항목 수
+    const zip: Buffer = r.zip;
+    expect(zip.readUInt32LE(zip.length - 22)).toBe(0x06054b50);
+    expect(zip.readUInt16LE(zip.length - 12)).toBe(4);
+    // 같은 입력이면 같은 ZIP
+    expect(Buffer.compare(zip, m.buildPluginZip().zip)).toBe(0);
+  });
+
+  it('자격증명 같은 문자열이나 목록 밖 파일이 있으면 만들지 않는다', async () => {
+    const m = await import(script);
+    const tmp = mkdtempSync(join(tmpdir(), 'plugin-'));
+    cpSync(dir, tmp, { recursive: true });
+    const p = JSON.parse(readFileSync(join(tmp, 'plugin.json'), 'utf8'));
+    p.extensions['com.openai'].review.reviewer_note = 'login reviewer@example.test password abc';
+    writeFileSync(join(tmp, 'plugin.json'), JSON.stringify(p));
+    writeFileSync(join(tmp, '.env'), 'X=1');
+    const problems: string[] = m.checkPluginFiles(tmp);
+    expect(problems.some((x) => x.includes('plugin.json'))).toBe(true);
+    expect(problems.some((x) => x.includes('.env'))).toBe(true);
+    expect(() => m.buildPluginZip({ dir: tmp })).toThrow();
   });
 });

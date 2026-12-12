@@ -12,6 +12,12 @@ export const sharedBizTools = bizTools
       description: t.description,
       input: t.input.shape,
       hints: READ,
+      pageLimit: t.pageLimit,
+      output: t.output ?? missingOutput(t.name),
       handle: ({ db, scope, channel }, input) => runBizTool(db, scope, t.name, input, channel),
     }),
   );
+
+function missingOutput(name: string): never {
+  throw new Error(`외부 AI 도구 ${name} 에 결과 모양(output)이 없습니다`);
+}

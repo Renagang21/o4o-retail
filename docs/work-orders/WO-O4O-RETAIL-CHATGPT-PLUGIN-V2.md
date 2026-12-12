@@ -4,6 +4,7 @@
 - 근거: [IR-O4O-RETAIL-CHATGPT-PLUGIN-ADOPTION-V2](../investigations/IR-O4O-RETAIL-CHATGPT-PLUGIN-ADOPTION-V2.md)
 - 범위 확정: 기획 세션 → 개발 → 심사 환경(병합·배포 세션) → 실제 연결 시험·영상(대표자와 함께) → 신청(대표자)
 - 작업 단위: **PR 1개**로 묶습니다. W1~W6을 한 번에 넣고, 전체 CI를 통과한 뒤 병합을 요청합니다.
+- 범위 확정(대표자, 2026-12-12): W1~W6 전체, 새 도구 7개를 첫 제출에 포함. 약국 업무 재대조 결과 **추가 도구 1개(`request_products`)** 채택(IR 6장). 개발 결과는 CHECK 1-11.
 
 ## 원칙
 - 플러그인 1개, MCP 주소 1개(`https://o4o-retail.co.kr/mcp`), 발급자 1개입니다. 이 주소는 바꾸지 않습니다. 바꾸면 새 플러그인으로 다시 심사받아야 합니다.
@@ -49,6 +50,7 @@
 | `complete_consult_request` | W | consult.handle | 직원 호출 처리 완료 |
 
 - 사업체 간 차단 시험: 도구마다 다른 사업체의 orgId로 부르면 막혀야 합니다.
+- 추가(IR 6-2): `request_products` — 작성(CREATE), `products.submit`, `bulkRequestProducts`. 매장 상품 등록이 대화 안에서 끝나게 함.
 - 내장 AI 노출 여부는 `ai/tools.ts` 규칙을 따릅니다. 쓰기 도구는 외부 AI 전용입니다.
 - 서버 안내문(instructions)과 `get_work_guide`에 새 업무를 넣습니다. 규칙은 설명보다 응답 내용으로 안내합니다.
 

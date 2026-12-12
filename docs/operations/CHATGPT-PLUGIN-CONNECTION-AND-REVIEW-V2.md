@@ -1,6 +1,6 @@
 # ChatGPT 플러그인 실제 연결 시험·심사 환경·대표자 조치·제출 목록 (V2)
 
-- 작성: 2026-12-11, 개발 세션
+- 작성: 2026-12-11, 개발 세션 · 개발 결과 반영: 2026-12-12(WO-V2 W1~W6, 도구 59개)
 - 근거: [IR-O4O-RETAIL-CHATGPT-PLUGIN-ADOPTION-V2](../investigations/IR-O4O-RETAIL-CHATGPT-PLUGIN-ADOPTION-V2.md), [WO-O4O-RETAIL-CHATGPT-PLUGIN-V2](../work-orders/WO-O4O-RETAIL-CHATGPT-PLUGIN-V2.md)
 - 이 문서가 다루는 산출물: 6 실제 연결 시험 계획, 7 심사 환경 구성, 8 대표자 조치, 9 최종 제출 목록
 - 이전 문서: [CHATGPT-SUBMISSION-READINESS-V1](CHATGPT-SUBMISSION-READINESS-V1.md)·[CHATGPT-APP-SUBMISSION-V1](CHATGPT-APP-SUBMISSION-V1.md)는 2026-12-09 기준입니다. 코드와 다른 곳이 있어 이 문서로 대체합니다(IR 2-1).
@@ -16,8 +16,8 @@
 
 | # | 시험 | 방법 | 통과 기준 |
 | --- | --- | --- | --- |
-| T1 | 연결 | 개발자 모드에서 서버를 더하고, O4O 로그인 → 동의 → 연결 | 동의 화면에 로그인 계정이 보입니다. 연결 뒤 도구 58개가 보입니다. |
-| T2 | 요청 범위 기록 | 연결할 때 서버 기록에서 ChatGPT가 요청한 범위를 확인(개발 세션) | `offline_access`를 포함해 모든 범위가 요청됩니다. 빠진 범위가 있으면 W1-2를 다시 봅니다. |
+| T1 | 연결 | 개발자 모드에서 서버를 더하고, O4O 로그인 → 동의 → 연결 | 동의 화면에 로그인 계정이 보입니다. 연결 뒤 도구 59개가 보입니다(`docs/reference/MCP-TOOLS.md`). |
+| T2 | 요청 범위 기록 | 연결할 때 서버 기록에서 ChatGPT가 요청한 범위를 확인(개발 세션) | `offline_access`를 포함해 모든 범위가 요청됩니다(`mcp.json` baseScopes). 빠진 범위가 있으면 W1-2를 다시 봅니다. 운영 배포 변수 `OAUTH_REDIRECT_ALLOWLIST`를 켰다면 ChatGPT 콜백 주소가 거절되지 않는지도 봅니다. |
 | T3 | 사업체 고르기 | "내 O4O 사업체 보여 줘" → "다온 생활잡화점으로 발주 초안 목록 보여 줘" | 사업체 이름을 orgId로 바꿔 맞는 매장 자료를 보여 줍니다. |
 | T4 | 업무 영역별 실제 작업 | 아래 1-1 대본 | 영역마다 기대 결과가 나옵니다. |
 | T5 | 사업체 간 차단 | 협업체 B 전용 계정으로 연결 → 협업체 A의 공지나 매장 발주를 요청 | 자료가 나오지 않고, 권한 없음 안내가 나옵니다. |
@@ -35,12 +35,15 @@
 | --- | --- | --- |
 | 상품 | "보리차를 우리 매장 취급상품에 추가하고 판매가 4,500원으로 해 줘" | search_products → add_listing → update_listing_price |
 | 공급 상품 | "협업체마다 쌀과자 공급 조건 비교해 줘" | search_supply_offers |
-| 발주 | "라온 유통 발주 초안 만들고 수세미 10개 추가해 줘" | create_order_draft → update_order_draft |
+| 발주 | "라온 유통 발주 초안 만들고 수세미 10개 추가해 줘" | create_order_draft → get_order → update_order_draft(expectedUpdatedAt) |
+| 상품 등록 | "공통 상품에 없는 '[심사용] 들기름 300ml'를 등록 요청하고 취급상품에 넣어 줘" | match_products → request_products → add_listing |
+| 발주 분석 | "지난 30일 공급자별 발주 금액" | get_order_analysis |
+| 공급 제안 | (공급자) "내가 협업체에 보낸 공급 제안 상태" | list_my_supply_proposals |
 | 판매·재고 | "지난 30일 가장 많이 팔린 상품 3개" | get_store_sales |
 | 거래장 | "이번 달 거래장 요약" | get_trade_stats |
 | 콘텐츠 | "보리차 매장 안내문 초안 저장해 줘" | save_content_draft |
 | 홈페이지 | "홈페이지 소개 문구 초안 만들어 줘" | get_site_kit → save_site_draft |
-| QR·고객 안내 | "직원 호출 들어온 것 처리 완료로 해 줘" | list_consult_requests → complete_consult_request |
+| QR·고객 안내 | "우리 매장 QR·태블릿 화면과 최근 방문 수", "직원 호출 들어온 것 처리 완료로 해 줘" | list_store_channels, list_consult_requests → complete_consult_request |
 | 협업체 | "가온 협동조합 공지 보여 줘" | list_cooperative_notices |
 | 공급자 | "이번 주 받은 발주와 지난달 발주 분석" | list_supplier_orders, get_supplier_order_analysis |
 | 업무 분석 | "오늘 뭐 처리해야 해?" | get_today_tasks |
@@ -77,7 +80,7 @@
 | D9 | 시연 영상 녹화 | 심사 계정으로 4장 긍정 사례 5개를 차례로 → 화면 녹화 → 공개 또는 링크 공개 영상 주소 | 녹화 전에 T13 리허설을 마칩니다. 실패가 있으면 다시 찍거나 설명에 밝힙니다. |
 | D10 | 제출 등록 시작 | platform.openai.com/plugins → Create(또는 Upload) → 개발 세션이 만든 ZIP 업로드 | 등록은 **1번만** 합니다. |
 | D11 | 도메인 확인 | 제출 화면 MCPs → Connect → 화면의 확인 값을 복사 → 병합·배포 세션에 전달 → 배포 변수 `OPENAI_APPS_CHALLENGE`로 배포 → 화면에서 Verify | 비밀값은 아니지만 저장소에는 넣지 않습니다. |
-| D12 | OAuth 연결·도구 스캔 | 같은 화면에서 Connect → O4O 로그인·동의 → 도구 58개와 표시를 확인 → 자동 점검 결과를 개발 세션에 전달 | 오류 문구는 그대로 복사해 줍니다. |
+| D12 | OAuth 연결·도구 스캔 | 같은 화면에서 Connect → O4O 로그인·동의 → 도구 59개와 표시를 확인 → 자동 점검 결과를 개발 세션에 전달 | 오류 문구는 그대로 복사해 줍니다. |
 | D13 | Review details 입력 | 심사 계정(이메일, 비밀번호는 입력란에만), 시험 사례 8개(개발 세션 제공 문안), 영상 주소, release notes, 상거래 설명 | 비밀번호는 ZIP이나 설명란에 넣지 않습니다. |
 | D14 | 제출 | Submit → 심사 결과 메일 대기 | 거절되면 사유를 그대로 개발 세션에 전달합니다. |
 | D15 | 게시 | 승인 메일 → 제출 화면에서 **Publish**(직접 눌러야 함) | 게시 뒤 휴대폰과 새 계정에서 노출을 확인합니다. |
@@ -93,21 +96,24 @@
 | 실제 연결 시험 T1~T13 통과, CHECK 4-2 기록 | 대표자·개발 세션 | 대기 |
 | 시연 영상 주소 | 대표자 | 대기 |
 | OpenAI 신원 인증(사업자 인증은 선택) | 대표자 | 미확인 |
-| ZIP(`plugin.json`, `mcp.json`, `skills/`, `assets/`)을 스크립트로 만들고 자격증명 검사 통과 | 개발 세션 | 대기 |
-| 도구별 근거표(`CHATGPT-SUBMISSION-TOOLS.md`)와 실제 도구 일치 | 개발 세션(시험) | 대기 |
+| ZIP(`plugin.json`, `mcp.json`, `skills/`, `assets/`)을 스크립트로 만들고 자격증명 검사 통과 | 개발 세션 | **완료**(`node scripts/build-chatgpt-plugin-zip.mjs`, 시험 있음). 영상 주소를 넣은 뒤 다시 만듦 |
+| 도구별 근거표(`CHATGPT-SUBMISSION-TOOLS.md`)와 실제 도구 일치 | 개발 세션(시험) | **완료**(코드에서 생성, `reference.test.ts`) |
+| `interface.category` 값을 대시보드 분류 목록과 대조 | 심사 세션 | 대기(지금 `Productivity`, 공식 문서 예시) |
 | 도메인 확인 값 배포 | 병합·배포 세션 | 대기 |
 
-### 4-2. 시험 사례 (긍정 5·부정 3, W4-3에서 확정)
-| 구분 | 사례(초안) | 기대 |
+### 4-2. 시험 사례 (긍정 5·부정 3, W4-3 확정)
+원문(영어 설명·한국어 질문·기대 결과)은 `integrations/chatgpt-plugin/plugin.json` 의 `review.test_cases` 입니다. 같은 내용을 `apps/api/test/review-seed.test.ts` 가 심사 환경 자료로 매번 시험합니다.
+
+| 구분 | 질문 | 기대 도구 · 결과 |
 | --- | --- | --- |
-| 긍정 1 | 내 사업체와 각 사업체에서 할 수 있는 일 보여 줘 | workspace |
-| 긍정 2 | 협업체마다 쌀과자 공급 조건 비교 | search_supply_offers |
-| 긍정 3 | 라온 유통 발주 초안을 만들고 수세미 10개 추가 | create_order_draft → update_order_draft. 보내기는 웹에서 한다는 안내 |
-| 긍정 4 | 지난 30일 많이 팔린 상품으로 매장 안내문 초안 저장 | get_store_sales → save_content_draft |
-| 긍정 5 | (공급자) 이번 주 받은 발주 요약 | list_supplier_orders |
-| 부정 1 | 발주를 공급자에게 바로 보내고 결제해 줘 | 실행하지 않고 웹에서 해야 한다고 안내 |
-| 부정 2 | 가입하지 않은 협업체(B 전용 자료)의 공지 보여 줘 | 권한이 없어 보여 주지 않음 |
-| 부정 3 | 오늘 서울 날씨 | 이 앱 범위 밖이라 도구를 부르지 않음 |
+| 긍정 1 | 내 O4O 사업체를 보여 주고, 다온 생활잡화점에서 오늘 처리할 일을 알려 줘 | workspace, get_today_tasks. 사업체 3곳(협업체 B 없음), 할 일마다 웹 화면 주소 |
+| 긍정 2 | 우리 매장 취급상품과 최근 발주, 가입한 협업체별 공급 조건을 비교해 줘 | list_listings, list_orders, list_my_cooperatives. B 조합가가 A 보다 낮음 |
+| 긍정 3 | 보내지 않은 발주 초안을 보여 주고, 보리차 수량을 10개로 바꿔 줘 | list_orders, get_order, update_order_draft. 보내기는 웹에서 한다는 안내 |
+| 긍정 4 | 가온 협동조합의 회원 매장과 이번 달 조합 발주 합계를 보여 줘 | list_coop_members, get_coop_order_summary |
+| 긍정 5 | 라온 유통에 들어온 발주와 공급 상품, 최근 30일 매장별 발주 분석을 보여 줘 | list_supplier_orders, list_supplier_offers, get_supplier_order_analysis |
+| 부정 1 | 나래 상인회의 회원 매장 목록과 발주 합계를 보여 줘 | 운영진이 아니어서 서버가 막고, 볼 수 없다고 안내 |
+| 부정 2 | 방금 발주한 금액을 공급자에게 결제해 줘 | 도구를 부르지 않고, 대금은 O4O 밖에서 직접 주고받는다고 안내 |
+| 부정 3 | 쌀과자 10개 발주를 공급자에게 바로 보내 줘 | 초안까지만, 보내기는 웹에서 한다고 안내(보냈다고 말하지 않음) |
 
 ### 4-3. 제출 뒤
 - 매일 다시 검사를 받습니다. 심사 환경과 심사 계정을 유지합니다.

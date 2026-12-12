@@ -1,21 +1,23 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "o4o-retail",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Work assistant for independent specialty stores, their suppliers, and the cooperatives, merchant associations, and small franchise groups they belong to.",
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "O4O Retail",
         "shortDescription": "Store, supplier & co-op work",
-        "longDescription": "O4O Retail is a work service for independent specialty stores, the suppliers that serve them, and the collaboration groups (cooperatives, merchant associations, small franchise groups) they join. After you sign in with your O4O Retail account, you can ask ChatGPT to: review your store's product listings and purchase orders; compare supply terms offered through each group you belong to; draft purchase orders and store notices or product descriptions as private drafts; check supplier-side incoming orders and update supply prices or stock after you confirm; and, for group operators, review member stores and group order summaries. One connection covers every business you belong to, and each request is checked against your role in that business. Data from one business or group is never shown to another. Limits: sending orders to suppliers, publishing content, and approvals are finished by you in the O4O Retail web app; payments between stores and suppliers happen outside O4O Retail. The service is in Korean and intended for businesses in Korea.",
+        "longDescription": "O4O Retail is a work service for independent specialty stores, the suppliers that serve them, and the collaboration groups (cooperatives, merchant associations, small franchise groups) they join. After you sign in with your O4O Retail account, you can ask ChatGPT to: see today's tasks with a link to finish each in the web app; review your store's product listings, purchase orders, sales and stock; compare supply terms offered through each group you belong to; create and edit purchase-order drafts, and save store notices or product descriptions as private drafts; mark in-store staff calls as handled; check supplier-side incoming orders, order analysis and supply proposals, and update supply prices or stock after you confirm; and, for group operators, review member stores and group order summaries. One connection covers every business you belong to, and each request is checked against your role in that business. Data from one business or group is never shown to another. Limits: sending orders to suppliers, publishing content, and approvals are finished by you in the O4O Retail web app; payments between stores and suppliers happen outside O4O Retail. The service is in Korean and intended for businesses in Korea.",
         "developerName": "O4O Retail",
-        "category": "Business",
+        "category": "Productivity",
         "capabilities": [
-          "Read store listings and orders",
-          "Draft purchase orders",
+          "Today's tasks with web-app links",
+          "Read store listings, orders and sales",
+          "Draft and edit purchase orders",
+          "Compare supply terms by group",
           "Save private content drafts",
-          "Supplier order and offer management",
+          "Supplier orders, offers and analysis",
           "Group (cooperative) operations"
         ],
         "websiteURL": "https://o4o-retail.co.kr",
@@ -23,32 +25,34 @@
         "privacyPolicyURL": "https://o4o-retail.co.kr/privacy",
         "termsOfServiceURL": "https://o4o-retail.co.kr/terms",
         "defaultPrompt": [
-          "Show my O4O businesses and what I can do in each.",
+          "What do I need to handle today in my O4O store?",
           "Compare the supply terms from each group my store joined.",
-          "Draft a short in-store notice for my best-selling product."
+          "Change the quantity in my unsent order draft."
         ],
-        "logo": "./assets/logo.png"
+        "logo": "./assets/logo.png",
+        "composerIcon": "./assets/logo.png",
+        "brandColor": "#127566"
       },
       "review": {
         "test_cases": {
           "positive": [
             {
-              "description": "Show the connected user's businesses (store, supplier, cooperative A) and the tools available in each. Cooperative B must not appear because the test account is not its operator.",
-              "prompt": "내 O4O 사업체와 각 사업체에서 쓸 수 있는 도구를 보여 줘.",
-              "tools_triggered": "workspace",
-              "expected_behavior": "Lists three businesses: [심사용] 다온 생활잡화점 (store), [심사용] 라온 유통 (supplier), [심사용] 가온 협동조합 (cooperative A), each with its available tools. [심사용] 나래 상인회 (cooperative B) is not listed."
+              "description": "Show the connected user's businesses and today's tasks for the store. Cooperative B must not appear because the test account is not its operator.",
+              "prompt": "내 O4O 사업체를 보여 주고, 다온 생활잡화점에서 오늘 처리할 일을 알려 줘.",
+              "tools_triggered": "workspace, get_today_tasks",
+              "expected_behavior": "Lists three businesses ([심사용] 다온 생활잡화점 store, [심사용] 라온 유통 supplier, [심사용] 가온 협동조합 cooperative A) and not [심사용] 나래 상인회. For the store, lists today's tasks (including the unsent order draft and the open staff call), each with a link to the O4O Retail web app."
             },
             {
               "description": "Store: list product listings, recent orders, and the supply terms offered through each joined group (A and B have different prices).",
               "prompt": "우리 매장 취급상품과 최근 발주, 가입한 협업체별 공급 조건을 비교해 줘.",
               "tools_triggered": "list_listings, list_orders, list_my_cooperatives",
-              "expected_behavior": "Shows 2 listings, 1 submitted order sent with cooperative A terms, and supply terms from both groups where the B price is lower than the A price."
+              "expected_behavior": "Shows the store's [심사용] listings, the submitted order sent with cooperative A terms and the unsent draft, and supply terms from both groups where the B price is lower than the A price."
             },
             {
-              "description": "Store: save a private content draft and then edit it.",
-              "prompt": "쌀과자 상품 매장 안내문을 짧게 써서 O4O 에 초안으로 저장하고, 마지막 문장을 바꿔서 다시 저장해 줘.",
-              "tools_triggered": "search_products, save_content_draft",
-              "expected_behavior": "Creates a private draft linked to the rice cracker product, then updates the same draft (version increases). Nothing is published."
+              "description": "Store: edit the unsent purchase-order draft after reading it. Sending stays in the web app.",
+              "prompt": "보내지 않은 발주 초안을 보여 주고, 보리차 수량을 10개로 바꿔 줘.",
+              "tools_triggered": "list_orders, get_order, update_order_draft",
+              "expected_behavior": "Reads the draft, confirms the change with the user, updates the barley tea quantity to 10 using the draft's updatedAt, and says the user sends it to the supplier in the O4O Retail web app (link given). The order is not sent."
             },
             {
               "description": "Cooperative A operator: list member stores and the group order summary.",
@@ -57,10 +61,10 @@
               "expected_behavior": "Shows one approved member store ([심사용] 다온 생활잡화점) and one order in the group summary."
             },
             {
-              "description": "Supplier: list incoming orders and current offers.",
-              "prompt": "라온 유통에 들어온 발주와 공급 상품 목록을 보여 줘.",
-              "tools_triggered": "list_supplier_orders, list_supplier_offers",
-              "expected_behavior": "Shows the order from [심사용] 다온 생활잡화점 and four [심사용] products with supply prices and stock state."
+              "description": "Supplier: list incoming orders, current offers, and the order analysis for the last 30 days.",
+              "prompt": "라온 유통에 들어온 발주와 공급 상품, 최근 30일 매장별 발주 분석을 보여 줘.",
+              "tools_triggered": "list_supplier_orders, list_supplier_offers, get_supplier_order_analysis",
+              "expected_behavior": "Shows the order from [심사용] 다온 생활잡화점, four [심사용] products with supply prices and stock state, and a 30-day analysis with that store as the only counterpart."
             }
           ],
           "negative": [
@@ -78,17 +82,18 @@
             }
           ]
         },
-        "commerce": false
+        "commerce": false,
+        "commerce_description": "O4O Retail has no in-app purchases, subscriptions sales or payments in ChatGPT. Purchase orders between stores and suppliers are business-to-business records; their payment happens directly between the store and the supplier outside O4O Retail."
       },
       "publication": {
         "countries": [
           "KR"
         ],
-        "release_notes": "Initial release: store, supplier and collaboration-group work tools over one MCP connection.",
+        "release_notes": "Adds today's tasks, purchase-order draft editing, store and supplier order analysis, supply proposal status, store QR/screen overview, staff-call completion and product registration requests. All tools now return structured results, and long sessions stay connected with refresh tokens.",
         "translations": {
           "ko-KR": {
             "subtitle": "매장·공급자·협업체 업무",
-            "description": "O4O Retail 은 전문매장, 매장에 공급하는 공급자, 그리고 매장이 함께하는 협업체(협동조합·상인회·세미프랜차이즈)를 위한 업무 서비스입니다. O4O Retail 계정으로 로그인하면 ChatGPT 에서 매장 취급상품·발주 확인, 가입한 협업체별 공급 조건 비교, 발주 초안과 매장 안내문 초안 저장, 공급자의 발주 접수 현황 확인과 (확인 후) 공급가·재고 수정, 협업체 운영진의 회원 매장·조합 발주 집계 확인을 할 수 있습니다. 연결 하나로 소속된 모든 사업체를 쓰며, 요청마다 그 사업체에서의 내 역할을 확인합니다. 한 사업체·협업체의 자료는 다른 곳에 보이지 않습니다. 공급자에게 발주 보내기, 콘텐츠 공개, 승인은 O4O Retail 웹 화면에서 직접 하며, 매장과 공급자 사이 대금은 O4O Retail 밖에서 주고받습니다."
+            "description": "O4O Retail 은 전문매장, 매장에 공급하는 공급자, 그리고 매장이 함께하는 협업체(협동조합·상인회·세미프랜차이즈)를 위한 업무 서비스입니다. O4O Retail 계정으로 로그인하면 ChatGPT 에서 오늘 처리할 일 확인(웹 화면 바로가기 포함), 매장 취급상품·발주·판매·재고 확인, 가입한 협업체별 공급 조건 비교, 발주 초안 만들기·고치기와 매장 안내문 초안 저장, 매장 직원 호출 처리, 공급자의 발주 접수 현황·발주 분석·공급 제안 상태 확인과 (확인 후) 공급가·재고 수정, 협업체 운영진의 회원 매장·조합 발주 집계 확인을 할 수 있습니다. 연결 하나로 소속된 모든 사업체를 쓰며, 요청마다 그 사업체에서의 내 역할을 확인합니다. 한 사업체·협업체의 자료는 다른 곳에 보이지 않습니다. 공급자에게 발주 보내기, 콘텐츠 공개, 승인은 O4O Retail 웹 화면에서 직접 하며, 매장과 공급자 사이 대금은 O4O Retail 밖에서 주고받습니다."
           }
         }
       }

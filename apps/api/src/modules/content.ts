@@ -482,7 +482,7 @@ async function assertQrTarget(db: DbOrTx, scope: OrgScope, v: SaveQrInput) {
   return { contentId: null, productId: null, url: v.url! };
 }
 
-async function listQr(db: Db, scope: OrgScope) {
+export async function listQr(db: Db, scope: OrgScope) {
   const rows = await db
     .select({ q: qrCodes })
     .from(qrCodes)
@@ -504,6 +504,12 @@ async function listQr(db: Db, scope: OrgScope) {
 }
 
 // ── 화면 ─────────────────────────────────────────
+
+/** 매장 화면(TV·태블릿) 목록. 화면 주소(path)에는 화면 키가 들어 있다 */
+export async function listScreens(db: Db, scope: OrgScope) {
+  const rows = await db.select().from(screens).where(eq(screens.orgId, scope.org.id)).orderBy(screens.createdAt);
+  return rows.map((s) => ({ id: s.id, name: s.name, items: s.items, enabled: s.enabled, consultEnabled: s.consultEnabled, lastSeenAt: s.lastSeenAt, path: `/pub/s/${s.key}` }));
+}
 
 async function assertScreenItems(db: DbOrTx, scope: OrgScope, v: ScreenInput) {
   const ids = [...new Set(v.items.flatMap((i) => (i.contentId ? [i.contentId] : [])))];
@@ -803,8 +809,7 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
   // 화면 (TV·태블릿)
   app.get('/api/org/screens', async (request) => {
     const scope = await requireOrg(ctx, request, 'channels.read');
-    const rows = await db.select().from(screens).where(eq(screens.orgId, scope.org.id)).orderBy(screens.createdAt);
-    return { items: rows.map((s) => ({ id: s.id, name: s.name, items: s.items, enabled: s.enabled, consultEnabled: s.consultEnabled, lastSeenAt: s.lastSeenAt, path: `/pub/s/${s.key}` })), publicOrigin: opts.publicOrigin };
+    return { items: await listScreens(db, scope), publicOrigin: opts.publicOrigin };
   });
   app.post('/api/org/screens', async (request) => {
     const scope = await requireOrg(ctx, request, 'channels.manage');

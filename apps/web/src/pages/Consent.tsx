@@ -1,21 +1,10 @@
+import { mcpScopeLabels, oauthBaseScopeLabels } from '@o4o-retail/shared';
 import { authClient } from '../api';
 import { BrandLogo } from '../brand';
 import { ErrorNote, useAction, useLoad } from '../ui';
 
-/** 외부 AI가 요청할 수 있는 범위. 서버 MCP_SCOPES 와 같다. */
-export const scopeLabel: Record<string, string> = {
-  'retail:read': '내 사업체의 상품·취급상품·주문 초안 보기',
-  'retail:write': '취급상품 등록과 주문 초안 작성 (실제 발주·결제는 하지 않음)',
-  'ledger:read': '매장 거래장(거래명세서 기록) 보기',
-  'ledger:write': '거래명세서 사진을 읽어 거래장 초안 작성 (확정은 화면에서 직접)',
-  'content:read': '콘텐츠 자료함·공급자 공유 자료 보기',
-  'content:write': '콘텐츠 비공개 초안 저장 (공개·QR·TV·홈페이지는 화면에서 직접)',
-  'pc:use': '내 지정 매장 PC 에 업무 요청·결과 보기 (웹 열기·프로그램 실행·창 조작은 화면에서 확인해야 실행)',
-  offline_access: '로그아웃 후에도 연결 유지',
-  openid: '로그인 확인',
-  profile: '이름 보기',
-  email: '이메일 보기',
-};
+/** 외부 AI가 요청할 수 있는 범위의 설명. 원본은 shared(mcpScopeLabels, 서버 MCP_SCOPES 와 같은 파일) */
+export const scopeLabel: Record<string, string> = { ...mcpScopeLabels, ...oauthBaseScopeLabels };
 
 /** 잘 알려진 AI 서비스의 연결 완료 주소 도메인. 목록에 없으면 경고를 강하게 보인다(차단은 하지 않음). */
 const KNOWN_AI_HOSTS = ['claude.ai', 'claude.com', 'chatgpt.com', 'chat.openai.com', 'openai.com'];
@@ -28,7 +17,7 @@ const isKnownHost = (host: string) => KNOWN_AI_HOSTS.some((h) => host === h || h
  * redirect_uri 는 서버가 등록된 주소와 정확히 일치하는지 검사하고 서명해서 넘긴 값이다.
  * 서버가 서명한 요청 값이 주소에 들어 있고, 동의 요청에는 oauth-provider 클라이언트 플러그인이 그 값을 붙인다.
  */
-export function ConsentPage() {
+export function ConsentPage({ account }: { account?: { name: string; email: string } }) {
   const query = new URLSearchParams(window.location.search);
   const clientId = query.get('client_id') ?? '';
   const scopes = (query.get('scope') ?? '').split(' ').filter(Boolean);
@@ -57,6 +46,13 @@ export function ConsentPage() {
       if (res.error) throw new Error(res.error.message ?? '처리하지 못했습니다. 다시 연결을 시작하세요.');
     });
 
+  /** 다른 계정으로 연결: 로그아웃한 뒤 같은 연결 요청 값으로 로그인 화면에 간다(로그인하면 이 동의 화면으로 돌아온다) */
+  const switchAccount = () =>
+    action.run(async () => {
+      await authClient.signOut();
+      window.location.assign(`/login${window.location.search}`);
+    });
+
   const name = client.data?.client_name ?? '외부 AI';
   return (
     <div className="auth">
@@ -72,6 +68,16 @@ export function ConsentPage() {
           AI 이름은 연결을 요청한 쪽이 직접 적은 정보입니다. 위 주소가 지금 사용하는 AI
           서비스(예: claude.ai, chatgpt.com)인지 확인하세요. 내가 시작하지 않은 연결 요청이면 거부하세요.
         </p>
+        {account && (
+          <div className="consent-account">
+            <span className="muted">연결할 O4O Retail 계정</span>
+            <strong>{account.name}</strong>
+            <span>{account.email}</span>
+            <button type="button" className="btn btn-sm" disabled={action.busy} onClick={switchAccount}>
+              다른 계정으로 로그인
+            </button>
+          </div>
+        )}
         <ErrorNote error={client.error ?? action.error} loads={[client]} />
         <p>이 AI가 내 계정 권한으로 다음 일을 하도록 허용합니다.</p>
         <ul className="scope-list">

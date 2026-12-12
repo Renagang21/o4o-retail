@@ -245,3 +245,56 @@
 | 게시 뒤 | — | 매일 다시 검사함. 새 도구는 승인 전까지 숨겨짐. 메타·skill 변경은 새 ZIP으로 재심사. origin이 바뀌면 새 플러그인 | 변경 A~D 절차(W6). `o4o-retail.co.kr/mcp`를 바꾸지 않음 |
 | 위젯 origin(11-30 공지, 12/15 마감) | — | 위젯을 쓰는 앱만 해당 | **해당 없음**(위젯 없음) |
 | 개발자 모드 | — | ChatGPT 웹 → Plugins → + → Add custom MCP server | 실제 연결 시험에 사용(운영 문서 1장) |
+
+## 6. 약국 업무 도구 재대조 (2026-12-12, 개발 범위 확정 지시)
+
+대표자 지시("이름만이 아니라 업무·서버 기능·범위·권한·입출력·오류 안내·연결 사용·웹 중복까지 비교")에 따라 개발 전에 약국 공개 도구 62개와 Retail 도구 51개 + 계획 7개를 다시 대조했습니다. 약국 저장소는 읽기만 했고, 이 문서에는 약국 내부 코드 위치를 적지 않습니다.
+
+### 6-1. 분류 결과
+| 분류 | 개수 | 뜻 |
+| --- | --- | --- |
+| Retail 에 같은 일 있음 | 39 | 일부는 범위가 좁음(아래 6-3) |
+| 기존 도구 + 계획 7개로 해결 | 3 | 장바구니 보기·발주 상태, 주문전표, 업무 개요 |
+| 계획 7개로 해결 | 3 | 장바구니 수량 바꾸기, 알림 목록, 상담 요청 처리 |
+| 추가 후보 | 2 | 매장 자체 상품 등록, QR·채널 조회 수 |
+| 제외(지시 4번) | 4 | 병원약국 구비약 3개, 공급자 정산 |
+| 다른 이유로 불필요 | 11 | 펀딩 설명(외부 AI 도구로 하지 않음), 업종 뉴스, 공급자의 공통 상품 정보 직접 수정(Retail 은 근거 제출 → 운영자 검토), 진열 숨김(Retail 은 채널에서 고름), PC 작업 관리(확인 성격이라 웹), ChatGPT 표준 search/fetch, 공급자 발주 일괄 처리(아래) |
+
+Retail 이 앞선 곳: 공급자 받은 발주 분석, 공급자 공급 제안 상태, 협업체 운영진 도구(회원·조합 발주 집계·공지)는 약국에 같은 도구가 없습니다.
+
+### 6-2. 채택 결정
+| 결정 | 내용 | 근거·기대 효과 |
+| --- | --- | --- |
+| **추가 도구 1개: `request_products`** (8번째 새 도구) | 공통 상품 DB 에 없는 상품을 등록 요청. 기존 `bulkRequestProducts`(웹 `POST /api/org/products/requests` 와 같은 함수), 기존 권한 `products.submit`, 범위 `retail:write`. 같은 바코드·이미 요청한 상품이면 새로 만들지 않고 `exists` | 지금은 `match_products` 가 "없음"을 알아도 다음 단계가 없어 "화면에서 하세요"로 끊김. `match_products → request_products → add_listing` 으로 매장 상품 등록이 대화 안에서 끝남(지시 4번 '매장 상품 등록·진열') |
+| 새 도구로 만들지 않고 합침 | QR·콘텐츠 조회 수를 `list_store_channels` 결과(`views30d`)에 넣음 | 도구 수를 늘리지 않고 "어느 콘텐츠가 많이 보였나 → 안내 고치기"가 이어짐 |
+| 들이지 않음(보류) | 공급자 발주 일괄 처리(접수·출고·배송 완료) | 효과는 크지만 확정 정책(접수·출고는 웹 화면)과 충돌. 정책을 바꿀 때만 '화면 확인 후 실행' 방식으로 검토 |
+| 들이지 않음 | 병원약국·정산·펀딩·업종 뉴스·표준 search/fetch | 지시 4번 제외 범위이거나 Retail 업무 흐름에 불필요 |
+
+### 6-3. 들인 입출력 방식(도구를 늘리지 않고 계약으로)
+- **화면 주소**: `workspace` 사업체마다, `get_today_tasks` 할 일마다, 고치는 도구의 `nextAction` 에 웹 업무 화면 주소(`screenUrl`). 사용자가 메뉴를 찾지 않고 "여기서 마무리"로 감.
+- **버전 확인 수정**: `update_order_draft` 는 `get_order` 의 `updatedAt` 을 `expectedUpdatedAt` 으로 받아 그사이 바뀌었으면 막음(`ORDER_CHANGED`).
+- **이미 그 상태면 현재 상태**: `complete_consult_request` 는 이미 처리된 호출이면 오류 대신 `changed:false`.
+- **모든 오류에 다음 행동**: 서버 오류에 안내가 없으면 상태 코드별 기본 안내를 붙임(시험으로 확인).
+- **구조화 결과·목록 정보**: 모든 도구에 outputSchema·structuredContent, 목록은 `{items,count,hasMore}`.
+- **재시도 안전**: 만드는 도구(`add_listing`·`apply_recruitment`·`submit_improvement_request`)도 `requestId` 로 다시 보내면 같은 결과.
+
+### 6-4. 알고 있지만 이번에 바꾸지 않은 차이
+| 차이 | 이유 |
+| --- | --- |
+| `save_product_guide` 는 초안·판 없이 저장 즉시 QR 상품 페이지에 반영 | 기존 동작. 설명과 표시(덮어쓰기)로 알림. 초안·판 도입은 별도 작업 |
+| `get_trade_stats` 에 품목별 합계·품목 필터 없음 | 함수 확장 후보(새 도구 아님) |
+| 발주 출고·도착 지연 신호 | `get_today_tasks` 신호 추가 후보 |
+
+### 6-5. 업무별 ChatGPT 연결 사용(도구를 이어 일을 끝낼 수 있는가)
+| 업무(지시 4번) | 이어지는 도구 | 마무리 |
+| --- | --- | --- |
+| 발주 초안 생성→조회→수정 | search_supply_offers → create_order_draft → get_order → update_order_draft | 보내기는 웹(screenUrl) |
+| 오늘의 업무·화면 안내 | workspace → get_today_tasks | 항목마다 웹 주소 |
+| 매장·공급자 발주 분석 | get_order_analysis / get_supplier_order_analysis | 대화 안에서 끝 |
+| 공급자 상품·공급 제안 | list_supplier_offers → update_supplier_offers, list_my_supply_proposals | 제안 보내기·철회는 웹 |
+| 매장 상품 등록·진열 | match_products → request_products → add_listing → update_listing_price | 대화 안에서 끝(검수는 운영자) |
+| 콘텐츠 초안 조회·수정·버전 | list_contents → get_content → save_content_draft(expectedVersion) | 공개는 웹 |
+| QR·TV·고객 안내 | list_store_channels, get_product_guide → save_product_guide | QR·화면 만들기는 웹 |
+| 판매·재고·PC 연결 | get_store_sales, get_pc_connection → request_pc_task | PC 위험 업무는 웹 확인 후 실행 |
+| 직원 호출 처리 | list_consult_requests → complete_consult_request | 대화 안에서 끝 |
+| 협업체 회원 자료·권한 | list_my_cooperatives, list_coop_members·get_coop_order_summary(운영진만) | 다른 협업체는 서버가 막음 |

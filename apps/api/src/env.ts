@@ -86,6 +86,11 @@ const schema = z.object({
    */
   PLAYMCP_KAKAO_CLIENT_ID: z.string().min(4).optional(),
   /** OpenAI 플러그인 제출의 도메인 확인 토큰(제출 화면에서 받음). /.well-known/openai-apps-challenge 로 그대로 돌려준다 */
+  /**
+   * 외부 AI 연결 등록에서 받을 콜백 주소(쉼표 구분, 끝이 * 이면 앞부분 일치). 비우면 제한 없이 받고 동의 화면이 경고만 한다.
+   * 운영 권장: https://chatgpt.com/connector/oauth/*,https://chatgpt.com/connector_platform_oauth_redirect,https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback
+   */
+  OAUTH_REDIRECT_ALLOWLIST: z.string().max(2000).optional(),
   OPENAI_APPS_CHALLENGE: z.string().regex(/^[A-Za-z0-9._~+\/=-]{8,512}$/).optional(),
   PLAYMCP_KAKAO_MEMO_TOOL: z.string().min(1).optional(),
   /** 운영자 한 사람당 하루 카카오톡 알림 최대 건수(기본 20) */
