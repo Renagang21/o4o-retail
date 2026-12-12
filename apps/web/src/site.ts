@@ -1,4 +1,4 @@
-import { kindSpace, spaceKeys, type OrgKind, type SiteInfo, type SpaceKey } from '@o4o-retail/shared';
+import { kindSpace, safeRedirectTarget, spaceKeys, type OrgKind, type SiteInfo, type SpaceKey } from '@o4o-retail/shared';
 
 /*
  * 주소 체계(서비스별 서브도메인). 시작할 때 서버(/api/site)에서 한 번 읽는다.
@@ -42,17 +42,13 @@ export function orgHref(kind: OrgKind, orgId: string) {
   return spaceHref(kindSpace[kind], `/?org=${encodeURIComponent(orgId)}`);
 }
 
-/** 로그인 뒤 돌아갈 곳으로 받을 수 있는 주소인지: 같은 사이트 경로이거나 공간 주소 */
-export function safeNext(n: string | null): string {
-  if (!n) return '/';
-  if (n.startsWith('/') && !n.startsWith('//')) return n;
-  try {
-    const u = new URL(n);
-    if (site?.spaces && (Object.values(site.spaces).includes(u.origin) || u.origin === site.apex)) return u.href;
-  } catch {
-    /* 잘못된 주소 */
-  }
-  return '/';
+/**
+ * 로그인·가입 뒤 돌아갈 곳으로 받을 수 있는 주소인지: 같은 사이트 경로이거나 공간 주소.
+ * 검사는 공통 함수(safeRedirectTarget)가 하고, 받을 수 없으면 fallback(기본 '/')으로 보낸다.
+ */
+export function safeNext(n: string | null, fallback = '/'): string {
+  const allowedOrigins = site?.spaces ? [...Object.values(site.spaces), site.apex] : [];
+  return safeRedirectTarget(n, { origin: window.location.origin, allowedOrigins }, fallback);
 }
 
 /** 로그인 화면 주소(지금 화면으로 돌아오게) */

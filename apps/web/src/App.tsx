@@ -119,7 +119,7 @@ function MainApp({ space }: { space: ReturnType<typeof currentSpace> }) {
   if (path === '/reset-password') return <ResetPasswordPage />;
   if (path === '/signup' && !signedIn) return <AuthPage initial="signup" />;
   // 이미 로그인했으면 가입 대신 가려던 곳으로(예: /ai 의 '회원가입하고 연결 준비하기' → /my/ai)
-  if (path === '/signup') return <Redirect to={safeNext(new URLSearchParams(window.location.search).get('next') ?? '/my')} />;
+  if (path === '/signup') return <Redirect to={safeNext(new URLSearchParams(window.location.search).get('next') ?? '/my', '/my')} />;
   if (isMyPath(path)) return <MyHome path={path} />;
   if (path === '/consent' && signedIn) return <ConsentGate />;
   if (!signedIn) return <HomePage signedIn={false} />;
