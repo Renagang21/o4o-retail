@@ -95,6 +95,49 @@ export function AdminSystem() {
   );
 }
 
+interface ConnectionsView {
+  checkedAt: string;
+  ai: { users: number; connections: number; blocked: number; callStatus: null };
+  pc: { active: number; neverSeen: number; seen24h: number; stale7d: number };
+  manuals: number;
+  start: { noOrg: number; orgsPending: number; membersPending: number; marked: { key: string; mark: string; n: number }[] };
+}
+const startKeyLabel: Record<string, string> = { join: '사업 참여', ai: '외부 AI 연결', pc: 'PC 연결', manual: 'PC 매뉴얼', members: '구성원 초대' };
+
+/**
+ * 사용자 연결 현황(건수만): 외부 AI 연결·PC 통신·처음 이용이 멈추는 곳. 개인정보·토큰·PC 내부 자료는 보이지 않는다.
+ * 외부 AI 실제 호출 정상 여부는 서버 기록이 생기면(개발 1 연결 상태 API) 더한다.
+ */
+export function AdminConnections() {
+  const v = useLoad(() => api<ConnectionsView>('/api/admin/connections'), []);
+  const c = v.data;
+  return (
+    <Section title="사용자 연결 현황" aside={c && <span className="muted small">확인 {formatDate(c.checkedAt)}</span>}>
+      <ErrorNote error={v.error} loads={[v]} />
+      {c && (
+        <dl className="kv">
+          <dt>외부 AI 연결</dt>
+          <dd>
+            회원 {c.ai.users}명 · 연결 {c.ai.connections}개{c.ai.blocked ? ` · 차단 ${c.ai.blocked}` : ''} · 호출 오류 현황은 준비 중
+          </dd>
+          <dt>PC 연결</dt>
+          <dd>
+            등록 {c.pc.active}대 · 24시간 안 통신 {c.pc.seen24h} · 통신 기록 없음 {c.pc.neverSeen} · 7일 넘게 통신 없음 {c.pc.stale7d}
+          </dd>
+          <dt>PC 프로그램 매뉴얼</dt>
+          <dd>{c.manuals}건</dd>
+          <dt>처음 이용</dt>
+          <dd>
+            사업체 없는 회원 {c.start.noOrg}명 · 승인 대기 사업체 {c.start.orgsPending} · 최종 승인 대기 구성원 {c.start.membersPending}
+          </dd>
+          <dt>나중에·해당 없음</dt>
+          <dd>{c.start.marked.length ? c.start.marked.map((m) => `${startKeyLabel[m.key] ?? m.key} ${m.mark === 'later' ? '나중에' : '해당 없음'} ${m.n}`).join(' · ') : '없음'}</dd>
+        </dl>
+      )}
+    </Section>
+  );
+}
+
 interface PurgeView {
   sandbox: { orgs: { id: string; name: string; kind: string }[]; rows: Record<string, number>; products: number; blocks: { message: string }[]; oauthClients: number; deletable: number };
   closed: { orgs: { id: string; name: string }[]; rows: Record<string, number>; blocks: { orgId: string; message: string }[]; deletable: number };

@@ -9,6 +9,7 @@ import { orgHref, spaceHref, spacesOn } from '../site';
 import { Badge, ConfirmHost, Empty, ErrorNote, Section, formatDate, useLoad } from '../ui';
 import { AccountInfo, AccountSettings, InquiriesSection, MyNotices } from './Account';
 import { AiConnections } from './AiConnections';
+import { GettingStartedPage, StartSummaryCard } from './GettingStarted';
 import { InviteAccept } from './InviteAccept';
 import { NewOrgForm } from './NewOrgForm';
 import { needsPolicyGate, PolicyChangeBanner, PolicyGate } from './Policies';
@@ -22,6 +23,7 @@ import { permissions, spaceLabel } from '@o4o-retail/shared';
 
 export const MY_VIEWS = [
   { path: '/my', label: '홈' },
+  { path: '/my/start', label: '처음 시작하기' },
   { path: '/my/notifications', label: '알림' },
   { path: '/my/services', label: '서비스 이용·신청' },
   { path: '/my/activity', label: '커뮤니티 활동' },
@@ -80,6 +82,8 @@ function MyView({ path, me, reload }: { path: MyPath; me: Me; reload: () => Prom
   switch (path) {
     case '/my':
       return <Overview me={me} />;
+    case '/my/start':
+      return <GettingStartedPage me={me} />;
     case '/my/notifications':
       return <MyNotices onRead={reload} />;
     case '/my/services':
@@ -89,7 +93,7 @@ function MyView({ path, me, reload }: { path: MyPath; me: Me; reload: () => Prom
     case '/my/profile':
       return <AccountInfo user={me.user} onChanged={reload} />;
     case '/my/ai':
-      return <AiConnections mcpUrl={me.mcpUrl} />;
+      return <AiConnections mcpUrl={me.mcpUrl} email={me.user.email} />;
     case '/my/settings':
       return <AccountSettings email={me.user.email} />;
     case '/my/support':
@@ -142,6 +146,7 @@ function Overview({ me }: { me: Me }) {
   return (
     <div className="stack">
       <p className="lead">{me.user.name}님의 개인 공간입니다. 필요한 업무 공간으로 이동하고 내 소식을 확인하세요.</p>
+      <StartSummaryCard />
       <section className="card" aria-label="내 업무 공간">
         <header className="card-head">
           <h2>내 업무 공간</h2>

@@ -21,7 +21,7 @@ import { AdminStaff } from './AdminStaff';
 import { useCan } from './adminNav';
 import { isImeComposing } from '../a11y';
 import { AdminAudit, MyHandled } from './AdminHistory';
-import { AdminPurge, AdminSystem } from './AdminSystem';
+import { AdminConnections, AdminPurge, AdminSystem } from './AdminSystem';
 
 /**
  * 관리자 화면 하나(화면 등록부 id → 내용). 보고 있는 화면의 자료만 불러온다.
@@ -115,6 +115,7 @@ export function AdminScreenView({ id }: { id: string }): ReactNode {
       return (
         <>
           <AdminSystem />
+          <AdminConnections />
           <AdminJobs />
         </>
       );
