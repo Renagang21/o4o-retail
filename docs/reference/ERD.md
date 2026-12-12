@@ -1252,6 +1252,7 @@ erDiagram
 | phone | text | 예 |  |  |
 | address | text | 예 |  |  |
 | business_hours | text | 예 |  |  |
+| sandbox | boolean |  | `false` |  |
 | created_at | timestamp with time zone |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
 

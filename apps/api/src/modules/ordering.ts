@@ -29,6 +29,7 @@ import { csvRows, kstText, sendCsv } from '../http/csv.js';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
+import { sameSandboxOrg, verifiedProductFor } from '../db/sandbox.js';
 import {
   coopSupplyProposalItems,
   coopSupplyProposals,
@@ -159,6 +160,8 @@ export async function searchSupplyOffers(db: DbOrTx, scope: OrgScope, q: SupplyO
     eq(products.status, 'verified'),
     eq(organizations.status, 'active'),
     eq(organizations.kind, 'supplier'),
+    sameSandboxOrg(scope.org.sandbox),
+    verifiedProductFor(scope.org.sandbox),
   ];
   if (q.supplierOrgId) filters.push(eq(supplierOffers.supplierOrgId, q.supplierOrgId));
   if (q.category) filters.push(eq(products.category, q.category));
@@ -288,7 +291,9 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
     const [supplier] = await tx
       .select({ id: organizations.id, name: organizations.name })
       .from(organizations)
-      .where(and(eq(organizations.id, supplierOrgId), eq(organizations.kind, 'supplier'), eq(organizations.status, 'active')));
+      .where(
+        and(eq(organizations.id, supplierOrgId), eq(organizations.kind, 'supplier'), eq(organizations.status, 'active'), sameSandboxOrg(scope.org.sandbox)),
+      );
     if (!supplier) throw notFound('공급자');
     // 조합 공급 조건: 회원 자격과 적용 중 조건을 지금 다시 확인한다
     // supplyProposalId 를 주면 그 조건(이벤트 공급 포함), 없으면 상시 조합가

@@ -6,6 +6,7 @@ import { notify } from '../notify.js';
 import { audit } from '../audit.js';
 import { cooperativeMemberships, cooperativeProfiles, organizations } from '../db/schema/index.js';
 import type { DbOrTx } from '../db/client.js';
+import { sameSandboxOrg, viewerSandbox } from '../db/sandbox.js';
 import { requireActor, requireOrg, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
 
@@ -19,7 +20,8 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   /** 참여 가능한 협동조합 목록 (참여 승인된 협동조합만) */
   app.get('/api/cooperatives', async (request) => {
-    await requireActor(ctx, request);
+    const actor = await requireActor(ctx, request);
+    const sandbox = await viewerSandbox(db, actor.userId);
     return db
       .select({
         id: organizations.id,
@@ -31,7 +33,7 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
       })
       .from(organizations)
       .leftJoin(cooperativeProfiles, eq(cooperativeProfiles.orgId, organizations.id))
-      .where(and(eq(organizations.kind, 'cooperative'), eq(organizations.status, 'active')))
+      .where(and(eq(organizations.kind, 'cooperative'), eq(organizations.status, 'active'), sameSandboxOrg(sandbox)))
       .orderBy(organizations.name);
   });
 
@@ -50,6 +52,7 @@ export function cooperativeRoutes(app: FastifyInstance, ctx: RequestContext) {
         eq(organizations.id, cooperativeOrgId),
         eq(organizations.kind, 'cooperative'),
         eq(organizations.status, 'active'),
+        sameSandboxOrg(scope.org.sandbox),
       ),
     });
     if (!coop) throw notFound('협동조합');

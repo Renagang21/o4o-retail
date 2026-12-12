@@ -97,8 +97,10 @@ describe('심사 자료 확인·정리', () => {
   it('일반 사업체가 심사 상품을 쓰고 있으면 막고, 아무것도 지우지 않는다', async () => {
     const offers = await t.db.execute<{ product_id: string }>(sql`select product_id from supplier_offers where supplier_org_id = ${seeded.orgs.supplier} limit 1`);
     const productId = offers.rows[0]!.product_id;
+    // 시험·심사용 격리로 일반 사업체는 화면·API 로는 심사 상품을 취급 등록할 수 없다(격리 전 자료나 직접 고친 자료를 가정해 넣는다)
     const listed = await normalOwner.request('POST', '/api/org/listings', { org: normalStore, body: { productId, priceWon: 5000 } });
-    expect(listed.status).toBeLessThan(300);
+    expect(listed.status).toBe(404);
+    await t.db.execute(sql`insert into store_listings (store_org_id, product_id, price_won, created_by) values (${normalStore}, ${productId}, 5000, ${normalOwner.userId})`);
     try {
       const r = await cleanupReviewEnvironment(t.db, opts());
       expect(r.blocks.map((b) => b.reason)).toContain('SHARED_PRODUCTS');

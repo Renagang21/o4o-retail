@@ -17,6 +17,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
+import { viewerSandbox } from '../db/sandbox.js';
 import {
   communityArticles,
   communityComments,
@@ -110,6 +111,16 @@ async function postWithAccess(db: DbOrTx, actor: Actor, id: string) {
   if (!access.read) throw notFound('글');
   if (post.status === 'hidden' && !access.manage && post.authorId !== actor.userId) throw notFound('글');
   return { post, forum: forum!, access };
+}
+
+/**
+ * 시험·심사용 사업체 구성원은 모든 회원이 보는 공개(open) 포럼에 글·댓글을 쓰지 않는다.
+ * 시험 자료가 실제 회원에게 보이지 않게 하려는 것(조합·회원 전용 포럼은 같은 쪽끼리만 모인다).
+ */
+async function assertOpenForumWriter(db: DbOrTx, actor: Actor, forum: Forum) {
+  if (forum.kind === 'open' && (await viewerSandbox(db, actor.userId))) {
+    throw forbidden('시험·심사용 계정은 공개 포럼에 글을 쓸 수 없습니다.', '조합 포럼이나 회원 전용 포럼을 이용하세요.');
+  }
 }
 
 /** 조합이 커뮤니티 기능을 켜면 조합 전용 포럼을 만든다(한 번만). 조합 소개 저장 때 부른다 */
@@ -231,6 +242,7 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
   app.post('/api/community/forums/:slug/posts', async (request, reply) => {
     const actor = await requireActor(ctx, request);
     const { forum } = await forumBySlug(db, actor, slugParam(request.params));
+    await assertOpenForumWriter(db, actor, forum);
     const input = postInput.parse(request.body);
     const [row] = await db.insert(communityPosts).values({ forumId: forum.id, authorId: actor.userId, ...input }).returning();
     return reply.status(201).send(row);
@@ -298,7 +310,8 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   app.post('/api/community/posts/:id/comments', async (request, reply) => {
     const actor = await requireActor(ctx, request);
-    const { post } = await postWithAccess(db, actor, idParam(request.params));
+    const { post, forum } = await postWithAccess(db, actor, idParam(request.params));
+    await assertOpenForumWriter(db, actor, forum);
     if (post.status !== 'published') throw conflict('POST_CLOSED', '가린 글에는 댓글을 달 수 없습니다.');
     const input = commentInput.parse(request.body);
     if (input.parentId) {
@@ -403,6 +416,10 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
     const [u] = await db.select({ id: user.id }).from(user).where(and(eq(user.email, email.toLowerCase()), sql`${user.withdrawnAt} is null`));
     // 가입 여부를 캐내지 못하게, 없는 주소도 같은 안내를 준다
     if (!u) throw badRequest('MEMBER_NOT_FOUND', '그 이메일로 가입한 회원을 찾지 못했습니다.', 'O4O Retail 에 가입한 이메일인지 확인하세요.');
+    // 시험·심사용 쪽과 실제 회원 쪽은 서로 넣지 못한다(같은 안내로 답해 어느 쪽인지 드러내지 않는다)
+    if ((await viewerSandbox(db, u.id)) !== (await viewerSandbox(db, actor.userId))) {
+      throw badRequest('MEMBER_NOT_FOUND', '그 이메일로 가입한 회원을 찾지 못했습니다.', 'O4O Retail 에 가입한 이메일인지 확인하세요.');
+    }
     await db.insert(communityForumMembers).values({ forumId: forum.id, userId: u.id, addedBy: actor.userId }).onConflictDoNothing();
     return reply.status(201).send({ ok: true });
   });

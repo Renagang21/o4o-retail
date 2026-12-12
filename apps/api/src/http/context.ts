@@ -21,7 +21,8 @@ export interface Actor {
 
 export interface OrgScope {
   actor: Actor;
-  org: { id: string; kind: OrgKind; name: string };
+  /** sandbox: 시험·심사용 사업체(공용 목록은 같은 쪽 사업체 자료만 보인다) */
+  org: { id: string; kind: OrgKind; name: string; sandbox?: boolean };
   role: MemberRole;
   /** 매장 구독이 없거나 끝나 업무가 제한된 상태(조회·내보내기·재구독·해지·양도만 된다) */
   serviceLimited?: boolean;
@@ -116,6 +117,7 @@ export async function resolveOrgScope(
       orgId: organizations.id,
       kind: organizations.kind,
       name: organizations.name,
+      sandbox: organizations.sandbox,
       orgStatus: organizations.status,
       role: memberships.role,
       memberStatus: memberships.status,
@@ -145,7 +147,7 @@ export async function resolveOrgScope(
     throw forbidden('현재 역할로는 할 수 없는 작업입니다.');
   }
 
-  const scope: OrgScope = { actor, org: { id: row.orgId, kind: row.kind, name: row.name }, role: row.role };
+  const scope: OrgScope = { actor, org: { id: row.orgId, kind: row.kind, name: row.name, sandbox: row.sandbox }, role: row.role };
   if (row.kind === 'store' && (await storeServiceLimited(db, row.orgId))) {
     scope.serviceLimited = true;
     if (!allowedWhenLimited(permission)) throw subscriptionRequired();

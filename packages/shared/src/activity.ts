@@ -162,6 +162,7 @@ const verbLabel: Record<string, string> = {
   connection_revoked: '연결 해제',
   name_changed: '이름 변경',
   password_changed: '비밀번호 변경',
+  sandbox: '시험·심사용 지정 변경',
 };
 
 export function activityLabel(action: string): string {

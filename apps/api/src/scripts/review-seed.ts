@@ -103,6 +103,17 @@ interface Session {
   call: (method: 'GET' | 'POST' | 'PATCH', url: string, opts?: { body?: unknown; org?: string }) => Promise<any>;
 }
 
+/**
+ * 시험·심사용 사업체 격리(organizations.sandbox)가 있는 DB 에서만 만든다.
+ * 없으면 가상 상품·공급자가 실제 회원의 공용 목록에 나오므로 실행을 거절한다.
+ */
+export async function assertSandboxSupported(db: Db) {
+  const { rows } = await db.execute(
+    sql`select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'organizations' and column_name = 'sandbox'`,
+  );
+  if (!rows.length) throw new Error('이 DB 에는 시험·심사용 사업체 격리(organizations.sandbox)가 없습니다. 마이그레이션 0034 를 적용한 뒤 실행하세요.');
+}
+
 /** 같은 서버 코드(업무 규칙·감사 기록)를 그대로 거쳐 만든다. 운영자 승인만 임시 운영 보조 계정으로 하고 그 권한은 끝에 회수한다 */
 export async function seedReviewEnvironment(
   app: FastifyInstance,
@@ -130,6 +141,7 @@ export async function seedReviewEnvironment(
     }
   }
   const domain = opts.internalDomain ?? REVIEW_INTERNAL_DOMAIN;
+  await assertSandboxSupported(db);
 
   const inject = (method: 'GET' | 'POST' | 'PATCH', url: string, headers: Record<string, string>, body?: unknown) =>
     app.inject({ method, url, headers, ...(body !== undefined ? { payload: body as object } : {}) });
@@ -170,6 +182,8 @@ export async function seedReviewEnvironment(
     const org = async (owner: Session, kind: 'store' | 'supplier' | 'cooperative', name: string) => {
       const docs = (await owner.call('GET', `/api/public/participation-policies/${kind}`)) as { id: string }[];
       const created = await owner.call('POST', '/api/organizations', { body: { kind, name, policyDocumentIds: docs.map((d) => d.id) } });
+      // 승인 전에 시험·심사용으로 지정한다: 승인된 순간부터 실제 회원의 공용 목록·찾기·공개 색인에 나오지 않는다
+      await setup.call('POST', `/api/admin/organizations/${created.id}/sandbox`, { body: { sandbox: true } });
       await setup.call('POST', `/api/admin/organizations/${created.id}/approve`);
       return created.id as string;
     };
@@ -431,7 +445,9 @@ export interface ReviewBlock {
 }
 
 export interface ReviewReport {
-  orgs: { id: string; name: string; kind: string; status: string }[];
+  orgs: { id: string; name: string; kind: string; status: string; sandbox: boolean }[];
+  /** [심사용] 이름인데 시험·심사용 지정이 꺼진 사업체 수(0 이어야 실제 회원에게 보이지 않는다) */
+  notSandbox: number;
   /** 지울 행 수(사업체를 가리키는 표별, cleanup-test-data 의 planCleanup 과 같은 셈) */
   rows: Record<string, number>;
   /** 남기되 사업체 칸이 비워지는 행 수(감사 기록 등) */
@@ -458,8 +474,8 @@ const countOf = async (db: Db, q: SQL) => Number((await db.execute<{ n: number }
 /** 이름이 [심사용]으로 시작하는 사업체 */
 async function reviewOrgs(db: Db) {
   return (
-    await db.execute<{ id: string; name: string; kind: string; status: string }>(
-      sql`select id, name, kind::text, status::text from organizations where left(name, ${REVIEW_PREFIX.length}) = ${REVIEW_PREFIX} order by created_at, id`,
+    await db.execute<{ id: string; name: string; kind: string; status: string; sandbox: boolean }>(
+      sql`select id, name, kind::text, status::text, sandbox from organizations where left(name, ${REVIEW_PREFIX.length}) = ${REVIEW_PREFIX} order by created_at, id`,
     )
   ).rows;
 }
@@ -543,7 +559,7 @@ async function planReview(db: Db, opts: ReviewCleanupOptions): Promise<ReviewRep
     if (elsewhere) keptUsers.push({ id: u.id, reason: `심사용이 아닌 사업체 ${elsewhere}곳의 구성원` });
     else users.push(u);
   }
-  return { orgs, rows, detached, products, users, keptUsers, blocks, oauthClients };
+  return { orgs, notSandbox: orgs.filter((o) => !o.sandbox).length, rows, detached, products, users, keptUsers, blocks, oauthClients };
 }
 
 /** 남아 있는 심사 자료 보기(아무것도 바꾸지 않는다) */
