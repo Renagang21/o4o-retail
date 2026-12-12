@@ -123,7 +123,10 @@ export async function seedReviewEnvironment(
   opts: {
     reviewerEmail: string;
     reviewerPassword: string;
+    /** 대표 주소(앱 출처). 서버 안 요청도 이 호스트로 보낸다(호스트별 요청 나누기가 그 밖의 호스트를 404 로 막음) */
     origin: string;
+    /** 공개 주소(손님 화면 직원 호출). 없으면 대표 주소 */
+    publicOrigin?: string;
     internalDomain?: string;
     /** B 전용 매장만 가진 격리 확인 계정(선택) */
     isolationEmail?: string;
@@ -145,8 +148,10 @@ export async function seedReviewEnvironment(
   const domain = opts.internalDomain ?? REVIEW_INTERNAL_DOMAIN;
   await assertSandboxSupported(db);
 
+  const appHost = new URL(opts.origin).host;
+  const publicHost = new URL(opts.publicOrigin ?? opts.origin).host;
   const inject = (method: 'GET' | 'POST' | 'PATCH', url: string, headers: Record<string, string>, body?: unknown) =>
-    app.inject({ method, url, headers, ...(body !== undefined ? { payload: body as object } : {}) });
+    app.inject({ method, url, headers: { host: appHost, ...headers }, ...(body !== undefined ? { payload: body as object } : {}) });
 
   /** 가입 → 메일 인증 처리 → 화면과 같은 첫 동의(가입 약관·만 14세 이상 확인) */
   const signUp = async (email: string, password: string, name: string): Promise<Session> => {
@@ -408,7 +413,7 @@ export async function seedReviewEnvironment(
 
     // 직원 호출을 켠 매장 화면 → 손님 화면의 호출 버튼(공개 경로)으로 처리 전 직원 호출 1건
     const screen = await reviewer.call('POST', '/api/org/screens', { org: ids.store, body: { name: '[심사용] 입구 태블릿', items: [], enabled: true, consultEnabled: true } });
-    const called = await app.inject({ method: 'POST', url: `${screen.path}/call`, headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: 'topic=find' });
+    const called = await app.inject({ method: 'POST', url: `${screen.path}/call`, headers: { host: publicHost, 'content-type': 'application/x-www-form-urlencoded' }, payload: 'topic=find' });
     if (called.statusCode !== 303) throw new Error(`직원 호출 만들기 실패(${called.statusCode})`);
     const consults = (await reviewer.call('GET', '/api/org/consult-requests?status=open', { org: ids.store })) as { id: string }[];
     if (consults.length !== 1) throw new Error('직원 호출이 만들어지지 않았습니다.');
@@ -660,8 +665,11 @@ async function main() {
   }
   const { loadEnv } = await import('../env.js');
   const { buildApp } = await import('../app.js');
+  const { siteInfo } = await import('../http/spaces.js');
   const env = loadEnv({ ...process.env, SPACES_ENABLED: 'false', RATE_LIMITS: 'off' });
-  const origin = (env.WEB_ORIGINS ?? env.BETTER_AUTH_URL).split(',')[0]!.trim();
+  // 운영 서비스와 같은 호스트 나누기를 거치므로 서버 안 요청도 대표 주소·공개 주소 호스트로 보낸다
+  const site = siteInfo(env);
+  const origin = site.apex;
   if (!apply) {
     console.log(
       JSON.stringify(
@@ -684,6 +692,7 @@ async function main() {
       reviewerEmail,
       reviewerPassword: password,
       origin,
+      publicOrigin: site.publicOrigin,
       ...(isolationEmail ? { isolationEmail, isolationPassword } : {}),
     });
     console.log(JSON.stringify(result, null, 2));
