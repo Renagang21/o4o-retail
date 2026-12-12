@@ -26,6 +26,7 @@ import { sanitizeForAi } from './mcp/sanitize.js';
 import { aiView } from './mcp/views.js';
 import { assertAiInputAllowed, filterRestricted, PRODUCT_RESULT_TOOLS } from './mcp/ai-guard.js';
 import { listMemberships } from './modules/organizations.js';
+import { errorKindOf, normalizeErrorCode, type CallOutcome, type UsageRecorder } from './modules/ai-connections.js';
 
 
 /*
@@ -84,7 +85,7 @@ const allowedTools = (kind: OrgKind, role: MemberRole, aiChannel: AiChannel) =>
     .map((t) => t.name)
     .sort();
 
-export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env: Env; limiter?: Limiter | null }) {
+export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env: Env; limiter?: Limiter | null; usage?: UsageRecorder | null }) {
   const { db, auth, env, limiter } = deps;
   const resource = mcpResource(env);
   const resourceMetadataUrl = `${new URL(resource).origin}/.well-known/oauth-protected-resource/mcp`;
@@ -202,7 +203,11 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
     // 연결 종류: 인증된 OAuth 클라이언트의 등록 콜백으로 정한다(mcp/channel.ts). ChatGPT 는 PC 범위를 쓰지 않는다
     const aiChannel = aiChannelOf({ clientId, redirectUris: consent.redirectUris });
     if (aiChannel === 'chatgpt') granted.delete('pc:use');
-    const server = buildServer(db, { userId: row.id, email: row.email, name: row.name }, granted, `mcp:${clientId}`, siteInfo(env), resourceMetadataUrl, aiChannel);
+    // 실제 도구 호출(tools/call)의 마지막 결과만 남긴다. 목록 조회·초기화는 호출로 세지 않는다
+    let outcome: CallOutcome | null = null;
+    const server = buildServer(db, { userId: row.id, email: row.email, name: row.name }, granted, `mcp:${clientId}`, siteInfo(env), resourceMetadataUrl, aiChannel, (o) => {
+      outcome = o;
+    });
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -212,6 +217,8 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
       return await sendWeb(reply, transport.handleRequest(webRequest, { parsedBody: request.body }));
     } finally {
       await server.close();
+      const done = outcome as CallOutcome | null;
+      if (done && clientId) deps.usage?.record(row.id, clientId, done);
     }
   });
 
@@ -333,8 +340,30 @@ export function defaultNext(status: number): string {
   return '입력값을 확인해 고친 뒤 다시 시도하세요.';
 }
 
+/** 오류 결과에 붙이는 HTTP 상태(호출 기록의 실패 종류용). 기호 속성이라 응답 JSON 에는 나가지 않는다 */
+const RESULT_STATUS = Symbol('mcpResultStatus');
+const withStatus = (result: ToolResult, status: number): ToolResult => Object.defineProperty(result, RESULT_STATUS, { value: status });
+/** 상태가 붙지 않은 오류(서버가 직접 만든 형식 오류 등) */
+const REQUEST_ERROR_CODES = new Set(['INVALID_TOOL_INPUT', 'INVALID_INPUT', 'RESULT_TOO_LARGE']);
+
+/** 도구 결과 → 호출 기록(성공 여부·정리된 코드·실패 종류만) */
+export function outcomeOf(result: unknown): CallOutcome {
+  const r = result as (ToolResult & { [RESULT_STATUS]?: number }) | undefined;
+  if (!r?.isError) return { ok: true };
+  const raw = (r.structuredContent?.error as { code?: unknown } | undefined)?.code;
+  const code = normalizeErrorCode(raw);
+  const status = r[RESULT_STATUS] ?? (REQUEST_ERROR_CODES.has(code) ? 400 : 500);
+  return { ok: false, code, kind: errorKindOf(status) };
+}
+
 /** 오류는 {code, message, nextAction} 로 돌려준다 */
 function toErrorResult(caught: unknown, wwwAuthenticate?: (scope: string) => string): ToolResult {
+  const result = toErrorResultBody(caught, wwwAuthenticate);
+  const error = fromDbError(caught) ?? caught;
+  return withStatus(result, error instanceof AppError ? error.statusCode : error instanceof ZodError ? 400 : 500);
+}
+
+function toErrorResultBody(caught: unknown, wwwAuthenticate?: (scope: string) => string): ToolResult {
   const error = fromDbError(caught) ?? caught;
   if (!(error instanceof AppError || error instanceof ZodError)) console.error(error);
   // 동의 범위가 모자라면 OpenAI 규약대로 다시 연결(범위 추가)을 알리는 값을 붙인다
@@ -373,14 +402,36 @@ export function buildServer(
   site: SiteInfo,
   resourceMetadataUrl: string,
   aiChannel: AiChannel = 'general',
+  onOutcome?: (outcome: CallOutcome) => void,
 ) {
   const publicOrigin = site.publicOrigin;
   const server = new McpServer({ name: 'o4o-retail', version: '1.1.0' }, { instructions: instructionsFor(aiChannel) });
+  if (onOutcome) {
+    // 모든 도구 처리 함수를 감싸 결과(성공·오류 코드)만 알린다. 입력·결과 내용은 넘기지 않는다
+    type Register = (name: unknown, config: unknown, handler: (...a: unknown[]) => Promise<unknown>) => unknown;
+    const register = server.registerTool.bind(server) as unknown as Register;
+    (server as unknown as { registerTool: Register }).registerTool = (name, config, handler) =>
+      register(name, config, async (...a: unknown[]) => {
+        try {
+          const result = await handler(...a);
+          onOutcome(outcomeOf(result));
+          return result;
+        } catch (error) {
+          onOutcome({ ok: false, code: 'INTERNAL', kind: 'server' });
+          throw error;
+        }
+      });
+  }
   const wwwAuthenticate = (scope: string) =>
     `Bearer resource_metadata="${resourceMetadataUrl}", error="insufficient_scope", scope="${scope}", error_description="이 연결에는 ${scope} 범위가 없습니다"`;
   // 입력 형식 오류는 SDK 가 글 한 줄로 돌려준다. 다른 오류와 같은 {code, message, nextAction} 모양으로 바꾼다
   const sdk = server as unknown as { createToolError: (message: string) => ToolResult };
-  sdk.createToolError = (message: string) =>
+  sdk.createToolError = (message: string) => {
+    const result = toolErrorOf(message);
+    onOutcome?.(outcomeOf(result));
+    return result;
+  };
+  const toolErrorOf = (message: string) =>
     /Input validation error/.test(message)
       ? errorResult({ code: 'INVALID_TOOL_INPUT', message: message.replace(/^MCP error -?\d+: /, ''), nextAction: INVALID_TOOL_INPUT_NEXT })
       : errorResult({ code: 'INTERNAL', message: '처리 중 오류가 발생했습니다.', nextAction: '잠시 후 다시 시도하세요.' });

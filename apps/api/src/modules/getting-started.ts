@@ -17,6 +17,7 @@ import { memberships, oauthClient, oauthConsent, onboardingMarks, organizations,
 import { requireActor, requireAdminWork, requireOrg, resolveOrgScope, type Actor, type OrgScope, type RequestContext } from '../http/context.js';
 import { badRequest } from '../http/errors.js';
 import { kstText } from '../http/csv.js';
+import { summarizeAiConnections } from './ai-connections.js';
 import { countProgramManuals } from './program-manuals.js';
 import { onboardingSteps } from './workspace.js';
 
@@ -252,7 +253,7 @@ export function gettingStartedRoutes(app: FastifyInstance, ctx: RequestContext, 
     const stale = new Date(now.getTime() - PC_STALE_MS);
     const n = sql<number>`count(*)::int`;
     const one = async (q: Promise<{ n: number }[]>) => (await q)[0]?.n ?? 0;
-    const [aiUsers, aiConnections, aiBlocked, pcActive, pcNeverSeen, pcRecent, pcStale, manuals, orgsPending, membersPending] = await Promise.all([
+    const [aiUsers, aiConnections, aiBlocked, pcActive, pcNeverSeen, pcRecent, pcStale, manuals, orgsPending, membersPending, callStatus] = await Promise.all([
       one(db.select({ n: sql<number>`count(distinct ${oauthConsent.userId})::int` }).from(oauthConsent)),
       one(db.select({ n }).from(oauthConsent)),
       one(db.select({ n }).from(oauthConsent).innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId)).where(eq(oauthClient.disabled, true))),
@@ -263,6 +264,8 @@ export function gettingStartedRoutes(app: FastifyInstance, ctx: RequestContext, 
       one(db.select({ n }).from(programManuals).where(isNull(programManuals.archivedAt))),
       one(db.select({ n }).from(organizations).where(eq(organizations.status, 'pending'))),
       one(db.select({ n }).from(memberships).where(eq(memberships.status, 'pending_approval'))),
+      // 연결 종류별·토큰 못 씀·최근 7일 호출 오류(시험·심사용 회원 제외, 작은 수 숨김. modules/ai-connections.ts)
+      summarizeAiConnections(db, now),
     ]);
     // 가입했지만 참여 사업체가 없는 회원(일반 회원 포함, 탈퇴 제외)
     const noOrg = (
@@ -280,7 +283,7 @@ export function gettingStartedRoutes(app: FastifyInstance, ctx: RequestContext, 
       .groupBy(onboardingMarks.itemKey, onboardingMarks.mark);
     return {
       checkedAt: now.toISOString(),
-      ai: { users: aiUsers, connections: aiConnections, blocked: aiBlocked, callStatus: null as null },
+      ai: { users: aiUsers, connections: aiConnections, blocked: aiBlocked, callStatus },
       pc: { active: pcActive, neverSeen: pcNeverSeen, seen24h: pcRecent, stale7d: pcStale },
       manuals,
       start: { noOrg, orgsPending, membersPending, marked },
