@@ -323,7 +323,8 @@ describe('W3 새 도구', () => {
     // 다른 매장 사용자가 자기 사업체로 이 호출 ID 를 보내도 찾지 못한다
     expect((await c.call(otherToken, 'complete_consult_request', { orgId: otherStoreId, consultRequestId: row!.id })).ok).toBe(false);
     const done = await c.call(rw, 'complete_consult_request', { orgId: storeId, consultRequestId: row!.id });
-    expect(done.data).toEqual({ id: row!.id, status: 'done', changed: true });
+    // 쓰기 결과에는 반영된 사업체(org)를 붙인다(R1-8)
+    expect(done.data).toEqual({ id: row!.id, status: 'done', changed: true, org: { name: 'V2 매장', kind: 'store' } });
     const again = await c.call(rw, 'complete_consult_request', { orgId: storeId, consultRequestId: row!.id });
     expect(again.data).toMatchObject({ status: 'done', changed: false });
   });

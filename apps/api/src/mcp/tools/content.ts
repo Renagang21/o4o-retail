@@ -128,7 +128,7 @@ ${SITE_HTML_RULES}
       '매장 취급상품의 한 언어 안내(ko·en·zh·ja·vi, 3000자까지 일반 글)를 저장합니다. QR 상품 페이지에서 손님이 언어를 골라 봅니다. 번역은 get_product_guide 의 한국어 안내를 바탕으로 하고, 사용자가 확인한 뒤 저장하세요. 빈 body 는 그 언어 안내를 지웁니다. 효능·효과를 지어내지 마세요.',
     input: { productId: z.uuid(), ...productGuideInput.shape },
     hints: OVERWRITE(true),
-    output: { fields: { productId: '상품 ID', lang: '언어', body: '저장한 안내', nextAction: '다음에 할 일' } },
+    output: { fields: { productId: '상품 ID', videoUrl: '상품 영상 주소', guides: '저장된 언어별 안내(lang·body·updatedAt)' } },
     handle: ({ db, scope, channel }, input) => saveProductGuide(db, scope, input, channel),
   }),
 ];

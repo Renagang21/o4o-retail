@@ -5,10 +5,11 @@ import { recordJobRun } from '../jobs.js';
 import { createSmtpMailer } from '../mail/mailer.js';
 import { configureMail, dispatchMail } from '../mail/outbox.js';
 import { runOpsAlerts } from '../modules/ops-alerts.js';
+import { recoverAllPcLeases } from '../modules/pc.js';
 import { createGrantBox, kakaoFromEnv } from '../ops-kakao.js';
 
 /**
- * 정기 작업(o4o-retail-mail, 10분마다): 쌓인 알림 메일을 보내고, 운영자 알림(작업 지연·실패, 하루 처리 대기 요약)을 판단해 보낸다.
+ * 정기 작업(o4o-retail-mail, 10분마다): 쌓인 알림 메일을 보내고, 운영자 알림(작업 지연·실패, 하루 처리 대기 요약)을 판단해 보내고, 응답 없는 PC 업무를 정리한다.
  * 결과는 개수만 출력한다(주소·본문은 출력하지 않음).
  */
 const env = loadEnv();
@@ -44,6 +45,9 @@ try {
     }),
   );
   console.log(JSON.stringify({ opsAlerts: alerts }));
+  // PC 업무 임대 정리: 조회 화면·외부 AI 읽기 도구는 상태를 바꾸지 않으므로 여기서 정리한다(PC 가 켜져 있으면 폴링에서도 정리)
+  const pcLeases = await recordJobRun(db, 'pc-leases', () => recoverAllPcLeases(db));
+  console.log(JSON.stringify({ pcLeases }));
 } finally {
   await pool.end();
 }

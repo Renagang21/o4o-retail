@@ -55,4 +55,15 @@ test('동의 화면: 연결 계정·범위 설명·다른 계정으로 로그인
   await expect(page).toHaveURL(new RegExp(`/login\\?.*client_id=${clientId}`));
   const after = await page.request.get('/api/me');
   expect(after.status()).toBe(401);
+  // AI 연결 중 로그인: 이메일 칸이 처음부터 펼쳐져 있고 영어 보조 표기가 있다(R1-11, 심사자용)
+  await expect(page.getByText('Sign in with your O4O Retail account')).toBeVisible();
+  await expect(page.getByLabel(/이메일 \(Email\)/)).toBeVisible();
+  await expect(page.getByLabel(/비밀번호 \(Password\)/)).toBeVisible();
+  await expect(page.getByRole('button', { name: '로그인 (Sign in)' })).toBeVisible();
+  if (process.env.E2E_CAPTURE_DIR) {
+    for (const [w, h, n] of [[1280, 900, 'pc'], [390, 844, 'phone']] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.screenshot({ path: `${process.env.E2E_CAPTURE_DIR}/login-oauth-${n}.png`, fullPage: true });
+    }
+  }
 });

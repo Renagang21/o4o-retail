@@ -1,4 +1,4 @@
-import { supplyProposalStatuses, updateOrderDraftInput } from '@o4o-retail/shared';
+import { aiNotificationKinds, supplyProposalStatuses, updateOrderDraftInput } from '@o4o-retail/shared';
 import { z } from 'zod';
 import { AppError, conflict } from '../../http/errors.js';
 import { listQr, listScreens } from '../../modules/content.js';
@@ -10,6 +10,8 @@ import { finishConsultRequest } from '../../modules/store-channels.js';
 import { homeSignals } from '../../modules/workspace.js';
 import { listNotifications } from '../../notify.js';
 import { OVERWRITE, READ, tool, CREATE } from '../define.js';
+
+const aiKinds = new Set<string>(aiNotificationKinds);
 
 const period = {
   from: z.iso.date().optional().describe('시작일 YYYY-MM-DD(한국 날짜). 비우면 끝일 전 29일'),
@@ -36,7 +38,7 @@ export const workdayTools = [
     output: {
       fields: {
         tasks: '처리할 일(key·label·count·screenUrl). 없으면 빈 목록',
-        notifications: '최근 알림(unread 수·items 최대 10건)',
+        notifications: '최근 업무 알림(unread 수·items 최대 10건: kind·message·date·unread). 결제·구독 알림은 웹 화면에서 봅니다',
         screenUrl: '이 사업체 웹 업무 화면',
         nextAction: '다음에 할 일',
       },
@@ -46,7 +48,14 @@ export const workdayTools = [
       const n = await listNotifications(db, scope);
       return {
         tasks: signals.map((s) => ({ key: s.key, label: s.label, count: s.count, screenUrl: screenUrl(s.tab) })),
-        notifications: { unread: n.unread, items: n.items.slice(0, 10) },
+        // 외부 AI 에는 허용한 종류만, 업무 내용 칸만 보낸다(결제·구독 알림과 내부 대상 표지는 빼고)
+        notifications: {
+          unread: n.items.filter((i) => i.unread && aiKinds.has(i.kind)).length,
+          items: n.items
+            .filter((i) => aiKinds.has(i.kind))
+            .slice(0, 10)
+            .map((i) => ({ kind: i.kind, message: i.message, date: i.createdAt, unread: i.unread })),
+        },
         screenUrl: screenUrl(),
         nextAction: signals.length
           ? '항목마다 사용자에게 알려 주고, 보내기·확정·승인처럼 화면에서 할 일은 그 screenUrl 로 안내하세요.'
@@ -134,9 +143,10 @@ export const workdayTools = [
     name: 'complete_consult_request',
     consent: 'retail:write',
     permission: 'consult.handle',
-    description: '매장 화면에서 들어온 직원 호출을 처리 완료로 표시합니다. consultRequestId 는 list_consult_requests 의 id 입니다. 이미 처리된 호출이면 바꾸지 않고 그 상태를 알려 줍니다.',
+    description: '매장 화면에서 들어온 직원 호출을 처리 완료로 표시합니다(대기 목록에서 빠지며 되돌릴 수 없습니다). 사용자가 손님 응대를 마쳤다고 확인한 뒤 부르세요. consultRequestId 는 list_consult_requests 의 id 입니다. 이미 처리된 호출이면 바꾸지 않고 그 상태를 알려 줍니다.',
     input: { consultRequestId: z.uuid() },
-    hints: { ...CREATE(true), destructiveHint: false },
+    // 상태를 바꾸는 쓰기라 실행 전 사용자 확인을 받는다(R1-4)
+    hints: OVERWRITE(true),
     output: { fields: { id: '호출 ID', status: '상태(done)', changed: '이번에 바꿨는지' } },
     handle: async ({ db, scope }, { consultRequestId }) => {
       try {

@@ -1,5 +1,7 @@
 import { createListingInput, createOrderDraftInput, storeOrderQuery, updateListingInput, updateOffersInput } from '@o4o-retail/shared';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { products } from '../../db/schema/index.js';
 import { createListing, createOrderDraft, listListings, listOrders, loadOrder, productQuery, searchProducts, updateListing } from '../../modules/catalog.js';
 import { updateOffers } from '../../modules/ordering.js';
 import { CREATE, OVERWRITE, READ, tool } from '../define.js';
@@ -58,7 +60,11 @@ export const catalogTools = [
     hints: CREATE(true),
     replay: 'requestId',
     output: { fields: { id: '취급상품 ID', priceWon: '매장 판매가', product: '상품' } },
-    handle: ({ db, scope, channel }, input) => createListing(db, scope, input, channel),
+    handle: async ({ db, scope, channel }, input) => {
+      const row = await createListing(db, scope, input, channel);
+      const product = await db.query.products.findFirst({ where: eq(products.id, input.productId), columns: { id: true, name: true } });
+      return { id: row.id, priceWon: input.priceWon ?? null, product: product ?? { id: input.productId } };
+    },
   }),
   tool({
     name: 'update_listing_price',

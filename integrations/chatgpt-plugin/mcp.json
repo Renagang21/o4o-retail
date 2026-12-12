@@ -21,7 +21,6 @@
               "ledger:write",
               "content:read",
               "content:write",
-              "pc:use",
               "offline_access"
             ]
           }

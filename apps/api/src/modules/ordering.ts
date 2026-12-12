@@ -1,3 +1,4 @@
+import { assertProductAllowed } from '../product-policy.js';
 import {
   cancelOrderInput,
   orderStatusLabel,
@@ -222,7 +223,7 @@ export async function checkDraftItems(tx: DbOrTx, scope: OrgScope, supplierOrgId
     throw badRequest('DUPLICATE_ITEM', '같은 상품이 두 번 담겼습니다.', '수량을 합쳐 한 줄로 보내세요.');
   }
   const rows = await tx
-    .select({ id: products.id, name: products.name, status: products.status })
+    .select({ id: products.id, name: products.name, brand: products.brand, spec: products.spec, status: products.status })
     .from(products)
     .where(
       and(
@@ -242,6 +243,8 @@ export async function checkDraftItems(tx: DbOrTx, scope: OrgScope, supplierOrgId
       '공급 상품 목록에서 고르거나 먼저 취급상품으로 등록하세요.',
     );
   }
+  // 플랫폼 취급 제외 상품(담배·니코틴·의약품)은 예전에 등록된 상품이라도 발주에 담지 않는다
+  for (const r of rows) assertProductAllowed(r);
   const rejected = rows.filter((r) => r.status === 'rejected');
   if (rejected.length) {
     throw badRequest(
@@ -319,6 +322,8 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
         productId: orderItems.productId,
         quantity: orderItems.quantity,
         name: products.name,
+        brand: products.brand,
+        spec: products.spec,
         productStatus: products.status,
         offerPrice: supplierOffers.supplyPriceWon,
         offerStock: supplierOffers.stock,
@@ -331,6 +336,8 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
         and(eq(supplierOffers.productId, orderItems.productId), eq(supplierOffers.supplierOrgId, supplierOrgId)),
       )
       .where(eq(orderItems.orderId, id));
+    // 예전에 만든 초안에 취급 제외 상품이 남아 있어도 보내지 않는다
+    for (const i of items) assertProductAllowed(i);
     const missing = items.filter((i) => !i.offerPrice || !i.offerActive || i.productStatus !== 'verified');
     if (missing.length) {
       throw conflict(

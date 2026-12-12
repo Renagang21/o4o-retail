@@ -32,6 +32,7 @@ import {
 } from "../http/context.js";
 import { AppError, badRequest, conflict, notFound } from "../http/errors.js";
 import { requestProductsInTx } from "./product-data.js";
+import { platformExcludedRule } from "@o4o-retail/shared";
 import { putThenRecord, sniffImage, tradePhotoKey } from "../storage.js";
 import { kstDate } from "../time.js";
 import { priorRequest, recordRequest, requestFingerprint } from "../http/idempotency.js";
@@ -469,7 +470,8 @@ export async function confirmTradeDocument(
     }
     // 줄의 상품명·바코드만 등록 요청(이미 있으면 그 상품). 가격·사진은 넘기지 않는다.
     const unresolved = new Set(row.document.unresolved);
-    const named = row.document.rows.filter((r) => r.productName);
+    // 취급 제외 상품(담배·니코틴·의약품) 줄은 거래 기록으로만 남기고 공통 상품으로 요청하지 않는다
+    const named = row.document.rows.filter((r) => r.productName && !platformExcludedRule({ name: r.productName }));
     const items = named.map((r) => {
       const bc =
         r.barcode && !unresolved.has(`rows.${r.id}.barcode`)

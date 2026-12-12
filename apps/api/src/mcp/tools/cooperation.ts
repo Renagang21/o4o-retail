@@ -20,9 +20,11 @@ export const cooperationTools = [
     name: 'apply_recruitment',
     consent: 'retail:write',
     permission: 'recruitments.apply',
-    description: '매장 경영자가 공급자의 판매 매장 모집에 신청합니다. 공급자가 승인하면 취급상품에 들어갑니다. 주문·결제는 생기지 않습니다.',
+    description:
+      '매장 경영자가 공급자의 판매 매장 모집에 신청합니다. 신청과 남긴 말은 공급자에게 바로 전달되며 되돌릴 수 없으니, 사용자가 모집과 내용을 확인한 뒤에만 부르세요. 공급자가 승인하면 취급상품에 들어갑니다. 주문·결제는 생기지 않습니다.',
     input: { recruitmentId: z.uuid(), message: z.string().max(500).optional().describe('공급자에게 남길 말') },
-    hints: CREATE(true),
+    // 다른 사업체(공급자)에게 전달되는 되돌릴 수 없는 행동이라 실행 전 사용자 확인을 받는다(R1-4)
+    hints: OVERWRITE(true),
     replay: 'requestId',
     output: { fields: { id: '신청 ID', status: '신청 상태' } },
     handle: ({ db, scope }, { recruitmentId, message }) => applyRecruitment(db, scope, recruitmentId, (message ?? '').trim()),

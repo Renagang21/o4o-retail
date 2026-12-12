@@ -289,7 +289,7 @@ export const bizTools: BizTool[] = [
     mcpScope: 'retail:read',
     write: false,
     mcp: true,
-    output: { list: '협업체 공지' },
+    output: { fields: { members: '승인된 회원 매장 수', notices: '공지(최근 100건: id·제목·본문·보낸 시각·보관 시각)' } },
     input: z.object({}),
     run: (db, scope) => listCoopNotices(db, scope),
   },

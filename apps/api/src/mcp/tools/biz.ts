@@ -13,6 +13,8 @@ export const sharedBizTools = bizTools
       input: t.input.shape,
       hints: READ,
       pageLimit: t.pageLimit,
+      // PC 도구는 ChatGPT 첫 제출 묶음에서 뺀다(pc.ts 와 같은 기준)
+      ...(t.mcpScope === 'pc:use' ? { excludeFrom: ['chatgpt'] as const } : {}),
       output: t.output ?? missingOutput(t.name),
       handle: ({ db, scope, channel }, input) => runBizTool(db, scope, t.name, input, channel),
     }),

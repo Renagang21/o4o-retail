@@ -36,6 +36,12 @@ export const LIMIT_RULES: readonly LimitRule[] = [
   },
   // ChatGPT 등은 여러 사용자의 연결 등록이 같은 서버 IP 에서 온다. 등록만으로는 아무 권한이 없고(동의는 로그인 필요) 가볍다
   { name: 'oauth-register', methods: ['POST'], path: /^\/api\/auth\/oauth2\/register$/, max: 300, windowSeconds: 3600, message: '외부 AI 연결 등록 요청이 너무 많습니다.' },
+  /*
+   * OAuth 토큰 교환·갱신(R1-10). oauth-token: 여러 인스턴스 공용 IP 한도(ChatGPT 공용 IP 를 고려해 넉넉히).
+   * oauth-token-client: 연결(OAuth 클라이언트)마다. 한 연결이 갱신을 폭주시키면 그 연결만 막는다(인증 라우트가 센다)
+   */
+  { name: 'oauth-token', methods: ['POST'], path: /^\/api\/auth\/oauth2\/token$/, max: 1200, windowSeconds: 60, message: '외부 AI 토큰 요청이 너무 많습니다.' },
+  { name: 'oauth-token-client', by: 'subject', max: 60, windowSeconds: 60, message: '이 외부 AI 연결의 토큰 요청이 너무 많습니다. 잠시 후 다시 시도하세요.' },
   { name: 'social-start', methods: ['POST'], path: /^\/api\/auth\/(sign-in\/social|link-social)$/, max: 30, windowSeconds: 600, message: '소셜 로그인 요청이 너무 많습니다.' },
   /*
    * 외부 AI(MCP). 사용자가 아주 많고, ChatGPT 등은 수많은 사용자의 요청을 소수의 같은 서버 IP 로 보낸다.
@@ -163,4 +169,37 @@ export function registerRateLimits(app: FastifyInstance, limiter: Limiter, publi
       return sendLimited(reply, r);
     }
   });
+}
+
+/**
+ * 토큰 요청의 클라이언트 ID(요청 제한용). 기본 인증(client_secret_basic) 머리글 또는 본문(폼·JSON)의 client_id.
+ * 비밀값은 쓰지 않고 ID 만 꺼낸다. 못 찾으면 null(공용 IP 한도만 적용).
+ */
+export function oauthClientIdOf(authorization: string | undefined, body: unknown): string | null {
+  const basic = /^Basic\s+(.+)$/i.exec(authorization ?? '')?.[1];
+  if (basic) {
+    const decoded = Buffer.from(basic, 'base64').toString('utf8');
+    const id = decoded.split(':')[0];
+    if (id) {
+      try {
+        return decodeURIComponent(id).slice(0, 200);
+      } catch {
+        return id.slice(0, 200);
+      }
+    }
+  }
+  if (typeof body === 'string') return new URLSearchParams(body).get('client_id')?.slice(0, 200) || null;
+  if (body && typeof body === 'object' && typeof (body as { client_id?: unknown }).client_id === 'string') {
+    return ((body as { client_id: string }).client_id).slice(0, 200) || null;
+  }
+  return null;
+}
+
+/** 갱신 토큰 요청(grant_type=refresh_token)의 갱신 토큰. 다른 요청이면 null. 값은 잠금 키 해시에만 쓴다(기록하지 않음) */
+export function refreshTokenOf(body: unknown): string | null {
+  const get = (k: string) =>
+    typeof body === 'string' ? new URLSearchParams(body).get(k) : body && typeof body === 'object' ? ((body as Record<string, unknown>)[k] as string | undefined) : undefined;
+  if (get('grant_type') !== 'refresh_token') return null;
+  const t = get('refresh_token');
+  return typeof t === 'string' && t ? t : null;
 }

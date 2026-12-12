@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { gtin } from './products.js';
 
 export * from './products.js';
+export * from './product-policy.js';
 export * from './ledger.js';
 export * from './content.js';
 export * from './content-templates.js';

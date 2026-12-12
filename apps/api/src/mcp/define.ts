@@ -1,3 +1,4 @@
+import type { AiChannel } from '@o4o-retail/shared';
 import type { ZodRawShape, z } from 'zod';
 import type { MCP_SCOPES } from '../auth.js';
 import type { Db } from '../db/client.js';
@@ -19,6 +20,8 @@ export interface ToolCtx {
   actor: Actor;
   /** 감사·기록에 남기는 경로(mcp:클라이언트) */
   channel: string;
+  /** 연결 종류(chatgpt·general). 외부 AI 채널별 상품 제한·도구 묶음에 쓴다 */
+  aiChannel: AiChannel;
   publicOrigin: string;
   /** 도구가 선언한 permission 으로 서버가 확인한 사업체 범위 */
   scope: OrgScope;
@@ -54,6 +57,11 @@ export interface McpTool<S extends ZodRawShape = ZodRawShape> {
   pageLimit?: number | ((input: Record<string, unknown>) => number);
   /** 'screen': 요청만 만들고 사람이 화면에서 확인해야 실행된다(문서의 '위험' 표시). 설명 글이 아니라 이 칸으로 정한다 */
   confirm?: 'screen';
+  /**
+   * 이 연결 종류에는 도구를 등록하지 않는다(tools/list 에도 없고 호출도 안 됨). 예: ChatGPT 첫 제출에서 범용 PC 실행 도구.
+   * 서비스 기능을 줄이는 것이 아니라 그 외부 AI 채널의 도구 묶음에서 빼는 것이다(Claude 등 다른 연결은 그대로).
+   */
+  excludeFrom?: readonly AiChannel[];
   handle: (ctx: ToolCtx, input: z.infer<z.ZodObject<S>>) => Promise<unknown>;
 }
 
