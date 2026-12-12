@@ -1,0 +1,289 @@
+import {
+  firstTaskDefs,
+  hasPermission,
+  startMarkInput,
+  type AiConnectConfig,
+  type FirstTask,
+  type GettingStarted,
+  type StartItem,
+  type StartMark,
+  type StartOrg,
+  type StartState,
+} from '@o4o-retail/shared';
+import { and, eq, gte, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import type { Db } from '../db/client.js';
+import { memberships, oauthClient, oauthConsent, onboardingMarks, organizations, pcDevices, programManuals } from '../db/schema/index.js';
+import { requireActor, requireAdminWork, requireOrg, resolveOrgScope, type Actor, type OrgScope, type RequestContext } from '../http/context.js';
+import { badRequest } from '../http/errors.js';
+import { kstText } from '../http/csv.js';
+import { countProgramManuals } from './program-manuals.js';
+import { onboardingSteps } from './workspace.js';
+
+/*
+ * 처음 시작하기: 회원 한 사람의 개인 안내 + 참여 사업체별 안내 + 사업체별 첫 업무.
+ * - 상태는 실제 자료로 매번 판단한다(사업체 정보·구독·취급상품·PC 통신·매뉴얼·AI 연결 동의). 읽었다고 완료되지 않는다.
+ * - 회원이 고른 '나중에'·'해당 없음'·'접기'만 저장한다(onboarding_marks). 자동 판단이 완료·재점검이면 그것이 이긴다.
+ * - 사업체 안내는 그 사업체에서 내 역할이 할 수 있는 일만 보인다(권한 표 그대로). 다른 사업체 자료는 읽지 않는다.
+ * - ChatGPT 등 외부 AI 는 '연결 동의가 있는지'만 본다. 실제 업무 호출이 정상인지는 이 서버에 기록이 없어 판단하지 않는다
+ *   (연결 상태 API 는 개발 1 범위, 화면이 별도로 묻는다).
+ */
+
+/** PC 가 이 기간 넘게 통신하지 않으면 재점검 필요 */
+export const PC_STALE_MS = 7 * 24 * 60 * 60 * 1000;
+
+const MARKABLE: StartState[] = ['todo', 'doing'];
+
+type Marks = Map<string, StartMark>;
+const markKey = (scope: string, key: string) => `${scope}|${key}`;
+
+/** 자동 판단 상태에 회원 표시를 얹는다. 완료·재점검은 표시보다 앞선다 */
+function applyMark(item: StartItem, marks: Marks, scope: string): StartItem {
+  const m = marks.get(markKey(scope, item.key));
+  if (!m || m === 'hidden' || !MARKABLE.includes(item.state) || !item.marks.includes(m)) return item;
+  return { ...item, state: m };
+}
+
+const item = (s: Omit<StartItem, 'detail' | 'tab' | 'href' | 'marks'> & Partial<Pick<StartItem, 'detail' | 'tab' | 'href' | 'marks'>>): StartItem => ({
+  detail: null,
+  tab: null,
+  href: null,
+  marks: [],
+  ...s,
+});
+
+/** 필수 항목이 모두 끝났는가(완료·해당 없음). 재점검이 있으면 끝나지 않았다 */
+const isComplete = (items: StartItem[]) =>
+  items.every((i) => i.state !== 'recheck') && items.filter((i) => !i.optional).every((i) => i.state === 'done' || i.state === 'na');
+
+async function personalItems(db: Db, actor: Actor, rows: MembershipRow[]): Promise<StartItem[]> {
+  const live = rows.filter((r) => r.memberStatus !== 'revoked' && r.orgStatus !== 'closed');
+  const working = live.filter((r) => r.memberStatus === 'active' && r.orgStatus === 'active');
+  const waiting = live.filter((r) => r.memberStatus === 'pending_approval' || r.orgStatus === 'pending');
+  const join = item({
+    key: 'join',
+    label: '사업 참여(매장·공급자·협업체)',
+    hint: '사업 참여를 신청하거나 경영자의 초대를 받으면 업무 공간이 열립니다. 커뮤니티만 쓰면 하지 않아도 됩니다.',
+    state: working.length ? 'done' : waiting.length ? 'doing' : 'todo',
+    optional: true,
+    detail: working.length ? `참여 사업체 ${working.length}곳` : waiting.length ? `승인 대기 ${waiting.length}곳` : null,
+    href: '/my/services#apply',
+    marks: working.length || waiting.length ? [] : ['later', 'na'],
+  });
+
+  // 외부 AI 연결: 동의(연결) 기록만 본다. 클라이언트가 막힌 연결만 있으면 재점검
+  const consents = await db
+    .select({ disabled: oauthClient.disabled })
+    .from(oauthConsent)
+    .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
+    .where(eq(oauthConsent.userId, actor.userId));
+  const usable = consents.filter((c) => !c.disabled).length;
+  const ai = item({
+    key: 'ai',
+    label: 'ChatGPT 등 외부 AI 연결',
+    hint: '연결하면 AI 대화로 업무를 조회하고 초안을 만듭니다. 마무리(보내기·공개·확정)는 웹에서 합니다. 하지 않아도 O4O 를 모두 쓸 수 있습니다.',
+    state: usable ? 'done' : consents.length ? 'recheck' : 'todo',
+    optional: true,
+    detail: usable
+      ? `연결 동의 ${usable}개. 실제 이용 상태는 AI 연결 화면에서 확인합니다.`
+      : consents.length
+        ? '연결된 AI 가 운영자에 의해 막혔습니다. AI 연결 화면에서 해제하고 다시 연결하세요.'
+        : null,
+    href: '/my/ai',
+    marks: ['later', 'na'],
+  });
+  return working.length || waiting.length ? [ai, join] : [join, ai];
+}
+
+/** PC 연결 상태(등록 기록이 아니라 실제 통신으로). 경영자·관리자는 사업체 전체, 직원은 내 PC */
+async function pcItem(db: Db, scope: OrgScope, base: Omit<StartItem, 'state' | 'detail'>, now: Date): Promise<StartItem> {
+  const all = hasPermission(scope.org.kind, scope.role, 'pc.manage');
+  const devices = await db
+    .select({ lastSeenAt: pcDevices.lastSeenAt })
+    .from(pcDevices)
+    .where(and(eq(pcDevices.orgId, scope.org.id), eq(pcDevices.status, 'active'), all ? undefined : eq(pcDevices.userId, scope.actor.userId)));
+  if (!devices.length) return { ...base, state: 'todo', detail: null };
+  const seen = devices.map((d) => d.lastSeenAt).filter((d): d is Date => !!d);
+  if (!seen.length) return { ...base, state: 'doing', detail: 'PC 를 등록했지만 연결 프로그램의 통신이 아직 없습니다. PC 에서 연결 프로그램을 실행하세요.', marks: [] };
+  const last = new Date(Math.max(...seen.map((d) => d.getTime())));
+  if (now.getTime() - last.getTime() > PC_STALE_MS) {
+    return { ...base, state: 'recheck', detail: `마지막 통신 ${kstText(last)}. 7일 넘게 통신이 없습니다. PC 와 연결 프로그램을 확인하세요.`, marks: [] };
+  }
+  return { ...base, state: 'done', detail: `마지막 통신 ${kstText(last)}`, marks: [] };
+}
+
+async function orgItems(db: Db, scope: OrgScope, now: Date): Promise<{ items: StartItem[]; purposes: StartOrg['purposes'] }> {
+  const { steps, purposes } = await onboardingSteps(db, scope);
+  const out: StartItem[] = [];
+  for (const s of steps) {
+    const base = item({ key: s.key, label: s.label, hint: s.hint, state: s.done ? 'done' : 'todo', optional: s.optional, tab: s.tab, marks: s.optional ? ['later', 'na'] : [] });
+    out.push(s.key === 'pc' ? await pcItem(db, scope, base, now) : base);
+  }
+  // PC 를 쓰는 사업체: 업무 프로그램 매뉴얼(선택, 없으면 해당 없음)
+  if (hasPermission(scope.org.kind, scope.role, 'pc.use')) {
+    const n = await countProgramManuals(db, scope.org.id);
+    out.push(
+      item({
+        key: 'manual',
+        label: 'PC 업무 프로그램 매뉴얼 등록',
+        hint: 'POS·회계 등 PC 업무 프로그램의 매뉴얼이 있으면 등록해 두세요. 없으면 ‘해당 없음’으로 두고 나중에 추가할 수 있습니다.',
+        state: n ? 'done' : 'todo',
+        optional: true,
+        detail: n ? `등록 ${n}건` : null,
+        tab: 'pc',
+        marks: n ? [] : ['later', 'na'],
+      }),
+    );
+  }
+  return { items: out, purposes };
+}
+
+export function firstTasksFor(scope: Pick<OrgScope, 'org' | 'role'>): FirstTask[] {
+  return firstTaskDefs[scope.org.kind]
+    .filter((t) => hasPermission(scope.org.kind, scope.role, t.perm))
+    .map(({ perm: _perm, ...t }) => t);
+}
+
+type MembershipRow = { orgId: string; name: string; kind: 'store' | 'supplier' | 'cooperative'; orgStatus: string; role: 'owner' | 'manager' | 'staff'; memberStatus: string };
+
+async function loadMarks(db: Db, userId: string, scope?: string): Promise<Marks> {
+  const rows = await db
+    .select()
+    .from(onboardingMarks)
+    .where(and(eq(onboardingMarks.userId, userId), scope ? eq(onboardingMarks.scope, scope) : undefined));
+  return new Map(rows.map((m) => [markKey(m.scope, m.itemKey), m.mark as StartMark]));
+}
+
+/** 사업체 하나의 안내(사업체 홈 카드와 처음 시작하기 화면이 같이 쓴다) */
+export async function orgEntry(db: Db, scope: OrgScope, marks: Marks, now: Date): Promise<StartOrg> {
+  const built = await orgItems(db, scope, now);
+  const items = built.items.map((i) => applyMark(i, marks, scope.org.id));
+  return {
+    purposes: built.purposes,
+    orgId: scope.org.id,
+    name: scope.org.name,
+    kind: scope.org.kind,
+    role: scope.role,
+    items,
+    firstTasks: firstTasksFor(scope),
+    complete: isComplete(items),
+    hidden: marks.get(markKey(scope.org.id, '*')) === 'hidden',
+    recheck: items.filter((i) => i.state === 'recheck').length,
+  };
+}
+
+export async function gettingStarted(db: Db, actor: Actor, now = new Date()): Promise<GettingStarted> {
+  const rows = (await db
+    .select({ orgId: organizations.id, name: organizations.name, kind: organizations.kind, orgStatus: organizations.status, role: memberships.role, memberStatus: memberships.status })
+    .from(memberships)
+    .innerJoin(organizations, eq(organizations.id, memberships.orgId))
+    .where(and(eq(memberships.userId, actor.userId), ne(memberships.status, 'revoked')))
+    .orderBy(organizations.name)) as MembershipRow[];
+  const marks = await loadMarks(db, actor.userId);
+
+  const personal = (await personalItems(db, actor, rows)).map((i) => applyMark(i, marks, 'me'));
+  const orgs: StartOrg[] = [];
+  const waiting: GettingStarted['waiting'] = [];
+  for (const r of rows) {
+    if (r.orgStatus === 'closed') continue;
+    if (r.memberStatus !== 'active' || r.orgStatus !== 'active') {
+      waiting.push({
+        orgId: r.orgId,
+        name: r.name,
+        kind: r.kind,
+        reason: r.memberStatus === 'pending_approval' ? '경영자 최종 승인 대기' : r.orgStatus === 'pending' ? '운영자 승인 대기' : '이용 정지',
+      });
+      continue;
+    }
+    // 사업체 범위는 화면 API 와 같은 검증을 거친다(소속·역할·상태)
+    const scope = await resolveOrgScope(db, actor, r.orgId, 'org.read').catch(() => null);
+    if (scope) orgs.push(await orgEntry(db, scope, marks, now));
+  }
+  return {
+    personal,
+    personalHidden: marks.get(markKey('me', '*')) === 'hidden',
+    personalComplete: isComplete(personal) && personal.every((i) => i.state !== 'todo'),
+    orgs,
+    waiting,
+  };
+}
+
+export function gettingStartedRoutes(app: FastifyInstance, ctx: RequestContext, opts: AiConnectConfig) {
+  const { db } = ctx;
+
+  /** 로그인 전 화면도 쓰는 ChatGPT 연결 안내 설정(공개 정보만) */
+  app.get('/api/public/ai-connect', async () => opts);
+
+  app.get('/api/me/getting-started', async (request) => gettingStarted(db, await requireActor(ctx, request), ctx.now?.() ?? new Date()));
+
+  /** 사업체 홈 카드: 이 사업체의 안내만(사업체 머리글로 고른 사업체) */
+  app.get('/api/org/getting-started', async (request) => {
+    const scope = await requireOrg(ctx, request, 'org.read');
+    return orgEntry(db, scope, await loadMarks(db, scope.actor.userId, scope.org.id), ctx.now?.() ?? new Date());
+  });
+
+  /** 나중에·해당 없음·접기 표시. 사업체 표시는 지금 소속인 사업체에만 남긴다 */
+  app.post('/api/me/getting-started/marks', async (request) => {
+    const actor = await requireActor(ctx, request);
+    const input = startMarkInput.parse(request.body);
+    if (input.scope !== 'me') await resolveOrgScope(db, actor, input.scope, 'org.read');
+    if ((input.mark === 'hidden') !== (input.key === '*') && input.mark !== null) {
+      throw badRequest('START_MARK_INVALID', '접기는 안내 묶음 전체에만, 나중에·해당 없음은 항목에만 씁니다.');
+    }
+    if (input.mark === null) {
+      await db.delete(onboardingMarks).where(and(eq(onboardingMarks.userId, actor.userId), eq(onboardingMarks.scope, input.scope), eq(onboardingMarks.itemKey, input.key)));
+    } else {
+      await db
+        .insert(onboardingMarks)
+        .values({ userId: actor.userId, scope: input.scope, itemKey: input.key, mark: input.mark })
+        .onConflictDoUpdate({ target: [onboardingMarks.userId, onboardingMarks.scope, onboardingMarks.itemKey], set: { mark: input.mark, updatedAt: new Date() } });
+    }
+    return gettingStarted(db, actor, ctx.now?.() ?? new Date());
+  });
+
+  /**
+   * 운영자: 사용자 연결 현황(건수만). 개인정보·토큰·PC 폴더·파일 이름은 보이지 않는다.
+   * 처음 이용이 멈추는 곳(사업체 없음·승인 대기·PC 통신 없음)을 가늠하는 데 쓴다. 새 통계 체계는 만들지 않는다.
+   */
+  app.get('/api/admin/connections', async (request) => {
+    await requireAdminWork(ctx, request, 'admin.system');
+    const now = ctx.now?.() ?? new Date();
+    const day = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const stale = new Date(now.getTime() - PC_STALE_MS);
+    const n = sql<number>`count(*)::int`;
+    const one = async (q: Promise<{ n: number }[]>) => (await q)[0]?.n ?? 0;
+    const [aiUsers, aiConnections, aiBlocked, pcActive, pcNeverSeen, pcRecent, pcStale, manuals, orgsPending, membersPending] = await Promise.all([
+      one(db.select({ n: sql<number>`count(distinct ${oauthConsent.userId})::int` }).from(oauthConsent)),
+      one(db.select({ n }).from(oauthConsent)),
+      one(db.select({ n }).from(oauthConsent).innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId)).where(eq(oauthClient.disabled, true))),
+      one(db.select({ n }).from(pcDevices).where(eq(pcDevices.status, 'active'))),
+      one(db.select({ n }).from(pcDevices).where(and(eq(pcDevices.status, 'active'), isNull(pcDevices.lastSeenAt)))),
+      one(db.select({ n }).from(pcDevices).where(and(eq(pcDevices.status, 'active'), gte(pcDevices.lastSeenAt, day)))),
+      one(db.select({ n }).from(pcDevices).where(and(eq(pcDevices.status, 'active'), isNotNull(pcDevices.lastSeenAt), sql`${pcDevices.lastSeenAt} < ${stale}`))),
+      one(db.select({ n }).from(programManuals).where(isNull(programManuals.archivedAt))),
+      one(db.select({ n }).from(organizations).where(eq(organizations.status, 'pending'))),
+      one(db.select({ n }).from(memberships).where(eq(memberships.status, 'pending_approval'))),
+    ]);
+    // 가입했지만 참여 사업체가 없는 회원(일반 회원 포함, 탈퇴 제외)
+    const noOrg = (
+      await db.execute<{ n: number }>(sql`
+        select count(*)::int as n from auth_user u
+        where u.withdrawn_at is null
+          and not exists (select 1 from ${memberships} m where m.user_id = u.id and m.status <> 'revoked')
+          and not exists (select 1 from platform_admins a where a.user_id = u.id)`)
+    ).rows[0]?.n ?? 0;
+    // 처음 시작하기에서 '나중에'·'해당 없음'으로 둔 항목(어디서 멈추는지)
+    const marked = await db
+      .select({ key: onboardingMarks.itemKey, mark: onboardingMarks.mark, n })
+      .from(onboardingMarks)
+      .where(inArray(onboardingMarks.mark, ['later', 'na']))
+      .groupBy(onboardingMarks.itemKey, onboardingMarks.mark);
+    return {
+      checkedAt: now.toISOString(),
+      ai: { users: aiUsers, connections: aiConnections, blocked: aiBlocked, callStatus: null as null },
+      pc: { active: pcActive, neverSeen: pcNeverSeen, seen24h: pcRecent, stale7d: pcStale },
+      manuals,
+      start: { noOrg, orgsPending, membersPending, marked },
+    };
+  });
+}

@@ -17,6 +17,7 @@ import {
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiFailure, api, policyApi, type Me, type PolicyBrief } from '../api';
 import { useLoad } from '../ui';
+import { ChatGptConnect } from '../parts/ChatGptConnect';
 import { apexHref } from '../site';
 import { PlaceLink, UserMenus } from '../shell/TopBar';
 import { placesOf, sharedHref } from '../shell/places';
@@ -329,7 +330,7 @@ export function HomePage({ signedIn }: { signedIn: boolean }) {
           외부 AI(ChatGPT·Claude 등)를 연결하면 화면과 같은 업무 기능을 같은 권한 검사로 씁니다. AI 는 초안까지만 만들고, 공개·확정·발주는 사람이 화면에서 확인합니다. 연결은 언제든 끊을 수 있습니다.
         </p>
         <Link href="/ai" className="btn">
-          AI 활용 안내
+          AI 활용·ChatGPT 연결 안내
         </Link>
       </section>
 
@@ -410,23 +411,26 @@ export function AiGuidePage({ signedIn }: { signedIn: boolean }) {
         <p className="pub-lead">AI 는 연결한 사용자 본인의 권한으로만 일합니다. 화면과 같은 업무 기능·권한 검사를 거칩니다.</p>
       </section>
       <section className="pub-section">
+        <ChatGptConnect variant="public" signedIn={signedIn} />
+      </section>
+      <section className="pub-section">
         <h2>외부 AI 연결 (ChatGPT·Claude 등)</h2>
         <div className="pub-grid">
           <div className="pub-card">
-            <strong>연결 방법</strong>
-            <span>로그인 후 ‘AI 연결’ 메뉴의 주소를 AI 앱의 커넥터(MCP)로 추가하고, 동의 화면에서 허용할 업무 범위를 고릅니다.</span>
+            <strong>연결과 동의</strong>
+            <span>AI 앱에서 O4O 를 연결하면 O4O 로그인·동의 화면이 열립니다. 연결할 계정과 요청한 AI 서비스를 확인하고 ‘허용’하면, 내 역할로 할 수 있는 업무가 연결됩니다.</span>
           </div>
           <div className="pub-card">
             <strong>맡길 수 있는 일</strong>
-            <span>운영 요약·매입 분석, 상품 찾기·엑셀 상품 대조, 상품 AI 자료 제출, 공급 상품 확인·등록, 거래명세서 사진 초안, 콘텐츠 초안, 판매 매장 모집 확인·신청, 주문 초안, 지정 매장 PC 업무 요청.</span>
+            <span>오늘 할 일·운영 요약, 상품 찾기·엑셀 상품 대조, 발주 초안, 거래명세서 사진 초안, 상품 안내·콘텐츠 초안, 공급 상품 확인·등록, 협업체 회원·공급 제안·발주 집계 조회.</span>
           </div>
           <div className="pub-card">
             <strong>AI 가 하지 않는 일</strong>
-            <span>공개(QR·홈페이지), 거래장 확정, 실제 발주·결제, 펀딩 참여, 캠페인 진행, PC 의 웹 열기·프로그램 실행 확인은 사람이 화면에서 합니다.</span>
+            <span>발주 보내기·결제, 공개(QR·홈페이지), 거래장 확정, 승인·거절은 사람이 O4O 화면에서 합니다. 매장 PC 업무는 ChatGPT 연결에 들어 있지 않습니다.</span>
           </div>
           <div className="pub-card">
             <strong>연결 해제</strong>
-            <span>‘AI 연결’ 메뉴에서 끊으면 바로 막힙니다. 역할이 바뀌면 다음 요청부터 새 권한이 적용됩니다.</span>
+            <span>My Home ‘AI 연결’에서 끊으면 바로 막힙니다. 역할이 바뀌면 다음 요청부터 새 권한이 적용됩니다.</span>
           </div>
         </div>
       </section>
@@ -445,8 +449,8 @@ export function AiGuidePage({ signedIn }: { signedIn: boolean }) {
       </section>
       <section className="pub-section pub-band">
         <p>콘텐츠·이미지·영상·홈페이지 제작은 이용자가 쓰는 외부 AI 에서 하고, O4O Retail 은 그 결과를 안전하게 정리해 등록·공개합니다.</p>
-        <a className="btn btn-primary" href={signedIn ? '/my/ai' : '/signup'}>
-          {signedIn ? 'AI 연결하러 가기' : '회원가입하고 연결하기'}
+        <a className="btn btn-primary" href={signedIn ? '/my/ai' : '/signup?next=%2Fmy%2Fai'}>
+          {signedIn ? 'AI 연결 화면으로' : '회원가입하고 연결 준비하기'}
         </a>
       </section>
     </PublicLayout>

@@ -1,0 +1,260 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import type { GettingStarted, StartOrg } from '@o4o-retail/shared';
+import { oauthClient, oauthConsent, organizations, pcDevices, platformAdmins } from '../src/db/schema/index.js';
+import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
+
+/*
+ * 처음 시작하기(WO-O4O-RETAIL-USER-ONBOARDING-AND-CONNECTION-V1)
+ *  - 상태는 실제 자료로 판단한다(읽었다고 완료되지 않는다). PC 는 등록이 아니라 통신 기록으로 판단한다.
+ *  - 나중에·해당 없음·접기는 회원별·사업체별로 서버에 저장한다. 다른 회원·다른 사업체에 영향이 없다.
+ *  - 사업체 안내·첫 업무는 그 사업체의 내 역할로 할 수 있는 것만 보인다. 소속이 아닌 사업체는 막는다.
+ *  - PC 프로그램 매뉴얼: 선택 등록, 민감정보 거절, 사업체 격리, 쓴 사람·경영자만 고치기.
+ *  - 운영자 연결 현황은 건수만(개인정보 없음), 관리자만.
+ */
+let t: Awaited<ReturnType<typeof createTestApp>>;
+let admin: Client;
+
+beforeAll(async () => {
+  t = await createTestApp({ env: { CHATGPT_APP_URL: 'https://chatgpt.com/apps/o4o-retail-test' } });
+  admin = await signUp(t, 'gs-admin');
+  await makeAdmin(t, admin);
+});
+afterAll(async () => {
+  await t?.app.close();
+});
+
+const gs = async (c: Client) => (await c.request('GET', '/api/me/getting-started')).body as GettingStarted;
+const orgOf = (g: GettingStarted, id: string) => g.orgs.find((o) => o.orgId === id)!;
+const itemOf = (o: StartOrg | GettingStarted['personal'], key: string) => ('items' in o ? o.items : o).find((i) => i.key === key);
+
+async function member(owner: Client, org: string, label: string, role: 'manager' | 'staff') {
+  const c = await signUp(t, label);
+  const inv = await owner.request('POST', '/api/org/invitations', { org, body: { email: c.email, role } });
+  const acc = await c.request('POST', '/api/invitations/accept', { body: { token: inv.body.token } });
+  await owner.request('POST', `/api/org/members/${acc.body.membershipId}/approve`, { org });
+  return c;
+}
+
+async function device(org: string, userId: string, lastSeenAt: Date | null) {
+  const [d] = await t.db
+    .insert(pcDevices)
+    .values({ orgId: org, userId, name: '카운터 PC', platform: 'win32', agentVersion: '1.0.0', credentialHash: `h-${Math.random()}`, lastSeenAt })
+    .returning({ id: pcDevices.id });
+  return d!.id;
+}
+
+describe('처음 시작하기', () => {
+  it('일반 회원: 사업 참여·외부 AI 연결 안내, 나중에·해당 없음은 저장되고 되돌릴 수 있다', async () => {
+    const u = await signUp(t, 'gs-member');
+    let g = await gs(u);
+    expect(g.orgs).toEqual([]);
+    expect(itemOf(g.personal, 'join')).toMatchObject({ state: 'todo', optional: true, marks: ['later', 'na'] });
+    expect(itemOf(g.personal, 'ai')).toMatchObject({ state: 'todo', href: '/my/ai' });
+
+    g = (await u.request('POST', '/api/me/getting-started/marks', { body: { scope: 'me', key: 'join', mark: 'na' } })).body;
+    expect(itemOf(g.personal, 'join')!.state).toBe('na');
+    g = (await u.request('POST', '/api/me/getting-started/marks', { body: { scope: 'me', key: 'ai', mark: 'later' } })).body;
+    expect(itemOf(g.personal, 'ai')!.state).toBe('later');
+    expect(g.personalComplete).toBe(true);
+    // 되돌리기
+    g = (await u.request('POST', '/api/me/getting-started/marks', { body: { scope: 'me', key: 'ai', mark: null } })).body;
+    expect(itemOf(g.personal, 'ai')!.state).toBe('todo');
+    // 다른 회원에게는 영향 없음
+    const v = await signUp(t, 'gs-member2');
+    expect(itemOf((await gs(v)).personal, 'join')!.state).toBe('todo');
+    // 잘못된 표시: 항목에 접기, 묶음에 나중에, 이상한 키
+    expect((await u.request('POST', '/api/me/getting-started/marks', { body: { scope: 'me', key: 'ai', mark: 'hidden' } })).status).toBe(400);
+    expect((await u.request('POST', '/api/me/getting-started/marks', { body: { scope: 'me', key: '*', mark: 'later' } })).status).toBe(400);
+    expect((await u.request('POST', '/api/me/getting-started/marks', { body: { scope: 'me', key: 'DROP TABLE', mark: 'later' } })).status).toBe(400);
+    expect((await t.app.inject({ method: 'GET', url: '/api/me/getting-started' })).statusCode).toBe(401);
+  });
+
+  it('외부 AI: 연결 동의가 있으면 완료(이용 상태는 따로), 막힌 연결만 있으면 재점검', async () => {
+    const u = await signUp(t, 'gs-ai');
+    const clientId = `gs-client-${Date.now()}`;
+    await t.db.insert(oauthClient).values({ id: clientId, clientId, redirectUris: ['https://chatgpt.com/connector_platform_oauth_redirect'], name: 'ChatGPT', createdAt: new Date() });
+    await t.db.insert(oauthConsent).values({ id: `c-${clientId}`, clientId, userId: u.userId, scopes: ['openid', 'retail:read'], createdAt: new Date() });
+    let ai = itemOf((await gs(u)).personal, 'ai')!;
+    expect(ai.state).toBe('done');
+    expect(ai.detail).toContain('실제 이용 상태');
+    // 완료는 '나중에' 표시보다 앞선다
+    await u.request('POST', '/api/me/getting-started/marks', { body: { scope: 'me', key: 'ai', mark: 'later' } });
+    expect(itemOf((await gs(u)).personal, 'ai')!.state).toBe('done');
+    await t.db.update(oauthClient).set({ disabled: true }).where(eq(oauthClient.clientId, clientId));
+    ai = itemOf((await gs(u)).personal, 'ai')!;
+    expect(ai.state).toBe('recheck');
+  });
+
+  it('매장: 실제 자료로 판단, PC 는 통신 기록으로(등록만 = 진행 중, 7일 넘음 = 재점검), 역할별 항목·첫 업무', async () => {
+    const owner = await signUp(t, 'gs-owner');
+    const store = await activeOrg(admin, owner, 'store', '시작 시험 매장');
+    const staff = await member(owner, store, 'gs-staff', 'staff');
+
+    let o = orgOf(await gs(owner), store);
+    expect(o).toMatchObject({ kind: 'store', role: 'owner', hidden: false });
+    expect(itemOf(o, 'profile')!.state).toBe('todo');
+    expect(itemOf(o, 'billing')).toBeTruthy();
+    expect(itemOf(o, 'pc')!.state).toBe('todo');
+    expect(itemOf(o, 'manual')).toMatchObject({ state: 'todo', optional: true, marks: ['later', 'na'] });
+    expect(o.firstTasks.map((x) => x.key)).toEqual(['today', 'search', 'order-draft', 'guide', 'qr-tv', 'pc']);
+    expect(o.firstTasks.find((x) => x.key === 'pc')!.how).toBe('web');
+
+    // 직원: 경영자 일(사업체 정보·구독·QR 관리·콘텐츠 작성)은 보이지 않는다
+    const so = orgOf(await gs(staff), store);
+    expect(so.role).toBe('staff');
+    expect(itemOf(so, 'profile')).toBeUndefined();
+    expect(itemOf(so, 'billing')).toBeUndefined();
+    expect(so.firstTasks.map((x) => x.key)).toEqual(['today', 'search', 'order-draft', 'pc']);
+
+    // 사업체 정보를 실제로 적어야 완료된다
+    await t.db.update(organizations).set({ bizNo: '1234567890', phone: '0200000000', address: '서울 시험로 1' }).where(eq(organizations.id, store));
+    expect(itemOf(orgOf(await gs(owner), store), 'profile')!.state).toBe('done');
+
+    // PC: 등록만 → 진행 중, 통신 → 완료, 오래됨 → 재점검(접어도 알린다)
+    const d = await device(store, owner.userId, null);
+    o = orgOf(await gs(owner), store);
+    expect(itemOf(o, 'pc')).toMatchObject({ state: 'doing', marks: [] });
+    // 사업체 홈 옛 단계(/api/org/onboarding)도 등록만으로는 끝나지 않는다
+    expect((await owner.request('GET', '/api/org/onboarding', { org: store })).body.steps.find((s: { key: string }) => s.key === 'pc').done).toBe(false);
+    await t.db.update(pcDevices).set({ lastSeenAt: new Date() }).where(eq(pcDevices.id, d));
+    expect(itemOf(orgOf(await gs(owner), store), 'pc')!.state).toBe('done');
+    expect((await owner.request('GET', '/api/org/onboarding', { org: store })).body.steps.find((s: { key: string }) => s.key === 'pc').done).toBe(true);
+    await t.db.update(pcDevices).set({ lastSeenAt: new Date(Date.now() - 8 * 24 * 3600 * 1000) }).where(eq(pcDevices.id, d));
+    o = orgOf(await gs(owner), store);
+    expect(itemOf(o, 'pc')!.state).toBe('recheck');
+    expect(o.recheck).toBe(1);
+    expect(o.complete).toBe(false);
+    // 직원은 경영자 PC 를 자기 안내로 보지 않는다(내 PC 기준)
+    expect(itemOf(orgOf(await gs(staff), store), 'pc')!.state).toBe('todo');
+
+    // 사업체 홈 카드: 같은 판단, 접기는 그 사업체·그 회원에게만
+    const card = (await owner.request('GET', '/api/org/getting-started', { org: store })).body as StartOrg;
+    expect(card.orgId).toBe(store);
+    expect(itemOf(card, 'pc')!.state).toBe('recheck');
+    await owner.request('POST', '/api/me/getting-started/marks', { body: { scope: store, key: '*', mark: 'hidden' } });
+    expect((await owner.request('GET', '/api/org/getting-started', { org: store })).body).toMatchObject({ hidden: true, recheck: 1 });
+    expect((await staff.request('GET', '/api/org/getting-started', { org: store })).body.hidden).toBe(false);
+  });
+
+  it('공급자·협업체: 종류별 첫 업무, 승인 대기 사업체는 안내 대신 대기 사유', async () => {
+    const owner = await signUp(t, 'gs-sup');
+    const sup = await activeOrg(admin, owner, 'supplier', '시작 시험 공급자');
+    const coop = await activeOrg(admin, owner, 'cooperative', '시작 시험 협업체');
+    const pending = await owner.request('POST', '/api/organizations', { body: { kind: 'store', name: '승인 대기 매장' } });
+    const g = await gs(owner);
+    expect(orgOf(g, sup).firstTasks.map((x) => x.key)).toEqual(['product-register', 'offers', 'orders', 'proposal']);
+    expect(itemOf(orgOf(g, sup), 'manual')).toBeTruthy();
+    expect(orgOf(g, coop).firstTasks.map((x) => x.key)).toEqual(['members', 'notices', 'supply', 'joint']);
+    // 협업체는 PC 를 쓰지 않는다
+    expect(itemOf(orgOf(g, coop), 'manual')).toBeUndefined();
+    if (pending.status === 200 || pending.status === 201) {
+      expect(g.waiting.map((w) => w.reason)).toContain('운영자 승인 대기');
+      expect(g.orgs.find((o) => o.orgId === pending.body.id)).toBeUndefined();
+    }
+    expect(itemOf(g.personal, 'join')!.state).toBe('done');
+  });
+
+  it('격리: 소속이 아닌 사업체에는 표시를 남길 수 없고 안내도 볼 수 없다', async () => {
+    const a = await signUp(t, 'gs-iso-a');
+    const b = await signUp(t, 'gs-iso-b');
+    const storeA = await activeOrg(admin, a, 'store', '격리 매장 A');
+    expect((await b.request('POST', '/api/me/getting-started/marks', { body: { scope: storeA, key: '*', mark: 'hidden' } })).status).toBe(403);
+    expect((await b.request('GET', '/api/org/getting-started', { org: storeA })).status).toBe(403);
+    expect((await gs(b)).orgs.find((o) => o.orgId === storeA)).toBeUndefined();
+  });
+});
+
+describe('PC 프로그램 매뉴얼', () => {
+  it('등록·목록·보기·고치기·지우기, 민감정보 거절, 처음 시작하기 완료 반영', async () => {
+    const owner = await signUp(t, 'pm-owner');
+    const store = await activeOrg(admin, owner, 'store', '매뉴얼 시험 매장');
+    const staff = await member(owner, store, 'pm-staff', 'staff');
+    const base = { programName: '포스', programVersion: '5.2', title: '하루 마감', body: '1. 마감 버튼\n2. 엑셀 내보내기', sourceNote: '제조사 누리집' };
+
+    expect((await owner.request('GET', '/api/org/program-manuals', { org: store })).body).toEqual([]);
+    // 민감정보
+    for (const body of ['관리자 비밀번호: 1234abcd', '주민번호 900101-1234567', '카드 1234-5678-9012-3456', '-----BEGIN RSA PRIVATE KEY-----']) {
+      const r = await staff.request('POST', '/api/org/program-manuals', { org: store, body: { ...base, body } });
+      expect(r.status).toBe(400);
+      expect(r.body.error.code).toBe('MANUAL_SENSITIVE');
+    }
+    // 빈 값
+    expect((await staff.request('POST', '/api/org/program-manuals', { org: store, body: { ...base, programName: ' ' } })).status).toBe(400);
+
+    const made = await staff.request('POST', '/api/org/program-manuals', { org: store, body: base });
+    expect(made.status).toBe(200);
+    expect(made.body).toMatchObject({ programName: '포스', title: '하루 마감', body: base.body, canEdit: true });
+    const list = (await owner.request('GET', '/api/org/program-manuals', { org: store })).body;
+    expect(list).toHaveLength(1);
+    expect(list[0].body).toBeUndefined();
+    expect(list[0].canEdit).toBe(true); // 경영자는 다른 사람 매뉴얼도 고친다
+    expect((await owner.request('GET', `/api/org/program-manuals/${made.body.id}`, { org: store })).body.body).toBe(base.body);
+
+    // 다른 직원은 보기만
+    const staff2 = await member(owner, store, 'pm-staff2', 'staff');
+    expect((await staff2.request('GET', `/api/org/program-manuals/${made.body.id}`, { org: store })).body.canEdit).toBe(false);
+    expect((await staff2.request('POST', `/api/org/program-manuals/${made.body.id}`, { org: store, body: { ...base, title: '남이 고침' } })).status).toBe(404);
+    expect((await staff2.request('POST', `/api/org/program-manuals/${made.body.id}/archive`, { org: store })).status).toBe(404);
+
+    // 고치기(쓴 사람)
+    const upd = await staff.request('POST', `/api/org/program-manuals/${made.body.id}`, { org: store, body: { ...base, title: '하루 마감(개정)' } });
+    expect(upd.body.title).toBe('하루 마감(개정)');
+    // 고칠 때도 민감정보 거절
+    expect((await staff.request('POST', `/api/org/program-manuals/${made.body.id}`, { org: store, body: { ...base, sourceNote: 'pw=secret99' } })).status).toBe(400);
+
+    // 처음 시작하기: 매뉴얼 항목 완료
+    expect(itemOf(orgOf(await gs(owner), store), 'manual')!.state).toBe('done');
+
+    // 다른 사업체는 볼 수 없다
+    const other = await signUp(t, 'pm-other');
+    const otherStore = await activeOrg(admin, other, 'store', '남의 매장');
+    expect((await other.request('GET', `/api/org/program-manuals/${made.body.id}`, { org: otherStore })).status).toBe(404);
+    expect((await other.request('GET', '/api/org/program-manuals', { org: store })).status).toBe(403);
+    expect((await other.request('GET', '/api/org/program-manuals', { org: otherStore })).body).toEqual([]);
+
+    // 협업체는 PC 업무가 없어 쓸 수 없다
+    const coop = await activeOrg(admin, owner, 'cooperative', '매뉴얼 없는 협업체');
+    expect((await owner.request('GET', '/api/org/program-manuals', { org: coop })).status).toBe(403);
+
+    // 지우기(경영자) → 목록에서 사라지고 다시 시작 전
+    expect((await owner.request('POST', `/api/org/program-manuals/${made.body.id}/archive`, { org: store })).body).toEqual({ id: made.body.id, archived: true });
+    expect((await owner.request('GET', '/api/org/program-manuals', { org: store })).body).toEqual([]);
+    expect(itemOf(orgOf(await gs(owner), store), 'manual')!.state).toBe('todo');
+  });
+});
+
+describe('ChatGPT 안내 설정·운영자 연결 현황', () => {
+  it('공개 설정은 로그인 없이 앱 주소·MCP 주소만', async () => {
+    const r = await t.app.inject({ method: 'GET', url: '/api/public/ai-connect' });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toEqual({ chatgptAppUrl: 'https://chatgpt.com/apps/o4o-retail-test', mcpUrl: expect.stringMatching(/\/mcp$/) });
+  });
+
+  it('공개 전(설정 없음)이면 앱 주소가 없다', async () => {
+    const t2 = await createTestApp();
+    try {
+      expect((await t2.app.inject({ method: 'GET', url: '/api/public/ai-connect' })).json().chatgptAppUrl).toBeNull();
+    } finally {
+      await t2.app.close();
+    }
+  });
+
+  it('관리자만, 건수만 보인다(이메일·토큰·PC 폴더 없음)', async () => {
+    const owner = await signUp(t, 'cx-owner');
+    const store = await activeOrg(admin, owner, 'store', '현황 시험 매장');
+    await device(store, owner.userId, null);
+    const r = await admin.request('GET', '/api/admin/connections');
+    expect(r.status).toBe(200);
+    expect(r.body.pc.neverSeen).toBeGreaterThanOrEqual(1);
+    expect(typeof r.body.start.noOrg).toBe('number');
+    const text = JSON.stringify(r.body);
+    expect(text).not.toContain('@');
+    expect(text).not.toContain(owner.userId);
+    expect(text).not.toContain('카운터');
+    expect((await owner.request('GET', '/api/admin/connections')).status).toBe(403);
+    const op = await signUp(t, 'cx-op');
+    await t.db.insert(platformAdmins).values({ userId: op.userId, role: 'operator', duties: ['members'] });
+    expect((await op.request('GET', '/api/admin/connections')).status).toBe(403);
+  });
+});

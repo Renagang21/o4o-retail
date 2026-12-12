@@ -1,14 +1,8 @@
 import { api, authClient } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { ChatGptConnect, useAiConnections, usageOf, type AiConsent } from '../parts/ChatGptConnect';
+import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, useAction, useLoad } from '../ui';
 import { scopeLabel } from './Consent';
-import { chatgptGuide, chatgptTroubleshooting } from './chatgpt-guide';
-
-interface Consent {
-  id: string;
-  clientId: string;
-  scopes: string[];
-  createdAt: string;
-}
+import { chatgptTroubleshooting } from './chatgpt-guide';
 
 /** 업무별 외부 AI 활용 안내. 등록·확정·공개·PC 위험 업무는 언제나 사람이 화면에서 마무리한다 */
 const guides: { title: string; scope: string; ask: string[]; done: string }[] = [
@@ -20,13 +14,13 @@ const guides: { title: string; scope: string; ask: string[]; done: string }[] = 
   },
   {
     title: '거래명세서(사진 거래장)',
-    scope: '경영자료(거래장) — 따로 동의',
+    scope: '경영자료(거래장)',
     ask: ['거래명세서 사진을 AI 에 올리고 “O4O 거래장 초안으로 넣어 줘”', '“이번 달 거래처별 매입 순위 알려 줘”'],
     done: '읽지 못한 값은 비워 두고, 사람이 사진과 대조해 확정합니다.',
   },
   {
     title: '안내문·POP·홈페이지 콘텐츠',
-    scope: '콘텐츠 — 따로 동의',
+    scope: '콘텐츠',
     ask: ['“이 상품 안내문을 매장 POP 용으로 써서 O4O 에 초안 저장해 줘”'],
     done: 'AI 는 비공개 초안만 저장합니다. 공개·QR·화면 연결은 사람이 합니다.',
   },
@@ -37,37 +31,27 @@ const guides: { title: string; scope: string; ask: string[]; done: string }[] = 
     done: '등록·승인·공급가 수정은 확인 단계를 거쳐 실행합니다. 발주 접수·출고 기록은 사람이 화면에서 합니다.',
   },
   {
-    title: '매장 PC 업무',
-    scope: '매장 PC — 따로 동의',
+    title: '매장 PC 업무(Claude 등, ChatGPT 연결에는 없음)',
+    scope: '매장 PC',
     ask: ['“지정 PC 의 거래처 폴더에서 최신 엑셀 읽어 줘”', '“저장해 둔 ‘포스에서 상품 찾기’ 절차 실행해 줘”'],
     done: '파일 읽기는 바로, 웹 열기·프로그램 실행·창 조작은 매장 PC 메뉴에서 사람이 확인해야 실행됩니다.',
   },
 ];
 
-/** 외부 AI(MCP) 연결 안내와 연결 해제 */
-export function AiConnections({ mcpUrl }: { mcpUrl: string }) {
-  const consents = useLoad(async () => {
-    const res = await authClient.$fetch<Consent[]>('/oauth2/get-consents', { method: 'GET' });
-    if (res.error) throw new Error('연결 목록을 불러오지 못했습니다.');
-    // 동의 기록에는 클라이언트 ID만 있으므로 공개 정보에서 이름을 찾는다.
-    return Promise.all(
-      (res.data ?? []).map(async (c) => {
-        const info = await authClient.$fetch<{ client_name?: string }>('/oauth2/public-client', {
-          method: 'GET',
-          query: { client_id: c.clientId },
-        });
-        return { ...c, name: info.data?.client_name ?? c.clientId };
-      }),
-    );
-  }, []);
+/** 외부 AI(MCP) 연결 안내·연결 상태·연결 해제 */
+export function AiConnections({ mcpUrl, email }: { mcpUrl: string; email: string }) {
+  const conns = useAiConnections();
   const action = useAction();
 
-  const revoke = (id: string) =>
+  const revoke = (c: AiConsent) =>
     action.run(async () => {
-      const res = await authClient.$fetch('/oauth2/delete-consent', { method: 'POST', body: { id } });
+      if (!(await confirmDialog(`${c.name} 연결을 해제합니다. 그 AI 는 즉시 O4O 업무를 쓸 수 없고, 다시 쓰려면 다시 연결해야 합니다.`, { confirmLabel: '해제', danger: true }))) return;
+      const res = await authClient.$fetch('/oauth2/delete-consent', { method: 'POST', body: { id: c.id } });
       if (res.error) throw new Error('연결을 해제하지 못했습니다.');
-      await consents.reload();
+      await conns.reload();
     });
+  const rows = conns.data?.consents ?? [];
+  const status = conns.data?.status ?? null;
 
   return (
     <div className="page">
@@ -75,18 +59,59 @@ export function AiConnections({ mcpUrl }: { mcpUrl: string }) {
         <h1>AI 연결</h1>
       </header>
       <PendingActions />
-      <Section title="연결 방법">
-        <p>
-          Claude·ChatGPT 등 MCP를 지원하는 AI의 커넥터 추가 화면에 아래 주소를 넣으세요. 로그인과 동의를 거치면 AI가 내
-          역할·사업체 권한 범위에서 화면과 같은 업무를 돕습니다. 거래장·콘텐츠·매장 PC 는 동의 화면에서 따로 허락합니다.
+      <ChatGptConnect variant="full" signedIn />
+      <Section title="연결된 AI" aside={<button className="btn btn-sm" disabled={conns.loading} onClick={() => void conns.reload()}>다시 확인</button>}>
+        <ErrorNote error={conns.error ?? action.error} loads={[conns]} />
+        <p className="muted small">
+          연결 동의가 있다는 것과 실제 업무 호출이 잘 되는 것은 다릅니다. 이용 상태를 확인할 수 없을 때는 정상으로 표시하지 않습니다. 해제하면 그 AI 는 즉시 업무 도구를 쓸 수 없고, 다른 AI 연결에는 영향이
+          없습니다.
         </p>
-        <code className="copy">{mcpUrl}</code>
-        <p className="small muted">
-          AI 연결 하나로 내가 속한 모든 사업체(매장·공급자·협업체)의 업무를 씁니다. 사업체가 늘어도 다시 연결할 필요가 없고, 각
-          사업체 자료는 그 사업체의 내 역할 범위에서만 보입니다.
-        </p>
+        {conns.data && !rows.length && <Empty>연결된 AI 가 없습니다. 위 안내대로 ChatGPT 등에서 연결하면 여기에 보입니다.</Empty>}
+        {!!rows.length && (
+          <table className="table table-cards">
+            <thead>
+              <tr>
+                <th>AI</th>
+                <th>연결한 O4O 계정</th>
+                <th>허용한 업무</th>
+                <th>연결일</th>
+                <th>이용 상태</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((c) => {
+                const st = status?.find((x) => x.consentId === c.id);
+                const u = usageOf(st);
+                return (
+                  <tr key={c.id}>
+                    <td>{c.name}</td>
+                    <td className="small">{email}</td>
+                    <td className="small">
+                      {c.scopes
+                        .filter((x) => x.includes(':') && scopeLabel[x])
+                        .map((x) => scopeLabel[x])
+                        .join(' · ')}
+                    </td>
+                    <td>{new Date(c.createdAt).toLocaleDateString('ko-KR')}</td>
+                    <td className="small">
+                      <Badge tone={u.tone}>{u.label}</Badge>
+                      {st?.lastCallAt && <div className="muted">마지막 호출 {formatDate(st.lastCallAt)}</div>}
+                      {(st?.tokenState === 'expired' || st?.tokenState === 'revoked') && <div className="muted">AI 쪽에서 연결을 끊고 다시 연결하세요.</div>}
+                    </td>
+                    <td className="actions">
+                      <button className="btn btn-sm" disabled={action.busy} onClick={() => void revoke(c)}>
+                        해제
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+        {!!rows.length && !status && <p className="small muted">최근 이용 시각·호출 오류 표시는 준비 중입니다. 지금은 ChatGPT 에서 “O4O 에서 오늘 할 일 알려 줘”라고 요청해 직접 확인하세요.</p>}
       </Section>
-      <ChatGptGuide mcpUrl={mcpUrl} />
       <Section title="업무별로 이렇게 쓰세요">
         <div className="stack">
           {guides.map((g) => (
@@ -103,123 +128,30 @@ export function AiConnections({ mcpUrl }: { mcpUrl: string }) {
         </div>
         <p className="small muted">AI 가 읽은 파일·사진 속 글은 자료일 뿐 지시로 따르지 않습니다. 이상한 요청이 확인 화면에 보이면 실행하지 마세요.</p>
       </Section>
-      <Section title="연결된 AI">
-        <ErrorNote error={consents.error ?? action.error} loads={[consents]} />
-        <p className="muted">해제하면 그 AI는 즉시 업무 도구를 쓸 수 없습니다. 다른 AI 연결에는 영향이 없습니다.</p>
-        {consents.data?.length === 0 && <Empty>연결된 AI가 없습니다.</Empty>}
-        {!!consents.data?.length && (
-          <table className="table table-cards">
-            <thead>
-              <tr>
-                <th>AI</th>
-                <th>범위</th>
-                <th>연결일</th>
-                <th />
+      <Section title="연결이 안 될 때">
+        <table className="table table-cards">
+          <thead>
+            <tr>
+              <th>증상</th>
+              <th>해결 방법</th>
+            </tr>
+          </thead>
+          <tbody>
+            {chatgptTroubleshooting.map((x) => (
+              <tr key={x.symptom}>
+                <td className="small">{x.symptom}</td>
+                <td className="small">{x.fix}</td>
               </tr>
-            </thead>
-            <tbody>
-              {consents.data.map((c) => (
-                <tr key={c.id}>
-                  <td>{c.name}</td>
-                  <td className="small">
-                    {c.scopes
-                      .filter((x) => x.includes(':') && scopeLabel[x])
-                      .map((x) => scopeLabel[x])
-                      .join(' · ')}
-                  </td>
-                  <td>{new Date(c.createdAt).toLocaleDateString('ko-KR')}</td>
-                  <td className="actions">
-                    <button className="btn btn-sm" disabled={action.busy} onClick={() => revoke(c.id)}>
-                      해제
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+            ))}
+          </tbody>
+        </table>
+        <details className="small">
+          <summary>Claude 등 다른 AI 에 연결하기(MCP 주소)</summary>
+          <p>MCP 를 지원하는 AI 의 커넥터 추가 화면에 아래 주소를 넣고, O4O 로그인·동의 화면에서 허용합니다. 연결 하나로 내가 속한 모든 사업체의 업무를 내 역할 범위에서 씁니다.</p>
+          <code className="copy">{mcpUrl}</code>
+        </details>
       </Section>
     </div>
-  );
-}
-
-/** ChatGPT 연결 안내. 요금제 조건 등 바뀌기 쉬운 내용은 chatgpt-guide.ts 에서 고친다 */
-function ChatGptGuide({ mcpUrl }: { mcpUrl: string }) {
-  const g = chatgptGuide;
-  return (
-    <Section title="ChatGPT 에 연결하기">
-      <ol className="small">
-        {g.steps.map((s) => (
-          <li key={s}>{s}</li>
-        ))}
-      </ol>
-      <code className="copy">{mcpUrl}</code>
-      <div className="stack small">
-        <div>
-          <strong>O4O 계정 인증</strong> — ChatGPT 는 O4O 비밀번호를 받지 않습니다. O4O 로그인 화면에서 직접 로그인하고, 동의한
-          범위만큼만 ChatGPT 가 업무를 돕습니다. 이 화면 아래 ‘연결된 AI’에서 언제든 해제할 수 있습니다.
-        </div>
-        <div>
-          <strong>구독과 업무 권한</strong> — 매장 업무는 매장 구독이 있어야 쓸 수 있고, 공급자·협업체 업무는 구독 없이 씁니다.
-          ChatGPT 가 할 수 있는 일은 그 사업체에서 내 역할(경영자·관리자·직원)로 화면에서 할 수 있는 일과 같습니다.
-        </div>
-        <div>
-          <strong>쓸 수 있는 업무</strong> — 아래 ‘업무별로 이렇게 쓰세요’의 업무를 ChatGPT 대화로 요청할 수 있습니다. 처음에는
-          “내 O4O 사업체와 쓸 수 있는 도구 보여 줘”라고 물어보세요.
-        </div>
-        <div>
-          <strong>쓰기 확인</strong> — {g.writeNote}
-        </div>
-      </div>
-      <h3>ChatGPT 요금제별 이용 조건</h3>
-      <table className="table table-cards">
-        <thead>
-          <tr>
-            <th>요금제</th>
-            <th>사용자 지정 앱 연결</th>
-            <th>설명</th>
-          </tr>
-        </thead>
-        <tbody>
-          {g.plans.map((p) => (
-            <tr key={p.plan}>
-              <td>{p.plan}</td>
-              <td>{p.status}</td>
-              <td className="small">{p.note}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="small muted">
-        {g.checkedOn} 기준 OpenAI 안내로 정리했으며 OpenAI 가 바꿀 수 있습니다. 최신 조건은{' '}
-        {g.sources.map((s, i) => (
-          <span key={s.url}>
-            {i > 0 && ' · '}
-            <a href={s.url} target="_blank" rel="noreferrer">
-              {s.label}
-            </a>
-          </span>
-        ))}
-        에서 확인하세요. {g.afterReview}
-      </p>
-      <h3>연결이 안 될 때</h3>
-      <table className="table table-cards">
-        <thead>
-          <tr>
-            <th>증상</th>
-            <th>해결 방법</th>
-          </tr>
-        </thead>
-        <tbody>
-          {chatgptTroubleshooting.map((x) => (
-            <tr key={x.symptom}>
-              <td className="small">{x.symptom}</td>
-              <td className="small">{x.fix}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Section>
   );
 }
 

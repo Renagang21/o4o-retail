@@ -3,7 +3,7 @@
 > 이 문서는 `apps/api/src/reference.ts` 가 drizzle 스키마(`apps/api/src/db/schema`)를 읽어 만든다. 손으로 고치지 않는다.
 > 다시 만들기: `pnpm --filter @o4o-retail/api docs:reference`.
 
-테이블 105개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
+테이블 107개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
 
 ```mermaid
 erDiagram
@@ -65,6 +65,7 @@ erDiagram
   auth_user ||--o{ oauth_client : "user_id"
   auth_user ||--o{ oauth_consent : "user_id"
   auth_user ||--o{ oauth_refresh_token : "user_id"
+  auth_user ||--o{ onboarding_marks : "user_id"
   auth_user ||--o{ operator_kakao_connections : "user_id"
   auth_user ||--o{ orders : "closed_by"
   auth_user ||--o{ orders : "created_by"
@@ -97,6 +98,8 @@ erDiagram
   auth_user ||--o{ product_info_submissions : "submitted_by"
   auth_user ||--o{ products : "reviewed_by"
   auth_user ||--o{ products : "submitted_by"
+  auth_user ||--o{ program_manuals : "created_by"
+  auth_user ||--o{ program_manuals : "updated_by"
   auth_user ||--o{ public_inquiries : "handled_by"
   auth_user ||--o{ qr_codes : "created_by"
   auth_user ||--o{ recruitment_applications : "applied_by"
@@ -188,6 +191,7 @@ erDiagram
   organizations ||--o{ product_guides : "store_org_id"
   organizations ||--o{ product_info_submissions : "org_id"
   organizations ||--o{ products : "submitted_by_org_id"
+  organizations ||--o{ program_manuals : "org_id"
   organizations ||--o{ public_views_daily : "org_id"
   organizations ||--o{ qr_codes : "org_id"
   organizations ||--o{ recruitment_applications : "store_org_id"
@@ -1179,6 +1183,16 @@ erDiagram
 | policy_version | integer | 예 | `1` |  |
 | metadata | jsonb | 예 |  |  |
 
+## onboarding_marks
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| user_id | text |  |  | auth_user.id (삭제 시 cascade) |
+| scope | text |  |  |  |
+| item_key | text |  |  |  |
+| mark | text |  |  |  |
+| updated_at | timestamp with time zone |  | `sql` |  |
+
 ## operator_kakao_connections
 
 | 열 | 형식 | 비움 | 기본값 | 참조 |
@@ -1609,6 +1623,25 @@ erDiagram
 | updated_at | timestamp with time zone |  | `sql` |  |
 
 색인: 고유 `products_verified_barcode_uq`, `products_barcode_idx`, `products_name_key_idx`
+
+## program_manuals
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| id 🔑 | uuid |  | `sql` |  |
+| org_id | uuid |  |  | organizations.id (삭제 시 cascade) |
+| program_name | text |  |  |  |
+| program_version | text |  | `` |  |
+| title | text |  |  |  |
+| body | text |  |  |  |
+| source_note | text |  | `` |  |
+| created_by | text |  |  | auth_user.id (삭제 시 no action) |
+| updated_by | text |  |  | auth_user.id (삭제 시 no action) |
+| created_at | timestamp with time zone |  | `sql` |  |
+| updated_at | timestamp with time zone |  | `sql` |  |
+| archived_at | timestamp with time zone | 예 |  |  |
+
+색인: `program_manuals_org_idx`
 
 ## public_inquiries
 

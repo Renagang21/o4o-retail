@@ -45,6 +45,7 @@ const targetLabel: Record<string, string> = {
   pc_job: 'PC 업무',
   pc_run: 'PC 절차',
   pc_procedure: 'PC 절차',
+  program_manual: 'PC 프로그램 매뉴얼',
   ai_action: '업무 AI',
   ai_pending: '외부 AI 확인 대기',
   mcp: '외부 AI',

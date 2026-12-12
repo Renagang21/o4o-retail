@@ -266,7 +266,7 @@ test('휴대폰: My Home 의 모든 메뉴와 대표 홈이 가로로 넘치지 
   const page = await phone.newPage();
   {
     await signUpAt(page, 'mob-home');
-    for (const path of ['/', '/my', '/my/notifications', '/my/services', '/my/activity', '/my/profile', '/my/ai', '/my/settings', '/my/support']) {
+    for (const path of ['/', '/my', '/my/start', '/my/notifications', '/my/services', '/my/activity', '/my/profile', '/my/ai', '/my/settings', '/my/support']) {
       await page.goto(`${at()}${path}`);
       await expect(page.locator('.topbar, .pub-head').first()).toBeVisible();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
