@@ -411,7 +411,9 @@ export async function searchProducts(db: Db, scope: OrgScope, q: z.infer<typeof 
 
 /** 매장 취급상품. 화면 한 번에 보일 수 있는 상한(넘으면 화면이 ‘일부만 표시’ 안내) */
 export const LISTING_LIMIT = 3000;
-export async function listListings(db: Db, scope: OrgScope) {
+/** 매장 취급상품. q(상품명·브랜드 부분 일치)·barcode(정확히)·offset·limit 는 외부 AI 쪽 넘김용, 웹은 인자 없이 전체(상한 LISTING_LIMIT) */
+export async function listListings(db: Db, scope: OrgScope, q: { q?: string; barcode?: string; offset?: number; limit?: number } = {}) {
+  const like = q.q ? `%${escapeLike(q.q)}%` : null;
   return db
     .select({
       id: storeListings.id,
@@ -420,9 +422,16 @@ export async function listListings(db: Db, scope: OrgScope) {
     })
     .from(storeListings)
     .innerJoin(products, eq(products.id, storeListings.productId))
-    .where(eq(storeListings.storeOrgId, scope.org.id))
+    .where(
+      and(
+        eq(storeListings.storeOrgId, scope.org.id),
+        like ? or(ilike(products.name, like), ilike(products.brand, like)) : undefined,
+        q.barcode ? eq(products.barcode, q.barcode) : undefined,
+      ),
+    )
     .orderBy(products.name, products.id)
-    .limit(LISTING_LIMIT);
+    .limit(Math.min(q.limit ?? LISTING_LIMIT, LISTING_LIMIT))
+    .offset(q.offset ?? 0);
 }
 
 export async function createListing(db: Db, scope: OrgScope, input: CreateListingInput, channel?: string) {

@@ -142,6 +142,10 @@ export function checkSubmission(dir = PLUGIN_DIR) {
   const text = JSON.stringify(plugin);
   if (/\b(TODO|TBD|placeholder)\b|임시 문구|작성 중/i.test(text)) problems.push('plugin.json 에 임시 문구가 남아 있습니다');
   if (!o.publication?.release_notes) problems.push('publication.release_notes 가 비어 있습니다');
+  const onboarding = o.onboardingSkill;
+  if (onboarding !== undefined && !(typeof onboarding === 'string' && onboarding.startsWith('./') && PLUGIN_FILES.includes(onboarding.slice(2)))) {
+    problems.push(`onboardingSkill 은 묶음에 든 SKILL.md 의 ./ 상대 경로여야 합니다: ${onboarding}`);
+  }
   const scopes = mcp?.mcpServers?.['o4o-retail']?.extensions?.['com.openai']?.auth?.baseScopes ?? [];
   for (const sc of CHATGPT_EXCLUDED_SCOPES) if (scopes.includes(sc)) problems.push(`mcp.json baseScopes 에 ChatGPT 에서 쓰지 않는 범위가 있습니다: ${sc}`);
   return problems;

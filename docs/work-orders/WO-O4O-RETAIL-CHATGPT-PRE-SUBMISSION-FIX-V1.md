@@ -2,7 +2,7 @@
 
 - 작성: 2026-12-12, 개발 세션
 - 근거: [IR-O4O-RETAIL-CHATGPT-PRE-SUBMISSION-FULL-AUDIT-V1](../investigations/IR-O4O-RETAIL-CHATGPT-PRE-SUBMISSION-FULL-AUDIT-V1.md)(ID 는 IR 2장)
-- 상태: 팀장 범위 확정(2026-12-12) → **R1 구현 완료(이 문서 'R1 결과')**, R2 진행 중. R2-9 웹 안내·첫 사용 화면은 개발 2 담당(2026-12-12 이관).
+- 상태: 팀장 범위 확정(2026-12-12) → **R1 구현 완료(PR #68)·R2 구현 완료(이 문서 'R2 결과')**. R2-9 웹 안내·첫 사용 화면은 개발 2 담당(2026-12-12 이관).
 - 작업 단위: PR 2개(R1 → R2). 각 PR 은 Ready 뒤 전체 CI 를 확인하고 병합·배포 세션에 요청한다.
 - 범위 밖
   - 실제 심사 신청
@@ -90,6 +90,24 @@
 | R2-10 | `add_listings`(최대 200, requestId, 줄별 결과, 웹 일괄과 같은 함수) | P1-20 | 시험, 문서 생성기 |
 | R2-11 | 심사 자료: 홈페이지 주소·공유 콘텐츠·열린 모집·확정 거래장 추가. **되돌리기 모드**(`--reset`)와 `review-env` 모드 | P1-19 | 사례 8개 실행 → 되돌리기 → `--check` 통과 |
 | R2-12 | 연결 중 이메일 가입 → 동의 화면 복귀 e2e | IR 4장 | e2e |
+
+### R2 결과 (2026-12-12, 개발 1)
+
+R2-9 는 개발 2 가 맡는다. 나머지 11개는 아래와 같다. 도구 수는 `add_listings` 가 늘어 **ChatGPT 55개·일반 60개**다.
+
+| # | 결과 | 시험(`apps/api/test/presubmit-r2.test.ts` 외) |
+| --- | --- | --- |
+| R2-1 | `tradeStats` 를 (판매처, 월) SQL 묶음 합계로, 오늘 할 일·업무 요약 발주 수·거래장 수를 SQL `count` 로 | 확정 501+미확정 1 → 502건·순합계, 초안 60건 |
+| R2-2 | `search_supply_offers` offset(최대 1만), `list_listings` `q`·`barcode`·offset(200건씩), `list_supplier_orders` `hasMore`. 도구별 `pageNext` 문구 | 205건·55건 쪽 넘김, 검색 |
+| R2-3 | `update_order_draft.expectedUpdatedAt`·`save_site_draft.expectedVersion` 필수, 잠금 안 비교(`ORDER_CHANGED`) | 빠지면 입력 오류, 다르면 409 |
+| R2-4 | 공급자 일괄 등록: 재고 칸이 비면 기존 재고 유지 | 재고 10 유지 |
+| R2-5 | 모집 결정 확인: 매장 이름·모집 제목, 같은 신청의 대기 재사용, 상태 미리 확인(`APPLICATION_STATE`) | 대기 1건 재사용, 상태 오류 |
+| R2-6 | 업무 안내 주제: 협업체 운영·콘텐츠·홈페이지·처음 할 일 추가, 펀딩은 내장 AI 전용 안내로 | 주제 목록 |
+| R2-7 | workspace `defaultOrgs`(종류별 하나뿐인 사업체)·사업체 없음 안내(`applyUrl`), SKILL 반복 질문 금지·첫 사용 절, `onboardingSkill`, defaultPrompt 역할 공통 | 빈 workspace, 패키지 시험 |
+| R2-8 | 발주 초안·콘텐츠·홈페이지·거래장·모집 결정에 `screenUrl`, 직원 호출은 `channel-calls` | 도구별 주소 |
+| R2-10 | `add_listings`(최대 200, requestId 재실행, 줄별 결과, 웹 일괄 등록과 같은 함수) | 만듦 2·이미 1·실패 1, 201건 거부 |
+| R2-11 | 심사 자료: 홈페이지 주소(공개 꺼짐), 공급자 공유 콘텐츠(사용 가능), 모집 중 모집 + 대기 신청, 확정 거래명세서 1건. 공유 목록·모집은 같은 쪽(시험·심사용) 사업체만 보여 실제 회원에게 나오지 않는다. `--reset [--apply]`(초안 수량·더 만든 초안·취급상품·콘텐츠·명세서 초안·모집·신청·직원 호출·확인 대기·홈페이지 초안을 되돌림, 보낸 발주·확정은 알림만) + `review-env` 모드 `reset-preview`·`reset`(백업 뒤) | `review-seed.test.ts`: 사례 실행 → 되돌리기 → 다시 보면 0건, `--check`·격리 점검 통과, 실제 회원 매장에 [심사용] 없음 |
+| R2-12 | 연결 중 이메일 가입 → 같은 연결의 동의 화면 → 허용 → ChatGPT 복귀(code·state), 가입 화면의 나이 확인 기록 | e2e `consent.spec.ts` |
 
 ## 완료 뒤
 

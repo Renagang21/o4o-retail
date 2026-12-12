@@ -471,7 +471,8 @@ export async function submitSupplierRows(
           .update(supplierOffers)
           .set({
             supplyPriceWon: d.supplyPriceWon,
-            stock: d.stock ?? null,
+            // 재고 칸을 비우면 기존 재고를 그대로 둔다(숨은 덮어쓰기 방지). 재고 관리를 끄려면 공급 상품 화면에서 한다
+            stock: d.stock ?? sql`${supplierOffers.stock}`,
             supplierCode: d.supplierCode ?? sql`${supplierOffers.supplierCode}`,
             updatedAt: now,
           })

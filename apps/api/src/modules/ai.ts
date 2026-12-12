@@ -10,7 +10,7 @@ import { requireActor, requireOrg, requireAdminWork, type OrgScope, type Request
 import { decidePendingAction, listPendingActions } from '../ai/pending.js';
 import { AppError, fromDbError } from '../http/errors.js';
 import { toGeminiSchema, type GeminiClient, type GeminiContent, type GeminiPart } from '../ai/gemini.js';
-import { recoveryFor, workGuides } from '../ai/knowledge.js';
+import { internalGuides, recoveryFor, workGuides } from '../ai/knowledge.js';
 import { bizTools, can, runBizTool, toolByName } from '../ai/tools.js';
 import type { VoiceClient } from '../ai/voice.js';
 import { kstMonth, kstMonthStart } from '../time.js';
@@ -49,7 +49,7 @@ async function assertQuota(db: Db, s: AiSettings, scope: OrgScope) {
 }
 
 function systemPrompt(scope: OrgScope) {
-  const guides = Object.values(workGuides)
+  const guides = [...Object.values(workGuides), ...Object.values(internalGuides)]
     .map((g) => `- ${g.title}: ${g.steps.join(' ')} 주의: ${g.cautions.join(' ')}`)
     .join('\n');
   return `당신은 O4O Retail 의 업무 도우미입니다. 사용자는 "${scope.org.name}"(${orgKindLabel[scope.org.kind]})의 ${memberRoleLabel[scope.role]}입니다.

@@ -55,6 +55,8 @@ export interface McpTool<S extends ZodRawShape = ZodRawShape> {
   replay?: 'requestId';
   /** 목록 결과의 최대 행 수(업무 함수의 상한). 결과가 이만큼이면 구조화 결과에 hasMore: true 와 좁히는 방법을 알린다 */
   pageLimit?: number | ((input: Record<string, unknown>) => number);
+  /** 다음 쪽을 받는 방법(도구마다 다르다). 없으면 '조건을 좁히세요'만 안내한다 */
+  pageNext?: string;
   /** 'screen': 요청만 만들고 사람이 화면에서 확인해야 실행된다(문서의 '위험' 표시). 설명 글이 아니라 이 칸으로 정한다 */
   confirm?: 'screen';
   /**

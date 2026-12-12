@@ -5,6 +5,7 @@
   "description": "Work assistant for independent specialty stores, their suppliers, and the cooperatives, merchant associations, and small franchise groups they belong to.",
   "extensions": {
     "com.openai": {
+      "onboardingSkill": "./skills/o4o-retail-start/SKILL.md",
       "interface": {
         "displayName": "O4O Retail",
         "shortDescription": "Store, supplier & co-op work",
@@ -25,8 +26,8 @@
         "privacyPolicyURL": "https://o4o-retail.co.kr/privacy",
         "termsOfServiceURL": "https://o4o-retail.co.kr/terms",
         "defaultPrompt": [
-          "What do I need to handle today in my O4O store?",
-          "Compare the supply terms from each group my store joined.",
+          "What do I need to handle today in O4O Retail?",
+          "What can I do in O4O Retail with my role?",
           "Change the quantity in my unsent order draft."
         ],
         "logo": "./assets/logo.png",

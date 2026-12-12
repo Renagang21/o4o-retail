@@ -53,8 +53,12 @@ export const cooperationTools = [
       reason: z.string().max(300).optional().describe('반려·종료 사유 (2자 이상)'),
     },
     hints: { ...OVERWRITE(false) },
-    output: { fields: { status: '확인 대기 상태', pendingId: '확인 대기 ID', summary: '요청 요약', expiresAt: '만료 시각', nextAction: '사용자가 화면에서 확인하라는 안내' } },
+    output: { fields: { status: '확인 대기 상태', pendingId: '확인 대기 ID', summary: '요청 요약', expiresAt: '만료 시각', screenUrl: '확인할 화면 주소', nextAction: '사용자가 화면에서 확인하라는 안내' } },
     // 위험한 결정이라 바로 실행하지 않고 회원이 Retail 화면에서 확인하도록 요청만 만든다
-    handle: ({ db, scope, channel }, input) => requestDecideApplication(db, scope, channel, input),
+    handle: async ({ db, scope, channel, publicOrigin }, input) => {
+      const r = await requestDecideApplication(db, scope, channel, input);
+      const url = `${publicOrigin}/my/ai`;
+      return { ...r, screenUrl: url, nextAction: `${r.nextAction} ${url}` };
+    },
   }),
 ];
