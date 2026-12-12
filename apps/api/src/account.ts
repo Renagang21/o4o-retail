@@ -9,6 +9,7 @@ import {
   inquiries,
   mailOutbox,
   memberships,
+  aiConnectionUsage,
   oauthAccessToken,
   organizations,
   oauthConsent,
@@ -85,6 +86,7 @@ export async function withdrawAccount(
     await tx.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId));
     await tx.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId));
     await tx.delete(oauthConsent).where(eq(oauthConsent.userId, userId));
+    await tx.delete(aiConnectionUsage).where(eq(aiConnectionUsage.userId, userId));
     // 사업체 구성원 권한 해제(기록은 남긴다)
     await tx.update(memberships).set({ status: 'revoked', revokedAt: now, updatedAt: now }).where(and(eq(memberships.userId, userId), ne(memberships.status, 'revoked')));
     // 크리에이터 공개 정보 숨김·비우기

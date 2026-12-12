@@ -2,7 +2,7 @@ import { and, inArray, isNotNull, lt, sql, type SQL } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { audit } from './audit.js';
 import type { Db } from './db/client.js';
-import { aiUsageLogs, auditLogs, mailOutbox, publicInquiries, session, verification, withdrawnAccounts } from './db/schema/index.js';
+import { aiConnectionUsage, aiUsageLogs, auditLogs, mailOutbox, publicInquiries, session, verification, withdrawnAccounts } from './db/schema/index.js';
 import { kstToday } from './policy.js';
 
 /*
@@ -23,6 +23,8 @@ export const RETENTION_DAYS = {
   auditLogs: 730,
   /** 로그인 전 공개 문의(이름·연락처): 접수 후 1년 */
   publicInquiries: 365,
+  /** 외부 AI 연결의 최근 호출 상태(연결마다 한 줄): 연결(동의)을 해제한 뒤 마지막 호출로부터 90일. 연결이 있는 동안은 지우지 않는다 */
+  aiConnectionUsage: 90,
 } as const;
 
 const daysAgo = (now: Date, d: number) => new Date(now.getTime() - d * 86400_000);
@@ -37,6 +39,13 @@ export async function runRetention(db: Db, opts: { now?: Date; purge?: boolean }
     aiUsage: { table: aiUsageLogs, where: lt(aiUsageLogs.createdAt, daysAgo(now, RETENTION_DAYS.aiUsage)) },
     auditLogs: { table: auditLogs, where: lt(auditLogs.createdAt, daysAgo(now, RETENTION_DAYS.auditLogs)) },
     publicInquiries: { table: publicInquiries, where: lt(publicInquiries.createdAt, daysAgo(now, RETENTION_DAYS.publicInquiries)) },
+    aiConnectionUsage: {
+      table: aiConnectionUsage,
+      where: and(
+        lt(aiConnectionUsage.lastCallAt, daysAgo(now, RETENTION_DAYS.aiConnectionUsage)),
+        sql`not exists (select 1 from oauth_consent c where c.user_id = ${aiConnectionUsage.userId} and c.client_id = ${aiConnectionUsage.clientId})`,
+      ),
+    },
     withdrawnAccounts: { table: withdrawnAccounts, where: and(isNotNull(withdrawnAccounts.retainUntil), lt(withdrawnAccounts.retainUntil, today)) },
   };
   const counts: Record<string, number> = {};

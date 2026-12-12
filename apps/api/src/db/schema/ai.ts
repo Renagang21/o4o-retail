@@ -1,5 +1,6 @@
-import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
-import { user } from './auth.js';
+import { sql } from 'drizzle-orm';
+import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { oauthClient, user } from './auth.js';
 import { organizations } from './business.js';
 
 /* 내장 AI 설정·사용량·실행 기록. 대화 내용은 저장하지 않는다. */
@@ -84,4 +85,35 @@ export const aiPendingActions = pgTable(
     decidedAt: timestamp('decided_at', { withTimezone: true }),
   },
   (t) => [index('ai_pending_actions_user_idx').on(t.userId, t.status, t.createdAt)],
+);
+
+/**
+ * 외부 AI 연결(OAuth 클라이언트)마다 최근 MCP 도구 호출 상태 한 줄. 호출마다 쌓지 않고 덮어쓴다(modules/ai-connections.ts).
+ * 성공·실패와 정리된 오류 코드만 둔다. 질문·도구 입력·결과·토큰·IP·예외 원문은 저장하지 않는다.
+ * 시각은 서버 시각. 토큰 발급·갱신 시각(oauth_refresh_token)과 따로 둔다.
+ */
+export const aiConnectionUsage = pgTable(
+  'ai_connection_usage',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => oauthClient.clientId, { onDelete: 'cascade' }),
+    lastCallAt: timestamp('last_call_at', { withTimezone: true }).notNull(),
+    lastCallOk: boolean('last_call_ok').notNull(),
+    /** 실패일 때만. 대문자 코드(형식이 다르면 OTHER) */
+    lastErrorCode: text('last_error_code'),
+    /** 실패 종류: request(입력·자료 상태, AI 가 고쳐 다시 부를 일)·access(권한·구독·동의 범위)·limit(요청 제한)·server(서버 오류) */
+    lastErrorKind: text('last_error_kind'),
+    lastSuccessAt: timestamp('last_success_at', { withTimezone: true }),
+    lastFailureAt: timestamp('last_failure_at', { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.clientId] }),
+    index('ai_connection_usage_failure_idx').on(t.lastFailureAt),
+    check('ai_connection_usage_kind_ck', sql`${t.lastErrorKind} is null or ${t.lastErrorKind} in ('request','access','limit','server')`),
+    check('ai_connection_usage_code_ck', sql`${t.lastErrorCode} is null or ${t.lastErrorCode} ~ '^[A-Z][A-Z0-9_]{1,47}$'`),
+  ],
 );

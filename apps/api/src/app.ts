@@ -57,6 +57,7 @@ import { organizationRoutes } from './modules/organizations.js';
 import { mailRoutes } from './modules/mail.js';
 import { meRoutes } from './modules/me.js';
 import { gettingStartedRoutes } from './modules/getting-started.js';
+import { aiConnectionRoutes, usageRecorder } from './modules/ai-connections.js';
 import { programManualRoutes } from './modules/program-manuals.js';
 import { kakaoUnlinkRoutes } from './modules/kakao-unlink.js';
 import { opsRoutes } from './modules/ops.js';
@@ -203,6 +204,7 @@ export async function buildApp(
   communityRoutes(app, ctx);
   meRoutes(app, ctx);
   gettingStartedRoutes(app, ctx, { chatgptAppUrl: env.CHATGPT_APP_URL ?? null, mcpUrl: mcpResource(env) });
+  aiConnectionRoutes(app, ctx);
   programManualRoutes(app, ctx);
   workspaceRoutes(app, ctx);
   catalogRoutes(app, ctx);
@@ -252,9 +254,11 @@ export async function buildApp(
     gemini: opts.gemini !== undefined ? opts.gemini : env.GEMINI_API_KEY ? createGeminiClient(env.GEMINI_API_KEY) : null,
     voice: opts.voice !== undefined ? opts.voice : env.GOOGLE_CLOUD_PROJECT ? createGoogleVoice(env.GOOGLE_CLOUD_PROJECT) : null,
   });
-  mcpRoutes(app, { db, auth, env, limiter });
+  // MCP 도구 호출의 마지막 결과(연결마다 한 줄, 기다리지 않음). 시험은 aiUsage.flush() 로 기다린다
+  const aiUsage = usageRecorder(db, { now: opts.now, log: app.log });
+  mcpRoutes(app, { db, auth, env, limiter, usage: aiUsage });
 
-  return { app, db, auth, adminAuth, billing, files, mailer };
+  return { app, db, auth, adminAuth, billing, files, mailer, aiUsage };
 }
 
 /**

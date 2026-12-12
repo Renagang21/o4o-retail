@@ -267,6 +267,13 @@
       "when": 1797060348215,
       "tag": "0037_onboarding_and_manuals",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797064368494,
+      "tag": "0038_ai_connection_usage",
+      "breakpoints": true
     }
   ]
 }
