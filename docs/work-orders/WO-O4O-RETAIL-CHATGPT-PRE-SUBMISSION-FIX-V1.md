@@ -68,7 +68,7 @@
 | R1-7 | `mcp/views.ts` 발주 목록 2종에서 배송지·송장·단계 시각·메모 제외 | 목록 키 |
 | R1-8 | 배열이 아닌 쓰기 결과에 `org:{name,kind}` | 결과 |
 | R1-9 | list_coop_notices·add_listing·save_product_guide 선언 = 실제 | 선언 시험 |
-| R1-10 | 갱신 토큰 재사용 30초 + **같은 토큰 동시 갱신은 DB 잠금으로 순서화**(Better Auth 회전 경쟁 해결), oauth-provider 한도 상향, DB 공용 규칙 `oauth-token`(IP 1200/분)·`oauth-token-client`(클라이언트 60/분) | 연속·동시 갱신 200, 폐기 뒤 400, 연결 3개×8회 연속 발급 |
+| R1-10 | 갱신 토큰 재사용 30초 + **같은 토큰 동시 갱신은 인스턴스 안 토큰별 대기열로 순서화**(Better Auth 회전 경쟁 해결. 처음의 DB 잠금은 잠금 연결을 쥔 채 두 번째 연결을 기다려 작은 풀에서 교착 → 병합 검토로 교체, 풀 연결 대기 10초 시한), oauth-provider 한도 상향, DB 공용 규칙 `oauth-token`(IP 1200/분)·`oauth-token-client`(클라이언트 60/분) | 연속·동시 갱신 200, 폐기 뒤 400, 연결 3개×8회 연속 발급, **풀 2개에서 동시 갱신 10건 교착 없음**(`oauth-refresh-pool.test.ts`) |
 | R1-11 | OAuth 로그인 중 이메일 칸 펼침·영어 보조 표기 | e2e `consent.spec.ts` + 캡처 |
 | R1-12 | 플랫폼 제외(웹·내장 AI·외부 AI 전 경로, 기존 자료는 지우지 않음) + ChatGPT 채널 제한(결과 제외·입력 거부), 읽기 전용 조사 `products:policy-scan` | 등록·일괄·공급자 등록·발주·옛 자료, 채널별 허용/거부 |
 | R1-13 | commerce 설명·release_notes·`--submit` 엄격 검사(영상 주소만 대표자 몫으로 남음) | 패키지 시험 |
