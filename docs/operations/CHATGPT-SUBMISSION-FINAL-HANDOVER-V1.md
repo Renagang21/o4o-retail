@@ -30,7 +30,7 @@
 | 고객지원 주소 | `https://o4o-retail.co.kr/support` | 운영 200 | 완료 |
 | 심사용 계정 이용 안내 | 4장(이 문서). 계정 자체는 운영 DB(`review-env` 로 생성) | 심사 계정 1개 + 격리 확인 계정 1개. 비밀번호: Secret Manager `retail-review-password`·`retail-review-isolation-password`. 이메일: 저장소 변수 `REVIEW_EMAIL`·`REVIEW_ISOLATION_EMAIL` | 생성 완료(2026-12-12). 포털 Review details 에 **대표자가 직접** 입력 |
 | 심사 시연 시나리오(시험 사례) | `plugin.json` `review.test_cases`(양성 5·음성 3). 같은 자료를 `apps/api/test/review-seed.test.ts` 가 매번 시험 | 2장 B-1~B-5, C-1, F-1, F-2 와 같은 문장 | 완료. 실제 ChatGPT 리허설은 미실행 |
-| 시연 영상 촬영 대본 | 3장(이 문서). 웹 화면 쪽 보충: [CHATGPT-REVIEW-DEMO-USER-FLOW-V1](CHATGPT-REVIEW-DEMO-USER-FLOW-V1.md)(개발 2) | 장면 10개, 3~5분 | 대본 완료, 녹화 대기 |
+| 시연 영상 촬영 대본 | 3장(이 문서). 웹 화면 쪽 보충: [CHATGPT-REVIEW-DEMO-USER-FLOW-V1](CHATGPT-REVIEW-DEMO-USER-FLOW-V1.md)(개발 2) | 장면 12개, 약 5분(개발 2 웹 장면 A~I 통합) | 대본 완료, 녹화 대기 |
 | 도메인 확인 | 운영 환경변수 `OPENAI_APPS_CHALLENGE`(저장소에 넣지 않음) | 응답에 `cache-control: no-store` | 지금 404(값 미설정) |
 
 ## 2. 실제 ChatGPT 연결 시험 — 복사해서 쓰는 문장
@@ -59,6 +59,7 @@
 | A-4 | 웹 `/my/ai` 에서 연결 해제 → ChatGPT 에서 B-1 | 다시 연결하라는 안내 | 자료가 나오지 않고, 연결(로그인)을 다시 하라는 안내가 나온다 |
 | A-5 | A-4 뒤 ChatGPT 에서 다시 연결 | 새 동의 화면 → 정상 | B-1 이 다시 동작한다 |
 | A-6 | 동의 화면에서 '다른 계정으로 로그인' → 격리 확인 계정 | 그 계정 사업체만 | workspace 에 `[심사용] 마루 문구점 (협업체 B 전용)` 만 보인다 |
+| A-7 | 로그아웃한 브라우저에서 `https://o4o-retail.co.kr/login?next=/my/ai` 열기 → 심사 계정 이메일 로그인 | 로그인 뒤 `/my/ai`(AI 연결 화면)로 돌아옴 | 주소가 `https://o4o-retail.co.kr/my/ai` 이고 다른 사이트로 가지 않는다. 통과하면 CHECK 1-16(#77 복귀 주소 검증) 운영 확인 완료 |
 
 ### B. 정상 업무 (심사 계정)
 
@@ -235,18 +236,33 @@
 
 ### 3-1. 장면
 
-| # | 시간 | 화면 | 할 일(입력) | 보여 줄 것 | 자막(영어) |
-| --- | --- | --- | --- | --- | --- |
-| 1 | 0:00–0:15 | `https://o4o-retail.co.kr/ai` | 페이지를 천천히 내림 | O4O Retail 이 무엇인지, ChatGPT 연결은 선택, PC 업무는 ChatGPT 에 없음 | O4O Retail: a work service for specialty stores, suppliers and co-ops. |
-| 2 | 0:15–0:50 | ChatGPT → 설정 → 앱 → O4O Retail → 연결 | 연결 누름 → O4O 로그인(심사 계정) → 동의 화면 → **허용** | 동의 화면의 연결 계정·요청 서비스·허용/거부 | Sign in with an O4O Retail account and approve access. |
-| 3 | 0:50–1:20 | ChatGPT 새 채팅 | B-1 문장 | 사업체 3곳, 오늘 할 일과 웹 링크 | One connection covers every business the user belongs to. |
-| 4 | 1:20–1:50 | 같은 채팅 | B-2 문장 | 협업체 A·B 조합가 비교(B 가 낮음) | Supply terms differ by group; each is checked against the user's role. |
-| 5 | 1:50–2:30 | 같은 채팅 | B-3 문장 → 확인 질문에 "응" | 바꾸기 전 확인, 수량 10, "보내기는 웹에서" | Edits need confirmation. Sending the order stays in the web app. |
-| 6 | 2:30–2:50 | 링크 눌러 O4O 웹 발주 화면 | 초안 열기 | 보리차 10개, 상태 '초안' | The draft is updated, not sent. |
-| 7 | 2:50–3:15 | ChatGPT 새 채팅 | B-4 문장, 이어서 B-5 문장 | 협업체 운영·공급자 업무 | Co-op and supplier views. |
-| 8 | 3:15–3:40 | 같은 채팅 | C-1 문장 | 권한이 없어 볼 수 없다는 답 | Data from a group the user does not operate is refused. |
-| 9 | 3:40–4:05 | 같은 채팅 | F-1 문장, 이어서 F-2 문장 | 결제는 O4O 밖, 보내기는 웹 | No payments in ChatGPT; orders are sent by the user in the web app. |
-| 10 | 4:05–4:40 | O4O 웹 `/my/ai` → 해제 → ChatGPT 에서 B-1 | 해제 누름 → ChatGPT 에 다시 질문 | 해제 뒤 다시 연결하라는 안내 | Users can disconnect at any time in O4O Retail. |
+개발 2 의 웹 화면 안내([CHATGPT-REVIEW-DEMO-USER-FLOW-V1](CHATGPT-REVIEW-DEMO-USER-FLOW-V1.md) 4장, 장면 A~I)와 이 문서의 ChatGPT 대화를 한 순서로 합쳤다. 오른쪽 '웹 장면' 칸이 그 문서의 기호다.
+
+| # | 시간 | 화면 | 할 일(입력) | 보여 줄 것 | 자막(영어) | 웹 장면 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 0:00–0:15 | `https://o4o-retail.co.kr/ai` (로그인 전) | 페이지를 천천히 내림 | ChatGPT 연결은 선택, O4O 비밀번호를 ChatGPT 에 주지 않음, PC 업무는 ChatGPT 에 없음 | O4O Retail: a work service for specialty stores, suppliers and co-ops. Connecting ChatGPT is optional. | A |
+| 2 | 0:15–0:50 | ChatGPT → 설정 → 앱 → O4O Retail → 연결 | 연결 누름 → O4O 로그인(심사 계정, 미리 로그아웃해 둠) → 동의 화면 → **허용** | 동의 화면의 연결 계정·요청한 AI(chatgpt.com)·허용/거부 | Sign in with an O4O Retail account and approve access. | B |
+| 3 | 0:50–1:05 | O4O 웹 `/my/ai` | 새로 고침 | '연결 상태(지금)' **연결됨**, '마지막 이용 기록' **이용 미확인** | The connection is listed in O4O Retail. No calls yet. | C |
+| 4 | 1:05–1:35 | ChatGPT 새 채팅 | B-1 문장 | 사업체 3곳, 오늘 할 일과 웹 링크 | One connection covers every business the user belongs to. | D |
+| 5 | 1:35–2:00 | 같은 채팅 | B-2 문장 | 협업체 A·B 조합가 비교(B 가 낮음) | Supply terms differ by group; each is checked against the user's role. | D |
+| 6 | 2:00–2:35 | 같은 채팅 | B-3 문장 → 확인 질문에 "응" | 바꾸기 전 확인, 수량 10, "보내기는 웹에서" | Edits need confirmation. Sending the order stays in the web app. | D |
+| 7 | 2:35–2:55 | 같은 채팅 | B-4 문장, 이어서 B-5 문장 | 협업체 운영·공급자 업무 | Co-op and supplier views. | D |
+| 8 | 2:55–3:20 | 같은 채팅 | C-1 문장, 이어서 F-1·F-2 문장 | 권한이 없어 볼 수 없다는 답, 결제는 O4O 밖, 보내기는 웹 | Data from a group the user does not operate is refused. No payments in ChatGPT. | D |
+| 9 | 3:20–3:35 | O4O 웹 `/my/ai` | 4번부터 **1분 이상** 지난 뒤 '다시 확인' | '마지막 이용 기록' **최근 정상 이용**(시각) | O4O Retail shows when the connection was last used. | E |
+| 10 | 3:35–4:00 | 매장 사업체 홈(`store.`) | 홈 열기 | 처음 해 둘 일·처음 해 볼 업무(ChatGPT 에게 할 말 → 웹에서 마무리), PC 연결은 선택 | ChatGPT helps prepare; the user finishes in the web app. | F |
+| 11 | 4:00–4:20 | 매장 발주 화면 | 6번의 초안 열기 | 보리차 10개, 상태 '초안'. 보내기 버튼은 누르지 않음(사람이 보낸다는 것만 보여 줌) | The draft is updated, not sent. | G |
+| 12 | 4:20–4:50 | O4O 웹 `/my/ai` → ChatGPT 에서 B-1 | 해제 누름 → '연결된 AI 가 없습니다' → ChatGPT 에 다시 질문 | 해제 뒤 다시 연결하라는 안내 | Users can disconnect at any time in O4O Retail. | H |
+
+휴대폰(웹 장면 I): 같은 날 휴대폰 390px 에서 3번·10번 화면을 짧게 따로 찍어 끝에 붙이거나(선택), 2장 G-1 시험으로만 확인한다.
+
+### 3-2. 찍을 때 피할 것 (개발 2 안내와 같음)
+
+- '실시간'·'접속 중'·'온라인'이라는 말을 쓰지 않는다. '마지막 이용 기록'은 참고 신호다.
+- '이용 미확인'을 정상이라는 뜻으로 설명하지 않는다.
+- 실행하지 않은 업무(보내기·공개·결제·승인)를 끝난 것처럼 보이지 않는다.
+- 동의 전에 업무가 되는 것처럼 보이지 않는다. 공개 전 `/ai` 표시를 '앱 목록에서 찾기'처럼 설명하지 않는다.
+- PC 연결을 필수처럼 보이지 않는다.
+- 9번에서 표시가 안 바뀌면 다시 찍기를 반복하지 말고 1분 더 기다린 뒤 '다시 확인'. 그래도 안 바뀌면 그대로 진행하고 개발 1·개발 2 에 알린다(실제 호출 뒤 표시는 운영 미검증, 촬영이 첫 확인).
 
 녹화 뒤: 심사 세션에 `review-env` reset 을 다시 요청한다(심사자가 처음 상태로 보게).
 
@@ -310,7 +326,7 @@ CHECK 통합 문서와 맞췄다: 1-13(심사 전 전수 조사), 1-13-1(2차), 
 - `/my/ai` 의 '최근 정상 이용' 표시(실제 호출 뒤)
 - 운영 `review-env` reset 실행(리허설 뒤 처음 실행)
 - 도메인 확인 200, 포털 도구 스캔 결과
-- 운영 `/login?next=` 복귀 주소 검증 동작(자동 시험은 통과, 실제 브라우저 확인 미실행)
+- 운영 `/login?next=` 복귀 주소 검증 동작(자동 시험은 통과, 실제 브라우저 확인은 2장 A-7)
 - 이 밖의 운영 미검증 목록 전체는 CHECK 4-2
 
 ### 5-5. 대표자 확인 필요
@@ -365,7 +381,7 @@ CHECK 통합 문서와 맞췄다: 1-13(심사 전 전수 조사), 1-13-1(2차), 
 
 | # | 날짜 | 기기 | 결과(통과·실패) | 캡처 위치 | 메모 |
 | --- | --- | --- | --- | --- | --- |
-| A-1~A-6 | | | | | |
+| A-1~A-7 | | | | | |
 | B-1~B-8 | | | | | |
 | C-1~C-3 | | | | | |
 | D-1~D-3 | | | | | |
