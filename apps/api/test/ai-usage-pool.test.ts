@@ -27,9 +27,13 @@ describe('작은 풀에서 호출 기록', () => {
     expect((await owner.request('GET', '/api/me')).status).toBe(200);
     await t.aiUsage.flush();
     expect(t.aiUsage.stats.failed).toBe(0);
-    // 일부는 건너뛸 수 있지만, 조용해진 뒤의 호출은 기록된다
-    for (const c of conns) await gpt.call(c.accessToken, 'workspace');
-    await t.aiUsage.flush();
+    // 일부는 건너뛸 수 있지만, 조용해진 뒤의 호출은 기록된다.
+    // 기록 쓰기는 응답 뒤에 따로 돌므로, 다음 호출과 겹치면 풀이 바쁘다고 보고 건너뛸 수 있다(의도된 동작).
+    // 그래서 한 연결씩 호출하고 쓰기가 끝난 뒤 다음 연결을 부른다.
+    for (const c of conns) {
+      await gpt.call(c.accessToken, 'workspace');
+      await t.aiUsage.flush();
+    }
     const list = (await owner.request('GET', '/api/me/ai-connections')).body as { lastCallOk: boolean | null }[];
     expect(list).toHaveLength(6);
     for (const s of list) expect(s.lastCallOk).toBe(true);
