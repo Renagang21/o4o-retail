@@ -273,8 +273,8 @@ describe('W3 새 도구', () => {
     expect(stale.error.code).toBe('ORDER_CHANGED');
     expect(stale.error.nextAction).toContain('get_order');
     // 다른 매장 사용자는 자기 사업체로도, 이 매장 orgId 로도 못 고친다
-    expect((await c.call(otherToken, 'update_order_draft', { orgId: storeId, orderId, items: [{ productId, quantity: 1 }] })).error.code).toBe('FORBIDDEN');
-    expect((await c.call(otherToken, 'update_order_draft', { orgId: otherStoreId, orderId, items: [{ productId, quantity: 1 }] })).ok).toBe(false);
+    expect((await c.call(otherToken, 'update_order_draft', { orgId: storeId, orderId, items: [{ productId, quantity: 1 }], expectedUpdatedAt: updatedAt })).error.code).toBe('FORBIDDEN');
+    expect((await c.call(otherToken, 'update_order_draft', { orgId: otherStoreId, orderId, items: [{ productId, quantity: 1 }], expectedUpdatedAt: updatedAt })).ok).toBe(false);
   });
 
   it('get_order_analysis: 기간을 검사하고 매장 범위만 본다', async () => {

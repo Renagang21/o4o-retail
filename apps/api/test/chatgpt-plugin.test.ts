@@ -62,7 +62,7 @@ describe('ChatGPT 플러그인 제출 패키지', () => {
     expect(md).toMatch(/web app/);
     expect(md).toMatch(/confirm/);
     for (const m of md.matchAll(/`([a-z_]+)`/g)) {
-      if (/^(orgId|requestId|expectedUpdatedAt|updatedAt|screenUrl|nextAction|hasMore)$/.test(m[1]!)) continue;
+      if (/^(orgId|requestId|expectedUpdatedAt|updatedAt|screenUrl|nextAction|hasMore|defaultOrgs|applyUrl|tools|getting_started)$/.test(m[1]!)) continue;
       if (m[1] === m[1]!.toUpperCase()) continue;
       expect(tools.has(m[1]!), m[1]).toBe(true);
     }

@@ -6,6 +6,7 @@ import { withdrawAccount } from '../account.js';
 import type { Db } from '../db/client.js';
 import { cooperativeProfiles, platformAdmins, subscriptions, user } from '../db/schema/index.js';
 import { kstToday } from '../time.js';
+import { audit } from '../audit.js';
 import { deleteSandboxOrgs, planSandboxOrgs, type ReviewBlock } from '../purge.js';
 export type { ReviewBlock };
 
@@ -21,8 +22,10 @@ export type { ReviewBlock };
  *
  * 심사 매장 자료(제출 양식 plugin.json 의 심사 사례와 맞춘다):
  *   취급상품 2 · 보낸 발주 1(A 조건) · 보내지 않은 발주 초안 1(라온 유통, 보리차 포함) · 비공개 콘텐츠 초안 1
- *   최근 30일 POS 판매 기록 + 오늘 재고 · 확정 전 거래명세서 2 · QR 1 · 직원 호출 켠 매장 화면 1 + 처리 전 직원 호출 1
- *   공급자 공유 콘텐츠 1 · 공급자 판매 매장 모집 1(매장 신청 1, 신청 뒤 모집은 닫아 다른 매장 목록에 안 보이게) · 협업체 공지 A·B 각 1
+ *   최근 30일 POS 판매 기록 + 오늘 재고 · 거래명세서 3(확정 전 2, 확정 1) · 홈페이지 주소(공개 꺼짐)
+ *   QR 1 · 직원 호출 켠 매장 화면 1 + 처리 전 직원 호출 1
+ *   공급자 공유 콘텐츠 1(사용 가능) · 공급자 판매 매장 모집 1(모집 중, 매장 신청 1 대기) · 협업체 공지 A·B 각 1
+ *   공유 콘텐츠·모집 목록은 보는 사업체와 같은 쪽(시험·심사용) 자료만 보이므로(db/sandbox.ts) 실제 회원에게 나오지 않는다.
  *   담배·전문의약품 같은 판매 제한 상품은 넣지 않는다.
  * 약관이 게시돼 있으면 가입 약관·사업 참여 약관에 동의한 기록을 화면과 같은 경로로 남긴다.
  *
@@ -32,6 +35,8 @@ export type { ReviewBlock };
  *   node dist/scripts/review-seed.js --check [--reviewer <이메일>] [--isolation <이메일>]
  *   node dist/scripts/review-seed.js --isolation-check   (읽기 전용: 실제↔심사 섞인 자료 수, 0 이 아니면 종료 코드 1)
  *     남아 있는 심사 자료(이름이 [심사용]으로 시작하는 사업체와 딸린 자료 수, 심사·내부 계정 수)를 보여 준다.
+ *   node dist/scripts/review-seed.js --reset [--apply]
+ *     심사 사례를 해 본 뒤 심어 둔 상태로 되돌린다(초안 수량·더 만든 초안·처리한 직원 호출·모집 신청 등). --apply 가 없으면 미리 보기.
  *   node dist/scripts/review-seed.js --cleanup [--reviewer <이메일>] [--isolation <이메일>] [--apply]
  *     지울 것을 미리 보여 주고, --apply 를 붙이면 한 트랜잭션으로 지운 뒤 심사·내부 계정을 탈퇴 처리(익명화)한다.
  *     지우는 것은 이름이 [심사용]으로 시작하는 사업체와 그 사업체 자료·그 사업체가 낀 발주·그 사업체가 제출한 상품뿐이다.
@@ -51,6 +56,9 @@ export const REVIEW_NAMES = {
   supplier: '[심사용] 라온 유통',
   isolationStore: '[심사용] 마루 문구점 (협업체 B 전용)',
 } as const;
+
+/** 심사 매장 홈페이지 주소(영문): 사업체 ID 앞 8자리로 겹치지 않게 */
+export const reviewSiteSlug = (storeOrgId: string) => `review-${storeOrgId.slice(0, 8)}`;
 
 /** GS1 사내용 접두(200~299) 바코드: 실제 판매 상품 바코드와 겹치지 않는다 */
 export function reviewGtin(n: number) {
@@ -75,12 +83,20 @@ export const REVIEW_COUNTS = {
   submittedOrders: 1,
   draftOrders: 1,
   contentDrafts: 1,
+  /** 공급자 공유 콘텐츠(사용 가능). 시험·심사용 매장에만 보인다(db/sandbox.ts) */
   supplierSharedContents: 1,
-  tradeDocuments: 2,
+  /** 거래명세서: 확정 전 2 + 확정 1 */
+  tradeDocuments: 3,
+  draftTradeDocuments: 2,
+  confirmedTradeDocuments: 1,
   /** 협업체마다 1 */
   coopNotices: 2,
+  /** 모집 중(열림). 시험·심사용 매장에만 보인다 */
   recruitments: 1,
+  /** 매장 신청 1(대기): 공급자 승인·거절 사례(decide_recruitment_application) */
   recruitmentApplications: 1,
+  /** 매장 홈페이지 주소(공개는 꺼 둔다): save_site_draft 사례가 SITE_NOT_SET 으로 막히지 않게 */
+  sites: 1,
   qrCodes: 1,
   screens: 1,
   openStaffCalls: 1,
@@ -357,7 +373,7 @@ export async function seedReviewEnvironment(
       },
     });
 
-    // 확정 전 거래명세서 2건(거래장 초안)
+    // 확정 전 거래명세서 2건(거래장 초안) + 확정한 거래명세서 1건(거래 통계)
     const tradeDoc = (no: number, issuedOn: string, rows: { productName: string; quantity: number; unitPrice: number }[]) =>
       reviewer.call('POST', '/api/org/trade-documents', {
         org: ids.store,
@@ -379,21 +395,34 @@ export async function seedReviewEnvironment(
       { productName: barley.product.name, quantity: 5, unitPrice: barley.supplyPriceWon },
     ]);
     await tradeDoc(2, dayOf(3), [{ productName: scrubber.product.name, quantity: 8, unitPrice: scrubber.supplyPriceWon }]);
+    const toConfirm = (await tradeDoc(3, dayOf(20), [{ productName: rice.product.name, quantity: 20, unitPrice: rice.supplyPriceWon }])) as { id: string; version: number; revision: string };
+    await reviewer.call('POST', `/api/org/trade-documents/${toConfirm.id}/confirm`, {
+      org: ids.store,
+      body: { expectedVersion: toConfirm.version, expectedRevision: toConfirm.revision, acknowledgeMissingOriginal: true },
+    });
 
-    // 공급자 콘텐츠 1건은 비공개 초안으로만 둔다. 사용 가능(ready)으로 바꾸면 공급자 공유 자료가 모든 활성 매장(실제 회원 포함)에 보이므로 바꾸지 않는다
-    await reviewer.call('POST', '/api/org/contents', {
+    // 매장 홈페이지 주소(영문)와 제목. 공개는 꺼 둔다(공개 주소로 열리지 않음). 초안 저장·미리 보기는 된다
+    await reviewer.call('POST', '/api/org/site', {
+      org: ids.store,
+      body: { slug: reviewSiteSlug(ids.store), title: REVIEW_NAMES.store, intro: '[심사용] 가상 매장 홈페이지입니다.', enabled: false },
+    });
+
+    // 공급자 공유 콘텐츠 1건(사용 가능). 공유 목록은 보는 매장과 같은 쪽(시험·심사용) 공급자 자료만 보이므로 실제 회원에게는 나오지 않는다
+    const supplierContent = await reviewer.call('POST', '/api/org/contents', {
       org: ids.supplier,
       body: {
         requestId: randomUUID(),
         title: '[심사용] 유기농 보리차 진열 안내',
-        summary: '공급자 심사용 가상 자료(비공개 초안)',
+        summary: '공급자 심사용 가상 자료',
         body: '<p>보리차는 따뜻한 음료 진열대 옆에 두면 찾기 쉽습니다. (심사용 가상 문구)</p>',
         productIds: [barley.product.id],
         rights: { commercialUse: true, attributionRequired: true, attributionText: REVIEW_NAMES.supplier },
       },
     });
 
-    // 판매 매장 모집(공급자) → 매장 신청. 신청 뒤 모집을 닫아 실제 매장의 모집 목록에는 보이지 않게 한다(신청 기록은 그대로)
+    await reviewer.call('POST', `/api/org/contents/${supplierContent.id}/status`, { org: ids.supplier, body: { expectedVersion: supplierContent.version, status: 'ready' } });
+
+    // 판매 매장 모집(공급자, 모집 중) → 매장 신청(대기). 모집 목록도 같은 쪽 사업체만 보이므로 열어 둔다
     const recruitment = await reviewer.call('POST', '/api/org/recruitments', {
       org: ids.supplier,
       body: {
@@ -406,7 +435,6 @@ export async function seedReviewEnvironment(
       },
     });
     await reviewer.call('POST', `/api/org/recruitments/${recruitment.id}/apply`, { org: ids.store, body: { message: '[심사용] 생활잡화 코너에 진열하겠습니다.' } });
-    await reviewer.call('POST', `/api/org/recruitments/${recruitment.id}/status`, { org: ids.supplier, body: { status: 'closed' } });
 
     // QR 1개(취급상품 안내)
     await reviewer.call('POST', '/api/org/qr-codes', { org: ids.store, body: { label: '[심사용] 쌀과자 안내 QR', targetType: 'product', productId: rice.product.id } });
@@ -558,6 +586,192 @@ export async function cleanupReviewEnvironment(db: Db, opts: ReviewCleanupOption
   return { mode: 'applied' as const, ...plan, withdrawn };
 }
 
+// ── 심사 자료 되돌리기(--reset) ─────────────────────────────
+
+/** 심어 둔 자료를 알아보는 값(만들 때와 같은 값) */
+const SEEDED = {
+  draftMemo: '[심사용] 다음 주 보충 발주 초안',
+  /** 보내지 않은 초안의 처음 수량: 보리차 4 · 쌀과자 6 */
+  draftItems: [
+    { product: PRODUCTS[1]!.name, quantity: 4 },
+    { product: PRODUCTS[0]!.name, quantity: 6 },
+  ],
+  /** 매장 취급상품: 쌀과자·보리차 */
+  listings: [PRODUCTS[0]!.name, PRODUCTS[1]!.name],
+  storeContent: '[심사용] 쌀과자 매장 안내문',
+  supplierContent: '[심사용] 유기농 보리차 진열 안내',
+  tradeDocumentNumbers: ['RV-INV-001', 'RV-INV-002', 'RV-INV-003'],
+} as const;
+
+export interface ReviewResetReport {
+  mode: 'reset-preview' | 'reset-applied';
+  /** 되돌릴 것(건수) */
+  changes: {
+    draftItemsRestored: number;
+    extraDraftOrdersDeleted: number;
+    extraListingsDeleted: number;
+    extraContentsDeleted: number;
+    supplierContentReady: number;
+    extraTradeDocumentsDeleted: number;
+    recruitmentsReopened: number;
+    applicationsToPending: number;
+    staffCallsReopened: number;
+    pendingActionsDeleted: number;
+    siteDraftCleared: number;
+  };
+  /** 자동으로 되돌리지 않는 것(사람이 확인): 보낸 발주, 사진이 붙은 거래명세서, 심어 둔 명세서의 확정 여부 바뀜 등 */
+  notReset: string[];
+}
+
+/**
+ * 심사 사례(8개)를 해 본 뒤 심어 둔 상태로 되돌린다. --apply 가 없으면 미리 보기만 한다.
+ * 시험·심사용(sandbox) 지정이 켜진 [심사용] 매장·공급자 자료만 고친다. 실제 사업체 자료는 건드리지 않는다.
+ * 되돌리는 것: 보내지 않은 초안 수량, 사례로 더 만든 발주 초안·취급상품·콘텐츠·거래명세서 초안, 모집(모집 중)·신청(대기),
+ *   처리한 직원 호출(처리 전), 외부 AI 확인 대기, 홈페이지 초안.
+ * 보낸 발주·확정한 명세서는 되돌리지 않고 알린다(공급자 쪽 기록과 통계가 함께 바뀌므로).
+ */
+export async function resetReviewEnvironment(
+  db: Db,
+  opts: { apply?: boolean; /** 시험용: 여러 벌이 있을 때 이 심사 매장·공급자만 */ orgs?: { store: string; supplier: string } } = {},
+): Promise<ReviewResetReport> {
+  const orgs = (await reviewOrgs(db)).filter((o) => o.sandbox);
+  const pick = (name: string, id?: string) => {
+    const found = orgs.filter((o) => o.name === name && (!id || o.id === id));
+    if (found.length > 1) throw new Error(`'${name}' 이 ${found.length}곳입니다. 심사 자료가 여러 벌이면 --cleanup 뒤 다시 만드세요.`);
+    return found[0];
+  };
+  const store = pick(REVIEW_NAMES.store, opts.orgs?.store);
+  const supplier = pick(REVIEW_NAMES.supplier, opts.orgs?.supplier);
+  if (!store || !supplier) throw new Error('시험·심사용 지정이 켜진 심사 매장·공급자가 없습니다. 먼저 --apply 로 만드세요.');
+  // 확인 대기는 이 심사 사업체들(매장·공급자·협업체)만: 같은 심사 계정이 경영자인 시험·심사용 사업체
+  const orgIds = (
+    await db.execute<{ id: string }>(sql`
+      select distinct m2.org_id as id from memberships m1 join memberships m2 on m2.user_id = m1.user_id
+      join organizations o on o.id = m2.org_id
+      where m1.org_id = ${store.id} and m1.status = 'active' and m2.status = 'active' and o.sandbox`)
+  ).rows.map((r) => r.id);
+
+  return db.transaction(async (tx) => {
+    const notReset: string[] = [];
+    const rows = async <T,>(q: SQL) => (await tx.execute(q)).rows as T[];
+    const productIds = new Map(
+      (
+        await rows<{ id: string; name: string }>(
+          sql`select id, name from products where submitted_by_org_id = ${supplier.id} and name in (${sql.join(PRODUCTS.map((p) => sql`${p.name}`), sql`, `)})`,
+        )
+      ).map((r) => [r.name, r.id]),
+    );
+    const pid = (name: string) => {
+      const id = productIds.get(name);
+      if (!id) throw new Error(`심사 상품을 찾지 못했습니다: ${name}`);
+      return id;
+    };
+
+    // 발주: 심어 둔 초안(메모로 알아본다, 가장 먼저 만든 것)만 남기고 수량을 처음대로
+    const drafts = await rows<{ id: string; memo: string | null }>(
+      sql`select id, memo from orders where store_org_id = ${store.id} and status = 'draft' order by created_at, id`,
+    );
+    const kept = drafts.find((d) => d.memo === SEEDED.draftMemo);
+    if (!kept) notReset.push('심어 둔 발주 초안이 없습니다(보냈거나 지웠음). 다시 만들려면 --cleanup 뒤 --apply.');
+    const extraDrafts = drafts.filter((d) => d !== kept).map((d) => d.id);
+    const want = SEEDED.draftItems.map((i) => ({ productId: pid(i.product), quantity: i.quantity }));
+    let draftItemsRestored = 0;
+    if (kept) {
+      const cur = await rows<{ product_id: string; quantity: number }>(sql`select product_id, quantity from order_items where order_id = ${kept.id}`);
+      const same = cur.length === want.length && want.every((w) => cur.some((c) => c.product_id === w.productId && Number(c.quantity) === w.quantity));
+      if (!same) draftItemsRestored = 1;
+    }
+    const submitted = await countOf(tx as unknown as Db, sql`select count(*)::int as n from orders where store_org_id = ${store.id} and status <> 'draft'`);
+    if (submitted !== REVIEW_COUNTS.submittedOrders) notReset.push(`보낸 발주가 ${submitted}건입니다(처음 ${REVIEW_COUNTS.submittedOrders}건). 보낸 발주는 되돌리지 않습니다.`);
+
+    // 취급상품: 쌀과자·보리차 말고 사례로 더한 것(add_listings·모집 승인)
+    const keepListings = SEEDED.listings.map(pid);
+    const extraListings = await countOf(
+      tx as unknown as Db,
+      sql`select count(*)::int as n from store_listings where store_org_id = ${store.id} and product_id not in (${idList(keepListings)})`,
+    );
+
+    // 콘텐츠: 매장·공급자의 심어 둔 1건씩 말고(가져온 사본·새 초안) 지운다
+    const contents = await rows<{ id: string; org_id: string; title: string; status: string; created_at: Date }>(
+      sql`select id, org_id, title, status::text, created_at from content_items where org_id in (${idList([store.id, supplier.id])}) order by created_at, id`,
+    );
+    const seededContent = (orgId: string, title: string) => contents.find((c) => c.org_id === orgId && c.title === title);
+    const keepStore = seededContent(store.id, SEEDED.storeContent);
+    const keepSupplier = seededContent(supplier.id, SEEDED.supplierContent);
+    const extraContents = contents.filter((c) => c !== keepStore && c !== keepSupplier).map((c) => c.id);
+    if (!keepSupplier) notReset.push('공급자 공유 콘텐츠가 없습니다. 다시 만들려면 --cleanup 뒤 --apply.');
+    const supplierContentReady = keepSupplier && keepSupplier.status !== 'ready' ? 1 : 0;
+
+    // 거래명세서: 심어 둔 번호 말고 사례로 만든 초안. 사진이 붙은 것과 확정한 것은 그대로 두고 알린다
+    const docs = await rows<{ id: string; state: string; no: string | null; photos: number }>(sql`
+      select d.id, d.state::text, d.document->>'documentNumber' as no,
+        (select count(*)::int from trade_document_photos p where p.document_id = d.id) as photos
+      from trade_documents d where d.org_id = ${store.id} order by d.created_at, d.id`);
+    const seededNos: readonly string[] = SEEDED.tradeDocumentNumbers;
+    const extraDocs = docs.filter((d) => !seededNos.includes(d.no ?? '') && d.state === 'draft' && d.photos === 0).map((d) => d.id);
+    for (const d of docs.filter((x) => !seededNos.includes(x.no ?? '') && (x.state !== 'draft' || x.photos > 0))) {
+      notReset.push(`사례로 만든 거래명세서 ${d.id}: ${d.state !== 'draft' ? '확정됨' : '사진 있음'} — 그대로 둡니다.`);
+    }
+    const confirmedSeeded = docs.filter((d) => seededNos.includes(d.no ?? '') && d.state !== 'draft').length;
+    if (confirmedSeeded !== REVIEW_COUNTS.confirmedTradeDocuments) {
+      notReset.push(`심어 둔 거래명세서 중 확정 ${confirmedSeeded}건(처음 ${REVIEW_COUNTS.confirmedTradeDocuments}건). 확정은 되돌리지 않습니다.`);
+    }
+
+    // 모집·신청
+    const recruitmentsReopened = await countOf(
+      tx as unknown as Db,
+      sql`select count(*)::int as n from recruitments where supplier_org_id = ${supplier.id} and status <> 'recruiting'`,
+    );
+    const applicationsToPending = await countOf(
+      tx as unknown as Db,
+      sql`select count(*)::int as n from recruitment_applications a join recruitments r on r.id = a.recruitment_id
+          where r.supplier_org_id = ${supplier.id} and a.store_org_id = ${store.id} and a.status <> 'pending'`,
+    );
+
+    // 직원 호출: 처리한 호출을 처리 전으로(가장 먼저 만든 1건), 확인 대기·홈페이지 초안
+    const calls = await rows<{ id: string; status: string }>(sql`select id, status from consult_requests where org_id = ${store.id} order by created_at, id`);
+    const firstCall = calls[0];
+    const staffCallsReopened = firstCall && firstCall.status !== 'open' ? 1 : 0;
+    const pendingActionsDeleted = await countOf(tx as unknown as Db, sql`select count(*)::int as n from ai_pending_actions where org_id in (${idList(orgIds)})`);
+    const siteDraftCleared = await countOf(tx as unknown as Db, sql`select count(*)::int as n from store_sites where org_id = ${store.id} and draft is not null`);
+
+    const changes: ReviewResetReport['changes'] = {
+      draftItemsRestored,
+      extraDraftOrdersDeleted: extraDrafts.length,
+      extraListingsDeleted: extraListings,
+      extraContentsDeleted: extraContents.length,
+      supplierContentReady,
+      extraTradeDocumentsDeleted: extraDocs.length,
+      recruitmentsReopened,
+      applicationsToPending,
+      staffCallsReopened,
+      pendingActionsDeleted,
+      siteDraftCleared,
+    };
+    if (!opts.apply) return { mode: 'reset-preview' as const, changes, notReset };
+
+    if (kept && draftItemsRestored) {
+      await tx.execute(sql`delete from order_items where order_id = ${kept.id}`);
+      for (const w of want) await tx.execute(sql`insert into order_items (order_id, product_id, quantity) values (${kept.id}, ${w.productId}, ${w.quantity})`);
+      await tx.execute(sql`update orders set updated_at = now() where id = ${kept.id}`);
+    }
+    if (extraDrafts.length) await tx.execute(sql`delete from orders where id in (${idList(extraDrafts)}) and status = 'draft'`);
+    await tx.execute(sql`delete from store_listings where store_org_id = ${store.id} and product_id not in (${idList(keepListings)})`);
+    if (extraContents.length) await tx.execute(sql`delete from content_items where id in (${idList(extraContents)})`);
+    if (keepSupplier && supplierContentReady) await tx.execute(sql`update content_items set status = 'ready', updated_at = now() where id = ${keepSupplier.id}`);
+    if (extraDocs.length) await tx.execute(sql`delete from trade_documents where id in (${idList(extraDocs)}) and state = 'draft'`);
+    await tx.execute(sql`update recruitments set status = 'recruiting', updated_at = now() where supplier_org_id = ${supplier.id} and status <> 'recruiting'`);
+    await tx.execute(sql`
+      update recruitment_applications a set status = 'pending', decision_reason = null, decided_by = null, decided_at = null, updated_at = now()
+      from recruitments r where r.id = a.recruitment_id and r.supplier_org_id = ${supplier.id} and a.store_org_id = ${store.id} and a.status <> 'pending'`);
+    if (firstCall && staffCallsReopened) await tx.execute(sql`update consult_requests set status = 'open', done_by = null, done_at = null where id = ${firstCall.id}`);
+    await tx.execute(sql`delete from ai_pending_actions where org_id in (${idList(orgIds)})`);
+    await tx.execute(sql`update store_sites set draft = null, draft_updated_at = null where org_id = ${store.id} and draft is not null`);
+    await audit(tx, { actorUserId: null, orgId: store.id, action: 'review.reset', targetType: 'organization', targetId: store.id, detail: changes });
+    return { mode: 'reset-applied' as const, changes, notReset };
+  });
+}
+
 // ── 운영 격리 점검(읽기 전용) ─────────────────────────────
 
 /**
@@ -629,13 +843,13 @@ async function main() {
   const emailOk = (e?: string) => !!e && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
   const usage =
     '사용법: REVIEW_PASSWORD=... [REVIEW_ISOLATION_PASSWORD=...] node dist/scripts/review-seed.js --reviewer <이메일> [--isolation <이메일>] [--apply]\n' +
-    '       node dist/scripts/review-seed.js --check | --isolation-check | --cleanup [--apply] [--reviewer <이메일>] [--isolation <이메일>]';
+    '       node dist/scripts/review-seed.js --check | --isolation-check | --reset [--apply] | --cleanup [--apply] [--reviewer <이메일>] [--isolation <이메일>]';
   if ((reviewerEmail && !emailOk(reviewerEmail)) || (isolationEmail && !emailOk(isolationEmail))) {
     console.error(usage);
     process.exit(1);
   }
 
-  if (args.includes('--check') || args.includes('--cleanup') || args.includes('--isolation-check')) {
+  if (args.includes('--check') || args.includes('--cleanup') || args.includes('--isolation-check') || args.includes('--reset')) {
     const url = process.env.DATABASE_URL;
     if (!url) throw new Error('DATABASE_URL 이 없습니다.');
     const { createDb } = await import('../db/client.js');
@@ -643,6 +857,11 @@ async function main() {
     try {
       const opts = { emails: [reviewerEmail, isolationEmail].filter((e): e is string => !!e), internalDomain };
       // 사업체 이름·건수·계정 ID 만 출력한다(이메일·비밀값 없음)
+      if (args.includes('--reset')) {
+        const out = await resetReviewEnvironment(db, { apply });
+        console.log(JSON.stringify(out, null, 2));
+        return;
+      }
       if (args.includes('--isolation-check')) {
         const out = await checkIsolation(db);
         console.log(JSON.stringify(out, null, 2));

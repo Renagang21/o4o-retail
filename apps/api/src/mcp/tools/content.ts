@@ -81,10 +81,11 @@ ${CONTENT_HTML_RULES}
       productIds: z.array(z.uuid()).max(20).optional().describe('연결할 공통 상품 ID (search_products 로 찾기)'),
     },
     hints: OVERWRITE(true),
-    output: { fields: { id: '콘텐츠 ID', status: '상태(draft)', version: '새 버전', removed: '정제로 빠진 요소', replayed: '재전송 결과인지', nextAction: '다음에 할 일' } },
-    handle: async ({ db, scope, channel }, input) => {
+    output: { fields: { id: '콘텐츠 ID', status: '상태(draft)', version: '새 버전', removed: '정제로 빠진 요소', replayed: '재전송 결과인지', screenUrl: '마무리할 화면 주소', nextAction: '다음에 할 일' } },
+    handle: async ({ db, scope, channel, screenUrl }, input) => {
       const saved = await saveContent(db, scope, saveContentInput.parse(input), channel);
-      return { ...saved, nextAction: '사용자에게 화면의 콘텐츠 자료함에서 미리보기로 확인한 뒤 사용(ready)·공개하도록 안내하세요.' };
+      const url = screenUrl(scope.org.kind === 'supplier' ? 'supplier-contents' : scope.org.kind === 'cooperative' ? 'coop-materials' : 'contents');
+      return { ...saved, screenUrl: url, nextAction: `사용자에게 화면의 콘텐츠 자료함에서 미리보기로 확인한 뒤 사용(ready)·공개하도록 안내하세요: ${url}` };
     },
   }),
   tool({
@@ -105,19 +106,19 @@ ${CONTENT_HTML_RULES}
     description: `매장 홈페이지 디자인 초안을 저장합니다(게시하지 않음). 페이지 HTML 조각 여러 개와 CSS 하나.
 ${SITE_HTML_RULES}
 - 첫 페이지는 path 를 빈 값("")으로 둡니다. 페이지는 ${SITE_PAGES_MAX}개, CSS 는 ${SITE_CSS_MAX}자 이하.
-- 다른 사람이 고친 초안을 덮어쓰지 않으려면 get_site_kit 의 draftVersion 을 expectedVersion 으로 넘기세요.
+- 먼저 get_site_kit 을 부르고, 그 draftVersion 을 expectedVersion 으로 꼭 넘기세요(그사이 다른 곳에서 저장했으면 덮어쓰지 않고 DRAFT_CONFLICT).
 - 결과의 removed·cssRemoved 에 지워진 것이 있으면 사용자에게 알리세요.
 - 게시는 이 도구로 할 수 없습니다. 사용자에게 화면의 '홈페이지'에서 미리보기로 확인한 뒤 게시하도록 안내하세요.`,
     input: {
       css: z.string().max(SITE_CSS_MAX).optional().describe('CSS (홈페이지 본문 영역에만 적용)'),
       pages: z.array(sitePageInput).min(1).max(SITE_PAGES_MAX).describe('페이지 목록: path(첫 페이지는 ""), title, description, inNav, html'),
-      expectedVersion: z.number().int().min(0).optional(),
+      expectedVersion: z.number().int().min(0).describe('get_site_kit 의 draftVersion'),
     },
     hints: OVERWRITE(true),
-    output: { fields: { version: '새 초안 버전', pages: '저장한 쪽', removed: '정제로 빠진 요소', nextAction: '다음에 할 일' } },
-    handle: async ({ db, scope }, input) => {
+    output: { fields: { version: '새 초안 버전', pages: '저장한 쪽', removed: '정제로 빠진 요소', screenUrl: '마무리할 화면 주소', nextAction: '다음에 할 일' } },
+    handle: async ({ db, scope, screenUrl }, input) => {
       const saved = await saveSiteDraft(db, scope, siteDraftInput.parse(input), 'mcp');
-      return { ...saved, nextAction: "사용자에게 화면의 '홈페이지'에서 초안을 미리보기로 확인한 뒤 게시하도록 안내하세요." };
+      return { ...saved, screenUrl: screenUrl('channel-site'), nextAction: `사용자에게 화면의 '홈페이지'에서 초안을 미리보기로 확인한 뒤 게시하도록 안내하세요: ${screenUrl('channel-site')}` };
     },
   }),
   tool({
