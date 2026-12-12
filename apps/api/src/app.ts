@@ -57,7 +57,7 @@ import { organizationRoutes } from './modules/organizations.js';
 import { mailRoutes } from './modules/mail.js';
 import { meRoutes } from './modules/me.js';
 import { gettingStartedRoutes } from './modules/getting-started.js';
-import { aiConnectionRoutes, usageRecorder } from './modules/ai-connections.js';
+import { aiConnectionRoutes, usageRecorder, usageWriteLimit } from './modules/ai-connections.js';
 import { programManualRoutes } from './modules/program-manuals.js';
 import { kakaoUnlinkRoutes } from './modules/kakao-unlink.js';
 import { opsRoutes } from './modules/ops.js';
@@ -255,7 +255,13 @@ export async function buildApp(
     voice: opts.voice !== undefined ? opts.voice : env.GOOGLE_CLOUD_PROJECT ? createGoogleVoice(env.GOOGLE_CLOUD_PROJECT) : null,
   });
   // MCP 도구 호출의 마지막 결과(연결마다 한 줄, 기다리지 않음). 시험은 aiUsage.flush() 로 기다린다
-  const aiUsage = usageRecorder(db, { now: opts.now, log: app.log });
+  const aiUsage = usageRecorder(db, {
+    now: opts.now,
+    log: app.log,
+    maxInflight: usageWriteLimit(env.DB_POOL_MAX),
+    // 빈 연결이 없거나 연결을 기다리는 요청이 있으면 기록을 건너뛴다(업무 요청 우선)
+    poolBusy: () => pool.waitingCount > 0 || (pool.totalCount >= env.DB_POOL_MAX && pool.idleCount === 0),
+  });
   mcpRoutes(app, { db, auth, env, limiter, usage: aiUsage });
 
   return { app, db, auth, adminAuth, billing, files, mailer, aiUsage };

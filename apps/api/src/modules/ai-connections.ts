@@ -20,8 +20,11 @@ import { requireActor, type RequestContext } from '../http/context.js';
 
 /** 같은 상태(성공/같은 오류)면 이 간격 안의 호출은 다시 쓰지 않는다. 상태가 바뀌면 바로 쓴다 */
 export const AI_USAGE_WRITE_INTERVAL_MS = 60_000;
-/** 한 인스턴스에서 동시에 진행하는 기록 쓰기 상한(DB 연결 묶음을 업무 요청에 남겨 둔다). 넘으면 이번 기록은 건너뛴다 */
-export const AI_USAGE_MAX_INFLIGHT = 4;
+/**
+ * 한 인스턴스에서 동시에 진행하는 기록 쓰기 상한. DB 연결 묶음(DB_POOL_MAX)을 업무 요청에 남겨 두려고 작게 둔다:
+ * 풀 10 미만(운영 5)이면 1, 그 이상이면 2. 넘으면 이번 기록은 건너뛴다(병합·배포 검토 지적 2026-12-12)
+ */
+export const usageWriteLimit = (poolMax: number) => (poolMax >= 10 ? 2 : 1);
 /** 최근 쓴 연결 기억 상한(인스턴스 메모리) */
 const RECENT_MAX = 50_000;
 /** 운영자 집계에서 이 수 미만(1 이상)은 숨긴다 */
@@ -52,10 +55,24 @@ export interface UsageRecorder {
 
 export function usageRecorder(
   db: Db,
-  opts: { now?: () => Date; log?: { warn: (o: object, msg: string) => void }; intervalMs?: number; maxInflight?: number } = {},
+  opts: {
+    now?: () => Date;
+    log?: { warn: (o: object, msg: string) => void };
+    intervalMs?: number;
+    maxInflight?: number;
+    /** DB 연결 묶음이 바쁜지(빈 연결이 없거나 기다리는 요청이 있음). 바쁘면 기록을 기다리지 않고 건너뛴다 */
+    poolBusy?: () => boolean;
+  } = {},
 ): UsageRecorder {
   const interval = opts.intervalMs ?? AI_USAGE_WRITE_INTERVAL_MS;
-  const maxInflight = opts.maxInflight ?? AI_USAGE_MAX_INFLIGHT;
+  const maxInflight = opts.maxInflight ?? 1;
+  const busy = () => {
+    try {
+      return opts.poolBusy?.() === true;
+    } catch {
+      return true;
+    }
+  };
   const recent = new Map<string, { at: number; sig: string }>();
   /** 연결마다 진행 중인 쓰기 하나와, 그동안 들어온 마지막 결과 하나 */
   const running = new Map<string, Promise<void>>();
@@ -107,7 +124,10 @@ export function usageRecorder(
         const next = queued.get(key);
         if (next) {
           queued.delete(key);
-          start(key, next.userId, next.clientId, next.outcome, next.at);
+          if (busy()) {
+            stats.dropped++;
+            recent.delete(key);
+          } else start(key, next.userId, next.clientId, next.outcome, next.at);
         }
       });
     running.set(key, p);
@@ -131,7 +151,8 @@ export function usageRecorder(
           recent.set(key, { at: at.getTime(), sig });
           return;
         }
-        if (running.size >= maxInflight) {
+        if (running.size >= maxInflight || busy()) {
+          // 업무 요청이 쓸 DB 연결을 빼앗지 않는다. 다음 호출 때 다시 쓴다(같은 결과여도 기억하지 않았으므로 바로 씀)
           stats.dropped++;
           return;
         }
