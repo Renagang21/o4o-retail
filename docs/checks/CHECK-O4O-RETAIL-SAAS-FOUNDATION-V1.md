@@ -8,6 +8,7 @@
 
 | 날짜 | 범위 | 요약 |
 | --- | --- | --- |
+| 2026-12-12 | 관리자·운영자 전면 정비 조사·설계(1-12, IR-O4O-RETAIL-ADMIN-OPERATOR-FULL-RESTRUCTURE-V1) | 약국 관리자 체계(읽기 전용)·Retail 관리자 전수 조사, 전체 관리자/업무 운영자 2단계 설계, `/admin`·`/operations` 메뉴안, 화면·Core·권한 개선안, 단계 WO A1~A6, 약국 역도입 후보, 대표자 결정 D1~D8. **조사·설계만 — 권한 구조·운영 환경 변경 없음** |
 | 2026-12-12 | 심사 환경 실행 워크플로(1-11-2) | `review-env` workflow_dispatch(preview·check·isolation-check·apply, main·production 승인, 배포된 이미지, apply 전 Cloud SQL 백업, cleanup 없음, 이메일 가림), `review-seed --isolation-check`(읽기 전용 운영 격리 점검, 섞임 0 아니면 종료 1), `--check` 의 notSandbox>0 이면 종료 1. 외부 준비: Secret Manager `retail-review-password`(·`retail-review-isolation-password`)+실행 계정 읽기 권한, 배포 계정 logging.viewer |
 | 2026-12-12 | 시험·심사용 사업체 격리(1-11-2) | 사업체 설정 `organizations.sandbox`(운영자만, 승인 전에만 바꿈). 켜진 사업체와 그 자료는 공통 상품 검색·바코드 대조·공급 상품·발주·발주 추천·공급자 콘텐츠·조합 찾기·가입·공급 제안·모집·펀딩·캠페인·이용실적 증빙·사이트맵에서 실제 회원 쪽과 양방향으로 갈린다. 공개 화면은 주소로만 열리고 색인 안 됨. `review-seed` 는 승인 전에 지정하고, 칸이 없는 DB 에서는 실행 거절. **마이그레이션 0034**. 시험 `review-sandbox.test.ts` |
 | 2026-12-12 | ChatGPT 플러그인 V2 개발 (WO-V2 W1~W6, 1-11장) | 연결·인증: 갱신 토큰(`offline_access`·baseScopes), 해제 때 접근·갱신 토큰 함께 폐기·활동 기록, 없는 사용자 401 인증 안내, iss 확인, 콜백 허용 목록(배포 변수 `OAUTH_REDIRECT_ALLOWLIST`, 비우면 제한 없음), 동의 화면 연결 계정·다른 계정 로그인·범위 설명. 도구 계약(**Core 계약 넓히기**): 모든 도구 outputSchema·structuredContent·도구별 OAuth 표시(securitySchemes)·추가 동의 요청(`mcp/www_authenticate`)·입력 오류 안내·모든 오류 nextAction·목록 hasMore·만드는 도구 requestId 재시도. 새 도구 8개(계획 7 + 약국 재대조로 `request_products`) → **도구 59개**. 제출 패키지: skill·composerIcon·brandColor·사례 5+3·상거래 설명·도구 근거표 자동 생성·ZIP 스크립트. 심사 스크립트: 약관 동의 기록·가상 자료·확인/정리·차단 계정. 마이그레이션 없음 |
@@ -389,6 +390,28 @@ Core 계약 변경(넓히기): `organizations` 표에 칸 추가, `OrgScope.org.
 운영 실행(2026-12-12 추가): 병합·배포 세션은 GitHub Actions `review-env` 로 실행한다(운영 V2 문서 3장). `--isolation-check` 는 섞인 연결 행·실제 사업체 소유 `[심사용]` 자료를 세는 읽기 전용 점검이다. 외부 준비(대표자): Secret Manager `retail-review-password`·`retail-review-isolation-password`, 실행 계정 secretAccessor, 배포 계정 `roles/logging.viewer`.
 
 배포 주의: **마이그레이션 0034**(칸 추가, 기본값 false — 기존 행 영향 없음). 새 배포 변수 없음. 운영 `review-seed` 실행은 이 PR 배포 뒤, 대표자 승인 후.
+
+## 1-12. 관리자·운영자 전면 정비 (IR-O4O-RETAIL-ADMIN-OPERATOR-FULL-RESTRUCTURE-V1, 2026-12-12)
+
+조사·설계 문서: [IR](../investigations/IR-O4O-RETAIL-ADMIN-OPERATOR-FULL-RESTRUCTURE-V1.md), 개발 순서: [WO](../work-orders/WO-O4O-RETAIL-ADMIN-OPERATOR-RESTRUCTURE-V1.md).
+
+- 상태: **대표자 승인(2026-12-12), A1~A6 진행 중.** 결정 D1~D8 은 IR 11장, 더한 사항은 IR 12장(운영자 담당 업무 선택·기본 미선택, 관리자 재로그인 원인 해결, 업무 상태·처리 이력, 최종 삭제 3구분).
+- 현재 Retail: 관리자 한 종류(`platform_admins`), 관리자 API 75개 모두 같은 가드, 긴 한 페이지 16개 메뉴(주소 없음), 운영자 지정·해제·감사 기록 조회·사업체 상세·최종 삭제 화면 없음.
+- 제안: 전체 관리자(Admin)·업무 운영자(Operator) 2단계, `platform_admins` 넓혀 재사용, 관리자 업무 등록부 하나로 메뉴·서버 판정·오늘 할 일, `/admin`·`/operations` 두 업무환경.
+- 단계: A1 권한 기반(마이그레이션) → A2 두 업무환경 → A3 업무 화면 표준화 → A4 관리 기능 보강 → A5 재점검 → A6 약국 인계.
+- 단계별 결과·시험은 아래 표에 쌓는다.
+
+| 단계 | 상태 | 결과·시험 |
+| --- | --- | --- |
+| A1 권한 기반 + 재로그인 | 진행 중 | |
+| A2 두 업무환경 | 대기 | |
+| A3 업무 화면 표준화 | 대기 | |
+| A4 관리 기능 보강 | 대기 | |
+| A5 재점검 | 대기 | |
+| A6 약국 인계 | 대기 | |
+
+향후 과제(범위 밖): **운영자용 AI·MCP**(운영자 업무를 외부 AI·내장 AI 로 처리, 담당 묶음 권한 적용).
+- 약국 보안 관련 발견은 공개 저장소에 적지 않고 대표자에게 따로 보고.
 
 ## 2. 수용시험 결과 (WO 4장 · ARCH 6장)
 
