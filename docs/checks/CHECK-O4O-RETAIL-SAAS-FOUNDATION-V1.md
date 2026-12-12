@@ -394,6 +394,11 @@ Core 계약 변경(넓히기): `organizations` 표에 칸 추가, `OrgScope.org.
 
 첫 운영 apply 실패(2026-12-12, run 48940472649) 원인·수정: 운영은 대표 주소와 공개 주소(pub.)가 달라 호스트별 요청 나누기가 켜지는데, 심사 환경 만들기의 서버 안 요청(app.inject)에 Host 헤더가 없어 첫 가입이 404 로 막혔다(자료는 남지 않음, check 로 확인). 서버 안 요청을 대표 주소 호스트로, 손님 화면 직원 호출은 공개 주소 호스트로 보내도록 고쳤고, 운영과 같은 주소 설정으로 만드는 시험 `review-seed-hosts.test.ts`(고치기 전 같은 404 재현)를 더했다. 수정 배포 뒤 병합·배포 세션이 apply 를 다시 실행한다.
 
+두 번째 apply 실패(2026-12-12, run 48943468492, '계정 만들기 실패(429)') 원인·수정:
+- 원인: Better Auth 자체의 가입·로그인 시도 제한(10초에 3번)은 앱의 RATE_LIMITS 와 따로, 프로세스가 production 이면 늘 켜진다. 작업이 서버 안에서 같은 IP 로 계정을 여러 개 만들다 네 번째에서 막혔다.
+- 수정: RATE_LIMITS=off 로 띄운 앱(심사 환경 만들기)만 Better Auth 제한도 끈다. 운영 서비스는 RATE_LIMITS 를 비워 두므로 그대로 켜져 있다. 시험 `review-seed-hosts.test.ts` 에 설정 확인을 더했다.
+- 남은 부분 자료(sandbox 사업체 4·계정 3 등) 처리: `review-env` 에 `cleanup-preview`(지울 것 보기)·`cleanup`(백업 뒤 정리) 모드를 더했다. 지우는 범위는 sandbox 사업체와 그 자료, 지정한 심사 계정, 내부 심사 계정뿐이고, 실제 사업체가 섞이면 멈춘다. 대표자 승인 뒤 cleanup → apply 순서로 다시 만든다.
+
 배포 주의: **마이그레이션 0034**(칸 추가, 기본값 false — 기존 행 영향 없음). 새 배포 변수 없음. 운영 `review-seed` 실행은 이 PR 배포 뒤, 대표자 승인 후.
 
 ## 1-12. 관리자·운영자 전면 정비 (IR-O4O-RETAIL-ADMIN-OPERATOR-FULL-RESTRUCTURE-V1, 2026-12-12)

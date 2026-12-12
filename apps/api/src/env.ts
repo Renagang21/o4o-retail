@@ -162,4 +162,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
 export const publicOrigin = (env: Env) => (env.PUBLIC_ORIGIN ?? env.WEB_ORIGINS.split(',')[0]!.trim()).replace(/\/$/, '');
 
 /** 대표 웹 주소(WEB_ORIGINS 의 첫 값). 메일 링크·로그인 화면 주소에 쓴다 */
+/** 요청 제한을 켤지(앱 계수기와 Better Auth 로그인·가입 제한이 같은 판단을 쓴다). 비우면 운영(production)에서만 켠다 */
+export const rateLimitsOn = (env: Env) => (env.RATE_LIMITS ?? (env.NODE_ENV === 'production' ? 'on' : 'off')) === 'on';
 export const webOrigin = (env: Env) => env.WEB_ORIGINS.split(',')[0]!.trim();

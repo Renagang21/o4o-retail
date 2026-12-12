@@ -27,6 +27,9 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
     baseURL: env.BETTER_AUTH_URL,
     basePath: '/api/auth',
     trustedOrigins: appOrigins(env),
+    // 로그인·가입 시도 제한(Better Auth 기본: 운영에서 켜짐, 가입·로그인 10초에 3번).
+    // RATE_LIMITS=off 로 띄운 앱(심사 환경 만들기처럼 서버 안에서 여러 계정을 만드는 작업)만 끈다. 운영 서비스는 그대로 켜져 있다.
+    ...(env.RATE_LIMITS === 'off' ? { rateLimit: { enabled: false } } : {}),
     database: drizzleAdapter(db, {
       provider: 'pg',
       schema: {

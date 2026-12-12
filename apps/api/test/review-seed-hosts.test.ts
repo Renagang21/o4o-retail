@@ -4,6 +4,7 @@ import { seedReviewEnvironment, type ReviewSeedResult } from '../src/scripts/rev
 import { siteInfo } from '../src/http/spaces.js';
 import { loadEnv } from '../src/env.js';
 import { createTestApp } from './helpers.js';
+import { createAuth } from '../src/auth.js';
 
 /**
  * 운영과 같은 주소 설정(대표 주소와 공개 주소가 다름)에서 심사 환경 만들기.
@@ -33,6 +34,20 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await t.app.close();
+});
+
+describe('심사 환경: 가입 시도 제한(운영 첫 실행에서 4번째 가입이 429)', () => {
+  const base = { NODE_ENV: 'production', DATABASE_URL: 'postgres://x@localhost/x', BETTER_AUTH_SECRET: 'x'.repeat(32), WEB_ORIGINS: APEX, BETTER_AUTH_URL: APEX };
+
+  it('요청 제한을 끈 앱(심사 환경 만들기)은 Better Auth 가입·로그인 제한도 끈다', async () => {
+    const auth = createAuth(t.db, loadEnv({ ...base, RATE_LIMITS: 'off' }));
+    expect(auth.options.rateLimit?.enabled).toBe(false);
+  });
+
+  it('운영 서비스 설정(RATE_LIMITS 비움)은 Better Auth 기본값을 그대로 둔다', async () => {
+    const auth = createAuth(t.db, loadEnv(base));
+    expect(auth.options.rateLimit).toBeUndefined();
+  });
 });
 
 describe('심사 환경: 대표·공개 주소가 나뉜 운영 설정', () => {
