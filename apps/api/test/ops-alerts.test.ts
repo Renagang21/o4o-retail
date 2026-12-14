@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { operatorKakaoConnections, opsAlertState, platformAdmins } from '../src/db/schema/index.js';
 import type { Mailer, MailMessage } from '../src/mail/mailer.js';
-import { runOpsAlerts } from '../src/modules/ops-alerts.js';
+import { alertPath, operatorAlerts, runOpsAlerts } from '../src/modules/ops-alerts.js';
 import { createGrantBox, KakaoGatewayError, type Grant, type KakaoGateway } from '../src/ops-kakao.js';
 import { createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
@@ -86,9 +86,15 @@ describe('운영자 알림', () => {
     const opMails = sent.filter((m) => m.to === op.email);
     expect(opMails.some((m) => m.subject.includes('운영 확인 필요'))).toBe(false);
     expect(opMails.every((m) => !m.text.includes('승인 대기 사업체') && !m.text.includes('정기 작업'))).toBe(true);
-    // 운영자 메일 링크는 새 화면 주소
+    // 링크는 실제 처리 화면: 한 종류면 그 대기 목록, 여러 종류 요약은 운영 홈(대기 업무 목록), 정기 작업 오류는 시스템 상태.
+    // 같은 시험 DB 를 다른 시험이 함께 써 대기 종류 수가 달라질 수 있으므로 지금 대기 목록으로 기대값을 정한다
+    const pending = (await operatorAlerts(t.db, at10)).filter((a) => a.level === 'pending');
     const bossDigest = sent.find((m) => m.to === admin.email && m.subject.includes('오늘 처리 대기'));
-    expect(bossDigest?.text).toMatch(/\/operations\//);
+    expect(bossDigest?.text).toContain(`http://localhost:5173${alertPath(pending)}\n`);
+    const bossUrgent = sent.find((m) => m.to === admin.email && m.subject.includes('운영 확인 필요'));
+    expect(bossUrgent?.text).toContain('http://localhost:5173/admin/system');
+    expect(alertPath([{ path: '/operations/support/inquiries' }, { path: '/operations/support/inquiries' }])).toBe('/operations/support/inquiries');
+    expect(alertPath([{ path: '/operations/support/inquiries' }, { path: '/operations/products/review' }])).toBe('/operations');
     // 바로 다시: 보내지 않는다
     const again = await runOpsAlerts(t.db, deps(new Date(at10.getTime() + 10 * 60_000)));
     expect(again).toMatchObject({ urgentSent: false, digestSent: false, kakao: 0 });

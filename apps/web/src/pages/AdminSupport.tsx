@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Pagination, Section, formatDate, listState, useAction, useLoad } from '../ui';
 import { inquiryTone, type Inquiry } from './Account';
+import { useListQuery } from '../parts/listQuery';
 
 type Overview = Partial<Record<AdminOverviewKey, number>>;
 
@@ -36,7 +37,10 @@ export function AdminOverview() {
 
 /** 운영자 문의함: 답변하거나 처리 완료(탈퇴 처리 등)로 닫는다 */
 export function AdminInquiries() {
-  const [status, setStatus] = useState<InquiryStatus | ''>('open');
+  // 상태 조건은 주소에 남긴다(알림 링크·로그인 뒤 복귀·새로 고침에도 같은 목록)
+  const [q, setQ] = useListQuery('inq', { status: 'open' });
+  const status = q.status as InquiryStatus | '';
+  const setStatus = (s: InquiryStatus | '') => setQ({ status: s });
   const [page, setPage] = useState(1);
   const list = useLoad(
     () => api<AdminPage<Inquiry & { userName: string; userEmail: string }>>(`/api/admin/inquiries?page=${page}${status ? `&status=${status}` : ''}`),
@@ -149,7 +153,9 @@ interface PublicInquiry {
 
 /** 로그인 전 도입·제휴 문의: 운영자가 메일·전화로 답하고 처리 상태를 남긴다(접수 1년 뒤 자동 파기) */
 export function AdminPublicInquiries() {
-  const [status, setStatus] = useState<InquiryStatus | ''>('open');
+  const [q, setQ] = useListQuery('pinq', { status: 'open' });
+  const status = q.status as InquiryStatus | '';
+  const setStatus = (s: InquiryStatus | '') => setQ({ status: s });
   const [page, setPage] = useState(1);
   const list = useLoad(() => api<AdminPage<PublicInquiry>>(`/api/admin/public-inquiries?page=${page}${status ? `&status=${status}` : ''}`), [status, page]);
   const [notes, setNotes] = useState<Record<string, string>>({});

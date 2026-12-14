@@ -77,18 +77,23 @@ export function AdminApp() {
     };
   }, [check]);
 
+  // 로그인 뒤에는 처음 연 화면(알림·메일 링크의 대기 목록, 목록 조건 포함)으로 돌아온다. 같은 사이트의 관리자 경로만
+  const backTo = () => {
+    const here = window.location.pathname + window.location.search;
+    return isAdminHref(here) ? here : '/';
+  };
   // 한 주소 방식(개발·시험)에는 관리자 전용 로그인이 없어 일반 로그인 뒤 /admin 으로 돌아온다
   const devSingle = !spacesOn();
   const signIn = async () => {
     if (devSingle) {
-      window.location.href = `/login?next=${encodeURIComponent(window.location.pathname.startsWith('/operations') ? '/operations' : '/admin')}`;
+      window.location.href = `/login?next=${encodeURIComponent(backTo())}`;
       return;
     }
     const res = await fetch('/api/admin-auth/sign-in/social', {
       method: 'POST',
       credentials: 'include',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ provider: 'google', callbackURL: '/', errorCallbackURL: '/' }),
+      body: JSON.stringify({ provider: 'google', callbackURL: backTo(), errorCallbackURL: '/' }),
     });
     const data = (await res.json().catch(() => null)) as { url?: string; message?: string } | null;
     if (data?.url) window.location.href = data.url;
