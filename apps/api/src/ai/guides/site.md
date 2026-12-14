@@ -6,13 +6,28 @@ tools: get_site_kit, save_site_draft
 
 # 매장 홈페이지
 
+## 대표 요청
+
+- 우리 매장 홈페이지를 만들어 줘
+- 홈페이지 첫 화면 문구를 바꿔 줘
+
 ## 진행 순서
 
-1. get_site_kit 으로 규칙·자리표시·현재 초안과 draftVersion 을 봅니다.
-2. save_site_draft 에 페이지 HTML 조각·CSS 와 expectedVersion(=draftVersion)을 보내 초안만 저장합니다. 매장 이름·전화·주소는 자리표시로 넣습니다.
-3. 게시는 사용자가 화면의 ‘홈페이지’에서 미리보기로 확인한 뒤 합니다. 방문 수는 list_store_channels 로 봅니다.
+1. 처음이면 사용자가 웹 ‘매장 운영·활용 → 홈페이지’에서 주소(영문)와 제목을 먼저 저장합니다.
+2. get_site_kit 으로 규칙·자리표시·현재 초안과 draftVersion 을 봅니다.
+3. save_site_draft 에 페이지 HTML 조각·CSS 와 expectedVersion(=draftVersion)을 보내 초안만 저장합니다. 매장 이름·전화·주소는 자리표시로 넣습니다.
+4. 게시는 사용자가 웹 ‘홈페이지’에서 미리보기로 확인한 뒤 합니다.
 
 ## 주의
 
-- DRAFT_CONFLICT 면 그사이 다른 곳에서 저장한 것입니다. get_site_kit 으로 다시 불러와 고칩니다.
-- 스크립트·외부 폼은 저장할 때 빠집니다(결과의 removed).
+- 스크립트·외부 폼은 저장할 때 빠집니다.
+- 초안 저장은 경영자·관리자만 합니다.
+
+## 결과 설명
+
+- 저장한 것은 초안입니다. 게시는 아직 되지 않았다고 말합니다.
+- removed·cssRemoved 에 빠진 것이 있으면 알립니다.
+
+## 다음 업무
+
+- 저장한 뒤 screenUrl 로 미리보기·게시 화면을 안내합니다.

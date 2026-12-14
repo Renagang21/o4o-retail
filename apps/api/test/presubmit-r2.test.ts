@@ -193,7 +193,7 @@ describe('R2-6 업무 안내 주제', () => {
     expect(workGuideTopics).not.toContain('cooperation');
     expect(JSON.stringify(workGuides)).not.toMatch(/펀딩|입금 계좌|크리에이터/);
     const g = await c.call(token, 'get_work_guide', { orgId: storeId, topic: 'getting_started' });
-    expect(g.data.title).toBe('처음 할 일');
+    expect(g.data.title).toBe('처음 할 일·오늘 할 일');
   });
 });
 

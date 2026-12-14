@@ -732,7 +732,7 @@ describe('외부 AI: 다중 협업체 공통 도구와 격리', () => {
     // 회원이 아닌 매장은 어느 협업체 조건도 보지 못한다
     const { accessToken: outsider } = await connect(other, 'retail:read');
     const none = await tool(outsider, 'list_my_cooperatives', { orgId: otherStoreId });
-    expect(none.ok && none.data).toEqual({ memberships: [], supplyTerms: [] });
+    expect(none.ok && none.data).toEqual({ memberships: [], supplyTerms: [], workGuide: expect.objectContaining({ topic: 'cooperative' }) });
 
     // 새 협업체를 등록하면 도구·연결 범위를 바꾸지 않고 바로 쓴다(이미 받은 토큰 그대로)
     const c = await collab('mcc', 'semi_franchise');

@@ -222,6 +222,11 @@ describe('W2 도구 계약', () => {
     expect(again.data.id).toBe(first.data.id);
     const changed = await c.call(rw, 'add_listing', { ...args, priceWon: 100 });
     expect(changed.error.code).toBe('REQUEST_ID_REUSED');
+    // 이미 취급상품이면 프로그램 안내 대신 업무 지식(products 오류 대응)의 안내를 쓰고, 성공 결과에는 다음 업무 안내가 붙는다
+    expect(first.data.workGuide).toMatchObject({ topic: 'products' });
+    const dup = await c.call(rw, 'add_listing', { ...args, requestId: randomUUID() });
+    expect(dup.error.code).toBe('ALREADY_LISTED');
+    expect(JSON.stringify(dup.error)).toContain('list_listings');
     const rows = await t.db.select().from(importRequests).where(and(eq(importRequests.orgId, storeId), eq(importRequests.requestId, requestId)));
     expect(rows).toHaveLength(1);
     // 재시도는 감사 기록을 두 번 남기지 않는다
@@ -324,7 +329,7 @@ describe('W3 새 도구', () => {
     expect((await c.call(otherToken, 'complete_consult_request', { orgId: otherStoreId, consultRequestId: row!.id })).ok).toBe(false);
     const done = await c.call(rw, 'complete_consult_request', { orgId: storeId, consultRequestId: row!.id });
     // 쓰기 결과에는 반영된 사업체(org)를 붙인다(R1-8)
-    expect(done.data).toEqual({ id: row!.id, status: 'done', changed: true, org: { name: 'V2 매장', kind: 'store' } });
+    expect(done.data).toEqual({ id: row!.id, status: 'done', changed: true, org: { name: 'V2 매장', kind: 'store' }, workGuide: expect.objectContaining({ topic: 'channels' }) });
     const again = await c.call(rw, 'complete_consult_request', { orgId: storeId, consultRequestId: row!.id });
     expect(again.data).toMatchObject({ status: 'done', changed: false });
   });
