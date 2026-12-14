@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { RELEASE_PUBLIC_KEYS, downloadVerified, isOlder, recordUpdateFailure, releaseMessage, runTask, signatureValid, updateBackoff, updateOutcome, updateState } from '../agent.mjs';
+import { AGENT_VERSION, RELEASE_PUBLIC_KEYS, downloadVerified, isOlder, recordUpdateFailure, releaseMessage, runTask, signatureValid, updateBackoff, updateOutcome, updateState } from '../agent.mjs';
 import { makeXlsx } from './xlsx.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'agent-'));
@@ -236,4 +236,9 @@ test('업데이트 실패 복구: 되돌림 결과를 알리고, 같은 판은 6
   assert.equal(updateBackoff('0.4.0', at.getTime() + 7 * 3600_000), false);
   assert.equal(updateBackoff('0.5.0', at.getTime() + 60_000), false);
   updateState.failed = null;
+});
+
+test('배포판 번호(package.json)와 연결 프로그램이 알리는 번호가 같다', async () => {
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(pkg.version, AGENT_VERSION);
 });
