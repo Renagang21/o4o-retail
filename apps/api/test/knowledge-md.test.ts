@@ -116,9 +116,14 @@ describe('업무 지식 전달 시점', () => {
     expect(lookup.errorGuideFor('demo_write', 'NOT_FOUND')).toBeUndefined();
   });
 
-  it('지금 원본(첫 단계)은 결과·오류에 아무것도 덧붙이지 않는다(기존 응답 그대로)', () => {
-    for (const t of mcpToolsFor('general')) expect(withResultGuide(t.name, encodeToolResult({}))).toEqual(encodeToolResult({}));
-    expect(Object.keys(guideErrors)).toEqual([]);
+  it('결과 안내는 업무 파일에 적은 도구에만 붙고, 오류 대응은 프로그램 안내가 없는 코드만 적는다', () => {
+    const listed = new Set(Object.values(guideTools).flat());
+    for (const t of mcpToolsFor('general')) {
+      const r = withResultGuide(t.name, encodeToolResult({}));
+      if (!listed.has(t.name)) expect(r).toEqual(encodeToolResult({}));
+    }
+    expect(JSON.parse(withResultGuide('create_order_draft', encodeToolResult({ id: 'x' })).content[0]!.text).workGuide.topic).toBe('orders');
+    expect(guideErrors).toEqual({ products: { ALREADY_LISTED: expect.stringContaining('list_listings') } });
     expect(Object.keys(statusNext)).toEqual(['400', '403', '404', '409', '429', '500']);
   });
 });

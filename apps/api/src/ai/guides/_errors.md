@@ -5,7 +5,7 @@
 ## 오류 코드
 
 - UNAUTHENTICATED: 다시 로그인하세요.
-- FORBIDDEN: 이 업무는 현재 역할로 할 수 없습니다. 사업체 경영자에게 권한을 요청하세요.
+- FORBIDDEN: 이 업무는 지금 역할로 할 수 없습니다. 경영자·관리자에게 부탁하세요.
 - NOT_FOUND: 대상이 지워졌거나 다른 사업체 자료입니다. 목록을 새로 불러와 다시 고르세요.
 - INVALID_INPUT: 입력값을 확인해 다시 시도하세요.
 - REQUEST_ID_REUSED: 새 요청 번호(requestId)로 다시 요청하세요.
