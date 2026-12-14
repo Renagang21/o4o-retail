@@ -318,6 +318,8 @@ describe('W3 새 도구', () => {
     expect(JSON.stringify(r.data)).not.toContain('/pub/s/');
     expect(r.data.views30d).toHaveProperty('totals');
     expect(r.data.screenUrl).toContain(`org=${storeId}`);
+    // QR·화면 관리 화면으로(직원 호출 화면이 아니라)
+    expect(r.data.screenUrl).toContain('item=channels');
     expect((await c.call(otherToken, 'list_store_channels', { orgId: storeId })).error.code).toBe('FORBIDDEN');
   });
 

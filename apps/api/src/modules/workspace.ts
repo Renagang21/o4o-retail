@@ -94,7 +94,8 @@ export async function homeSignals(db: Db, scope: OrgScope): Promise<HomeSignal[]
   if (can('orders.submit')) {
     push('orders.draft', '보내지 않은 발주 초안', await count(db.select({ n }).from(orders).where(and(eq(orders.storeOrgId, org.id), eq(orders.status, 'draft')))), 'orders');
   }
-  if (can('orders.read')) {
+  // 받음 표시는 발주를 보내는 사람(경영자·관리자)이 한다. 보기만 하는 직원에게는 할 일로 띄우지 않는다
+  if (can('orders.submit')) {
     push('orders.shipped', '출고되어 받음 확인할 발주', await count(db.select({ n }).from(orders).where(and(eq(orders.storeOrgId, org.id), eq(orders.status, 'shipped')))), 'orders');
   }
   if (can('ledger.read')) {
@@ -111,7 +112,7 @@ export async function homeSignals(db: Db, scope: OrgScope): Promise<HomeSignal[]
     if (staleDays > 3) out.push({ key: 'sales.stale', label: `판매 자료가 ${staleDays}일째 들어오지 않음`, count: staleDays, tab: 'sales' });
   }
   if (can('consult.handle')) {
-    push('consult.open', '처리하지 않은 매장 상담 요청', await count(db.select({ n }).from(consultRequests).where(and(eq(consultRequests.orgId, org.id), eq(consultRequests.status, 'open')))), 'channel-calls');
+    push('consult.open', '처리하지 않은 직원 호출', await count(db.select({ n }).from(consultRequests).where(and(eq(consultRequests.orgId, org.id), eq(consultRequests.status, 'open')))), 'channel-calls');
   }
   if (can('supplier_orders.read')) {
     const s = await supplierSummary(db, scope);

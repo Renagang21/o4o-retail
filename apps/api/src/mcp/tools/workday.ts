@@ -128,7 +128,7 @@ export const workdayTools = [
         qrCodes: qr.map((q) => ({ ...q, url: q.url, publicUrl: `${publicOrigin}${q.path}` })),
         screens,
         views30d: { totals: stats.totals, contents: stats.contents.slice(0, 10), sitePages: stats.sitePages.slice(0, 10) },
-        screenUrl: screenUrl('channel-calls'),
+        screenUrl: screenUrl('channels'),
       };
     },
   }),

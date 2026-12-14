@@ -1,4 +1,4 @@
-import { createListingInput, createOrderDraftInput, createPcJobInput, listTradeDocumentsInput, runPcProcedureInput } from '@o4o-retail/shared';
+import { createListingInput, createOrderDraftInput, createPcJobInput, listTradeDocumentsInput, runPcProcedureInput, STOCK_LOW_THRESHOLD, stockState } from '@o4o-retail/shared';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import type { OrgScope } from '../http/context.js';
@@ -84,10 +84,15 @@ export async function workSummary(db: Db, scope: OrgScope) {
   }
   if (can(scope, 'offers.read')) {
     const offers = await listOffers(db, scope);
+    // 재고 적음 기준은 매장에 보이는 것·오늘 할 일과 같은 공급자 설정값(없으면 10)
+    const [org] = await db.select({ threshold: organizations.lowStockThreshold }).from(organizations).where(eq(organizations.id, scope.org.id));
+    const lowStockThreshold = org?.threshold ?? STOCK_LOW_THRESHOLD;
+    const short = offers.filter((o) => o.active && ['low', 'out'].includes(stockState(o.stock, lowStockThreshold)));
     out.offers = {
       total: offers.length,
       inactive: offers.filter((o) => !o.active).length,
-      lowStock: offers.filter((o) => o.active && o.stock != null && o.stock <= 5).slice(0, 10).map((o) => ({ name: o.product.name, stock: o.stock })),
+      lowStockThreshold,
+      lowStock: short.slice(0, 10).map((o) => ({ name: o.product.name, stock: o.stock, stockState: stockState(o.stock, lowStockThreshold) })),
     };
   }
   if (can(scope, 'recruitments.read')) {
@@ -176,7 +181,7 @@ export const bizTools: BizTool[] = [
   },
   {
     name: 'get_order',
-    description: '발주 상세(상품·수량·보낼 때 고정한 공급가·택배 정보)를 봅니다.',
+    description: '발주 상세(상품·수량·보낼 때 고정한 공급가·택배사·송장번호)를 봅니다.',
     permission: 'orders.read',
     mcpScope: 'retail:read',
     write: false,
