@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { api, type MembershipView } from '../api';
-import { Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { DataTable, ErrorNote, ListWorkspace, formatDate, listState, useAction, useLoad } from '../ui';
 
 interface ActivityRow {
   id: string;
@@ -33,38 +33,36 @@ export function Activity({ m }: { m: MembershipView }) {
       setFull(page.length === PAGE);
     });
   return (
-    <Section title="활동 기록">
+    <ListWorkspace
+      title="활동 기록"
+      {...listState(first)}
+      isEmpty={rows.length === 0}
+      emptyMessage="아직 기록이 없습니다."
+      pagination={
+        first.data?.length === PAGE &&
+        full && (
+          <div className="pager">
+            <span className="muted small">최근 {rows.length.toLocaleString('ko-KR')}건</span>
+            <button className="btn btn-sm" disabled={action.busy} onClick={loadMore}>
+              더 보기
+            </button>
+          </div>
+        )
+      }
+    >
       <p className="muted small">구성원·외부 AI·업무 AI 가 이 사업체에서 한 일을 보여 줍니다. 기록은 2년 동안 보관합니다.</p>
-      <ErrorNote error={first.error ?? action.error} loads={[first]} />
-      {first.data?.length === 0 && <Empty>아직 기록이 없습니다.</Empty>}
-      {rows.length > 0 && (
-        <div className="table-scroll">
-          <table className="table table-cards">
-            <thead>
-              <tr>
-                <th>때</th>
-                <th>누가</th>
-                <th>무엇을</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id}>
-                  <td className="muted">{formatDate(r.at)}</td>
-                  <td>{r.actorName}</td>
-                  <td title={r.action}>{r.label}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {first.data?.length === PAGE && full && (
-        <button className="btn btn-sm" disabled={action.busy} onClick={loadMore}>
-          더 보기
-        </button>
-      )}
-    </Section>
+      <ErrorNote error={action.error} />
+      <DataTable
+        caption="활동 기록"
+        rows={rows}
+        rowKey={(r) => r.id}
+        columns={[
+          { key: 'label', header: '무엇을', cell: (r) => <span title={r.action}>{r.label}</span> },
+          { key: 'actor', header: '누가', cell: (r) => r.actorName },
+          { key: 'at', header: '때', className: 'muted', cell: (r) => formatDate(r.at) },
+        ]}
+      />
+    </ListWorkspace>
   );
 }
 

@@ -9,9 +9,9 @@ import {
   type PolicyAudience,
   type PolicyResponseState,
 } from '@o4o-retail/shared';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { api, can, authClient, downloadFile, policyApi, policyHref, type Me, type MembershipView, type PolicyBrief } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
+import { Badge, DataTable, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad, usePage, confirmDialog } from '../ui';
 
 /*
  * 회원 쪽 약관 화면: 개정 안내 띠(막지 않음), 내 약관 동의 내역, 사업 참여 약관 동의, 이용계약 해지.
@@ -87,66 +87,55 @@ const methodLabel: Record<string, string> = { signup: '가입', notice: '개정 
 export function MyPolicies() {
   const data = useLoad(() => api<{ applied: Applied[] }>('/api/me/policies'), []);
   const action = useAction();
-  const rows = data.data?.applied ?? [];
+  const page = usePage(data.data?.applied);
+  const answer = (d: Applied, decision: 'accepted' | 'rejected') => action.run(async () => (await respond(d.id, decision), await data.reload()));
+  const open = (d: Applied) => (d.phase === 'scheduled' || d.phase === 'current') && d.changeType !== 'initial';
   return (
-    <Section title="약관 동의 내역">
-      <p className="lead">나에게 적용되는 약관과 판별 동의·거절 기록입니다. 이전 판도 원문을 보고 내려받을 수 있습니다.</p>
-      <ErrorNote error={data.error ?? action.error} loads={[data]} />
-      {rows.length === 0 ? (
-        <Empty>게시된 약관이 없습니다.</Empty>
-      ) : (
-        <table className="table table-cards">
-          <thead>
-            <tr>
-              <th>약관</th>
-              <th>적용 기간</th>
-              <th>내 응답</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((d) => (
-              <tr key={d.id}>
-                <td>
-                  {policyKindLabel[d.kind]}
-                  {d.audience !== 'all' && ` · ${policyAudienceLabel[d.audience]}`} 제{d.version}판 <Badge>{policyPhaseLabel[d.phase]}</Badge>
-                </td>
-                <td className="small">
-                  {d.effectiveDate} ~ {d.effectiveTo ?? ''}
-                </td>
-                <td>
-                  <Badge tone={stateTone[d.state]}>{policyResponseStateLabel[d.state]}</Badge>
-                  {d.respondedAt && (
-                    <span className="small muted">
-                      {' '}
-                      {formatDate(d.respondedAt)} · {methodLabel[d.method ?? ''] ?? ''}
-                    </span>
-                  )}
-                </td>
-                <td className="actions">
-                  <a className="btn btn-sm" href={policyHref(d)} target="_blank" rel="noopener">
-                    보기
-                  </a>
-                  <a className="btn btn-sm" href={policyApi(d, '/download')}>
-                    내려받기
-                  </a>
-                  {(d.phase === 'scheduled' || d.phase === 'current') && d.changeType !== 'initial' && d.state !== 'accepted' && (
-                    <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => void action.run(async () => (await respond(d.id, 'accepted'), await data.reload()))}>
-                      동의
-                    </button>
-                  )}
-                  {(d.phase === 'scheduled' || d.phase === 'current') && d.changeType !== 'initial' && d.state !== 'rejected' && (
-                    <button className="btn btn-sm" disabled={action.busy} onClick={() => void action.run(async () => (await respond(d.id, 'rejected'), await data.reload()))}>
-                      거절
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Section>
+    <ListWorkspace
+      title="약관 동의 내역"
+      aside="나에게 적용되는 약관과 판별 동의·거절 기록입니다. 이전 판도 원문을 보고 내려받을 수 있습니다."
+      {...listState(data)}
+      isEmpty={!data.data?.applied.length}
+      emptyMessage="게시된 약관이 없습니다."
+      pagination={page.pagination}
+    >
+      <ErrorNote error={action.error} />
+      <DataTable
+        caption="약관 동의 내역"
+        rows={page.rows}
+        rowKey={(d) => d.id}
+        columns={[
+          {
+            key: 'doc',
+            header: '약관',
+            cell: (d) => (
+              <>
+                {policyKindLabel[d.kind]}
+                {d.audience !== 'all' && ` · ${policyAudienceLabel[d.audience]}`} 제{d.version}판 <Badge>{policyPhaseLabel[d.phase]}</Badge>
+              </>
+            ),
+          },
+          { key: 'period', header: '적용 기간', className: 'small', sort: (d) => d.effectiveDate, cell: (d) => `${d.effectiveDate} ~ ${d.effectiveTo ?? ''}` },
+          { key: 'state', header: '내 응답', cell: (d) => <Badge tone={stateTone[d.state]}>{policyResponseStateLabel[d.state]}</Badge> },
+          {
+            key: 'at',
+            header: '응답일',
+            sort: (d) => d.respondedAt ?? '',
+            className: 'muted small',
+            cell: (d) => (d.respondedAt ? `${formatDate(d.respondedAt)} · ${methodLabel[d.method ?? ''] ?? ''}` : ''),
+          },
+        ]}
+        menu={(d) => ({
+          name: `${policyKindLabel[d.kind]} 제${d.version}판`,
+          inline: { label: '동의', hidden: !open(d) || d.state === 'accepted', onClick: () => answer(d, 'accepted') },
+          actions: [
+            { label: '보기', onClick: () => window.open(policyHref(d), '_blank', 'noopener') },
+            { label: '내려받기', onClick: () => window.location.assign(policyApi(d, '/download')) },
+            { label: '거절', hidden: !open(d) || d.state === 'rejected', onClick: () => answer(d, 'rejected') },
+          ],
+        })}
+      />
+    </ListWorkspace>
   );
 }
 
@@ -255,17 +244,16 @@ export function Contract({ m }: { m: MembershipView }) {
       </Section>
       <Section title="종료 뒤 보관·파기">
         <p className="small">사진·첨부 파일은 파기 예정일에 지웁니다. 다음 기록은 법령에 따라 정해진 기간 보관한 뒤 파기합니다.</p>
-        <table className="table table-stack small">
-          <tbody>
-            {v.retention.map((r) => (
-              <tr key={r.item}>
-                <td>{r.item}</td>
-                <td>{r.period}</td>
-                <td className="muted">{r.basis}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <dl className="kv small">
+          {v.retention.map((r) => (
+            <Fragment key={r.item}>
+              <dt>{r.item}</dt>
+              <dd>
+                {r.period} <span className="muted">· {r.basis}</span>
+              </dd>
+            </Fragment>
+          ))}
+        </dl>
       </Section>
       {isOwner ? (
         t ? (

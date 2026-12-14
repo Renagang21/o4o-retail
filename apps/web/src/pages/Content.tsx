@@ -1,7 +1,7 @@
 import { CONTENT_HTML_RULES, contentTemplatesFor, type ContentOrigin, type ContentStatus, type ContentTemplate } from '@o4o-retail/shared';
 import { useRef, useState } from 'react';
 import { api, type MembershipView, type Product } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad, usePage, confirmDialog } from '../ui';
 import { toUploadBase64 } from './Ledger';
 import { Field } from '../parts/Field';
 
@@ -95,13 +95,21 @@ function Library({ m, canWrite, onOpen }: { m: MembershipView; canWrite: boolean
     () => api<{ items: ContentSummary[] }>(`/api/org/contents${status ? `?status=${status}` : ''}`, { org: m.orgId }),
     [m.orgId, status],
   );
+  const page = usePage(list.data?.items, [m.orgId, status]);
   return (
     <>
       {canWrite && <AiGuide m={m} />}
-      <Section
+      <ListWorkspace
         title={m.kind === 'supplier' ? '공급자 콘텐츠 원본' : m.kind === 'cooperative' ? '협업체 자료(회원 매장에 공유)' : '콘텐츠 자료함'}
-        aside={
-          <div className="row-actions">
+        actions={
+          canWrite && (
+            <button className="btn btn-primary btn-sm" onClick={() => onOpen('new')}>
+              새 콘텐츠
+            </button>
+          )
+        }
+        filters={
+          <div className="form-inline">
             <select aria-label="상태" value={status} onChange={(e) => setStatus(e.target.value as ContentStatus | '')}>
               <option value="">전체 상태</option>
               {(Object.keys(statusLabel) as ContentStatus[]).map((s) => (
@@ -110,55 +118,47 @@ function Library({ m, canWrite, onOpen }: { m: MembershipView; canWrite: boolean
                 </option>
               ))}
             </select>
-            {canWrite && (
-              <button className="btn btn-primary btn-sm" onClick={() => onOpen('new')}>
-                새 콘텐츠
-              </button>
-            )}
           </div>
         }
+        {...listState(list)}
+        isEmpty={!list.data?.items.length}
+        filterActive={!!status}
+        emptyMessage="아직 콘텐츠가 없습니다."
+        noResultsMessage="이 상태의 콘텐츠가 없습니다."
+        pagination={page.pagination}
       >
-        <ErrorNote error={list.error} loads={[list]} />
-        {list.data && !list.data.items.length && <Empty>아직 콘텐츠가 없습니다.</Empty>}
-        {!!list.data?.items.length && (
-          <div className="table-scroll">
-            <table className="table table-cards">
-              <thead>
-                <tr>
-                  <th>제목</th>
-                  <th>구분</th>
-                  <th>상태</th>
-                  <th>상품</th>
-                  <th>고친 때</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {list.data.items.map((c) => (
-                  <tr key={c.id}>
-                    <td>
-                      <strong>{c.title}</strong>
-                      {c.onHomepage && <span className="small muted"> · 홈페이지</span>}
-                      {c.channel.startsWith('mcp:') && <span className="small muted"> · 외부 AI 작성</span>}
-                    </td>
-                    <td className="small">{originLabel[c.origin]}</td>
-                    <td>
-                      <Badge tone={statusLabel[c.status][1]}>{statusLabel[c.status][0]}</Badge>
-                    </td>
-                    <td className="num">{c.productIds.length || '—'}</td>
-                    <td className="small muted">{formatDate(c.updatedAt)}</td>
-                    <td className="actions">
-                      <button className="btn btn-sm" onClick={() => onOpen(c.id)}>
-                        열기
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Section>
+        <DataTable
+          caption="콘텐츠 목록"
+          rows={page.rows}
+          rowKey={(c) => c.id}
+          columns={[
+            {
+              key: 'title',
+              header: '제목',
+              sort: (c) => c.title,
+              cell: (c) => (
+                <>
+                  <button className="link" onClick={() => onOpen(c.id)}>
+                    <strong>{c.title}</strong>
+                  </button>
+                  {c.onHomepage && <span className="small muted"> · 홈페이지</span>}
+                  {c.channel.startsWith('mcp:') && <span className="small muted"> · 외부 AI 작성</span>}
+                </>
+              ),
+            },
+            { key: 'origin', header: '구분', sort: (c) => c.origin, cell: (c) => <span className="small">{originLabel[c.origin]}</span> },
+            { key: 'products', header: '상품', num: true, sort: (c) => c.productIds.length, cell: (c) => c.productIds.length || '—' },
+            {
+              key: 'status',
+              header: '상태',
+              sort: (c) => c.status,
+              cell: (c) => <Badge tone={statusLabel[c.status][1]}>{statusLabel[c.status][0]}</Badge>,
+            },
+            { key: 'updatedAt', header: '고친 때', sort: (c) => c.updatedAt, cell: (c) => formatDate(c.updatedAt) },
+          ]}
+          menu={(c) => ({ name: c.title, actions: [], inline: { label: '열기', onClick: () => onOpen(c.id) } })}
+        />
+      </ListWorkspace>
     </>
   );
 }
@@ -201,62 +201,71 @@ function SharedList({ m, onOpen }: { m: MembershipView; onOpen: (id: string) => 
       });
       onOpen(copy.id);
     });
+  const page = usePage(list.data?.items, m.orgId);
   return (
-    <Section title="공급자가 공유한 콘텐츠">
+    <ListWorkspace
+      title="공급자가 공유한 콘텐츠"
+      {...listState(list)}
+      isEmpty={!list.data?.items.length}
+      emptyMessage="공유된 공급자 콘텐츠가 없습니다."
+      pagination={page.pagination}
+    >
       <p className="lead">
         가져오면 우리 매장 사본(초안)이 생깁니다. 사본은 마음대로 고칠 수 있고, 공급자가 원본을 고쳐도 사본은 바뀌지 않습니다.
       </p>
-      <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      {list.data && !list.data.items.length && <Empty>공유된 공급자 콘텐츠가 없습니다.</Empty>}
-      {!!list.data?.items.length && (
-        <table className="table table-cards">
-          <thead>
-            <tr>
-              <th>제목</th>
-              <th>공급자</th>
-              <th>가져간 사본</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {list.data.items.map((s) => (
-              <tr key={s.id}>
-                <td>
-                  <strong>{s.title}</strong>
-                  {s.summary && <div className="small muted">{s.summary}</div>}
-                  {preview === s.id && (
-                    <iframe
-                      className="preview-frame"
-                      title={`${s.title} 미리보기`}
-                      sandbox=""
-                      src={`/api/org/shared-contents/${s.id}/preview?org=${m.orgId}`}
-                    />
-                  )}
-                </td>
-                <td className="small">
-                  {s.supplierName}
-                  {s.sourceKind === 'cooperative' && <div className="muted">협업체 자료</div>}
-                  {!s.rights.commercialUse && <div className="text-warn">상업 이용 불가(참고만)</div>}
-                  {s.rights.attributionRequired && <div className="muted">출처 표시: {s.rights.attributionText}</div>}
-                </td>
-                <td className="small">
-                  {s.copies ? `${s.copies}개` : '—'}
-                  {s.newerThanCopy && <div className="text-warn">원본이 바뀌었습니다</div>}
-                </td>
-                <td className="actions">
-                  <button className="btn btn-sm" onClick={() => setPreview(preview === s.id ? null : s.id)}>
-                    {preview === s.id ? '닫기' : '미리보기'}
-                  </button>
-                  <button className="btn btn-sm btn-primary" disabled={action.busy || !s.rights.commercialUse} onClick={() => void importIt(s.id)}>
-                    가져오기
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Section>
+      <ErrorNote error={action.error} />
+      <DataTable
+        caption="공급자가 공유한 콘텐츠"
+        rows={page.rows}
+        rowKey={(s) => s.id}
+        columns={[
+          {
+            key: 'title',
+            header: '제목',
+            sort: (s) => s.title,
+            cell: (s) => (
+              <>
+                <strong>{s.title}</strong>
+                {s.summary && <div className="small muted">{s.summary}</div>}
+              </>
+            ),
+          },
+          {
+            key: 'supplier',
+            header: '공급자',
+            sort: (s) => s.supplierName,
+            cell: (s) => (
+              <span className="small">
+                {s.supplierName}
+                {s.sourceKind === 'cooperative' && <div className="muted">협업체 자료</div>}
+                {!s.rights.commercialUse && <div className="text-warn">상업 이용 불가(참고만)</div>}
+                {s.rights.attributionRequired && <div className="muted">출처 표시: {s.rights.attributionText}</div>}
+              </span>
+            ),
+          },
+          {
+            key: 'copies',
+            header: '가져간 사본',
+            cell: (s) => (
+              <span className="small">
+                {s.copies ? `${s.copies}개` : '—'}
+                {s.newerThanCopy && <div className="text-warn">원본이 바뀌었습니다</div>}
+              </span>
+            ),
+          },
+        ]}
+        expand={(s) =>
+          preview === s.id ? (
+            <iframe className="preview-frame" title={`${s.title} 미리보기`} sandbox="" src={`/api/org/shared-contents/${s.id}/preview?org=${m.orgId}`} />
+          ) : null
+        }
+        menu={(s) => ({
+          name: s.title,
+          inline: { label: '가져오기', hidden: !s.rights.commercialUse, onClick: () => void importIt(s.id) },
+          actions: [{ label: preview === s.id ? '미리보기 닫기' : '미리보기', onClick: () => setPreview(preview === s.id ? null : s.id) }],
+        })}
+      />
+    </ListWorkspace>
   );
 }
 

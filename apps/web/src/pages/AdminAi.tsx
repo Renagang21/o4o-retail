@@ -1,7 +1,7 @@
 import type { AiSettings } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { Badge, ErrorNote, Section, formatWon, useAction, useLoad } from '../ui';
+import { Badge, DataTable, ErrorNote, ListWorkspace, Section, formatWon, listState, useAction, useLoad, usePage } from '../ui';
 
 interface UsageRow {
   orgId: string;
@@ -27,6 +27,7 @@ export function AdminAi({ usageOnly = false }: { usageOnly?: boolean }) {
   );
   const [month, setMonth] = useState(() => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 7));
   const usage = useLoad(() => api<{ month: string; rows: UsageRow[]; totals: { requests: number; costWon: number; unpriced: number } }>(`/api/admin/ai/usage?month=${month}`), [month]);
+  const page = usePage(usage.data?.rows, month);
   const [form, setForm] = useState<AiSettings | null>(null);
   const [price, setPrice] = useState({ input: '', output: '' });
   const [saved, setSaved] = useState(false);
@@ -115,47 +116,40 @@ export function AdminAi({ usageOnly = false }: { usageOnly?: boolean }) {
         </div>
       </Section>
       )}
-      <Section title="업무 AI 사용량·비용" aside={<input aria-label="조회 월" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />}>
-        <ErrorNote error={usage.error} loads={[usage]} />
+      <ListWorkspace
+        title="업무 AI 사용량·비용"
+        {...listState(usage)}
+        isEmpty={!usage.data?.rows.length}
+        emptyMessage="이 달 사용 기록이 없습니다."
+        filters={<input aria-label="조회 월" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />}
+        pagination={page.pagination}
+      >
         {usage.data && (
           <p className="small">
             {usage.data.month} · 요청 {usage.data.totals.requests.toLocaleString()}건 · 비용 약 {formatWon(usage.data.totals.costWon)}
             {usage.data.totals.unpriced > 0 && ` (단가 미설정 ${usage.data.totals.unpriced}건 제외)`}
           </p>
         )}
-        <div className="table-scroll">
-          <table className="table table-cards">
-            <thead>
-              <tr>
-                <th>사업체</th>
-                <th>종류</th>
-                <th className="num">요청 (실패)</th>
-                <th className="num">입력/출력 토큰</th>
-                <th className="num">도구 호출·음성</th>
-                <th className="num">비용</th>
-              </tr>
-            </thead>
-            <tbody>
-              {usage.data?.rows.map((r) => (
-                <tr key={`${r.orgId}-${r.kind}-${r.model}`}>
-                  <td>{r.orgName}</td>
-                  <td className="small">
-                    {{ chat: '대화', stt: '음성 인식', tts: '음성 응답' }[r.kind] ?? r.kind} · {r.model}
-                  </td>
-                  <td className="num">
-                    {r.requests} ({r.failed})
-                  </td>
-                  <td className="num">
-                    {r.inputTokens.toLocaleString()} / {r.outputTokens.toLocaleString()}
-                  </td>
-                  <td className="num">{r.kind === 'chat' ? r.toolCalls : r.units}</td>
-                  <td className="num">{r.costWon == null ? (r.kind === 'chat' ? '단가 미설정' : '—') : formatWon(r.costWon)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Section>
+        <DataTable
+          caption="업무 AI 사용량"
+          rows={page.rows}
+          rowKey={(r) => `${r.orgId}-${r.kind}-${r.model}`}
+          columns={[
+            { key: 'org', header: '사업체', cell: (r) => r.orgName, sort: (r) => r.orgName },
+            { key: 'kind', header: '종류', className: 'small', cell: (r) => `${{ chat: '대화', stt: '음성 인식', tts: '음성 응답' }[r.kind] ?? r.kind} · ${r.model}` },
+            { key: 'requests', header: '요청 (실패)', num: true, cell: (r) => `${r.requests} (${r.failed})`, sort: (r) => r.requests },
+            { key: 'tokens', header: '입력/출력 토큰', num: true, cell: (r) => `${r.inputTokens.toLocaleString()} / ${r.outputTokens.toLocaleString()}` },
+            { key: 'units', header: '도구 호출·음성', num: true, cell: (r) => (r.kind === 'chat' ? r.toolCalls : r.units) },
+            {
+              key: 'cost',
+              header: '비용',
+              num: true,
+              cell: (r) => (r.costWon == null ? (r.kind === 'chat' ? <Badge tone="warn">단가 미설정</Badge> : '—') : formatWon(r.costWon)),
+              sort: (r) => r.costWon,
+            },
+          ]}
+        />
+      </ListWorkspace>
     </>
   );
 }

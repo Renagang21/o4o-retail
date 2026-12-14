@@ -1,8 +1,8 @@
 import { MANUAL_BODY_MAX, manualSensitiveFindings, type ProgramManualView } from '@o4o-retail/shared';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { api, type MembershipView } from '../api';
 import { DetailDrawer } from '../parts/DetailDrawer';
-import { Badge, Empty, ErrorNote, Field, Section, confirmDialog, formatDate, useAction, useLoad } from '../ui';
+import { Badge, DataTable, ErrorNote, Field, ListWorkspace, Section, confirmDialog, formatDate, listState, useAction, useLoad } from '../ui';
 
 /*
  * 매장 PC 화면의 보조 부분: 연결 점검과 업무 프로그램 매뉴얼.
@@ -125,22 +125,14 @@ export function PcCheck({ devices, jobs, onRecheck, busy }: { devices: CheckDevi
       <p className="small muted">마지막 확인 {formatDate(new Date(checkedAt).toISOString())}. 연결 프로그램은 몇 초마다 통신하고, 45초 넘게 통신이 없으면 ‘꺼짐’으로 봅니다.</p>
       <details className="small">
         <summary>연결이 안 될 때</summary>
-        <table className="table table-cards">
-          <thead>
-            <tr>
-              <th>상황</th>
-              <th>해결 방법</th>
-            </tr>
-          </thead>
-          <tbody>
-            {troubles.map((t) => (
-              <tr key={t.when}>
-                <td>{t.when}</td>
-                <td>{t.fix}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <dl className="kv">
+          {troubles.map((t) => (
+            <Fragment key={t.when}>
+              <dt>{t.when}</dt>
+              <dd>{t.fix}</dd>
+            </Fragment>
+          ))}
+        </dl>
       </details>
     </Section>
   );
@@ -178,27 +170,17 @@ export function ProgramManuals({ m }: { m: MembershipView }) {
     });
   const set = (k: keyof Draft) => (e: { target: { value: string } }) => setDraft({ ...draft!, [k]: e.target.value });
 
+  const intro = 'PC 에서 쓰는 POS·회계·재고 프로그램의 매뉴얼이 있으면 등록해 두세요. 구성원이 같은 순서로 일하고, 작업 절차를 만들 때 참고합니다. 매뉴얼이 없으면 건너뛰어도 되며 언제든 추가할 수 있습니다.';
+  const rows = list.data ?? [];
+
   return (
-    <Section
-      title="업무 프로그램 매뉴얼"
-      aside={
-        !draft && (
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => setDraft(empty)}>
-            매뉴얼 등록
-          </button>
-        )
-      }
-    >
-      <p className="small muted">
-        PC 에서 쓰는 POS·회계·재고 프로그램의 매뉴얼이 있으면 등록해 두세요. 구성원이 같은 순서로 일하고, 작업 절차를 만들 때 참고합니다. 매뉴얼이 없으면 건너뛰어도 되며 언제든 추가할 수 있습니다.
-      </p>
-      <div className="note note-warn" role="note">
-        <p>계정·비밀번호, 공인인증서·개인 키, 고객·환자 정보는 넣지 마세요. 비밀번호·주민등록번호·카드번호처럼 보이는 값은 저장되지 않습니다.</p>
-      </div>
-      <ErrorNote error={list.error ?? action.error} loads={[list]} />
+    <>
       {draft && (
-        <div className="review">
-          <h3>{draft.id ? '매뉴얼 고치기' : '새 매뉴얼'}</h3>
+        <Section title={draft.id ? '매뉴얼 고치기' : '새 매뉴얼'}>
+          <div className="note note-warn" role="note">
+            <p>계정·비밀번호, 공인인증서·개인 키, 고객·환자 정보는 넣지 마세요. 비밀번호·주민등록번호·카드번호처럼 보이는 값은 저장되지 않습니다.</p>
+          </div>
+          <ErrorNote error={action.error} />
           <div className="grid-2">
             <Field label="프로그램 이름" required>
               <input value={draft.programName} maxLength={80} onChange={set('programName')} placeholder="예: 포스 프로그램" />
@@ -229,38 +211,44 @@ export function ProgramManuals({ m }: { m: MembershipView }) {
               취소
             </button>
           </div>
-        </div>
+        </Section>
       )}
-      {list.data && !list.data.length && !draft && <Empty>등록한 매뉴얼이 없습니다.</Empty>}
-      {!!list.data?.length && (
-        <table className="table table-cards">
-          <thead>
-            <tr>
-              <th>프로그램</th>
-              <th>제목</th>
-              <th>고친 때</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {list.data.map((x) => (
-              <tr key={x.id}>
-                <td>
+      <ListWorkspace
+        title="업무 프로그램 매뉴얼"
+        actions={
+          !draft && (
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => setDraft(empty)}>
+              매뉴얼 등록
+            </button>
+          )
+        }
+        {...listState(list)}
+        isEmpty={!rows.length}
+        emptyMessage={<>등록한 매뉴얼이 없습니다. {intro}</>}
+      >
+        <p className="small muted">{intro}</p>
+        {!draft && <ErrorNote error={action.error} />}
+        <DataTable
+          caption="업무 프로그램 매뉴얼"
+          rows={rows}
+          rowKey={(x) => x.id}
+          columns={[
+            {
+              key: 'program',
+              header: '프로그램',
+              cell: (x) => (
+                <>
                   {x.programName}
                   {x.programVersion && <span className="small muted"> v{x.programVersion}</span>}
-                </td>
-                <td>{x.title}</td>
-                <td className="small">{formatDate(x.updatedAt)}</td>
-                <td className="actions">
-                  <button type="button" className="btn btn-sm" disabled={action.busy} onClick={() => void view(x.id)}>
-                    보기
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+                </>
+              ),
+            },
+            { key: 'title', header: '제목', cell: (x) => x.title },
+            { key: 'updatedAt', header: '고친 때', className: 'small', cell: (x) => formatDate(x.updatedAt) },
+          ]}
+          menu={(x) => ({ name: x.title, inline: { label: '보기', onClick: () => view(x.id) }, actions: [] })}
+        />
+      </ListWorkspace>
       {open && (
         <DetailDrawer
           title={open.title}
@@ -290,6 +278,6 @@ export function ProgramManuals({ m }: { m: MembershipView }) {
           {open.sourceNote && <p className="small muted">원본 위치: {open.sourceNote}</p>}
         </DetailDrawer>
       )}
-    </Section>
+    </>
   );
 }

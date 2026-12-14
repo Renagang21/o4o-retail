@@ -7,7 +7,7 @@ import {
 import { useState } from "react";
 import { api, type MembershipView } from "../api";
 import { chunk } from "../sheet";
-import { Badge, Empty, ErrorNote, formatDate, useAction, useLoad } from "../ui";
+import { Badge, DataTable, ErrorNote, ListWorkspace, formatDate, listState, useAction, useLoad, usePage } from "../ui";
 
 export interface ProductInfoData {
   summary?: string;
@@ -123,6 +123,7 @@ export function ProductInfoUpload({ m }: { m: MembershipView }) {
     [m.orgId],
   );
   const action = useAction();
+  const subPage = usePage(subs.data);
 
   const submit = () =>
     action.run(async () => {
@@ -200,7 +201,7 @@ export function ProductInfoUpload({ m }: { m: MembershipView }) {
           검토 요청
         </button>
       </div>
-      <ErrorNote error={action.error ?? subs.error} loads={[subs]} />
+      <ErrorNote error={action.error} />
       {report && (
         <div
           className={`note ${report.bad.length ? "note-error" : "note-info"}`}
@@ -218,37 +219,43 @@ export function ProductInfoUpload({ m }: { m: MembershipView }) {
           ))}
         </div>
       )}
-      {subs.data?.length === 0 && <Empty>올린 AI 자료가 없습니다.</Empty>}
-      {subs.data && subs.data.length > 0 && (
-        <table className="table table-cards">
-          <thead>
-            <tr>
-              <th>상품</th>
-              <th>상태</th>
-              <th>올린 때</th>
-            </tr>
-          </thead>
-          <tbody>
-            {subs.data.map((s) => (
-              <tr key={s.id}>
-                <td>
-                  {s.name}{" "}
-                  {s.barcode && <span className="mono muted">{s.barcode}</span>}
-                </td>
-                <td>
-                  <Badge tone={submissionStatus[s.status][1]}>
-                    {submissionStatus[s.status][0]}
-                  </Badge>
-                  {s.rejectReason && (
-                    <div className="small muted">{s.rejectReason}</div>
-                  )}
-                </td>
-                <td className="muted">{formatDate(s.createdAt)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <ListWorkspace
+        title="올린 AI 자료"
+        level={3}
+        {...listState(subs)}
+        isEmpty={subs.data?.length === 0}
+        emptyMessage="올린 AI 자료가 없습니다."
+        pagination={subPage.pagination}
+      >
+        <DataTable
+          caption="올린 AI 자료"
+          rows={subPage.rows}
+          rowKey={(s) => s.id}
+          columns={[
+            {
+              key: "name",
+              header: "상품",
+              cell: (s) => (
+                <>
+                  {s.name} {s.barcode && <span className="mono muted">{s.barcode}</span>}
+                </>
+              ),
+              sort: (s) => s.name,
+            },
+            {
+              key: "status",
+              header: "상태",
+              cell: (s) => (
+                <>
+                  <Badge tone={submissionStatus[s.status][1]}>{submissionStatus[s.status][0]}</Badge>
+                  {s.rejectReason && <div className="small muted">{s.rejectReason}</div>}
+                </>
+              ),
+            },
+            { key: "date", header: "올린 때", className: "muted", cell: (s) => formatDate(s.createdAt), sort: (s) => s.createdAt },
+          ]}
+        />
+      </ListWorkspace>
     </div>
   );
 }

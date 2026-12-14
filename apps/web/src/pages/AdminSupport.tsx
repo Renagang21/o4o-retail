@@ -1,9 +1,8 @@
 import { type AdminPage, adminOverviewItems, adminScreen, type AdminOverviewKey, inquiryCategoryLabel, inquiryStatusLabel, publicInquiryKindLabel, type InquiryStatus, type PublicInquiryKind } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Pagination, Section, formatDate, listState, useAction, useLoad } from '../ui';
 import { inquiryTone, type Inquiry } from './Account';
-import { Pager } from '../parts/AdminTask';
 
 type Overview = Partial<Record<AdminOverviewKey, number>>;
 
@@ -52,36 +51,59 @@ export function AdminInquiries() {
       await list.reload();
     });
 
+  const rows = list.data?.items ?? [];
   return (
-    <Section
+    <ListWorkspace
       title="문의함"
-      aside={
-        <div className="tabs tabs-sm" role="tablist">
+      filters={
+        <div className="tabs tabs-sm" role="tablist" aria-label="문의 상태">
           {(['open', 'answered', 'closed', ''] as const).map((s) => (
-            <button key={s || 'all'} role="tab" aria-selected={status === s} className={status === s ? 'is-active' : ''} onClick={() => {
+            <button
+              key={s || 'all'}
+              role="tab"
+              aria-selected={status === s}
+              className={status === s ? 'is-active' : ''}
+              onClick={() => {
                 setStatus(s);
                 setPage(1);
-              }}>
+              }}
+            >
               {s ? inquiryStatusLabel[s] : '전체'}
             </button>
           ))}
         </div>
       }
+      {...listState(list)}
+      isEmpty={!rows.length}
+      filterActive={status !== ''}
+      emptyMessage="문의가 없습니다."
+      noResultsMessage="해당하는 문의가 없습니다."
+      pagination={<Pagination page={list.data?.page ?? 1} total={list.data?.total ?? 0} size={list.data?.size ?? 20} onChange={setPage} />}
     >
-      <ErrorNote error={action.error ?? list.error} loads={[list]} />
-      {list.data?.items.length === 0 && <Empty>해당하는 문의가 없습니다.</Empty>}
-      <ul className="plain notice-list">
-        {list.data?.items.map((q) => (
-          <li key={q.id}>
-            <div className="notice-head">
-              <Badge tone={q.category === 'withdrawal' ? 'bad' : 'neutral'}>{inquiryCategoryLabel[q.category]}</Badge>
-              <strong>{q.title}</strong>
-              <Badge tone={inquiryTone(q.status)}>{inquiryStatusLabel[q.status]}</Badge>
-              <span className="muted small">
+      <ErrorNote error={action.error} />
+      <DataTable
+        caption="문의함"
+        rows={rows}
+        rowKey={(q) => q.id}
+        columns={[
+          { key: 'category', header: '구분', cell: (q) => <Badge tone={q.category === 'withdrawal' ? 'bad' : 'neutral'}>{inquiryCategoryLabel[q.category]}</Badge> },
+          { key: 'title', header: '제목', cell: (q) => <strong>{q.title}</strong> },
+          {
+            key: 'user',
+            header: '문의한 사람',
+            className: 'small',
+            cell: (q) => (
+              <>
                 {q.userName} · {q.userEmail}
-                {q.orgName && ` · ${q.orgName}`} · {formatDate(q.createdAt)}
-              </span>
-            </div>
+                {q.orgName && <div className="muted">{q.orgName}</div>}
+              </>
+            ),
+          },
+          { key: 'status', header: '상태', cell: (q) => <Badge tone={inquiryTone(q.status)}>{inquiryStatusLabel[q.status]}</Badge> },
+          { key: 'createdAt', header: '접수일', className: 'small muted', cell: (q) => formatDate(q.createdAt) },
+        ]}
+        expand={(q) => (
+          <div className="stack-sm">
             <p className="pre">{q.body}</p>
             {q.answer && <p className="pre muted">답변: {q.answer}</p>}
             {q.category === 'withdrawal' && q.status !== 'closed' && (
@@ -104,11 +126,10 @@ export function AdminInquiries() {
                 </button>
               </div>
             )}
-          </li>
-        ))}
-      </ul>
-      <Pager page={list.data} onPage={setPage} />
-    </Section>
+          </div>
+        )}
+      />
+    </ListWorkspace>
   );
 }
 
@@ -138,45 +159,73 @@ export function AdminPublicInquiries() {
       await api(`/api/admin/public-inquiries/${id}`, { method: 'POST', body: { status: next, ...(notes[id]?.trim() ? { note: notes[id]!.trim() } : {}) } });
       await list.reload();
     });
+  const rows = list.data?.items ?? [];
   return (
-    <Section title="도입·제휴 문의(로그인 전)">
-      <div className="tabs tabs-sm" role="tablist">
-        {(['open', 'answered', 'closed', ''] as const).map((st) => (
-          <button key={st || 'all'} role="tab" aria-selected={status === st} className={status === st ? 'is-active' : ''} onClick={() => {
-              setStatus(st);
-              setPage(1);
-            }}>
-            {st ? inquiryStatusLabel[st] : '전체'}
-          </button>
-        ))}
-      </div>
-      <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      {list.data?.items.length === 0 && <Empty>문의가 없습니다.</Empty>}
-      <ul className="plain stack">
-        {list.data?.items.map((q) => (
-          <li key={q.id} className="detail">
-            <div>
-              <Badge>{publicInquiryKindLabel[q.kind]}</Badge> <strong>{q.companyName}</strong> · {q.contactName} ·{' '}
-              <a href={`mailto:${q.email}`}>{q.email}</a>
-              {q.phone && ` · ${q.phone}`} <span className="muted small">{formatDate(q.createdAt)}</span>
-            </div>
+    <ListWorkspace
+      title="도입·제휴 문의(로그인 전)"
+      filters={
+        <div className="tabs tabs-sm" role="tablist" aria-label="도입·제휴 문의 상태">
+          {(['open', 'answered', 'closed', ''] as const).map((st) => (
+            <button
+              key={st || 'all'}
+              role="tab"
+              aria-selected={status === st}
+              className={status === st ? 'is-active' : ''}
+              onClick={() => {
+                setStatus(st);
+                setPage(1);
+              }}
+            >
+              {st ? inquiryStatusLabel[st] : '전체'}
+            </button>
+          ))}
+        </div>
+      }
+      {...listState(list)}
+      isEmpty={!rows.length}
+      filterActive={status !== ''}
+      emptyMessage="문의가 없습니다."
+      pagination={<Pagination page={list.data?.page ?? 1} total={list.data?.total ?? 0} size={list.data?.size ?? 20} onChange={setPage} />}
+    >
+      <ErrorNote error={action.error} />
+      <DataTable
+        caption="도입·제휴 문의"
+        rows={rows}
+        rowKey={(q) => q.id}
+        columns={[
+          { key: 'kind', header: '구분', cell: (q) => <Badge>{publicInquiryKindLabel[q.kind]}</Badge> },
+          { key: 'company', header: '회사', cell: (q) => <strong>{q.companyName}</strong> },
+          {
+            key: 'contact',
+            header: '연락처',
+            className: 'small',
+            cell: (q) => (
+              <>
+                {q.contactName} · <a href={`mailto:${q.email}`}>{q.email}</a>
+                {q.phone && ` · ${q.phone}`}
+              </>
+            ),
+          },
+          { key: 'status', header: '상태', cell: (q) => <Badge tone={inquiryTone(q.status)}>{inquiryStatusLabel[q.status]}</Badge> },
+          { key: 'createdAt', header: '접수일', className: 'small muted', cell: (q) => formatDate(q.createdAt) },
+        ]}
+        expand={(q) => (
+          <div className="stack-sm">
             <p className="pre">{q.message}</p>
             {q.note && <p className="muted small">처리 메모: {q.note}</p>}
             {q.status === 'open' && (
               <div className="form-inline">
                 <input placeholder="처리 메모(선택)" maxLength={2000} value={notes[q.id] ?? ''} onChange={(e) => setNotes({ ...notes, [q.id]: e.target.value })} aria-label="처리 메모" />
-                <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => handle(q.id, 'answered')}>
-                  답변함
-                </button>
-                <button className="btn btn-sm" disabled={action.busy} onClick={() => handle(q.id, 'closed')}>
-                  종료
-                </button>
               </div>
             )}
-          </li>
-        ))}
-      </ul>
-      <Pager page={list.data} onPage={setPage} />
-    </Section>
+          </div>
+        )}
+        menu={(q) => ({
+          name: q.companyName,
+          inline: { label: '답변함', hidden: q.status !== 'open', onClick: () => handle(q.id, 'answered') },
+          actions: [{ label: '종료', hidden: q.status !== 'open', onClick: () => handle(q.id, 'closed') }],
+        })}
+      />
+    </ListWorkspace>
   );
 }

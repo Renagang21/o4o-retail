@@ -13,12 +13,19 @@ import { ApiFailure, api, downloadFile, type MembershipView } from "../api";
 import { download } from "../sheet";
 import {
   Badge,
+  DataTable,
   Empty,
   ErrorNote,
+  ListWorkspace,
   Section,
   formatDate,
+  listState,
   useAction,
-  useLoad, confirmDialog, noticeDialog } from '../ui';
+  useLoad,
+  usePage,
+  confirmDialog,
+  noticeDialog,
+} from '../ui';
 
 type State = "draft" | "confirmed" | "duplicate";
 interface ListItem {
@@ -102,6 +109,7 @@ export function Ledger({ m }: { m: MembershipView }) {
       }),
     [m.orgId],
   );
+  const docPage = usePage(list.data ?? [], filter);
 
   if (openId) {
     return (
@@ -152,30 +160,30 @@ export function Ledger({ m }: { m: MembershipView }) {
                 </span>
               )}
             </div>
-            <table className="table table-stack">
-              <tbody>
-                {stats.data.bySeller.slice(0, 8).map((s) => (
-                  <tr key={s.sellerName}>
-                    <td>{s.sellerName}</td>
-                    <td className="muted">{s.count}건</td>
-                    <td className="num">{won(s.net)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataTable
+              caption="거래처별 매입"
+              rows={stats.data.bySeller.slice(0, 8)}
+              rowKey={(s) => s.sellerName}
+              columns={[
+                { key: "seller", header: "거래처", cell: (s) => s.sellerName },
+                { key: "count", header: "건수", className: "muted", cell: (s) => `${s.count}건` },
+                { key: "net", header: "매입", num: true, cell: (s) => won(s.net) },
+              ]}
+            />
           </>
         )}
       </Section>
 
       <NewFromAi m={m} onCreated={setOpenId} />
 
-      <Section
+      <ListWorkspace
         title="거래장 기록"
-        aside={
+        filters={
           <div className="tabs tabs-sm" role="tablist">
             {(["", "draft", "confirmed", "duplicate"] as const).map((f) => (
               <button
                 key={f}
+                type="button"
                 role="tab"
                 aria-selected={filter === f}
                 className={filter === f ? "is-active" : ""}
@@ -186,64 +194,52 @@ export function Ledger({ m }: { m: MembershipView }) {
             ))}
           </div>
         }
+        {...listState(list)}
+        isEmpty={list.data?.length === 0}
+        filterActive={!!filter}
+        emptyMessage="기록이 없습니다. 위 안내대로 외부 AI 로 거래명세서 사진을 읽혀 초안을 만드세요."
+        noResultsMessage="이 상태의 기록이 없습니다."
+        pagination={docPage.pagination}
       >
-        <ErrorNote error={list.error} loads={[list]} />
-        {list.data?.length === 0 && (
-          <Empty>
-            기록이 없습니다. 위 안내대로 외부 AI 로 거래명세서 사진을 읽혀
-            초안을 만드세요.
-          </Empty>
-        )}
-        {list.data && list.data.length > 0 && (
-          <div className="table-scroll">
-            <table className="table table-cards">
-              <thead>
-                <tr>
-                  <th>거래일</th>
-                  <th>거래처</th>
-                  <th className="num">품목 합계</th>
-                  <th>상태</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {list.data.map((d) => (
-                  <tr key={d.id}>
-                    <td>{d.issuedOn ?? <span className="muted">모름</span>}</td>
-                    <td>
-                      {d.sellerName ?? (
-                        <span className="muted">거래처 모름</span>
-                      )}
-                      {d.documentType === "return" && (
-                        <Badge tone="bad">반품</Badge>
-                      )}
-                      <div className="small muted">
-                        {d.rowCount}줄 ·{" "}
-                        {d.channel.startsWith("mcp:") ? "외부 AI" : "화면"} ·{" "}
-                        {formatDate(d.updatedAt)}
-                      </div>
-                    </td>
-                    <td className="num">{won(d.lineTotal)}</td>
-                    <td>
-                      <Badge tone={stateText[d.state][1]}>
-                        {stateText[d.state][0]}
-                      </Badge>
-                    </td>
-                    <td className="actions">
-                      <button
-                        className="btn btn-sm"
-                        onClick={() => setOpenId(d.id)}
-                      >
-                        {d.state === "draft" ? "확인하기" : "보기"}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Section>
+        <DataTable
+          caption="거래장 기록"
+          rows={docPage.rows}
+          rowKey={(d) => d.id}
+          columns={[
+            {
+              key: "seller",
+              header: "거래처",
+              cell: (d) => (
+                <>
+                  {d.sellerName ?? <span className="muted">거래처 모름</span>}
+                  {d.documentType === "return" && <Badge tone="bad">반품</Badge>}
+                  <div className="small muted">
+                    {d.rowCount}줄 · {d.channel.startsWith("mcp:") ? "외부 AI" : "화면"} · {formatDate(d.updatedAt)}
+                  </div>
+                </>
+              ),
+              sort: (d) => d.sellerName ?? "",
+            },
+            { key: "total", header: "품목 합계", num: true, cell: (d) => won(d.lineTotal), sort: (d) => (d.lineTotal == null ? null : Number(d.lineTotal)) },
+            {
+              key: "state",
+              header: "상태",
+              cell: (d) => <Badge tone={stateText[d.state][1]}>{stateText[d.state][0]}</Badge>,
+            },
+            {
+              key: "issued",
+              header: "거래일",
+              cell: (d) => d.issuedOn ?? <span className="muted">모름</span>,
+              sort: (d) => d.issuedOn ?? "",
+            },
+          ]}
+          menu={(d) => ({
+            name: `${d.sellerName ?? "거래처 모름"} 거래명세서`,
+            actions: [],
+            inline: { label: d.state === "draft" ? "확인하기" : "보기", onClick: () => setOpenId(d.id) },
+          })}
+        />
+      </ListWorkspace>
     </div>
   );
 }

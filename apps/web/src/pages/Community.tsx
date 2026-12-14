@@ -10,7 +10,7 @@ import {
 } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api } from '../api';
-import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, noticeDialog, promptDialog, useAction, useLoad } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Pagination, Section, confirmDialog, listState, usePage, formatDate, noticeDialog, promptDialog, useAction, useLoad } from '../ui';
 
 /*
  * 커뮤니티: 포럼(공개·회원 전용·조합 전용) 글·댓글·좋아요·신고, 운영 글(공지·소식·콘텐츠·자료), 포럼 개설 요청.
@@ -135,28 +135,40 @@ function Home({ go }: { go: (v: View) => void }) {
           ))}
         </ul>
       </Section>
-      <Section title="포럼">
-        <ErrorNote error={forums.error} loads={[forums]} />
-        {forums.data?.length === 0 && <Empty>들어갈 수 있는 포럼이 없습니다.</Empty>}
-        <table className="table table-stack">
-          <tbody>
-            {forums.data?.map((f) => (
-              <tr key={f.id}>
-                <td>
+      <ListWorkspace title="포럼" {...listState(forums)} isEmpty={!forums.data?.length} emptyMessage="들어갈 수 있는 포럼이 없습니다.">
+        <DataTable
+          caption="포럼"
+          rows={forums.data ?? []}
+          rowKey={(f) => f.id}
+          columns={[
+            {
+              key: 'name',
+              header: '포럼',
+              sort: (f) => f.name,
+              cell: (f) => (
+                <>
                   <button className="link" onClick={() => go({ at: 'forum', slug: f.slug })}>
                     <strong>{f.name}</strong>
-                  </button>{' '}
-                  <Badge tone={f.kind === 'open' ? 'neutral' : 'ok'}>{forumKindLabel[f.kind]}</Badge>
-                  {f.mine && <Badge tone="warn">내가 관리</Badge>}
+                  </button>
                   {f.description && <div className="muted small">{f.description}</div>}
-                </td>
-                <td className="num small">글 {f.postCount}</td>
-                <td className="muted small">{f.lastPostAt ? formatDate(f.lastPostAt) : ''}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Section>
+                </>
+              ),
+            },
+            { key: 'posts', header: '글', num: true, sort: (f) => f.postCount, cell: (f) => f.postCount },
+            {
+              key: 'kind',
+              header: '종류',
+              sort: (f) => f.kind,
+              cell: (f) => (
+                <>
+                  <Badge tone={f.kind === 'open' ? 'neutral' : 'ok'}>{forumKindLabel[f.kind]}</Badge> {f.mine && <Badge tone="warn">내가 관리</Badge>}
+                </>
+              ),
+            },
+            { key: 'last', header: '최근 글', sort: (f) => f.lastPostAt ?? '', cell: (f) => (f.lastPostAt ? formatDate(f.lastPostAt) : '') },
+          ]}
+        />
+      </ListWorkspace>
     </>
   );
 }
@@ -169,13 +181,31 @@ function ForumPosts({ slug, go }: { slug: string; go: (v: View) => void }) {
   const [writing, setWriting] = useState(false);
   const [form, setForm] = useState({ title: '', body: '', type: 'discussion' as PostType });
   const action = useAction();
-  const pages = Math.max(1, Math.ceil((list.data?.total ?? 0) / (list.data?.size ?? 20)));
   const f = list.data?.forum;
   return (
     <>
-      <Section
+      <ListWorkspace
         title={f ? `${f.name}` : '포럼'}
-        aside={
+        {...listState(list)}
+        isEmpty={!list.data?.items.length}
+        filterActive={!!query}
+        emptyMessage="글이 없습니다."
+        noResultsMessage="찾는 글이 없습니다."
+        filters={
+          <form
+            className="form-inline"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setPage(1);
+              setQuery(q.trim());
+            }}
+          >
+            <input placeholder="제목·내용 검색" value={q} maxLength={60} onChange={(e) => setQ(e.target.value)} aria-label="글 검색" />
+            <button className="btn">찾기</button>
+          </form>
+        }
+        pagination={<Pagination page={page} total={list.data?.total ?? 0} size={list.data?.size ?? 20} onChange={setPage} />}
+        actions={
           <button className="btn btn-sm btn-primary" onClick={() => setWriting(!writing)}>
             글쓰기
           </button>
@@ -217,53 +247,32 @@ function ForumPosts({ slug, go }: { slug: string; go: (v: View) => void }) {
             </div>
           </form>
         )}
-        <form
-          className="form-inline"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setPage(1);
-            setQuery(q.trim());
-          }}
-        >
-          <input placeholder="제목·내용 검색" value={q} maxLength={60} onChange={(e) => setQ(e.target.value)} aria-label="글 검색" />
-          <button className="btn">찾기</button>
-        </form>
-        <ErrorNote error={action.error ?? list.error} loads={[list]} />
-        {list.data?.items.length === 0 && <Empty>글이 없습니다.</Empty>}
-        <table className="table table-stack">
-          <tbody>
-            {list.data?.items.map((p) => (
-              <tr key={p.id} className={p.status === 'hidden' ? 'is-dim' : ''}>
-                <td>
+        <ErrorNote error={action.error} />
+        <DataTable
+          caption="포럼 글"
+          rows={list.data?.items ?? []}
+          rowKey={(p) => p.id}
+          rowClassName={(p) => (p.status === 'hidden' ? 'is-dim' : undefined)}
+          columns={[
+            {
+              key: 'title',
+              header: '제목',
+              cell: (p) => (
+                <>
                   {p.pinned && <Badge tone="warn">고정</Badge>} <Badge>{postTypeLabel[p.type]}</Badge>{' '}
                   <button className="link" onClick={() => go({ at: 'post', id: p.id, slug })}>
                     {p.title}
                   </button>
-                  {p.status === 'hidden' && <Badge tone="bad">가려짐</Badge>}
-                </td>
-                <td className="small">{p.authorName}</td>
-                <td className="num small">
-                  댓글 {p.commentCount} · 좋아요 {p.likeCount}
-                </td>
-                <td className="muted small">{formatDate(p.createdAt)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {pages > 1 && (
-          <div className="form-inline">
-            <button className="btn btn-sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-              이전 쪽
-            </button>
-            <span className="muted small">
-              {page}/{pages}
-            </span>
-            <button className="btn btn-sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>
-              다음 쪽
-            </button>
-          </div>
-        )}
-      </Section>
+                </>
+              ),
+            },
+            { key: 'author', header: '글쓴이', cell: (p) => <span className="small">{p.authorName}</span> },
+            { key: 'counts', header: '댓글 · 좋아요', num: true, cell: (p) => `${p.commentCount} · ${p.likeCount}` },
+            { key: 'status', header: '상태', cell: (p) => p.status === 'hidden' && <Badge tone="bad">가려짐</Badge> },
+            { key: 'createdAt', header: '쓴 날', cell: (p) => formatDate(p.createdAt) },
+          ]}
+        />
+      </ListWorkspace>
       {f?.kind === 'private' && f.manage && <ForumMembers slug={slug} />}
     </>
   );
@@ -450,41 +459,56 @@ function ForumMembers({ slug }: { slug: string }) {
   const list = useLoad(() => api<{ userId: string; name: string; email: string }[]>(`/api/community/forums/${slug}/members`), [slug]);
   const [email, setEmail] = useState('');
   const action = useAction();
+  const page = usePage(list.data, slug);
   return (
-    <Section title="포럼 회원">
-      <form
-        className="form-inline"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (await action.run(() => api(`/api/community/forums/${slug}/members`, { method: 'POST', body: { email } }))) {
-            setEmail('');
-            await list.reload();
-          }
-        }}
-      >
-        <input type="email" placeholder="넣을 회원의 가입 이메일" value={email} required onChange={(e) => setEmail(e.target.value)} aria-label="회원 이메일" />
-        <button className="btn">넣기</button>
-      </form>
-      <ErrorNote error={action.error ?? list.error} loads={[list]} />
-      <ul className="plain">
-        {list.data?.map((m) => (
-          <li key={m.userId}>
-            {m.name} <span className="muted small">{m.email}</span>{' '}
-            <button
-              className="link"
-              onClick={() =>
+    <ListWorkspace
+      title="포럼 회원"
+      {...listState(list)}
+      isEmpty={!list.data?.length}
+      emptyMessage="아직 넣은 회원이 없습니다."
+      filters={
+        <form
+          className="form-inline"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (await action.run(() => api(`/api/community/forums/${slug}/members`, { method: 'POST', body: { email } }))) {
+              setEmail('');
+              await list.reload();
+            }
+          }}
+        >
+          <input type="email" placeholder="넣을 회원의 가입 이메일" value={email} required onChange={(e) => setEmail(e.target.value)} aria-label="회원 이메일" />
+          <button className="btn">넣기</button>
+        </form>
+      }
+      pagination={page.pagination}
+    >
+      <ErrorNote error={action.error} />
+      <DataTable
+        caption="포럼 회원"
+        rows={page.rows}
+        rowKey={(m) => m.userId}
+        columns={[
+          { key: 'name', header: '회원', sort: (m) => m.name, cell: (m) => m.name },
+          { key: 'email', header: '이메일', sort: (m) => m.email, cell: (m) => <span className="muted small">{m.email}</span> },
+        ]}
+        menu={(m) => ({
+          name: m.name,
+          actions: [
+            {
+              label: '빼기',
+              danger: true,
+              confirm: `${m.name} 회원을 이 포럼에서 뺄까요?`,
+              onClick: () =>
                 action.run(async () => {
                   await api(`/api/community/forums/${slug}/members/${m.userId}/remove`, { method: 'POST' });
                   await list.reload();
-                })
-              }
-            >
-              빼기
-            </button>
-          </li>
-        ))}
-      </ul>
-    </Section>
+                }),
+            },
+          ],
+        })}
+      />
+    </ListWorkspace>
   );
 }
 
@@ -494,6 +518,7 @@ function ForumRequest() {
   const action = useAction();
   const statusLabel: Record<string, string> = { pending: '검토 중', approved: '개설됨', rejected: '반려' };
   return (
+    <>
     <Section title="포럼 개설 요청">
       <p className="muted">공개 포럼은 누구나, 회원 전용 포럼은 요청한 분이 넣은 회원만 봅니다. 운영자가 검토한 뒤 엽니다.</p>
       <form
@@ -521,15 +546,35 @@ function ForumRequest() {
           </button>
         </div>
       </form>
-      <ErrorNote error={action.error ?? mine.error} loads={[mine]} />
-      <ul className="plain">
-        {mine.data?.map((r) => (
-          <li key={r.id}>
-            {r.name} <span className="muted small">/{r.slug}</span> <Badge tone={r.status === 'approved' ? 'ok' : r.status === 'rejected' ? 'bad' : 'warn'}>{statusLabel[r.status]}</Badge>
-            {r.reviewComment && <span className="muted small"> {r.reviewComment}</span>}
-          </li>
-        ))}
-      </ul>
+      <ErrorNote error={action.error} />
     </Section>
+    <ListWorkspace title="내 개설 요청" {...listState(mine)} isEmpty={!mine.data?.length} emptyMessage="보낸 개설 요청이 없습니다.">
+      <DataTable
+        caption="내 포럼 개설 요청"
+        rows={mine.data ?? []}
+        rowKey={(r) => r.id}
+        columns={[
+          {
+            key: 'name',
+            header: '포럼',
+            sort: (r) => r.name,
+            cell: (r) => (
+              <>
+                {r.name} <span className="muted small">/{r.slug}</span>
+                {r.reviewComment && <div className="muted small">{r.reviewComment}</div>}
+              </>
+            ),
+          },
+          {
+            key: 'status',
+            header: '상태',
+            sort: (r) => r.status,
+            cell: (r) => <Badge tone={r.status === 'approved' ? 'ok' : r.status === 'rejected' ? 'bad' : 'warn'}>{statusLabel[r.status]}</Badge>,
+          },
+          { key: 'createdAt', header: '요청일', sort: (r) => r.createdAt, cell: (r) => formatDate(r.createdAt) },
+        ]}
+      />
+    </ListWorkspace>
+    </>
   );
 }

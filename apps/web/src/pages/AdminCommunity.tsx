@@ -1,7 +1,7 @@
 import { articleKindLabel, articleKinds, type ArticleKind } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, promptDialog } from '../ui';
+import { Badge, DataTable, ErrorNote, ListWorkspace, formatDate, listState, useAction, useLoad, usePage, promptDialog } from '../ui';
 
 interface Report {
   id: string;
@@ -70,186 +70,258 @@ export function AdminCommunity() {
       await fn();
       await reload.reload();
     });
+  const [formOpen, setFormOpen] = useState(false);
+  const reportPage = usePage(reports.data);
+  const requestPage = usePage(requests.data);
+  const articlePage = usePage(articles.data);
+  const postPage = usePage(posts.data);
+  const commentPage = usePage(hiddenComments.data);
+  const closeForm = () => {
+    setEditing(null);
+    setForm(blank);
+    setFormOpen(false);
+  };
+  const reqStatus = (st: string) =>
+    st === 'pending' ? <Badge tone="warn">대기</Badge> : st === 'approved' ? <Badge tone="ok">개설됨</Badge> : <Badge tone="bad">반려</Badge>;
   return (
     <>
-      <Section title="커뮤니티 신고" aside={<span className="muted">{reports.data?.length ?? 0}건</span>}>
-        <ErrorNote error={action.error ?? reports.error} loads={[reports]} />
-        {reports.data?.length === 0 && <Empty>처리할 신고가 없습니다.</Empty>}
-        <table className="table table-stack">
-          <tbody>
-            {reports.data?.map((r) => (
-              <tr key={r.id}>
-                <td>
+      <ErrorNote error={action.error} />
+      <ListWorkspace
+        title="커뮤니티 신고"
+        aside={`${reports.data?.length ?? 0}건`}
+        {...listState(reports)}
+        isEmpty={!reports.data?.length}
+        emptyMessage="처리할 신고가 없습니다."
+        pagination={reportPage.pagination}
+      >
+        <DataTable
+          caption="커뮤니티 신고"
+          rows={reportPage.rows}
+          rowKey={(r) => r.id}
+          columns={[
+            {
+              key: 'target',
+              header: '신고 대상',
+              cell: (r) => (
+                <>
                   <Badge>{r.targetType === 'post' ? '글' : '댓글'}</Badge> {r.excerpt}
-                  <div className="muted small">
-                    사유: {r.reason} · {r.reporterName} · 신고 {r.reportCount}건
-                  </div>
-                </td>
-                <td className="muted small">{formatDate(r.createdAt)}</td>
-                <td className="actions">
-                  <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => run(() => api(`/api/admin/community/reports/${r.id}/resolve`, { method: 'POST', body: { action: 'hide' } }), reports)}>
-                    가리기
-                  </button>
-                  <button className="btn btn-sm" disabled={action.busy} onClick={() => run(() => api(`/api/admin/community/reports/${r.id}/resolve`, { method: 'POST', body: { action: 'dismiss' } }), reports)}>
-                    문제없음
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Section>
-      <Section title="포럼 개설 요청">
-        <ErrorNote error={requests.error} loads={[requests]} />
-        {requests.data?.length === 0 && <Empty>요청이 없습니다.</Empty>}
-        <table className="table table-stack">
-          <tbody>
-            {requests.data?.map((r) => (
-              <tr key={r.id}>
-                <td>
-                  {r.name} <span className="muted small">/{r.slug}</span> <Badge>{r.kind === 'private' ? '회원 전용' : '공개'}</Badge>
-                  <div className="muted small">
-                    {r.requesterName} ({r.requesterEmail}) · {r.description}
-                  </div>
-                </td>
-                <td className="muted small">{formatDate(r.createdAt)}</td>
-                <td className="actions">
-                  {r.status === 'pending' ? (
-                    <>
-                      <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => run(() => api(`/api/admin/community/forum-requests/${r.id}/approve`, { method: 'POST', body: {} }), requests)}>
-                        개설
-                      </button>
-                      <button
-                        className="btn btn-sm"
-                        disabled={action.busy}
-                        onClick={async () => {
-                          const comment = await promptDialog('게시판 개설 요청을 반려합니다.', { label: '반려 사유(요청자에게 보임)', multiline: true, confirmLabel: '반려', danger: true });
-                          if (comment === null) return;
-                          void run(() => api(`/api/admin/community/forum-requests/${r.id}/reject`, { method: 'POST', body: comment ? { comment } : {} }), requests);
-                        }}
-                      >
-                        반려
-                      </button>
-                    </>
-                  ) : (
-                    <Badge tone={r.status === 'approved' ? 'ok' : 'bad'}>{r.status === 'approved' ? '개설됨' : '반려'}</Badge>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Section>
-      <Section title="커뮤니티 운영 글(공지·소식·콘텐츠·자료)">
-        <form
-          className="stack-sm"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const body = { ...form, linkUrl: form.linkUrl.trim() || null };
-            if (await action.run(() => api(editing ? `/api/admin/community/articles/${editing}` : '/api/admin/community/articles', { method: 'POST', body }))) {
-              setForm(blank);
-              setEditing(null);
-              await articles.reload();
-            }
-          }}
-        >
-          <div className="form-inline">
-            <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as ArticleKind })} aria-label="운영 글 종류">
-              {articleKinds.map((k) => (
-                <option key={k} value={k}>
-                  {articleKindLabel[k]}
-                </option>
-              ))}
-            </select>
-            <input placeholder="제목" value={form.title} minLength={2} maxLength={200} required onChange={(e) => setForm({ ...form, title: e.target.value })} aria-label="운영 글 제목" />
-          </div>
-          <input placeholder="요약(선택)" value={form.summary} maxLength={500} onChange={(e) => setForm({ ...form, summary: e.target.value })} aria-label="운영 글 요약" />
-          <textarea rows={5} maxLength={20000} placeholder="내용" value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} aria-label="운영 글 내용" />
-          <input type="url" placeholder="자료 링크(https, 선택)" value={form.linkUrl} onChange={(e) => setForm({ ...form, linkUrl: e.target.value })} aria-label="자료 링크" />
-          <label className="check">
-            <input type="checkbox" checked={form.published} onChange={(e) => setForm({ ...form, published: e.target.checked })} /> 게시(회원에게 보임)
-          </label>
-          <div className="form-inline">
-            <button className="btn btn-primary" disabled={action.busy}>
-              {editing ? '고쳐 저장' : '새 글 저장'}
-            </button>
-            {editing && (
-              <button type="button" className="btn" onClick={() => (setEditing(null), setForm(blank))}>
+                </>
+              ),
+            },
+            { key: 'reason', header: '사유', className: 'small', cell: (r) => r.reason },
+            { key: 'reporter', header: '신고자', className: 'small', cell: (r) => r.reporterName },
+            { key: 'count', header: '신고 수', num: true, sort: (r) => r.reportCount, cell: (r) => `${r.reportCount}건` },
+            { key: 'at', header: '신고일', sort: (r) => r.createdAt, className: 'muted small', cell: (r) => formatDate(r.createdAt) },
+          ]}
+          menu={(r) => ({
+            name: r.excerpt ?? '신고',
+            inline: { label: '가리기', onClick: () => run(() => api(`/api/admin/community/reports/${r.id}/resolve`, { method: 'POST', body: { action: 'hide' } }), reports) },
+            actions: [{ label: '문제없음', onClick: () => run(() => api(`/api/admin/community/reports/${r.id}/resolve`, { method: 'POST', body: { action: 'dismiss' } }), reports) }],
+          })}
+        />
+      </ListWorkspace>
+      <ListWorkspace
+        title="포럼 개설 요청"
+        {...listState(requests)}
+        isEmpty={!requests.data?.length}
+        emptyMessage="요청이 없습니다."
+        pagination={requestPage.pagination}
+      >
+        <DataTable
+          caption="포럼 개설 요청"
+          rows={requestPage.rows}
+          rowKey={(r) => r.id}
+          columns={[
+            {
+              key: 'name',
+              header: '포럼',
+              cell: (r) => (
+                <>
+                  {r.name} <span className="muted small">/{r.slug}</span>
+                  <div className="muted small">{r.description}</div>
+                </>
+              ),
+            },
+            { key: 'kind', header: '종류', cell: (r) => (r.kind === 'private' ? '회원 전용' : '공개') },
+            { key: 'requester', header: '요청자', className: 'small', cell: (r) => `${r.requesterName} (${r.requesterEmail})` },
+            { key: 'status', header: '상태', cell: (r) => reqStatus(r.status) },
+            { key: 'at', header: '요청일', sort: (r) => r.createdAt, className: 'muted small', cell: (r) => formatDate(r.createdAt) },
+          ]}
+          menu={(r) => ({
+            name: r.name,
+            inline: {
+              label: '개설',
+              hidden: r.status !== 'pending',
+              onClick: () => run(() => api(`/api/admin/community/forum-requests/${r.id}/approve`, { method: 'POST', body: {} }), requests),
+            },
+            actions: [
+              {
+                label: '반려',
+                danger: true,
+                hidden: r.status !== 'pending',
+                onClick: async () => {
+                  const comment = await promptDialog('게시판 개설 요청을 반려합니다.', { label: '반려 사유(요청자에게 보임)', multiline: true, confirmLabel: '반려', danger: true });
+                  if (comment === null) return;
+                  await run(() => api(`/api/admin/community/forum-requests/${r.id}/reject`, { method: 'POST', body: comment ? { comment } : {} }), requests);
+                },
+              },
+            ],
+          })}
+        />
+      </ListWorkspace>
+      {formOpen && (
+        <section className="card">
+          <header className="card-head">
+            <h2>{editing ? '운영 글 고치기' : '새 운영 글'}</h2>
+          </header>
+          <form
+            className="stack-sm"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const body = { ...form, linkUrl: form.linkUrl.trim() || null };
+              if (await action.run(() => api(editing ? `/api/admin/community/articles/${editing}` : '/api/admin/community/articles', { method: 'POST', body }))) {
+                closeForm();
+                await articles.reload();
+              }
+            }}
+          >
+            <div className="form-inline">
+              <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as ArticleKind })} aria-label="운영 글 종류">
+                {articleKinds.map((k) => (
+                  <option key={k} value={k}>
+                    {articleKindLabel[k]}
+                  </option>
+                ))}
+              </select>
+              <input placeholder="제목" value={form.title} minLength={2} maxLength={200} required onChange={(e) => setForm({ ...form, title: e.target.value })} aria-label="운영 글 제목" />
+            </div>
+            <input placeholder="요약(선택)" value={form.summary} maxLength={500} onChange={(e) => setForm({ ...form, summary: e.target.value })} aria-label="운영 글 요약" />
+            <textarea rows={5} maxLength={20000} placeholder="내용" value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} aria-label="운영 글 내용" />
+            <input type="url" placeholder="자료 링크(https, 선택)" value={form.linkUrl} onChange={(e) => setForm({ ...form, linkUrl: e.target.value })} aria-label="자료 링크" />
+            <label className="check">
+              <input type="checkbox" checked={form.published} onChange={(e) => setForm({ ...form, published: e.target.checked })} /> 게시(회원에게 보임)
+            </label>
+            <div className="form-inline">
+              <button className="btn btn-primary" disabled={action.busy}>
+                {editing ? '고쳐 저장' : '새 글 저장'}
+              </button>
+              <button type="button" className="btn" onClick={closeForm}>
                 취소
               </button>
-            )}
-          </div>
-        </form>
-        <ErrorNote error={articles.error} loads={[articles]} />
-        <ul className="plain">
-          {articles.data?.map((a) => (
-            <li key={a.id}>
-              <Badge>{articleKindLabel[a.kind]}</Badge> {a.title} {a.publishedAt ? <Badge tone="ok">게시</Badge> : <Badge>초안</Badge>}{' '}
-              <button
-                className="link"
-                onClick={() => {
+            </div>
+          </form>
+        </section>
+      )}
+      <ListWorkspace
+        title="커뮤니티 운영 글(공지·소식·콘텐츠·자료)"
+        actions={
+          !formOpen ? (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                setEditing(null);
+                setForm(blank);
+                setFormOpen(true);
+              }}
+            >
+              새 글 쓰기
+            </button>
+          ) : undefined
+        }
+        {...listState(articles)}
+        isEmpty={!articles.data?.length}
+        emptyMessage="운영 글이 없습니다."
+        pagination={articlePage.pagination}
+      >
+        <DataTable
+          caption="커뮤니티 운영 글"
+          rows={articlePage.rows}
+          rowKey={(a) => a.id}
+          columns={[
+            { key: 'title', header: '제목', sort: (a) => a.title, cell: (a) => a.title },
+            { key: 'kind', header: '종류', cell: (a) => articleKindLabel[a.kind] },
+            { key: 'status', header: '상태', cell: (a) => (a.publishedAt ? <Badge tone="ok">게시</Badge> : <Badge>초안</Badge>) },
+            { key: 'updated', header: '고친 날', sort: (a) => a.updatedAt, className: 'muted small', cell: (a) => formatDate(a.updatedAt) },
+          ]}
+          menu={(a) => ({
+            name: a.title,
+            actions: [
+              {
+                label: '고치기',
+                onClick: () => {
                   setEditing(a.id);
                   setForm({ kind: a.kind, title: a.title, summary: a.summary, body: a.body, linkUrl: a.linkUrl ?? '', published: !!a.publishedAt });
-                }}
-              >
-                고치기
-              </button>
-            </li>
-          ))}
-        </ul>
-      </Section>
-      <Section title="커뮤니티 글 관리" aside={<span className="muted">최근 100건 · 고정·숨김은 여기서만</span>}>
-        <ErrorNote error={posts.error} loads={[posts]} />
-        {posts.data?.length === 0 && <Empty>글이 없습니다.</Empty>}
-        {!!posts.data?.length && (
-          <table className="table table-stack">
-            <tbody>
-              {posts.data.map((p) => (
-                <tr key={p.id}>
-                  <td>
-                    {p.title} {p.pinned && <Badge tone="ok">고정</Badge>} {p.status === 'hidden' && <Badge tone="warn">숨김</Badge>}
-                    <div className="muted small">
-                      {p.forumName} · {p.authorName} · {formatDate(p.createdAt)}
-                    </div>
-                  </td>
-                  <td className="actions">
-                    <button className="btn btn-sm" disabled={action.busy} onClick={() => run(() => api(`/api/admin/community/posts/${p.id}/moderate`, { method: 'POST', body: { action: p.pinned ? 'unpin' : 'pin' } }), posts)}>
-                      {p.pinned ? '고정 해제' : '고정'}
-                    </button>
-                    <button className="btn btn-sm" disabled={action.busy} onClick={() => run(() => api(`/api/admin/community/posts/${p.id}/moderate`, { method: 'POST', body: { action: p.status === 'hidden' ? 'unhide' : 'hide' } }), posts)}>
-                      {p.status === 'hidden' ? '다시 보이기' : '숨기기'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        {!!hiddenComments.data?.length && (
-          <>
-            <h3>가린 댓글</h3>
-            <table className="table table-stack">
-              <tbody>
-                {hiddenComments.data.map((c) => (
-                  <tr key={c.id}>
-                    <td>
-                      {c.body}
-                      <div className="muted small">
-                        {c.postTitle} · {c.authorName} · {formatDate(c.createdAt)}
-                      </div>
-                    </td>
-                    <td className="actions">
-                      <button className="btn btn-sm" disabled={action.busy} onClick={() => run(() => api(`/api/admin/community/comments/${c.id}/moderate`, { method: 'POST', body: { action: 'unhide' } }), hiddenComments)}>
-                        다시 보이기
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
-        )}
-      </Section>
+                  setFormOpen(true);
+                },
+              },
+            ],
+          })}
+        />
+      </ListWorkspace>
+      <ListWorkspace
+        title="커뮤니티 글 관리"
+        aside="최근 100건 · 고정·숨김은 여기서만"
+        {...listState(posts)}
+        isEmpty={!posts.data?.length}
+        emptyMessage="글이 없습니다."
+        pagination={postPage.pagination}
+      >
+        <DataTable
+          caption="커뮤니티 글"
+          rows={postPage.rows}
+          rowKey={(p) => p.id}
+          columns={[
+            {
+              key: 'title',
+              header: '제목',
+              cell: (p) => (
+                <>
+                  {p.title} {p.pinned && <Badge tone="ok">고정</Badge>}
+                </>
+              ),
+            },
+            { key: 'forum', header: '포럼', className: 'small', cell: (p) => p.forumName },
+            { key: 'author', header: '작성자', className: 'small', cell: (p) => p.authorName },
+            { key: 'status', header: '상태', cell: (p) => (p.status === 'hidden' ? <Badge tone="warn">숨김</Badge> : <Badge tone="ok">보임</Badge>) },
+            { key: 'at', header: '작성일', sort: (p) => p.createdAt, className: 'muted small', cell: (p) => formatDate(p.createdAt) },
+          ]}
+          menu={(p) => ({
+            name: p.title,
+            actions: [
+              {
+                label: p.pinned ? '고정 해제' : '고정',
+                onClick: () => run(() => api(`/api/admin/community/posts/${p.id}/moderate`, { method: 'POST', body: { action: p.pinned ? 'unpin' : 'pin' } }), posts),
+              },
+              {
+                label: p.status === 'hidden' ? '다시 보이기' : '숨기기',
+                onClick: () => run(() => api(`/api/admin/community/posts/${p.id}/moderate`, { method: 'POST', body: { action: p.status === 'hidden' ? 'unhide' : 'hide' } }), posts),
+              },
+            ],
+          })}
+        />
+      </ListWorkspace>
+      {!!hiddenComments.data?.length && (
+        <ListWorkspace title="가린 댓글" {...listState(hiddenComments)} isEmpty={false} pagination={commentPage.pagination}>
+          <DataTable
+            caption="가린 댓글"
+            rows={commentPage.rows}
+            rowKey={(c) => c.id}
+            columns={[
+              { key: 'body', header: '댓글', cell: (c) => c.body },
+              { key: 'post', header: '글', className: 'small', cell: (c) => c.postTitle },
+              { key: 'author', header: '작성자', className: 'small', cell: (c) => c.authorName },
+              { key: 'status', header: '상태', cell: () => <Badge tone="warn">가림</Badge> },
+              { key: 'at', header: '작성일', sort: (c) => c.createdAt, className: 'muted small', cell: (c) => formatDate(c.createdAt) },
+            ]}
+            menu={(c) => ({
+              name: c.body.slice(0, 20),
+              inline: { label: '다시 보이기', onClick: () => run(() => api(`/api/admin/community/comments/${c.id}/moderate`, { method: 'POST', body: { action: 'unhide' } }), hiddenComments) },
+              actions: [],
+            })}
+          />
+        </ListWorkspace>
+      )}
     </>
   );
 }
