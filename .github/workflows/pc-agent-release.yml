@@ -6,10 +6,18 @@
 # - 하는 일: 시험 → Node.js 포함 배포판 만들기 → 서명(연결 프로그램에 박힌 공개키로 다시 확인) →
 #   공개 버킷 agent/ 에 올리기(같은 판 덮어쓰기 금지) + latest.json → 운영 서비스에 새 판 알림(환경변수만 바꾼다).
 #   다음 운영 배포(deploy.yml)는 latest.json 을 읽어 같은 값을 유지한다.
+# - mode=check: 배포판을 게시하지 않고 준비 상태만 점검한다. 서명 키가 고정 공개키와 맞는지, GCP 인증,
+#   공개 버킷 agent/ 쓰기와 https 읽기(작은 확인 파일을 올렸다 바로 지움), 서비스 조회. 결과는 실행 요약에 표로 남는다.
 name: pc-agent-release
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check = 설정 점검만(서명 키·GCP 권한·HTTPS, 게시 없음) / release = 정식 배포'
+        type: choice
+        options: [check, release]
+        default: check
 
 concurrency:
   group: pc-agent-release
@@ -40,6 +48,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Check settings
+        id: settings
+        continue-on-error: ${{ inputs.mode == 'check' }}
         run: |
           for v in PROJECT REGION GCS_PUBLIC_BUCKET; do
             if [ -z "${!v}" ]; then echo "저장소 변수 $v 가 없습니다"; exit 1; fi
@@ -49,6 +59,8 @@ jobs:
         run: pnpm --filter @o4o-retail/pc-agent test
 
       - name: Build and sign
+        id: sign
+        continue-on-error: ${{ inputs.mode == 'check' }}
         env:
           PC_AGENT_SIGNING_KEY: ${{ secrets.PC_AGENT_SIGNING_KEY }}
         working-directory: apps/pc-agent
@@ -56,7 +68,8 @@ jobs:
           if [ -z "$PC_AGENT_SIGNING_KEY" ]; then echo "환경 비밀값 PC_AGENT_SIGNING_KEY 가 없습니다(pc-agent-release 환경에서만 실행)"; exit 1; fi
           KEY="$RUNNER_TEMP/pc-agent-signing.pem"
           ( umask 077; printf '%s\n' "$PC_AGENT_SIGNING_KEY" > "$KEY" )
-          node scripts/package.mjs --key "$KEY" --base-url "https://storage.googleapis.com/${GCS_PUBLIC_BUCKET}/agent" > "$RUNNER_TEMP/out.json"
+          NODE_OPT=""; if [ "${{ inputs.mode }}" = "check" ]; then NODE_OPT="--no-node"; fi
+          node scripts/package.mjs $NODE_OPT --key "$KEY" --base-url "https://storage.googleapis.com/${GCS_PUBLIC_BUCKET}/agent" > "$RUNNER_TEMP/out.json"
           rm -f "$KEY"
           cat "$RUNNER_TEMP/out.json"
 
@@ -65,13 +78,53 @@ jobs:
         run: rm -f "$RUNNER_TEMP/pc-agent-signing.pem"
 
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        id: gcp
+        continue-on-error: ${{ inputs.mode == 'check' }}
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SA }}
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
+      - name: Check bucket write and https read
+        id: bucket
+        if: inputs.mode == 'check' && steps.gcp.outcome == 'success'
+        continue-on-error: true
+        run: |
+          OBJ="agent/_check-${GITHUB_RUN_ID}.txt"
+          echo "o4o pc-agent-release check ${GITHUB_RUN_ID}" > "$RUNNER_TEMP/check.txt"
+          gcloud storage cp --cache-control="no-store" "$RUNNER_TEMP/check.txt" "gs://${GCS_PUBLIC_BUCKET}/${OBJ}"
+          ok=0; curl -sf "https://storage.googleapis.com/${GCS_PUBLIC_BUCKET}/${OBJ}" > /dev/null || ok=1
+          gcloud storage rm "gs://${GCS_PUBLIC_BUCKET}/${OBJ}"
+          if [ $ok -ne 0 ]; then echo "버킷에는 올라가지만 https 로 읽히지 않습니다(공개 읽기 권한 확인)"; exit 1; fi
+
+      - name: Check service access
+        id: service
+        if: inputs.mode == 'check' && steps.gcp.outcome == 'success'
+        continue-on-error: true
+        run: gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format='value(metadata.name)'
+
+      - name: Check summary
+        if: inputs.mode == 'check'
+        run: |
+          r() { case "$1" in success) echo "통과";; skipped|"") echo "건너뜀(앞 단계 실패)";; *) echo "실패";; esac; }
+          {
+            echo "### PC 연결 프로그램 배포 설정 점검"
+            echo "| 항목 | 결과 |"
+            echo "|---|---|"
+            echo "| 환경 승인·main 실행 | 통과(이 단계까지 왔음) |"
+            echo "| 저장소 변수(프로젝트·지역·공개 버킷) | $(r '${{ steps.settings.outcome }}') |"
+            echo "| 서명 키가 연결 프로그램 공개키와 맞음 | $(r '${{ steps.sign.outcome }}') |"
+            echo "| GCP 인증(WIF) | $(r '${{ steps.gcp.outcome }}') |"
+            echo "| 공개 버킷 쓰기·https 읽기 | $(r '${{ steps.bucket.outcome }}') |"
+            echo "| 운영 서비스 조회 | $(r '${{ steps.service.outcome }}') |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for o in '${{ steps.settings.outcome }}' '${{ steps.sign.outcome }}' '${{ steps.gcp.outcome }}' '${{ steps.bucket.outcome }}' '${{ steps.service.outcome }}'; do
+            [ "$o" = "success" ] || { echo "점검에 실패한 항목이 있습니다(요약 표 참고)"; exit 1; }
+          done
+
       - name: Upload
+        if: inputs.mode == 'release'
         working-directory: apps/pc-agent/dist
         run: |
           VERSION=$(node -p "require('./release.json').latestVersion")
@@ -86,6 +139,7 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Tell the service
+        if: inputs.mode == 'release'
         working-directory: apps/pc-agent/dist
         run: |
           VARS=$(node -p "const r=require('./release.json'); ['PC_AGENT_LATEST_VERSION='+r.latestVersion,'PC_AGENT_DOWNLOAD_URL='+r.downloadUrl,'PC_AGENT_DOWNLOAD_SHA256='+r.sha256,'PC_AGENT_DOWNLOAD_SIGNATURE='+r.signature].join(',')")

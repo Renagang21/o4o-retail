@@ -343,7 +343,9 @@ test('Windows PowerShell 5.1 이 한글을 바로 읽도록 스크립트는 UTF-
   // 두 번 눌러 설치하는 파일·명령 도우미: cmd 는 한글을 잘못 읽을 수 있어 영문만 쓴다
   const install = await readFile(new URL('../install.cmd', import.meta.url), 'utf8');
   assert.match(install, /windows\\install\.ps1/);
-  for (const t of [install, await readFile(new URL('o4o-agent.cmd', dir), 'utf8')]) assert.match(t, /^[\x00-\x7f]*$/);
+  const keykit = new URL('../keykit/', import.meta.url);
+  for (const t of [install, await readFile(new URL('o4o-agent.cmd', dir), 'utf8'), await readFile(new URL('make-signing-key.cmd', keykit), 'utf8')]) assert.match(t, /^[\x00-\x7f]*$/);
+  assert.deepEqual([...(await readFile(new URL('make-signing-key.ps1', keykit))).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
 });
 
 test('배포판 번호(package.json)와 연결 프로그램이 알리는 번호가 같다', async () => {

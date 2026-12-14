@@ -805,6 +805,21 @@ O4O 약국 표준 목록 계약을 Retail 부품으로 옮겨(약국 코드·의
 - **화면**: 매장 PC 연결 안내를 설치 파일 → install.cmd → 코드 입력으로 단순화(Node.js 설치 안내 삭제), 연결 점검 해결 방법 문구 갱신.
 - **자동 시험**: 연결 프로그램 22개(판 선택·되돌림·확정·폴더 정리·받아 두기 검사·업무 중 미룸·실패 대기·heartbeat 확정·BOM·cmd 영문), API `pc-update`(hold 켜짐·취소 후 풀림), e2e onboarding·design·core 42개. 배포판 실제 생성(35MB)·잘못된 키 서명 거부 확인.
 - **대표자 할 일**(PLAN 6장): ① 서명 키 만들기 → 공개키 한 줄 전달 ② GitHub 환경 `pc-agent-release`(승인자·main·비밀값) ③ 새 판마다 승인.
+- **대표자 일 줄이기(#95 후속, 2026-12-14)**
+  - 서명 키 도우미 `apps/pc-agent/keykit/make-signing-key.cmd`: 두 번 누르기.
+    - Node.js 가 없으면 고정판을 잠시 받아 sha256 확인 후 쓰고 지운다.
+    - 키를 사용자 폴더 `O4O-signing-key` 에 만든다. 이미 있으면 덮어쓰지 않고 공개키만 다시 보여 준다(`keygen --show`).
+    - 공개키를 클립보드·`public-key.txt` 로 준다.
+    - 백업 폴더를 열어 준다(USB 두 개).
+    - Enter 때 비밀키를 클립보드에 올리고 GitHub 환경 화면을 연다. 붙여 넣은 뒤 Enter 로 클립보드를 지운다. 외부 자동 전송 없음.
+  - `pc-agent-release` 에 mode=check(점검)를 추가했다. 게시 없이 다음을 확인해 요약 표로 보여 준다.
+    - 환경 승인·main
+    - 저장소 변수
+    - 서명 키가 공개키와 맞는지
+    - GCP 인증
+    - 공개 버킷 쓰기·https 읽기(점검 파일을 올렸다가 지움)
+    - 운영 서비스 조회
+  - PLAN 6장을 화면별 안내로 다시 썼다(키 → GitHub 환경 → 공개키 PR → 점검 → 정식 배포).
 - **남은 개발**: 대표자 공개키를 `RELEASE_PUBLIC_KEYS` 에 넣는 PR(키 받은 뒤). 병합·배포 세션 확인: 배포 서비스 계정의 버킷 쓰기·WIF 조건에 새 환경 허용·공개 버킷 읽기.
 - **실제 운영 시험: 하지 않음** — [PC-AGENT-REAL-PC-TEST-GUIDE-V1](../operations/PC-AGENT-REAL-PC-TEST-GUIDE-V1.md)(대표자 PC 단계별): ① 첫 설치·연결 ② 실행 중 프로그램 검색·선택 ③ 엑셀·POS 창 업무 ④ 옛 판 → 새 판 업데이트(업무 중 미룸 포함) ⑤ 실패 뒤 복구 ⑥ 실제 카카오톡 알림 ⑦ 역할별 첫 로그인. Windows 스크립트(`launcher`·`install`·`update`·`o4o-agent.cmd`)는 이 개발 환경에 Windows 가 없어 실행해 보지 못함.
 
