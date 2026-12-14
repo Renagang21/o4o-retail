@@ -235,6 +235,19 @@ test('업데이트: 버전 비교, 고정 공개키 서명, sha256 확인', asyn
   await assert.rejects(downloadVerified({ ...good, sha256: evil, signature: sig('0.4.0', evil) }, fake, keys), /sha256/);
   await assert.rejects(downloadVerified({ ...good, downloadUrl: 'http://example.com/a.zip' }, fake, keys), /https/);
   await assert.rejects(downloadVerified({ ...good, sha256: undefined }, fake, keys), /sha256/);
+  // 끊김·서버 오류(5xx)는 한 번 더 받고, 4xx 는 다시 받지 않는다
+  let calls = 0;
+  const flaky = async () => (++calls === 1 ? Promise.reject(new Error('socket hang up')) : fake());
+  assert.deepEqual(await downloadVerified(good, flaky, keys), body);
+  assert.equal(calls, 2);
+  calls = 0;
+  const down = async () => (++calls, { ok: false, status: 503 });
+  await assert.rejects(downloadVerified(good, down, keys), /503/);
+  assert.equal(calls, 2);
+  calls = 0;
+  const missing = async () => (++calls, { ok: false, status: 404 });
+  await assert.rejects(downloadVerified(good, missing, keys), /404/);
+  assert.equal(calls, 1);
 });
 
 async function fakeInstall(versions, state) {
