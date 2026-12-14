@@ -1,7 +1,7 @@
 import { consultTopicLabel, screenVideoEmbed, type ConsultStatus, type ConsultTopic, type QrTargetType } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, type MembershipView, type Product } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad, usePage, confirmDialog } from '../ui';
 import { statusLabel, type ContentSummary } from './Content';
 import { PublicStats, SiteDesigner } from './SiteDesigner';
 
@@ -168,10 +168,15 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
     return `콘텐츠 · ${c?.title ?? '(지워졌거나 보관됨)'}`;
   };
 
+  const page = usePage(list.data?.items, m.orgId);
   return (
-    <Section
+    <ListWorkspace
       title="QR"
-      aside={
+      {...listState(list)}
+      isEmpty={!list.data?.items.length}
+      emptyMessage="아직 만든 QR 이 없습니다."
+      pagination={page.pagination}
+      actions={
         canManage && (
           <button className="btn btn-primary btn-sm" onClick={() => setEditing({ id: null, form: { ...emptyQr } })}>
             새 QR
@@ -180,7 +185,7 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
       }
     >
       <p className="lead">QR 주소는 한 번 만들면 바뀌지 않습니다. 인쇄한 뒤에도 연결 대상을 바꾸거나 끌 수 있습니다. 스캔 수는 세지 않습니다.</p>
-      <ErrorNote error={list.error ?? action.error} loads={[list]} />
+      <ErrorNote error={action.error} />
       {editing && (
         <div className="review">
           <h3>{editing.id ? 'QR 고치기' : '새 QR'}</h3>
@@ -249,65 +254,58 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
           </div>
         </div>
       )}
-      {list.data && !list.data.items.length && <Empty>아직 만든 QR 이 없습니다.</Empty>}
-      {!!list.data?.items.length && (
-        <div className="table-scroll">
-          <table className="table table-cards">
-            <thead>
-              <tr>
-                <th>이름 · 주소</th>
-                <th>연결</th>
-                <th>상태</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {list.data.items.map((q) => (
-                <tr key={q.id}>
-                  <td>
-                    <strong>{q.label}</strong>
-                    <div>
-                      <PublicLink path={q.path} origin={list.data?.publicOrigin} />
-                    </div>
-                  </td>
-                  <td className="small">{target(q)}</td>
-                  <td>
-                    {q.blocked ? (
-                      <>
-                        <Badge tone="bad">운영자가 막음</Badge>
-                        <div className="small muted">{q.blocked.reason}</div>
-                      </>
-                    ) : q.active ? (
-                      <Badge tone="ok">켜짐</Badge>
-                    ) : (
-                      <Badge>꺼짐</Badge>
-                    )}
-                  </td>
-                  <td className="actions">
-                    <a className="btn btn-sm" href={`/api/org/qr-codes/${q.id}/svg?org=${m.orgId}`} target="_blank" rel="noopener">
-                      QR 이미지
-                    </a>
-                    {canManage && (
-                      <button
-                        className="btn btn-sm"
-                        onClick={() =>
-                          setEditing({
-                            id: q.id,
-                            form: { label: q.label, targetType: q.targetType, contentId: q.contentId ?? '', productId: q.productId ?? '', url: q.url ?? '', active: q.active },
-                          })
-                        }
-                      >
-                        고치기
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Section>
+      <DataTable
+        caption="QR 목록"
+        rows={page.rows}
+        rowKey={(q) => q.id}
+        columns={[
+          {
+            key: 'label',
+            header: '이름 · 주소',
+            sort: (q) => q.label,
+            cell: (q) => (
+              <>
+                <strong>{q.label}</strong>
+                <div>
+                  <PublicLink path={q.path} origin={list.data?.publicOrigin} />
+                </div>
+              </>
+            ),
+          },
+          { key: 'target', header: '연결', cell: (q) => <span className="small">{target(q)}</span> },
+          {
+            key: 'status',
+            header: '상태',
+            cell: (q) =>
+              q.blocked ? (
+                <>
+                  <Badge tone="bad">운영자가 막음</Badge>
+                  <div className="small muted">{q.blocked.reason}</div>
+                </>
+              ) : q.active ? (
+                <Badge tone="ok">켜짐</Badge>
+              ) : (
+                <Badge>꺼짐</Badge>
+              ),
+          },
+        ]}
+        menu={(q) => ({
+          name: q.label,
+          inline: { label: 'QR 이미지', onClick: () => void window.open(`/api/org/qr-codes/${q.id}/svg?org=${m.orgId}`, '_blank', 'noopener') },
+          actions: [
+            {
+              label: '고치기',
+              hidden: !canManage,
+              onClick: () =>
+                setEditing({
+                  id: q.id,
+                  form: { label: q.label, targetType: q.targetType, contentId: q.contentId ?? '', productId: q.productId ?? '', url: q.url ?? '', active: q.active },
+                }),
+            },
+          ],
+        })}
+      />
+    </ListWorkspace>
   );
 }
 
@@ -344,10 +342,15 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
     setEditing({ ...editing, items });
   };
 
+  const page = usePage(list.data?.items, m.orgId);
   return (
-    <Section
+    <ListWorkspace
       title="TV·태블릿 화면"
-      aside={
+      {...listState(list)}
+      isEmpty={!list.data?.items.length}
+      emptyMessage="아직 만든 화면이 없습니다."
+      pagination={page.pagination}
+      actions={
         canManage && (
           <button className="btn btn-primary btn-sm" onClick={() => setEditing({ id: null, name: '', enabled: true, consultEnabled: false, items: [] })}>
             새 화면
@@ -356,7 +359,7 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
       }
     >
       <p className="lead">화면 주소를 매장 TV·태블릿 브라우저에서 열어 두면 콘텐츠를 차례로 보여 줍니다. 바꾼 내용은 다음 넘김 때 반영됩니다.</p>
-      <ErrorNote error={list.error ?? action.error} loads={[list]} />
+      <ErrorNote error={action.error} />
       {editing && (
         <div className="review">
           <h3>{editing.id ? '화면 고치기' : '새 화면'}</h3>
@@ -466,49 +469,58 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
           </div>
         </div>
       )}
-      {list.data && !list.data.items.length && <Empty>아직 만든 화면이 없습니다.</Empty>}
-      {!!list.data?.items.length && (
-        <table className="table table-stack">
-          <tbody>
-            {list.data.items.map((s) => (
-              <tr key={s.id}>
-                <td>
-                  <strong>{s.name}</strong> <span className="small muted">{s.items.length}칸</span>
+      <DataTable
+        caption="TV·태블릿 화면 목록"
+        rows={page.rows}
+        rowKey={(sc) => sc.id}
+        columns={[
+          {
+            key: 'name',
+            header: '화면',
+            sort: (sc) => sc.name,
+            cell: (sc) => {
+              const stale = !!sc.lastSeenAt && sc.enabled && Date.now() - new Date(sc.lastSeenAt).getTime() > 10 * 60_000;
+              return (
+                <>
+                  <strong>{sc.name}</strong> <span className="small muted">{sc.items.length}칸</span>
                   <div className="small">
-                    {s.lastSeenAt ? (
-                      <span className={s.enabled && Date.now() - new Date(s.lastSeenAt).getTime() > 10 * 60_000 ? 'text-warn' : 'muted'}>
-                        화면 기기 마지막 접속 {formatDate(s.lastSeenAt)}
-                        {s.enabled && Date.now() - new Date(s.lastSeenAt).getTime() > 10 * 60_000 ? ' · 10분 넘게 연결이 없습니다. TV·태블릿을 확인하세요' : ''}
+                    {sc.lastSeenAt ? (
+                      <span className={stale ? 'text-warn' : 'muted'}>
+                        화면 기기 마지막 접속 {formatDate(sc.lastSeenAt)}
+                        {stale ? ' · 10분 넘게 연결이 없습니다. TV·태블릿을 확인하세요' : ''}
                       </span>
                     ) : (
                       <span className="muted">아직 화면 기기에서 연 적이 없습니다</span>
                     )}
                   </div>
                   <div>
-                    <PublicLink path={s.path} origin={list.data?.publicOrigin} />
+                    <PublicLink path={sc.path} origin={list.data?.publicOrigin} />
                   </div>
-                </td>
-                <td>
-                  {s.enabled ? <Badge tone="ok">켜짐</Badge> : <Badge>꺼짐</Badge>} {s.consultEnabled && <Badge tone="warn">직원 호출</Badge>}
-                </td>
-                <td className="actions">
-                  {canManage && (
-                    <>
-                      <button className="btn btn-sm" onClick={() => setEditing({ id: s.id, name: s.name, enabled: s.enabled, consultEnabled: s.consultEnabled, items: s.items })}>
-                        고치기
-                      </button>
-                      <button className="btn btn-sm" onClick={() => void remove(s)}>
-                        지우기
-                      </button>
-                    </>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Section>
+                </>
+              );
+            },
+          },
+          {
+            key: 'status',
+            header: '상태',
+            cell: (sc) => (
+              <>
+                {sc.enabled ? <Badge tone="ok">켜짐</Badge> : <Badge>꺼짐</Badge>} {sc.consultEnabled && <Badge tone="warn">직원 호출</Badge>}
+              </>
+            ),
+          },
+        ]}
+        menu={(sc) => ({
+          name: sc.name,
+          actions: canManage
+            ? [
+                { label: '고치기', onClick: () => setEditing({ id: sc.id, name: sc.name, enabled: sc.enabled, consultEnabled: sc.consultEnabled, items: sc.items }) },
+                { label: '지우기', danger: true, onClick: () => void remove(sc) },
+              ]
+            : [],
+        })}
+      />
+    </ListWorkspace>
   );
 }
 
@@ -616,49 +628,55 @@ function ConsultRequests({ m }: { m: MembershipView }) {
   const [status, setStatus] = useState<ConsultStatus>('open');
   const list = useLoad(() => api<Consult[]>(`/api/org/consult-requests?status=${status}`, { org: m.orgId }), [m.orgId, status]);
   const action = useAction();
+  const page = usePage(list.data, [m.orgId, status]);
   return (
-    <Section
+    <ListWorkspace
       title="직원 호출"
-      aside={
+      {...listState(list)}
+      isEmpty={!list.data?.length}
+      emptyMessage={status === 'open' ? '기다리는 호출이 없습니다.' : '처리한 호출이 없습니다.'}
+      filterLabel="호출 상태"
+      filters={
         <div className="tabs tabs-sm" role="tablist">
           {(['open', 'done'] as const).map((s) => (
             <button key={s} role="tab" aria-selected={status === s} className={status === s ? 'is-active' : ''} onClick={() => setStatus(s)}>
               {s === 'open' ? '처리 대기' : '처리함'}
             </button>
           ))}
-          <button className="btn btn-sm" onClick={() => void list.reload()}>
-            새로 보기
-          </button>
         </div>
       }
+      actions={
+        <button className="btn btn-sm" onClick={() => void list.reload()}>
+          새로 보기
+        </button>
+      }
+      pagination={page.pagination}
     >
       <p className="muted small">‘TV·태블릿 화면’에서 직원 호출 버튼을 켠 화면에서 손님이 누르면 알림과 함께 여기에 쌓입니다.</p>
-      <ErrorNote error={action.error ?? list.error} loads={[list]} />
-      {list.data?.length === 0 && <Empty>{status === 'open' ? '기다리는 호출이 없습니다.' : '처리한 호출이 없습니다.'}</Empty>}
-      <ul className="plain list-click">
-        {list.data?.map((c) => (
-          <li key={c.id} className="row-actions">
-            <span className="grow">
-              <Badge tone={c.status === 'open' ? 'warn' : 'ok'}>{consultTopicLabel[c.topic]}</Badge> {c.screenName ?? '지워진 화면'}{' '}
-              <span className="muted small">{formatDate(c.createdAt)}</span>
-            </span>
-            {c.status === 'open' && (
-              <button
-                className="btn btn-sm btn-primary"
-                disabled={action.busy}
-                onClick={() =>
-                  action.run(async () => {
-                    await api(`/api/org/consult-requests/${c.id}/done`, { method: 'POST', org: m.orgId });
-                    await list.reload();
-                  })
-                }
-              >
-                처리함
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </Section>
+      <ErrorNote error={action.error} />
+      <DataTable
+        caption="직원 호출"
+        rows={page.rows}
+        rowKey={(c) => c.id}
+        columns={[
+          { key: 'screen', header: '화면', sort: (c) => c.screenName ?? '', cell: (c) => c.screenName ?? '지워진 화면' },
+          { key: 'topic', header: '호출', sort: (c) => c.topic, cell: (c) => <Badge tone={c.status === 'open' ? 'warn' : 'ok'}>{consultTopicLabel[c.topic]}</Badge> },
+          { key: 'createdAt', header: '누른 때', sort: (c) => c.createdAt, cell: (c) => formatDate(c.createdAt) },
+        ]}
+        menu={(c) => ({
+          name: c.screenName ?? '호출',
+          actions: [],
+          inline: {
+            label: '처리함',
+            hidden: c.status !== 'open',
+            onClick: () =>
+              action.run(async () => {
+                await api(`/api/org/consult-requests/${c.id}/done`, { method: 'POST', org: m.orgId });
+                await list.reload();
+              }),
+          },
+        })}
+      />
+    </ListWorkspace>
   );
 }

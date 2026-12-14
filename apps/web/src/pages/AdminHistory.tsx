@@ -1,19 +1,23 @@
 import { activityLabel, type AdminPage } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api } from '../api';
-import { HistoryList, Pager, type HistoryRow } from '../parts/AdminTask';
-import { DataTable, Empty, ErrorNote, Field, Section, formatDate, useListQuery, useLoad } from '../ui';
+import { HistoryList, type HistoryRow } from '../parts/AdminTask';
+import { DataTable, Field, ListWorkspace, Pagination, formatDate, listState, useListQuery, useLoad } from '../ui';
 
 /** 운영 홈 '내가 처리한 일'(최근 것부터, 쪽 나누기) */
 export function MyHandled() {
   const [page, setPage] = useState(1);
   const list = useLoad(() => api<AdminPage<HistoryRow>>(`/api/admin/history/mine?size=10&page=${page}`), [page]);
   return (
-    <Section title="내가 처리한 일">
-      <ErrorNote error={list.error} loads={[list]} />
+    <ListWorkspace
+      title="내가 처리한 일"
+      {...listState(list)}
+      isEmpty={!list.data?.items.length}
+      emptyMessage="아직 처리한 일이 없습니다."
+      pagination={list.data && <Pagination page={list.data.page} total={list.data.total} size={list.data.size} onChange={setPage} />}
+    >
       {list.data && <HistoryList rows={list.data.items} empty="아직 처리한 일이 없습니다." />}
-      <Pager page={list.data} onPage={setPage} />
-    </Section>
+    </ListWorkspace>
   );
 }
 
@@ -33,7 +37,17 @@ export function AdminAudit() {
   const [draft, setDraft] = useState(q);
   const apply = () => setQ({ ...draft, page: '1' });
   return (
-    <Section title="감사 기록">
+    <ListWorkspace
+      title="감사 기록"
+      aside={list.data && `전체 ${list.data.total.toLocaleString()}건`}
+      {...listState(list)}
+      isEmpty={!list.data?.items.length}
+      filterActive={!!(q.action || q.targetType || q.targetId || q.actor || q.from || q.to)}
+      emptyMessage="감사 기록이 없습니다."
+      noResultsMessage="조건에 맞는 기록이 없습니다."
+      filterLabel="감사 기록 찾기"
+      pagination={list.data && <Pagination page={list.data.page} total={list.data.total} size={list.data.size} onChange={(p) => setQ({ page: String(p) })} />}
+      filters={
       <form
         className="form form-inline"
         onSubmit={(e) => {
@@ -73,14 +87,13 @@ export function AdminAudit() {
           조건 지우기
         </button>
       </form>
-      <ErrorNote error={list.error} loads={[list]} />
+      }
+    >
       <DataTable
         rows={list.data?.items ?? []}
         rowKey={(r) => r.id}
         caption="감사 기록"
-        empty={<Empty>조건에 맞는 기록이 없습니다.</Empty>}
         columns={[
-          { key: 'when', header: '시각', cell: (r) => <span className="small">{formatDate(r.createdAt)}</span> },
           { key: 'what', header: '동작', cell: (r) => (
             <>
               {activityLabel(r.action)}
@@ -94,9 +107,9 @@ export function AdminAudit() {
             </button>
           ) },
           { key: 'detail', header: '내용', cell: (r) => <span className="small pre">{detailText(r.detail)}</span> },
+          { key: 'when', header: '시각', cell: (r) => <span className="small">{formatDate(r.createdAt)}</span> },
         ]}
       />
-      <Pager page={list.data} onPage={(p) => setQ({ page: String(p) })} />
-    </Section>
+    </ListWorkspace>
   );
 }

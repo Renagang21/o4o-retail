@@ -1,7 +1,7 @@
 import { useCan } from './adminNav';
 import { useState } from 'react';
 import { api } from '../api';
-import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useListQuery, useLoad, usePage } from '../ui';
+import { Badge, DataTable, ErrorNote, ListWorkspace, formatDate, listState, useAction, useListQuery, useLoad, usePage } from '../ui';
 
 interface AdminUser {
   id: string;
@@ -159,50 +159,61 @@ export function AdminPayments() {
       setAmount('');
       setReason('');
     });
+  const page = usePage(list.data);
   const planned = !quote ? 0 : basis === 'full' ? quote.refundableWon : basis === 'prorated' ? quote.proratedWon : Number(amount) || 0;
 
   return (
-    <Section title="결제 내역 · 환불" aside={<span className="muted">최근 200건</span>}>
-      <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      {list.data?.length === 0 && <Empty>결제 내역이 없습니다.</Empty>}
-      {!!list.data?.length && (
-        <table className="table table-cards">
-          <thead>
-            <tr>
-              <th>사업체</th>
-              <th>이용기간</th>
-              <th>금액</th>
-              <th>상태</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {list.data.map((p) => (
-              <tr key={p.id}>
-                <td>{p.orgName ?? '—'}</td>
-                <td className="small">
-                  {formatDate(p.periodStart)} ~ {formatDate(p.periodEnd)}
-                </td>
-                <td>
-                  {won(p.amountWon)}
-                  {p.refundedWon > 0 && <span className="muted small"> (환불 {won(p.refundedWon)})</span>}
-                </td>
-                <td>
-                  <Badge tone={p.status === 'failed' ? 'bad' : p.status === 'done' ? 'ok' : undefined}>{payLabel[p.status] ?? p.status}</Badge>
-                  {p.pendingRefund && <Badge tone="warn">환불 확인 필요</Badge>}
-                </td>
-                <td className="actions">
-                  {can('admin.billing.refund') && ['done', 'partial_canceled'].includes(p.status) && (
-                    <button className="btn btn-sm" disabled={action.busy} onClick={() => void open(p.id)}>
-                      환불
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+    <ListWorkspace
+      title="결제 내역 · 환불"
+      aside="최근 200건"
+      {...listState(list)}
+      isEmpty={!list.data?.length}
+      emptyMessage="결제 내역이 없습니다."
+      pagination={page.pagination}
+    >
+      <ErrorNote error={action.error} />
+      <DataTable
+        caption="결제 내역"
+        rows={page.rows}
+        rowKey={(p) => p.id}
+        columns={[
+          { key: 'org', header: '사업체', cell: (p) => p.orgName ?? '—', sort: (p) => p.orgName },
+          {
+            key: 'amount',
+            header: '금액',
+            num: true,
+            cell: (p) => (
+              <>
+                {won(p.amountWon)}
+                {p.refundedWon > 0 && <span className="muted small"> (환불 {won(p.refundedWon)})</span>}
+              </>
+            ),
+            sort: (p) => p.amountWon,
+          },
+          {
+            key: 'status',
+            header: '상태',
+            cell: (p) => (
+              <>
+                <Badge tone={p.status === 'failed' ? 'bad' : p.status === 'done' ? 'ok' : undefined}>{payLabel[p.status] ?? p.status}</Badge>
+                {p.pendingRefund && <Badge tone="warn">환불 확인 필요</Badge>}
+              </>
+            ),
+          },
+          {
+            key: 'period',
+            header: '이용기간',
+            className: 'small',
+            cell: (p) => `${formatDate(p.periodStart)} ~ ${formatDate(p.periodEnd)}`,
+            sort: (p) => p.periodStart,
+          },
+        ]}
+        menu={(p) => ({
+          name: p.orgName ?? '결제',
+          actions: [],
+          inline: { label: '환불', hidden: !can('admin.billing.refund') || !['done', 'partial_canceled'].includes(p.status), onClick: () => void open(p.id) },
+        })}
+      />
       {quote && (
         <form
           className="stack-sm note note-warn"
@@ -255,7 +266,7 @@ export function AdminPayments() {
           </span>
         </form>
       )}
-    </Section>
+    </ListWorkspace>
   );
 }
 
@@ -297,25 +308,28 @@ function describeAuthEvent(e: AuthEvent) {
 /** 운영자: 최근 로그인 연결 기록(카카오 연결 해제 웹훅이 실제로 들어왔는지 확인) */
 export function AdminAuthEvents() {
   const list = useLoad(() => api<AuthEvent[]>('/api/admin/auth-events'), []);
+  const page = usePage(list.data);
   return (
-    <Section title="로그인 연결 기록" aside={<span className="muted">최근 50건</span>}>
-      <ErrorNote error={list.error} loads={[list]} />
-      {list.data?.length === 0 && <Empty>기록이 없습니다.</Empty>}
-      {!!list.data?.length && (
-        <table className="table table-stack">
-          <tbody>
-            {list.data.map((e) => (
-              <tr key={e.id}>
-                <td className="muted small">{new Date(e.at).toLocaleString('ko-KR')}</td>
-                <td>
-                  {e.name} <span className="muted small">{e.email}</span>
-                </td>
-                <td>{describeAuthEvent(e)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Section>
+    <ListWorkspace title="로그인 연결 기록" aside="최근 50건" {...listState(list)} isEmpty={!list.data?.length} emptyMessage="기록이 없습니다." pagination={page.pagination}>
+      <DataTable
+        caption="로그인 연결 기록"
+        rows={page.rows}
+        rowKey={(e) => e.id}
+        columns={[
+          {
+            key: 'who',
+            header: '회원',
+            cell: (e) => (
+              <>
+                {e.name}
+                <div className="muted small">{e.email}</div>
+              </>
+            ),
+          },
+          { key: 'what', header: '내용', cell: describeAuthEvent },
+          { key: 'at', header: '시각', className: 'muted small', cell: (e) => new Date(e.at).toLocaleString('ko-KR') },
+        ]}
+      />
+    </ListWorkspace>
   );
 }

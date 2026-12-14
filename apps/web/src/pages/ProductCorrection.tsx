@@ -1,7 +1,7 @@
 import { productCategories, productCategoryLabel, taxTypeLabel, taxTypes, type ProductCategory, type TaxType } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, type MembershipView, type Product } from '../api';
-import { Badge, Empty, ErrorNote, Field, Section, formatDate, promptDialog, useAction, useLoad } from '../ui';
+import { Badge, DataTable, ErrorNote, Field, ListWorkspace, formatDate, listState, promptDialog, useAction, useLoad, usePage } from '../ui';
 
 /*
  * 공통 상품 정보 정정 요청(5차 보완).
@@ -126,36 +126,28 @@ const summary = (f: Fields) =>
 /** 우리 사업체가 보낸 정정 요청과 결과 */
 export function MyCorrections({ m, version }: { m: MembershipView; version: number }) {
   const list = useLoad(() => api<MyCorrection[]>('/api/org/product-corrections', { org: m.orgId }), [m.orgId, version]);
+  const page = usePage(list.data);
   if (!list.data?.length && !list.error) return null;
   return (
-    <Section title="보낸 정보 정정 요청">
-      <ErrorNote error={list.error} loads={[list]} />
-      <table className="table table-cards">
-        <thead>
-          <tr>
-            <th>상품</th>
-            <th>요청</th>
-            <th>상태</th>
-            <th>답변</th>
-          </tr>
-        </thead>
-        <tbody>
-          {list.data?.map((c) => (
-            <tr key={c.id}>
-              <td>
-                {c.product.name}
-                <div className="small muted">{formatDate(c.createdAt)}</div>
-              </td>
-              <td className="wrap">{summary(c.fields)}</td>
-              <td>
-                <Badge tone={statusBadge[c.status][1]}>{statusBadge[c.status][0]}</Badge>
-              </td>
-              <td className="wrap">{c.resolution ?? (c.status === 'applied' && c.appliedFields ? summary(c.appliedFields) : '')}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Section>
+    <ListWorkspace title="보낸 정보 정정 요청" {...listState(list)} pagination={page.pagination}>
+      <DataTable
+        caption="보낸 정보 정정 요청"
+        rows={page.rows}
+        rowKey={(c) => c.id}
+        columns={[
+          { key: 'name', header: '상품', cell: (c) => c.product.name, sort: (c) => c.product.name },
+          { key: 'fields', header: '요청', className: 'wrap', cell: (c) => summary(c.fields) },
+          {
+            key: 'answer',
+            header: '답변',
+            className: 'wrap',
+            cell: (c) => c.resolution ?? (c.status === 'applied' && c.appliedFields ? summary(c.appliedFields) : ''),
+          },
+          { key: 'status', header: '상태', cell: (c) => <Badge tone={statusBadge[c.status][1]}>{statusBadge[c.status][0]}</Badge> },
+          { key: 'date', header: '요청일', cell: (c) => formatDate(c.createdAt), sort: (c) => c.createdAt },
+        ]}
+      />
+    </ListWorkspace>
   );
 }
 
@@ -187,79 +179,93 @@ export function AdminProductCorrections() {
       });
       await list.reload();
     });
+  const page = usePage(list.data, status);
   return (
-    <Section
+    <ListWorkspace
       title="공통 상품 정정 요청"
-      aside={
+      filterLabel="정정 요청 거르기"
+      filters={
         <select aria-label="정정 요청 상태" value={status} onChange={(e) => setStatus(e.target.value as MyCorrection['status'])}>
           <option value="pending">검토 대기</option>
           <option value="applied">반영</option>
           <option value="rejected">반려</option>
         </select>
       }
+      {...listState(list)}
+      isEmpty={list.data?.length === 0}
+      filterActive={status !== 'pending'}
+      emptyMessage="검토할 정정 요청이 없습니다."
+      noResultsMessage="해당 요청이 없습니다."
+      pagination={page.pagination}
     >
       <p className="muted small">매장·공급자가 보낸 공통 상품 정보 정정 요청입니다. 반영하면 ‘공통 상품 고치기’와 같이 감사 기록에 앞뒤가 남고, 요청한 사업체에 알림이 갑니다.</p>
-      <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      {list.data?.length === 0 && <Empty>{status === 'pending' ? '검토할 정정 요청이 없습니다.' : '해당 요청이 없습니다.'}</Empty>}
-      {list.data?.map((c) => {
-        const f = edit[c.id] ?? c.fields;
-        const keys = KEYS.filter((k) => c.fields[k] !== undefined);
-        return (
-          <article key={c.id} className="card stack">
-            <div>
-              <strong>{c.product.name}</strong> <span className="mono muted">{c.product.barcode ?? ''}</span>{' '}
-              <Badge tone={statusBadge[c.status][1]}>{statusBadge[c.status][0]}</Badge>
-              <div className="small muted">
-                {c.org.name} · {formatDate(c.createdAt)} · 이유: {c.note}
-              </div>
-            </div>
-            <table className="table table-cards">
-              <thead>
-                <tr>
-                  <th>항목</th>
-                  <th>지금</th>
-                  <th>요청</th>
-                  {c.status === 'pending' && <th>반영할 값</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {keys.map((k) => (
-                  <tr key={k}>
-                    <td>{FIELD_LABEL[k]}</td>
-                    <td>{show(k, c.product[k] as string | null)}</td>
-                    <td>{show(k, c.fields[k])}</td>
-                    {c.status === 'pending' && (
-                      <td>
-                        {k === 'category' || k === 'taxType' ? (
-                          show(k, f[k])
-                        ) : (
-                          <input
-                            aria-label={`${c.product.name} ${FIELD_LABEL[k]} 반영할 값`}
-                            value={(f[k] as string | undefined) ?? ''}
-                            onChange={(e) => setEdit({ ...edit, [c.id]: { ...f, [k]: e.target.value } })}
-                          />
-                        )}
-                      </td>
-                    )}
+      <ErrorNote error={action.error} />
+      <DataTable
+        caption="공통 상품 정정 요청"
+        rows={page.rows}
+        rowKey={(c) => c.id}
+        columns={[
+          {
+            key: 'name',
+            header: '상품',
+            cell: (c) => (
+              <>
+                <strong>{c.product.name}</strong> <span className="mono muted">{c.product.barcode ?? ''}</span>
+              </>
+            ),
+            sort: (c) => c.product.name,
+          },
+          { key: 'org', header: '요청 사업체·이유', className: 'wrap', cell: (c) => `${c.org.name} · ${c.note}` },
+          { key: 'status', header: '상태', cell: (c) => <Badge tone={statusBadge[c.status][1]}>{statusBadge[c.status][0]}</Badge> },
+          { key: 'date', header: '요청일', cell: (c) => formatDate(c.createdAt), sort: (c) => c.createdAt },
+        ]}
+        menu={(c) => ({
+          name: `${c.product.name} 정정 요청`,
+          actions: [{ label: '반려', danger: true, hidden: c.status !== 'pending', onClick: () => resolve(c, 'reject') }],
+          inline: { label: '반영', hidden: c.status !== 'pending', onClick: () => resolve(c, 'apply') },
+        })}
+        expand={(c) => {
+          const f = edit[c.id] ?? c.fields;
+          const keys = KEYS.filter((k) => c.fields[k] !== undefined);
+          return (
+            <div className="stack">
+              <table className="table table-cards">
+                <thead>
+                  <tr>
+                    <th>항목</th>
+                    <th>지금</th>
+                    <th>요청</th>
+                    {c.status === 'pending' && <th>반영할 값</th>}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            {c.status === 'pending' ? (
-              <div className="row-actions">
-                <button className="btn btn-primary btn-sm" disabled={action.busy} onClick={() => resolve(c, 'apply')}>
-                  반영
-                </button>
-                <button className="btn btn-sm btn-danger" disabled={action.busy} onClick={() => resolve(c, 'reject')}>
-                  반려
-                </button>
-              </div>
-            ) : (
-              c.resolution && <p className="small muted">답변: {c.resolution}</p>
-            )}
-          </article>
-        );
-      })}
-    </Section>
+                </thead>
+                <tbody>
+                  {keys.map((k) => (
+                    <tr key={k}>
+                      <td>{FIELD_LABEL[k]}</td>
+                      <td>{show(k, c.product[k] as string | null)}</td>
+                      <td>{show(k, c.fields[k])}</td>
+                      {c.status === 'pending' && (
+                        <td>
+                          {k === 'category' || k === 'taxType' ? (
+                            show(k, f[k])
+                          ) : (
+                            <input
+                              aria-label={`${c.product.name} ${FIELD_LABEL[k]} 반영할 값`}
+                              value={(f[k] as string | undefined) ?? ''}
+                              onChange={(e) => setEdit({ ...edit, [c.id]: { ...f, [k]: e.target.value } })}
+                            />
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {c.status !== 'pending' && c.resolution && <p className="small muted">답변: {c.resolution}</p>}
+            </div>
+          );
+        }}
+      />
+    </ListWorkspace>
   );
 }

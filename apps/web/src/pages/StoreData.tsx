@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, downloadFile, type MembershipView } from '../api';
 import { recallColumns, rememberColumns, REMEMBERED_NOTE } from '../parts/sheetLayout';
 import { LABELS, barcodeText, columnLetter, guessColumn, readSpreadsheet, takePcSheet, textOf, type Cell, type SheetFile } from '../sheet';
-import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, formatWon, useAction, useLoad } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, confirmDialog, formatDate, formatWon, listState, useAction, useLoad, usePage } from '../ui';
 
 /*
  * 매장 판매·재고 수집 (대표자 결정 12 A). POS 가 원본이다.
@@ -597,54 +597,53 @@ function ImportsCard({ m, version, onChange }: { m: MembershipView; version: num
       await api(`/api/org/store-data/imports/${i.id}`, { method: 'DELETE', org: m.orgId });
       onChange();
     });
+  const page = usePage(list.data);
   const csv = (i: ImportRow) => action.run(() => downloadFile(`/api/org/store-data/export?kind=${i.kind}&from=${i.from}&to=${i.to}`, m.orgId, `${i.kind}-${i.from}-${i.to}.csv`));
   return (
-    <Section title="가져온 기록">
-      <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      {list.data && !list.data.length && <Empty>아직 가져온 자료가 없습니다.</Empty>}
-      {list.data && list.data.length > 0 && (
-        <div className="table-scroll">
-          <table className="table table-cards">
-            <thead>
-              <tr>
-                <th>종류</th>
-                <th>파일</th>
-                <th>기간</th>
-                <th className="num">상품</th>
-                <th className="num">남은 줄</th>
-                <th>가져온 때</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {list.data.map((i) => (
-                <tr key={i.id}>
-                  <td>
-                    {storeDataKindLabel[i.kind]} {i.source === 'pc' && <Badge>매장 PC</Badge>}
-                  </td>
-                  <td>{i.fileName}</td>
-                  <td>{i.from === i.to ? i.from : `${i.from} ~ ${i.to}`}</td>
-                  <td className="num">
-                    {i.items} <span className="small muted">(연결 {i.matched})</span>
-                  </td>
-                  <td className="num">{i.remaining}</td>
-                  <td className="small">{formatDate(i.createdAt)}</td>
-                  <td className="row-actions">
-                    <button className="btn btn-sm" disabled={action.busy} onClick={() => void csv(i)}>
-                      CSV
-                    </button>
-                    {i.remaining > 0 && (
-                      <button className="btn btn-sm" disabled={action.busy} onClick={() => void remove(i)}>
-                        취소
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Section>
+    <ListWorkspace
+      title="가져온 기록"
+      {...listState(list)}
+      isEmpty={list.data?.length === 0}
+      emptyMessage="아직 가져온 자료가 없습니다."
+      pagination={page.pagination}
+    >
+      <ErrorNote error={action.error} />
+      <DataTable
+        caption="가져온 기록"
+        rows={page.rows}
+        rowKey={(i) => i.id}
+        columns={[
+          { key: 'file', header: '파일', cell: (i) => i.fileName, sort: (i) => i.fileName },
+          {
+            key: 'kind',
+            header: '종류',
+            cell: (i) => (
+              <>
+                {storeDataKindLabel[i.kind]} {i.source === 'pc' && <Badge>매장 PC</Badge>}
+              </>
+            ),
+          },
+          { key: 'range', header: '기간', cell: (i) => (i.from === i.to ? i.from : `${i.from} ~ ${i.to}`), sort: (i) => i.from },
+          {
+            key: 'items',
+            header: '상품',
+            num: true,
+            cell: (i) => (
+              <>
+                {i.items} <span className="small muted">(연결 {i.matched})</span>
+              </>
+            ),
+            sort: (i) => i.items,
+          },
+          { key: 'remaining', header: '남은 줄', num: true, cell: (i) => i.remaining, sort: (i) => i.remaining },
+          { key: 'date', header: '가져온 때', className: 'small', cell: (i) => formatDate(i.createdAt), sort: (i) => i.createdAt },
+        ]}
+        menu={(i) => ({
+          name: i.fileName,
+          inline: { label: 'CSV', onClick: () => void csv(i) },
+          actions: [{ label: '가져오기 취소', danger: true, hidden: i.remaining === 0, onClick: () => void remove(i) }],
+        })}
+      />
+    </ListWorkspace>
   );
 }

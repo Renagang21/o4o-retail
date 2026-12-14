@@ -16,9 +16,11 @@ import {
 } from "../sheet";
 import {
   Badge,
-  Empty,
+  DataTable,
   ErrorNote,
+  ListWorkspace,
   Section,
+  usePage,
   formatDate,
   formatWon,
   useAction,
@@ -382,140 +384,96 @@ function OffersSection({
       await reload();
     });
 
+  const page = usePage(offers);
+  const saveEdit = (o: Offer) => {
+    if (!edit) return;
+    const price = Number(edit.price.replace(/[^0-9]/g, ""));
+    const stock = edit.stock.trim() === "" ? null : Number(edit.stock.replace(/[^0-9]/g, ""));
+    void save({ supplyPriceWon: price, stock }, o.id);
+  };
+
   return (
-    <Section
+    <ListWorkspace
       title="공급 상품"
-      aside={<span className="muted">{offers?.length ?? 0}개</span>}
+      aside={`${offers?.length ?? 0}개`}
+      loading={offers === null && !error}
+      error={{ error, onRetry: () => void reload() }}
+      isEmpty={offers?.length === 0}
+      emptyMessage="등록한 공급 상품이 없습니다."
+      pagination={page.pagination}
     >
-      <ErrorNote error={action.error ?? error} />
-      {offers?.length === 0 && <Empty>등록한 공급 상품이 없습니다.</Empty>}
-      {offers && offers.length > 0 && (
-        <div className="table-scroll">
-          <table className="table table-cards">
-            <thead>
-              <tr>
-                <th>상품</th>
-                <th>공급자 코드</th>
-                <th className="num">공급가</th>
-                <th className="num">재고</th>
-                <th>상태</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {offers.map((o) => {
-                const editing = edit?.id === o.id;
-                return (
-                  <tr key={o.id} className={o.active ? "" : "is-dim"}>
-                    <td>
-                      {o.product.name}
-                      <div className="small muted mono">
-                        {o.product.barcode ?? "바코드 없음"}
-                      </div>
-                    </td>
-                    <td className="mono">{o.supplierCode ?? "—"}</td>
-                    <td className="num">
-                      {editing ? (
-                        <input
-                          className="input-sm"
-                          inputMode="numeric"
-                          aria-label="공급가"
-                          value={edit.price}
-                          onChange={(e) =>
-                            setEdit({ ...edit, price: e.target.value })
-                          }
-                        />
-                      ) : (
-                        formatWon(o.supplyPriceWon)
-                      )}
-                    </td>
-                    <td className="num">
-                      {editing ? (
-                        <input
-                          className="input-sm"
-                          inputMode="numeric"
-                          aria-label="재고"
-                          value={edit.stock}
-                          onChange={(e) =>
-                            setEdit({ ...edit, stock: e.target.value })
-                          }
-                        />
-                      ) : (
-                        (o.stock?.toLocaleString() ?? "—")
-                      )}
-                    </td>
-                    <td>
-                      {o.product.status === "verified" ? (
-                        <Badge tone="ok">검수 완료</Badge>
-                      ) : (
-                        <Badge tone="warn">검수 대기</Badge>
-                      )}
-                      {!o.active && <Badge>공급 중지</Badge>}
-                      <div className="small muted">
-                        {formatDate(o.updatedAt)}
-                      </div>
-                    </td>
-                    <td className="actions">
-                      {canWrite &&
-                        (editing ? (
-                          <>
-                            <button
-                              className="btn btn-sm btn-primary"
-                              disabled={action.busy}
-                              onClick={() => {
-                                const price = Number(
-                                  edit.price.replace(/[^0-9]/g, ""),
-                                );
-                                const stock =
-                                  edit.stock.trim() === ""
-                                    ? null
-                                    : Number(edit.stock.replace(/[^0-9]/g, ""));
-                                void save(
-                                  { supplyPriceWon: price, stock },
-                                  o.id,
-                                );
-                              }}
-                            >
-                              저장
-                            </button>
-                            <button
-                              className="btn btn-sm"
-                              onClick={() => setEdit(null)}
-                            >
-                              취소
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              className="btn btn-sm"
-                              onClick={() =>
-                                setEdit({
-                                  id: o.id,
-                                  price: String(o.supplyPriceWon),
-                                  stock: o.stock == null ? "" : String(o.stock),
-                                })
-                              }
-                            >
-                              수정
-                            </button>
-                            <button
-                              className="btn btn-sm"
-                              disabled={action.busy}
-                              onClick={() => save({ active: !o.active }, o.id)}
-                            >
-                              {o.active ? "공급 중지" : "다시 공급"}
-                            </button>
-                          </>
-                        ))}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Section>
+      <ErrorNote error={action.error} />
+      <DataTable
+        caption="공급 상품"
+        rows={page.rows}
+        rowKey={(o) => o.id}
+        rowClassName={(o) => (o.active ? undefined : "is-dim")}
+        columns={[
+          {
+            key: "name",
+            header: "상품",
+            cell: (o) => (
+              <>
+                {o.product.name}
+                <div className="small muted mono">{o.product.barcode ?? "바코드 없음"}</div>
+              </>
+            ),
+            sort: (o) => o.product.name,
+          },
+          { key: "code", header: "공급자 코드", className: "mono", cell: (o) => o.supplierCode ?? "—" },
+          {
+            key: "price",
+            header: "공급가",
+            num: true,
+            cell: (o) =>
+              edit?.id === o.id ? (
+                <input className="input-sm" inputMode="numeric" aria-label="공급가" value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} />
+              ) : (
+                formatWon(o.supplyPriceWon)
+              ),
+            sort: (o) => o.supplyPriceWon,
+          },
+          {
+            key: "stock",
+            header: "재고",
+            num: true,
+            cell: (o) =>
+              edit?.id === o.id ? (
+                <input className="input-sm" inputMode="numeric" aria-label="재고" value={edit.stock} onChange={(e) => setEdit({ ...edit, stock: e.target.value })} />
+              ) : (
+                (o.stock?.toLocaleString() ?? "—")
+              ),
+            sort: (o) => o.stock,
+          },
+          {
+            key: "status",
+            header: "상태",
+            cell: (o) => (
+              <>
+                {o.product.status === "verified" ? <Badge tone="ok">검수 완료</Badge> : <Badge tone="warn">검수 대기</Badge>}
+                {!o.active && <Badge>공급 중지</Badge>}
+              </>
+            ),
+          },
+          { key: "date", header: "바꾼 날", className: "muted", cell: (o) => formatDate(o.updatedAt), sort: (o) => o.updatedAt },
+        ]}
+        menu={(o) => {
+          const editing = edit?.id === o.id;
+          return {
+            name: o.product.name,
+            inline: editing
+              ? { label: "저장", hidden: !canWrite, onClick: () => saveEdit(o) }
+              : {
+                  label: "수정",
+                  hidden: !canWrite,
+                  onClick: () => setEdit({ id: o.id, price: String(o.supplyPriceWon), stock: o.stock == null ? "" : String(o.stock) }),
+                },
+            actions: editing
+              ? [{ label: "수정 취소", hidden: !canWrite, onClick: () => setEdit(null) }]
+              : [{ label: o.active ? "공급 중지" : "다시 공급", hidden: !canWrite, onClick: () => void save({ active: !o.active }, o.id) }],
+          };
+        }}
+      />
+    </ListWorkspace>
   );
 }

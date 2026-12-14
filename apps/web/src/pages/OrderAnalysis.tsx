@@ -1,7 +1,7 @@
 import { api, type MembershipView } from '../api';
 import { DataTable, type Column } from '../parts/DataTable';
 import { useListQuery } from '../parts/listQuery';
-import { Empty, ErrorNote, Section, formatWon, useLoad } from '../ui';
+import { ListWorkspace, formatWon, listState, useLoad } from '../ui';
 
 interface Row {
   orders: number;
@@ -50,8 +50,12 @@ export function OrderAnalysis({ m, side }: { m: MembershipView; side: 'store' | 
   ];
 
   return (
-    <Section title={side === 'store' ? '발주 분석' : '판매 분석(받은 발주)'} aside={<span className="muted small">거절·취소 제외 · 보낸 날 기준 · 공급가 × 수량</span>}>
-      <div className="row-actions" role="group" aria-label="분석 기간">
+    <ListWorkspace
+      title={side === 'store' ? '발주 분석' : '판매 분석(받은 발주)'}
+      aside="거절·취소 제외 · 보낸 날 기준 · 공급가 × 수량"
+      filterLabel="분석 기간"
+      filters={
+      <div className="form-inline">
         {PRESETS.map(([d, label]) => (
           <button key={d} className={`btn btn-sm${!custom && q.days === d ? ' btn-primary' : ''}`} aria-pressed={!custom && q.days === d} onClick={() => setQ({ days: d, from: '', to: '' })}>
             {label}
@@ -66,7 +70,11 @@ export function OrderAnalysis({ m, side }: { m: MembershipView; side: 'store' | 
           <input type="date" value={to} min={from} onChange={(e) => setQ({ from, to: e.target.value })} />
         </label>
       </div>
-      <ErrorNote error={null} loads={[data]} />
+      }
+      {...listState(data)}
+      isEmpty={data.data?.totals.orders === 0}
+      emptyMessage={`이 기간에 ${side === 'store' ? '보낸' : '받은'} 발주가 없습니다.`}
+    >
       {data.data && (
         <>
           <div className="summary-row" aria-live="polite">
@@ -83,10 +91,7 @@ export function OrderAnalysis({ m, side }: { m: MembershipView; side: 'store' | 
               {data.data.from} ~ {data.data.to}
             </div>
           </div>
-          {data.data.totals.orders === 0 ? (
-            <Empty>이 기간에 {side === 'store' ? '보낸' : '받은'} 발주가 없습니다.</Empty>
-          ) : (
-            <>
+          <>
               <h3 className="h-sub">{counterpart}별</h3>
               <DataTable
                 caption={`${counterpart}별 발주`}
@@ -119,10 +124,9 @@ export function OrderAnalysis({ m, side }: { m: MembershipView; side: 'store' | 
                   { key: 'amount', header: '금액', num: true, cell: (r) => formatWon(r.amountWon), sort: (r) => r.amountWon },
                 ]}
               />
-            </>
-          )}
+          </>
         </>
       )}
-    </Section>
+    </ListWorkspace>
   );
 }

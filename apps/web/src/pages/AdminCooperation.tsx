@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, formatWon, useAction, useLoad } from '../ui';
+import { Badge, DataTable, ErrorNote, ListWorkspace, formatDate, formatWon, listState, promptDialog, useAction, useLoad, usePage, type RowAction } from '../ui';
 import { FundingBadge } from './Cooperation';
 
 interface AdminFunding {
@@ -43,20 +43,9 @@ interface Participant {
 export function AdminFundings() {
   const list = useLoad(() => api<AdminFunding[]>('/api/admin/fundings'), []);
   const action = useAction();
-  const [note, setNote] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<string | null>(null);
-  const review = (id: string, decision: string) =>
-    action.run(async () => {
-      await api(`/api/admin/fundings/${id}/review`, { method: 'POST', body: { decision, note: note[id] ?? '' } });
-      await list.reload();
-    });
-  const reviewAccount = (id: string, decision: 'approve' | 'reject', key: string) =>
-    action.run(async () => {
-      await api(`/api/admin/funding-accounts/${id}/review`, { method: 'POST', body: { decision, note: note[key] ?? '' } });
-      await list.reload();
-    });
-  const needNote = (d: string) => d !== 'open' && d !== 'met';
-  const buttons: Record<string, [string, string][]> = {
+  const page = usePage(list.data);
+  const decisions: Record<string, [string, string][]> = {
     submitted: [
       ['open', '열기'],
       ['return', '돌려보내기'],
@@ -68,60 +57,85 @@ export function AdminFundings() {
       ['stop', '중단'],
     ],
   };
+  const needNote = (d: string) => d !== 'open' && d !== 'met';
+  const review = async (f: AdminFunding, decision: string, label: string) => {
+    const required = needNote(decision);
+    const note = await promptDialog(`「${f.title}」 — ${label}`, { label: required ? '메모(필수)' : '메모', required, maxLength: 500, multiline: true, confirmLabel: label, danger: decision === 'stop' });
+    if (note === null) return;
+    await action.run(async () => {
+      await api(`/api/admin/fundings/${f.id}/review`, { method: 'POST', body: { decision, note } });
+      await list.reload();
+    });
+  };
+  const reviewAccount = async (f: AdminFunding, decision: 'approve' | 'reject') => {
+    const reject = decision === 'reject';
+    const note = await promptDialog(`「${f.title}」 입금 계좌를 ${reject ? '반려' : '승인'}합니다. ${accountText(f.pendingAccount!)}`, {
+      label: reject ? '반려 사유(필수)' : '검토 메모',
+      required: reject,
+      multiline: true,
+      confirmLabel: reject ? '계좌 반려' : '계좌 승인',
+      danger: reject,
+    });
+    if (note === null) return;
+    await action.run(async () => {
+      await api(`/api/admin/funding-accounts/${f.pendingAccount!.id}/review`, { method: 'POST', body: { decision, note } });
+      await list.reload();
+    });
+  };
+  const waiting = list.data?.filter((f) => f.status === 'submitted' || f.pendingAccount).length ?? 0;
   return (
-    <Section title="유통참여형 펀딩" aside={<span className="muted">{list.data?.filter((f) => f.status === 'submitted' || f.pendingAccount).length ?? 0}건 검토 대기</span>}>
-      <p className="lead">결과는 자동으로 판정하지 않습니다. 입금·환불은 계좌에서 확인한 뒤 기록하세요.</p>
-      <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      {list.data && !list.data.length && <Empty>펀딩이 없습니다.</Empty>}
-      <div className="stack">
-        {list.data?.map((f) => (
-          <div key={f.id} className="review">
-            <div className="row-actions">
-              <h3>{f.title}</h3>
-              <FundingBadge s={f.status} />
-            </div>
-            <div className="small muted">
-              {f.supplierName} · {f.startsOn} ~ {f.endsOn} · 목표 {formatWon(f.targetAmountWon)} · 참여 {f.totals.participants}곳 · 의사 {formatWon(f.totals.pledgedWon)} · 입금 {formatWon(f.totals.depositedWon)} · 환불{' '}
-              {formatWon(f.totals.refundedWon)}
-            </div>
-            {f.operatorNote && <div className="small">메모: {f.operatorNote}</div>}
-            <div className="small">입금 계좌: {f.account ? accountText(f.account) : <span className="text-warn">검토된 계좌 없음 (열 수 없음)</span>}</div>
-            {f.pendingAccount && (
-              <div className="review-target small">
-                <strong>계좌 검토 요청{f.account ? ' (변경)' : ''}</strong>
-                <span>{accountText(f.pendingAccount)}</span>
-                {f.pendingAccount.changeReason && <span>변경 사유: {f.pendingAccount.changeReason}</span>}
-                <div className="row-actions">
-                  <input aria-label="검토 메모 (반려는 필수)" placeholder="검토 메모 (반려는 필수)" value={note[`acc:${f.id}`] ?? ''} onChange={(e) => setNote({ ...note, [`acc:${f.id}`]: e.target.value })} />
-                  <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => void reviewAccount(f.pendingAccount!.id, 'approve', `acc:${f.id}`)}>
-                    계좌 승인
-                  </button>
-                  <button className="btn btn-sm" disabled={action.busy || (note[`acc:${f.id}`] ?? '').trim().length < 2} onClick={() => void reviewAccount(f.pendingAccount!.id, 'reject', `acc:${f.id}`)}>
-                    반려
-                  </button>
-                </div>
-              </div>
-            )}
-            {buttons[f.status] && (
-              <div className="row-actions">
-                <input aria-label="메모 (돌려보내기·미달·중단은 필수)" placeholder="메모 (돌려보내기·미달·중단은 필수)" maxLength={500} value={note[f.id] ?? ''} onChange={(e) => setNote({ ...note, [f.id]: e.target.value })} />
-                {buttons[f.status]!.map(([d, label]) => (
-                  <button key={d} className="btn btn-sm" disabled={action.busy || (needNote(d) && (note[f.id] ?? '').trim().length < 2)} onClick={() => void review(f.id, d)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-            {f.status !== 'submitted' && (
-              <button className="btn btn-sm" onClick={() => setOpen(open === f.id ? null : f.id)}>
-                {open === f.id ? '참여 매장 닫기' : '참여 매장 · 입금 기록'}
-              </button>
-            )}
-            {open === f.id && <FundingEntries id={f.id} onChange={list.reload} />}
-          </div>
-        ))}
-      </div>
-    </Section>
+    <ListWorkspace
+      title="유통참여형 펀딩"
+      aside={`${waiting}건 검토 대기 · 결과는 자동으로 판정하지 않습니다. 입금·환불은 계좌에서 확인한 뒤 기록하세요.`}
+      {...listState(list)}
+      isEmpty={!list.data?.length}
+      emptyMessage="펀딩이 없습니다."
+      pagination={page.pagination}
+    >
+      <ErrorNote error={action.error} />
+      <DataTable
+        caption="유통참여형 펀딩"
+        rows={page.rows}
+        rowKey={(f) => f.id}
+        columns={[
+          {
+            key: 'title',
+            header: '펀딩',
+            sort: (f) => f.title,
+            cell: (f) => (
+              <>
+                <strong>{f.title}</strong>
+                {f.operatorNote && <div className="small muted">메모: {f.operatorNote}</div>}
+                <div className="small">입금 계좌: {f.account ? accountText(f.account) : <span className="text-warn">검토된 계좌 없음 (열 수 없음)</span>}</div>
+                {f.pendingAccount && (
+                  <div className="small text-warn">
+                    계좌 검토 요청{f.account ? ' (변경)' : ''}: {accountText(f.pendingAccount)}
+                    {f.pendingAccount.changeReason && ` · 변경 사유: ${f.pendingAccount.changeReason}`}
+                  </div>
+                )}
+              </>
+            ),
+          },
+          { key: 'supplier', header: '공급자', className: 'small', sort: (f) => f.supplierName, cell: (f) => f.supplierName },
+          { key: 'target', header: '목표', num: true, sort: (f) => f.targetAmountWon, cell: (f) => formatWon(f.targetAmountWon) },
+          { key: 'participants', header: '참여', num: true, sort: (f) => f.totals.participants, cell: (f) => `${f.totals.participants}곳` },
+          { key: 'pledged', header: '의사', num: true, sort: (f) => f.totals.pledgedWon, cell: (f) => formatWon(f.totals.pledgedWon) },
+          { key: 'deposited', header: '입금 / 환불', num: true, cell: (f) => `${formatWon(f.totals.depositedWon)} / ${formatWon(f.totals.refundedWon)}` },
+          { key: 'status', header: '상태', cell: (f) => <FundingBadge s={f.status} /> },
+          { key: 'period', header: '기간', sort: (f) => f.startsOn, className: 'muted small', cell: (f) => `${f.startsOn} ~ ${f.endsOn}` },
+        ]}
+        expand={(f) => (open === f.id ? <FundingEntries id={f.id} onChange={list.reload} /> : null)}
+        menu={(f) => {
+          const actions: RowAction[] = [
+            { label: '계좌 승인', hidden: !f.pendingAccount, onClick: () => reviewAccount(f, 'approve') },
+            { label: '계좌 반려', danger: true, hidden: !f.pendingAccount, onClick: () => reviewAccount(f, 'reject') },
+            ...(decisions[f.status] ?? []).map(([d, label]): RowAction => ({ label, danger: d === 'stop', onClick: () => review(f, d, label) })),
+            { label: open === f.id ? '참여 매장 닫기' : '참여 매장 · 입금 기록', hidden: f.status === 'submitted', onClick: () => setOpen(open === f.id ? null : f.id) },
+          ];
+          return { name: f.title, actions };
+        }}
+      />
+    </ListWorkspace>
   );
 }
 
@@ -210,60 +224,55 @@ interface AdminCreator {
 export function AdminCampaigns() {
   const list = useLoad(() => api<{ campaigns: AdminCampaign[]; creators: AdminCreator[] }>('/api/admin/campaigns'), []);
   const action = useAction();
-  const [reason, setReason] = useState<Record<string, string>>({});
-  const toggle = (path: string, key: string, hide: boolean) =>
-    action.run(async () => {
-      await api(path, { method: 'POST', body: hide ? { decision: 'hide', reason: reason[key] ?? '' } : { decision: 'unhide' } });
+  const campaignPage = usePage(list.data?.campaigns);
+  const creatorPage = usePage(list.data?.creators);
+  const toggle = async (path: string, name: string, hide: boolean) => {
+    let body: { decision: string; reason?: string } = { decision: 'unhide' };
+    if (hide) {
+      const reason = await promptDialog(`「${name}」을(를) 숨깁니다.`, { label: '숨길 이유', required: true, confirmLabel: '숨기기', danger: true });
+      if (reason === null) return;
+      body = { decision: 'hide', reason };
+    }
+    await action.run(async () => {
+      await api(path, { method: 'POST', body });
       await list.reload();
     });
-  const row = (key: string, hidden: boolean, path: string) => (
-    <div className="row-actions">
-      {hidden ? (
-        <button className="btn btn-sm" disabled={action.busy} onClick={() => void toggle(path, key, false)}>
-          다시 보이기
-        </button>
-      ) : (
-        <>
-          <input aria-label="숨길 이유" className="input-sm" placeholder="숨길 이유" value={reason[key] ?? ''} onChange={(e) => setReason({ ...reason, [key]: e.target.value })} />
-          <button className="btn btn-sm" disabled={action.busy || (reason[key] ?? '').trim().length < 2} onClick={() => void toggle(path, key, true)}>
-            숨기기
-          </button>
-        </>
-      )}
-    </div>
-  );
+  };
+  const visibility = (name: string, hidden: boolean, path: string) => ({
+    name,
+    actions: [],
+    inline: { label: hidden ? '다시 보이기' : '숨기기', onClick: () => toggle(path, name, !hidden) },
+  });
   return (
-    <Section title="크리에이터 캠페인 관리">
-      <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      {list.data && !list.data.campaigns.length && !list.data.creators.length && <Empty>캠페인·크리에이터가 없습니다.</Empty>}
-      {!!list.data?.campaigns.length && (
-        <table className="table table-stack">
-          <tbody>
-            {list.data.campaigns.map((c) => (
-              <tr key={c.id}>
-                <td>
-                  <strong>{c.title}</strong> <span className="small muted">{c.supplierName}</span> {c.hidden && <Badge tone="bad">숨김 · {c.hiddenReason}</Badge>}
-                </td>
-                <td className="actions">{row(c.id, c.hidden, `/api/admin/campaigns/${c.id}/visibility`)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {!!list.data?.creators.length && (
-        <table className="table table-stack">
-          <tbody>
-            {list.data.creators.map((c) => (
-              <tr key={c.userId}>
-                <td>
-                  <strong>{c.displayName}</strong> <span className="small muted">{c.channels.map((x) => x.url).join(' · ')}</span> {c.hiddenAt && <Badge tone="bad">숨김</Badge>}
-                </td>
-                <td className="actions">{row(c.userId, !!c.hiddenAt, `/api/admin/creators/${encodeURIComponent(c.userId)}/visibility`)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Section>
+    <>
+      <ErrorNote error={action.error} />
+      <ListWorkspace title="크리에이터 캠페인 관리" {...listState(list)} isEmpty={!list.data?.campaigns.length} emptyMessage="캠페인이 없습니다." pagination={campaignPage.pagination}>
+        <DataTable
+          caption="캠페인"
+          rows={campaignPage.rows}
+          rowKey={(c) => c.id}
+          columns={[
+            { key: 'title', header: '캠페인', sort: (c) => c.title, cell: (c) => <strong>{c.title}</strong> },
+            { key: 'supplier', header: '공급자', className: 'small', sort: (c) => c.supplierName, cell: (c) => c.supplierName },
+            { key: 'hidden', header: '노출', cell: (c) => (c.hidden ? <Badge tone="bad">숨김 · {c.hiddenReason}</Badge> : <Badge tone="ok">보임</Badge>) },
+          ]}
+          menu={(c) => visibility(c.title, c.hidden, `/api/admin/campaigns/${c.id}/visibility`)}
+        />
+      </ListWorkspace>
+      <ListWorkspace title="크리에이터 프로필" level={3} {...listState(list)} isEmpty={!list.data?.creators.length} emptyMessage="크리에이터가 없습니다." pagination={creatorPage.pagination}>
+        <DataTable
+          caption="크리에이터"
+          rows={creatorPage.rows}
+          rowKey={(c) => c.userId}
+          columns={[
+            { key: 'name', header: '크리에이터', sort: (c) => c.displayName, cell: (c) => <strong>{c.displayName}</strong> },
+            { key: 'channels', header: '채널', className: 'small muted', cell: (c) => c.channels.map((x) => x.url).join(' · ') },
+            { key: 'hidden', header: '노출', cell: (c) => (c.hiddenAt ? <Badge tone="bad">숨김</Badge> : <Badge tone="ok">보임</Badge>) },
+            { key: 'at', header: '숨긴 날', className: 'muted small', cell: (c) => (c.hiddenAt ? formatDate(c.hiddenAt) : '') },
+          ]}
+          menu={(c) => visibility(c.displayName, !!c.hiddenAt, `/api/admin/creators/${encodeURIComponent(c.userId)}/visibility`)}
+        />
+      </ListWorkspace>
+    </>
   );
 }

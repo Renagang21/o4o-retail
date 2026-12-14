@@ -1,7 +1,7 @@
 import type { PaymentStatus, SubscriptionStatus } from '@o4o-retail/shared';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { api, can, type MembershipView } from '../api';
-import { Badge, Empty, ErrorNote, Section, useAction, useLoad } from '../ui';
+import { Badge, DataTable, ErrorNote, ListWorkspace, Section, useAction, useLoad } from '../ui';
 
 interface BillingView {
   configured: boolean;
@@ -249,49 +249,58 @@ export function Billing({ m }: { m: MembershipView }) {
       </Section>
       {v.subsidies.length > 0 && (
         <Section title="지원사업 기간">
-          <table className="table table-stack">
-            <tbody>
-              {v.subsidies.map((s) => (
-                <tr key={s.id}>
-                  <td>{s.programName}</td>
-                  <td>
-                    {s.startsOn} ~ {s.endsOn}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <dl className="kv">
+            {v.subsidies.map((s) => (
+              <Fragment key={s.id}>
+                <dt>{s.programName}</dt>
+                <dd>
+                  {s.startsOn} ~ {s.endsOn}
+                </dd>
+              </Fragment>
+            ))}
+          </dl>
         </Section>
       )}
-      <Section title="결제 내역">
-        {v.payments.length === 0 && <Empty>결제 내역이 없습니다.</Empty>}
-        <table className="table table-stack">
-          <tbody>
-            {v.payments.map((p) => (
-              <tr key={p.id}>
-                <td>
+      <ListWorkspace title="결제 내역" isEmpty={v.payments.length === 0} emptyMessage="결제 내역이 없습니다.">
+        <DataTable
+          caption="결제 내역"
+          rows={v.payments}
+          rowKey={(p) => p.id}
+          columns={[
+            {
+              key: 'period',
+              header: '이용 기간',
+              cell: (p) => (
+                <>
                   {day(p.periodStart)} ~ {day(p.periodEnd)}
-                </td>
-                <td>{won(p.amountWon)}</td>
-                <td>
-                  <Badge tone={p.status === 'done' || p.status === 'subsidized' ? 'ok' : p.status === 'failed' ? 'bad' : 'neutral'}>
-                    {paymentLabel[p.status]}
-                  </Badge>
+                </>
+              ),
+            },
+            { key: 'amount', header: '금액', className: 'num', cell: (p) => won(p.amountWon) },
+            {
+              key: 'status',
+              header: '상태',
+              cell: (p) => (
+                <>
+                  <Badge tone={p.status === 'done' || p.status === 'subsidized' ? 'ok' : p.status === 'failed' ? 'bad' : 'neutral'}>{paymentLabel[p.status]}</Badge>
                   {p.failureMessage && <span className="muted"> {p.failureMessage}</span>}
-                </td>
-                <td>
-                  {p.receiptUrl && (
-                    <a href={p.receiptUrl} target="_blank" rel="noopener noreferrer">
-                      카드 영수증 ↗
-                    </a>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="small muted">세금계산서 발행은 준비 중입니다. 필요하면 고객센터 문의함으로 요청해 주세요.</p>
-      </Section>
+                </>
+              ),
+            },
+            {
+              key: 'receipt',
+              header: '영수증',
+              cell: (p) =>
+                p.receiptUrl && (
+                  <a href={p.receiptUrl} target="_blank" rel="noopener noreferrer">
+                    카드 영수증 ↗
+                  </a>
+                ),
+            },
+          ]}
+        />
+      </ListWorkspace>
+      <p className="small muted">세금계산서 발행은 준비 중입니다. 필요하면 고객센터 문의함으로 요청해 주세요.</p>
     </div>
   );
 }

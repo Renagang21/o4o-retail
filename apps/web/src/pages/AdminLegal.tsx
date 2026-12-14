@@ -19,7 +19,7 @@ import {
 } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
 import { api, type PolicyBrief } from '../api';
-import { Badge, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
+import { Badge, DataTable, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad, usePage, confirmDialog } from '../ui';
 
 interface PolicyRow extends PolicyBrief {
   status: 'draft' | 'published' | 'archived' | 'withdrawn';
@@ -45,6 +45,7 @@ interface DraftForm {
 
 const today = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
 const plusDays = (n: number) => new Date(Date.now() + 9 * 3600_000 + n * 86_400_000).toISOString().slice(0, 10);
+const stateTone: Record<PolicyResponseState, 'ok' | 'warn' | 'bad' | 'neutral'> = { accepted: 'ok', deemed: 'ok', rejected: 'bad', none: 'neutral' };
 const phaseTone: Record<PolicyPhase, 'ok' | 'warn' | 'bad' | 'neutral'> = { draft: 'neutral', scheduled: 'warn', current: 'ok', ended: 'neutral', withdrawn: 'bad' };
 
 /** 전체 관리자: 약관 판 작성·게시·게시 취소, 응답 집계, 회원별 조회, 결제 연동 점검, 하단 사업자 정보(계약 해지 현황은 사업체 화면) */
@@ -131,24 +132,18 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
     });
 
   const minDate = form ? (form.changeType === 'initial' ? today() : plusDays(policyNoticeDays[form.changeType])) : today();
+  const page = usePage(list.data);
   return (
-    <Section
-      title="약관 관리"
-      aside={
-        <button className="btn btn-sm" onClick={() => startNew()}>
-          새 초안
-        </button>
-      }
-    >
-      <p className="lead">
-        약관 본문은 여기서 등록합니다. 초안은 고치거나 지울 수 있고, 게시하면 원문이 잠깁니다. 개정은 시행일 7일 전(일반), 30일 전(중대·이용자에게 불리)까지 게시해야 하며, 게시하면
-        적용 대상 회원에게 개별 통지합니다. 약관 변경으로 회원의 이용을 막지 않습니다(처음 가입할 때만 동의를 받음).
-      </p>
-      <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      {msg && <p className="small">{msg}</p>}
+    <>
+      <ErrorNote error={action.error} />
+      {msg && <p className="note note-info small">{msg}</p>}
       {form && (
-        <div className="review">
+        <section className="card review">
           <h3>{form.id ? '초안 고치기' : '새 초안'}</h3>
+          <p className="lead">
+            약관 본문은 여기서 등록합니다. 초안은 고치거나 지울 수 있고, 게시하면 원문이 잠깁니다. 개정은 시행일 7일 전(일반), 30일 전(중대·이용자에게 불리)까지 게시해야 하며, 게시하면
+            적용 대상 회원에게 개별 통지합니다. 약관 변경으로 회원의 이용을 막지 않습니다(처음 가입할 때만 동의를 받음).
+          </p>
           <div className="form grid-2">
             <label>
               종류
@@ -215,10 +210,10 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
               닫기
             </button>
           </div>
-        </div>
+        </section>
       )}
       {detail && (
-        <div className="review">
+        <section className="card review">
           <h3>
             {policyKindLabel[detail.kind]} · {policyAudienceLabel[detail.audience]} 제{detail.version}판 <Badge tone={phaseTone[detail.phase]}>{policyPhaseLabel[detail.phase]}</Badge>
           </h3>
@@ -240,66 +235,57 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
               닫기
             </button>
           </div>
-        </div>
+        </section>
       )}
-      <table className="table table-cards">
-        <thead>
-          <tr>
-            <th>약관</th>
-            <th>단계</th>
-            <th>적용 기간</th>
-            <th className="num">통지·동의·거절</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((d) => (
-            <tr key={d.id}>
-              <td>
-                {policyKindLabel[d.kind]} · {policyAudienceLabel[d.audience]} 제{d.version}판
-                <div className="small muted">
-                  {policyChangeTypeLabel[d.changeType]}
-                  {d.changeReason && ` · ${d.changeReason}`}
-                </div>
-              </td>
-              <td>
-                <Badge tone={phaseTone[d.phase]}>{policyPhaseLabel[d.phase]}</Badge>
-                {d.publishedAt && <div className="small muted">게시 {formatDate(d.publishedAt)}</div>}
-              </td>
-              <td className="small">
-                {d.effectiveDate} ~ {d.effectiveTo ?? ''}
-              </td>
-              <td className="num small">
-                {d.responses.noticed} · {d.responses.accepted} · {d.responses.rejected}
-              </td>
-              <td className="actions">
-                <button className="btn btn-sm" disabled={action.busy} onClick={() => void show(d.id)}>
-                  비교·집계
-                </button>
-                {d.phase === 'draft' && (
-                  <>
-                    <button className="btn btn-sm" disabled={action.busy} onClick={() => void edit(d.id)}>
-                      고치기
-                    </button>
-                    <button className="btn btn-sm" disabled={action.busy} onClick={() => void remove(d)}>
-                      삭제
-                    </button>
-                    <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => void publish(d)}>
-                      게시
-                    </button>
-                  </>
-                )}
-                {d.phase === 'scheduled' && !d.effectiveTo && (
-                  <button className="btn btn-sm" disabled={action.busy} onClick={() => void withdraw(d)}>
-                    게시 취소
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Section>
+      <ListWorkspace
+        title="약관 관리"
+        aside="게시하면 원문이 잠기고 적용 대상 회원에게 개별 통지합니다."
+        actions={
+          <button className="btn btn-sm btn-primary" onClick={() => startNew()}>
+            새 초안
+          </button>
+        }
+        {...listState(list)}
+        isEmpty={!rows.length}
+        emptyMessage="등록된 약관이 없습니다."
+        pagination={page.pagination}
+      >
+        <DataTable
+          caption="약관 판"
+          rows={page.rows}
+          rowKey={(d) => d.id}
+          columns={[
+            {
+              key: 'doc',
+              header: '약관',
+              cell: (d) => (
+                <>
+                  {policyKindLabel[d.kind]} · {policyAudienceLabel[d.audience]} 제{d.version}판
+                  <div className="small muted">
+                    {policyChangeTypeLabel[d.changeType]}
+                    {d.changeReason && ` · ${d.changeReason}`}
+                  </div>
+                </>
+              ),
+            },
+            { key: 'responses', header: '통지·동의·거절', num: true, className: 'small', cell: (d) => `${d.responses.noticed} · ${d.responses.accepted} · ${d.responses.rejected}` },
+            { key: 'phase', header: '단계', cell: (d) => <Badge tone={phaseTone[d.phase]}>{policyPhaseLabel[d.phase]}</Badge> },
+            { key: 'period', header: '적용 기간', className: 'small', sort: (d) => d.effectiveDate, cell: (d) => `${d.effectiveDate} ~ ${d.effectiveTo ?? ''}` },
+            { key: 'published', header: '게시일', className: 'muted small', sort: (d) => d.publishedAt ?? '', cell: (d) => (d.publishedAt ? formatDate(d.publishedAt) : '') },
+          ]}
+          menu={(d) => ({
+            name: `${policyKindLabel[d.kind]} 제${d.version}판`,
+            inline: { label: '게시', hidden: d.phase !== 'draft', onClick: () => publish(d) },
+            actions: [
+              { label: '비교·집계', onClick: () => show(d.id) },
+              { label: '고치기', hidden: d.phase !== 'draft', onClick: () => edit(d.id) },
+              { label: '게시 취소', hidden: !(d.phase === 'scheduled' && !d.effectiveTo), onClick: () => withdraw(d) },
+              { label: '삭제', danger: true, hidden: d.phase !== 'draft', onClick: () => remove(d) },
+            ],
+          })}
+        />
+      </ListWorkspace>
+    </>
   );
 }
 
@@ -310,39 +296,46 @@ function MemberPolicyLookup() {
   const [email, setEmail] = useState('');
   const [result, setResult] = useState<{ user: { name: string; email: string }; audiences: PolicyAudience[]; applied: MemberApplied[] } | null>(null);
   const action = useAction();
+  const page = usePage(result?.applied, result?.user.email);
   return (
-    <Section title="회원별 약관 적용·동의 조회">
-      <div className="actions-left">
-        <input aria-label="회원 이메일" type="email" placeholder="회원 이메일" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <button className="btn btn-sm" disabled={action.busy || !email.includes('@')} onClick={() => void action.run(async () => setResult(await api(`/api/admin/policy-members?email=${encodeURIComponent(email.trim())}`)))}>
-          조회
-        </button>
-      </div>
-      <ErrorNote error={action.error} />
+    <ListWorkspace
+      title="회원별 약관 적용·동의 조회"
+      aside={result ? `${result.user.name} · 적용 대상: ${result.audiences.map((a) => policyAudienceLabel[a]).join(', ')}` : undefined}
+      filters={
+        <form
+          className="actions-left"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void action.run(async () => setResult(await api(`/api/admin/policy-members?email=${encodeURIComponent(email.trim())}`)));
+          }}
+        >
+          <input aria-label="회원 이메일" type="email" placeholder="회원 이메일" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <button className="btn btn-sm" disabled={action.busy || !email.includes('@')}>
+            조회
+          </button>
+        </form>
+      }
+      loading={action.busy}
+      error={action.error ? { error: action.error } : undefined}
+      isEmpty={!!result && !result.applied.length}
+      emptyMessage="적용되는 약관이 없습니다."
+      pagination={page.pagination}
+    >
       {result && (
-        <>
-          <p className="small">
-            {result.user.name} · 적용 대상: {result.audiences.map((a) => policyAudienceLabel[a]).join(', ')}
-          </p>
-          <table className="table table-stack small">
-            <tbody>
-              {result.applied.map((d) => (
-                <tr key={d.id}>
-                  <td>
-                    {policyKindLabel[d.kind]} · {policyAudienceLabel[d.audience]} 제{d.version}판
-                  </td>
-                  <td>{policyPhaseLabel[d.phase]}</td>
-                  <td>
-                    {policyResponseStateLabel[d.state]} {d.respondedAt && formatDate(d.respondedAt)}
-                  </td>
-                  <td className="muted">{d.noticedAt ? `통지 ${formatDate(d.noticedAt)}` : ''}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
+        <DataTable
+          caption="회원에게 적용되는 약관"
+          rows={page.rows}
+          rowKey={(d) => d.id}
+          columns={[
+            { key: 'doc', header: '약관', cell: (d) => `${policyKindLabel[d.kind]} · ${policyAudienceLabel[d.audience]} 제${d.version}판` },
+            { key: 'phase', header: '단계', cell: (d) => <Badge tone={phaseTone[d.phase]}>{policyPhaseLabel[d.phase]}</Badge> },
+            { key: 'state', header: '응답', cell: (d) => <Badge tone={stateTone[d.state]}>{policyResponseStateLabel[d.state]}</Badge> },
+            { key: 'responded', header: '응답일', className: 'muted small', sort: (d) => d.respondedAt ?? '', cell: (d) => (d.respondedAt ? formatDate(d.respondedAt) : '') },
+            { key: 'noticed', header: '통지일', className: 'muted small', sort: (d) => d.noticedAt ?? '', cell: (d) => (d.noticedAt ? formatDate(d.noticedAt) : '') },
+          ]}
+        />
       )}
-    </Section>
+    </ListWorkspace>
   );
 }
 
@@ -365,64 +358,100 @@ export function ContractsAdmin() {
   const list = useLoad(() => api<ContractRow[]>('/api/admin/contracts'), []);
   const action = useAction();
   const [form, setForm] = useState({ orgId: '', endsOn: plusDays(30), reason: '' });
+  const [formOpen, setFormOpen] = useState(false);
+  const page = usePage(list.data);
+  const canTerminate = can('admin.orgs.termination');
   return (
-    <Section title="이용계약 해지 현황">
-      <p className="lead">경영자가 신청했거나 운영자가 지정한 해지입니다. 계약 종료일 다음 날 사업체가 종료되고, 파기 예정일에 사진·첨부 파일을 지웁니다(매일 정기 작업).</p>
-      <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      <table className="table table-stack small">
-        <tbody>
-          {(list.data ?? []).map((r) => (
-            <tr key={r.id}>
-              <td>
-                {r.name} <span className="muted">{r.byOperator ? '운영자 지정' : '경영자 신청'}</span>
-                {r.reason && <div className="muted">{r.reason}</div>}
-              </td>
-              <td>종료 {r.endsOn}</td>
-              <td>파기 {r.purgeOn ?? '—'}{r.filesPurgedAt ? ' (완료)' : ''}</td>
-              <td>{r.status === 'closed' ? '종료됨' : '진행 중'}</td>
-              <td className="actions">
-                {can('admin.orgs.termination') && r.status !== 'closed' && (
-                  <button className="btn btn-sm" disabled={action.busy} onClick={() => void action.run(async () => (await api(`/api/admin/organizations/${r.id}/termination/cancel`, { method: 'POST' }), await list.reload()))}>
-                    철회
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {can('admin.orgs.termination') && (
-      <details>
-        <summary className="small">해지 지정(약관 위반 등, 전체 관리자)</summary>
-        <div className="form grid-2">
-          <label>
-            사업체 ID
-            <input value={form.orgId} onChange={(e) => setForm({ ...form, orgId: e.target.value.trim() })} />
-          </label>
-          <label>
-            계약 종료일
-            <input type="date" min={today()} value={form.endsOn} onChange={(e) => setForm({ ...form, endsOn: e.target.value })} />
-          </label>
-          <label>
-            사유 <small>경영자에게 알림으로 보입니다</small>
-            <input value={form.reason} maxLength={1000} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
-          </label>
-        </div>
-        <button
-          className="btn btn-sm btn-danger"
-          disabled={action.busy || !form.orgId || !form.reason.trim()}
-          onClick={() =>
-            void action.run(async () => {
-              await api(`/api/admin/organizations/${form.orgId}/termination`, { method: 'POST', body: { endsOn: form.endsOn, reason: form.reason } });
-              await list.reload();
-            })
-          }
-        >
-          해지 지정
-        </button>
-      </details>
+    <>
+      <ErrorNote error={action.error} />
+      {formOpen && canTerminate && (
+        <section className="card">
+          <header className="card-head">
+            <h2>해지 지정(약관 위반 등, 전체 관리자)</h2>
+          </header>
+          <div className="form grid-2">
+            <label>
+              사업체 ID
+              <input value={form.orgId} onChange={(e) => setForm({ ...form, orgId: e.target.value.trim() })} />
+            </label>
+            <label>
+              계약 종료일
+              <input type="date" min={today()} value={form.endsOn} onChange={(e) => setForm({ ...form, endsOn: e.target.value })} />
+            </label>
+            <label>
+              사유 <small>경영자에게 알림으로 보입니다</small>
+              <input value={form.reason} maxLength={1000} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
+            </label>
+          </div>
+          <div className="row-actions">
+            <button
+              className="btn btn-sm btn-danger"
+              disabled={action.busy || !form.orgId || !form.reason.trim()}
+              onClick={() =>
+                void action.run(async () => {
+                  await api(`/api/admin/organizations/${form.orgId}/termination`, { method: 'POST', body: { endsOn: form.endsOn, reason: form.reason } });
+                  setFormOpen(false);
+                  setForm({ orgId: '', endsOn: plusDays(30), reason: '' });
+                  await list.reload();
+                })
+              }
+            >
+              해지 지정
+            </button>
+            <button className="btn btn-sm" onClick={() => setFormOpen(false)}>
+              닫기
+            </button>
+          </div>
+        </section>
       )}
-    </Section>
+      <ListWorkspace
+        title="이용계약 해지 현황"
+        aside="경영자 신청·운영자 지정 해지. 종료일 다음 날 사업체 종료, 파기 예정일에 사진·첨부 파일 삭제(매일 정기 작업)"
+        actions={
+          canTerminate && !formOpen ? (
+            <button className="btn btn-sm" onClick={() => setFormOpen(true)}>
+              해지 지정
+            </button>
+          ) : undefined
+        }
+        {...listState(list)}
+        isEmpty={!list.data?.length}
+        emptyMessage="해지 신청·지정이 없습니다."
+        pagination={page.pagination}
+      >
+        <DataTable
+          caption="이용계약 해지"
+          rows={page.rows}
+          rowKey={(r) => r.id}
+          columns={[
+            {
+              key: 'name',
+              header: '사업체',
+              sort: (r) => r.name,
+              cell: (r) => (
+                <>
+                  {r.name}
+                  {r.reason && <div className="small muted">{r.reason}</div>}
+                </>
+              ),
+            },
+            { key: 'by', header: '구분', className: 'small', cell: (r) => (r.byOperator ? '운영자 지정' : '경영자 신청') },
+            { key: 'status', header: '상태', cell: (r) => (r.status === 'closed' ? <Badge>종료됨</Badge> : <Badge tone="warn">진행 중</Badge>) },
+            { key: 'ends', header: '종료일', className: 'small', sort: (r) => r.endsOn, cell: (r) => r.endsOn },
+            { key: 'purge', header: '파기 예정', className: 'small', sort: (r) => r.purgeOn ?? '', cell: (r) => `${r.purgeOn ?? '—'}${r.filesPurgedAt ? ' (완료)' : ''}` },
+          ]}
+          menu={(r) => ({
+            name: r.name,
+            actions: [],
+            inline: {
+              label: '철회',
+              hidden: !canTerminate || r.status === 'closed',
+              onClick: () => action.run(async () => (await api(`/api/admin/organizations/${r.id}/termination/cancel`, { method: 'POST' }), await list.reload())),
+            },
+          })}
+        />
+      </ListWorkspace>
+    </>
   );
 }
 

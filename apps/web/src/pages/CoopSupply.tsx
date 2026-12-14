@@ -11,9 +11,15 @@ import { useRef, useState } from "react";
 import { api, downloadFile, type MembershipView } from "../api";
 import {
   Badge,
+  DataTable,
   Empty,
   ErrorNote,
+  ListWorkspace,
+  Pagination,
   Section,
+  listState,
+  type RowAction,
+  usePage,
   confirmDialog,
   promptDialog,
   formatDate,
@@ -147,19 +153,6 @@ export function CoopPicker({
     if (query.region) p.set("region", query.region);
     return api<Page<CoopCard>>(`${endpoint}?${p}`, { org: m.orgId });
   }, [m.orgId, endpoint, query.q, query.industry, query.region, page]);
-  const pages = Math.max(1, Math.ceil((list.data?.total ?? 0) / size));
-  const selectable = (list.data?.items ?? []).filter(
-    (c) => !disabledReason?.(c),
-  );
-  const allOnPage =
-    selectable.length > 0 && selectable.every((c) => selected.has(c.id));
-  const toggle = (c: CoopCard, on: boolean) => {
-    const next = new Map(selected);
-    if (on) next.set(c.id, c);
-    else next.delete(c.id);
-    onChange(next);
-  };
-
   const filterActive = !!(query.q || query.industry || query.region);
   return (
     <ListWorkspace
@@ -362,6 +355,7 @@ export function SupplierCoopProposals({ m }: { m: MembershipView }) {
     () => api<Proposal[]>("/api/org/supply-proposals", { org: m.orgId }),
     [m.orgId],
   );
+  const minePage = usePage(mine.data, m.orgId);
 
   const items = usable
     .filter(
@@ -784,57 +778,78 @@ export function SupplierCoopProposals({ m }: { m: MembershipView }) {
           <ErrorNote error={action.error} />
         </Section>
       )}
-      <Section title="조합별 제안·적용 현황">
-        <ErrorNote error={mine.error} loads={[mine]} />
-        {mine.data?.length === 0 && <Empty>보낸 제안이 없습니다.</Empty>}
+      <ListWorkspace
+        title="조합별 제안·적용 현황"
+        {...listState(mine)}
+        isEmpty={!mine.data?.length}
+        emptyMessage="보낸 제안이 없습니다."
+        pagination={minePage.pagination}
+      >
         <ProposalTable
-          rows={mine.data ?? []}
+          caption="조합별 제안·적용 현황"
+          rows={minePage.rows}
           who="cooperative"
           actions={(p) =>
-            canManage &&
-            (p.status === "pending" || p.status === "approved") && (
-              <button
-                className="btn btn-sm"
-                disabled={action.busy}
-                onClick={() => end(p)}
-              >
-                {p.status === "pending" ? "철회" : "종료"}
-              </button>
-            )
+            canManage && (p.status === "pending" || p.status === "approved")
+              ? [
+                  {
+                    label: p.status === "pending" ? "철회" : "종료",
+                    danger: true,
+                    onClick: () => end(p),
+                  },
+                ]
+              : []
           }
         />
-      </Section>
+      </ListWorkspace>
     </div>
   );
 }
 
 function ProposalTable({
+  caption,
   rows,
   who,
   actions,
+  inline,
 }: {
+  caption: string;
   rows: Proposal[];
   who: "cooperative" | "supplier";
-  actions: (p: Proposal) => React.ReactNode;
+  actions: (p: Proposal) => RowAction[];
+  inline?: (p: Proposal) => RowAction | undefined;
 }) {
   return (
-    <table className="table table-stack">
-      <tbody>
-        {rows.map((p) => (
-          <tr key={p.id}>
-            <td>
+    <DataTable
+      caption={caption}
+      rows={rows}
+      rowKey={(p) => p.id}
+      columns={[
+        {
+          key: "name",
+          header: who === "cooperative" ? "조합" : "공급자",
+          sort: (p) => p[who].name,
+          cell: (p) => (
+            <>
               <strong>{p[who].name}</strong>{" "}
-              <Badge tone={proposalTone(p.status)}>
-                {supplyProposalStatusLabel[p.status]}
-              </Badge>{" "}
               {p.kind === "event" && (
                 <Badge>
                   이벤트 {p.eventStartsOn}~{p.eventEndsOn}
                 </Badge>
               )}
-              <div className="muted small">
-                {formatDate(p.createdAt)} · {termsText(p)}
-              </div>
+              {p.note && <div className="muted small">메모: {p.note}</div>}
+              {p.decisionNote && (
+                <div className="muted small">조합 메모: {p.decisionNote}</div>
+              )}
+            </>
+          ),
+        },
+        {
+          key: "items",
+          header: "조건·품목",
+          cell: (p) => (
+            <>
+              <div className="muted small">{termsText(p)}</div>
               <div className="small">
                 {p.items
                   .map((i) => {
@@ -847,16 +862,28 @@ function ProposalTable({
                   })
                   .join(", ")}
               </div>
-              {p.note && <div className="muted small">메모: {p.note}</div>}
-              {p.decisionNote && (
-                <div className="muted small">조합 메모: {p.decisionNote}</div>
-              )}
-            </td>
-            <td className="actions">{actions(p)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+            </>
+          ),
+        },
+        {
+          key: "status",
+          header: "상태",
+          sort: (p) => p.status,
+          cell: (p) => (
+            <Badge tone={proposalTone(p.status)}>
+              {supplyProposalStatusLabel[p.status]}
+            </Badge>
+          ),
+        },
+        {
+          key: "createdAt",
+          header: "등록일",
+          sort: (p) => p.createdAt,
+          cell: (p) => formatDate(p.createdAt),
+        },
+      ]}
+      menu={(p) => ({ name: p[who].name, actions: actions(p), inline: inline?.(p) })}
+    />
   );
 }
 
@@ -903,72 +930,63 @@ export function CoopProposals({ m }: { m: MembershipView }) {
       });
       await list.reload();
     });
+  const page = usePage(list.data, [m.orgId, status]);
   return (
-    <Section
+    <ListWorkspace
       title="공급 조건 제안"
-      aside={
-        <select
-          value={status}
-          onChange={(e) =>
-            setStatus(e.target.value as SupplyProposalStatus | "")
-          }
-          aria-label="제안 상태"
-        >
-          <option value="">전체</option>
-          {(
-            ["pending", "approved", "rejected", "withdrawn", "ended"] as const
-          ).map((s) => (
-            <option key={s} value={s}>
-              {supplyProposalStatusLabel[s]}
-            </option>
-          ))}
-        </select>
+      {...listState(list)}
+      isEmpty={!list.data?.length}
+      filterActive={status !== ""}
+      emptyMessage="받은 제안이 없습니다."
+      noResultsMessage="해당하는 제안이 없습니다."
+      filterLabel="제안 상태"
+      filters={
+        <div className="form-inline">
+          <select
+            value={status}
+            onChange={(e) =>
+              setStatus(e.target.value as SupplyProposalStatus | "")
+            }
+            aria-label="제안 상태"
+          >
+            <option value="">전체</option>
+            {(
+              ["pending", "approved", "rejected", "withdrawn", "ended"] as const
+            ).map((s) => (
+              <option key={s} value={s}>
+                {supplyProposalStatusLabel[s]}
+              </option>
+            ))}
+          </select>
+        </div>
       }
+      pagination={page.pagination}
     >
       <p className="muted small">
         승인한 조건은 우리 조합의 승인된 회원 매장 발주에만 적용됩니다. 대금은
         O4O 밖에서 매장과 공급자가 주고받습니다.
       </p>
-      <ErrorNote error={action.error ?? list.error} loads={[list]} />
-      {list.data?.length === 0 && <Empty>해당하는 제안이 없습니다.</Empty>}
+      <ErrorNote error={action.error} />
       <ProposalTable
-        rows={list.data ?? []}
+        caption="공급 조건 제안"
+        rows={page.rows}
         who="supplier"
+        inline={(p) =>
+          canDecide && p.status === "pending"
+            ? { label: "승인", onClick: () => decide(p, "approve") }
+            : undefined
+        }
         actions={(p) =>
-          canDecide && (
-            <>
-              {p.status === "pending" && (
-                <>
-                  <button
-                    className="btn btn-sm btn-primary"
-                    disabled={action.busy}
-                    onClick={() => decide(p, "approve")}
-                  >
-                    승인
-                  </button>
-                  <button
-                    className="btn btn-sm"
-                    disabled={action.busy}
-                    onClick={() => decide(p, "reject")}
-                  >
-                    반려
-                  </button>
-                </>
-              )}
-              {p.status === "approved" && (
-                <button
-                  className="btn btn-sm"
-                  disabled={action.busy}
-                  onClick={() => decide(p, "end")}
-                >
-                  적용 종료
-                </button>
-              )}
-            </>
-          )
+          !canDecide
+            ? []
+            : p.status === "pending"
+              ? [{ label: "반려", danger: true, onClick: () => decide(p, "reject") }]
+              : p.status === "approved"
+                ? [{ label: "적용 종료", danger: true, onClick: () => decide(p, "end") }]
+                : []
         }
       />
-    </Section>
+    </ListWorkspace>
   );
 }
 
@@ -991,10 +1009,11 @@ export function CoopOrders({ m }: { m: MembershipView }) {
     () => api<CoopOrderSummary>(`/api/org/coop-orders/summary?${qs}`, { org: m.orgId }),
     [m.orgId, qs],
   );
+  const page = usePage(data.data?.rows, [m.orgId, qs]);
   return (
-    <Section
+    <ListWorkspace
       title="조합 발주 집계"
-      aside={
+      actions={
         <button
           className="btn"
           onClick={() => downloadFile(`/api/org/coop-orders/export?${qs}`, m.orgId, `조합발주-${byLabel[by]}-${range.from}-${range.to}.csv`)}
@@ -1002,55 +1021,46 @@ export function CoopOrders({ m }: { m: MembershipView }) {
           CSV 내려받기
         </button>
       }
+      {...listState(data)}
+      isEmpty={!data.data?.rows.length}
+      emptyMessage="이 기간에 조합 조건으로 들어온 발주가 없습니다."
+      filterLabel="집계 기간·기준"
+      filters={
+        <div className="form-inline">
+          <input type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} aria-label="시작일" />
+          ~
+          <input type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} aria-label="끝일" />
+          <select value={by} onChange={(e) => setBy(e.target.value as CoopOrderSummaryBy)} aria-label="집계 기준">
+            {(Object.keys(byLabel) as CoopOrderSummaryBy[]).map((k) => (
+              <option key={k} value={k}>
+                {byLabel[k]}
+              </option>
+            ))}
+          </select>
+        </div>
+      }
+      pagination={page.pagination}
     >
       <p className="muted small">
         우리 조합 조건(상시 조합가·이벤트 공급)으로 회원 매장이 공급자에게 보낸 발주만 셉니다. 초안·거절·취소는 빼고, 금액은 품목 공급가×수량(배송비 제외)입니다. 발주 대금은 O4O 밖에서 매장과 공급자가 주고받습니다.
       </p>
-      <div className="form-inline">
-        <input type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} aria-label="시작일" />
-        ~
-        <input type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} aria-label="끝일" />
-        <select value={by} onChange={(e) => setBy(e.target.value as CoopOrderSummaryBy)} aria-label="집계 기준">
-          {(Object.keys(byLabel) as CoopOrderSummaryBy[]).map((k) => (
-            <option key={k} value={k}>
-              {byLabel[k]}
-            </option>
-          ))}
-        </select>
-      </div>
-      <ErrorNote error={data.error} loads={[data]} />
       {data.data && (
-        <>
-          <p>
-            발주 <strong>{data.data.total.orders}</strong>건 · 참여 매장 <strong>{data.data.total.stores}</strong>곳 · 합계{" "}
-            <strong>{formatWon(data.data.total.amountWon)}</strong>
-          </p>
-          {data.data.rows.length === 0 ? (
-            <Empty>이 기간에 조합 조건으로 들어온 발주가 없습니다.</Empty>
-          ) : (
-            <table className="table table-cards">
-              <thead>
-                <tr>
-                  <th>{byLabel[by].replace("별", "")}</th>
-                  <th className="num">발주 수</th>
-                  <th className="num">수량</th>
-                  <th className="num">금액</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.data.rows.map((r) => (
-                  <tr key={r.id}>
-                    <td>{r.name}</td>
-                    <td className="num">{r.orderCount}</td>
-                    <td className="num">{r.quantity}</td>
-                    <td className="num">{formatWon(r.amountWon)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </>
+        <p>
+          발주 <strong>{data.data.total.orders}</strong>건 · 참여 매장 <strong>{data.data.total.stores}</strong>곳 · 합계{" "}
+          <strong>{formatWon(data.data.total.amountWon)}</strong>
+        </p>
       )}
-    </Section>
+      <DataTable
+        caption={`조합 발주 ${byLabel[by]} 집계`}
+        rows={page.rows}
+        rowKey={(r) => r.id}
+        columns={[
+          { key: "name", header: byLabel[by].replace("별", ""), sort: (r) => r.name, cell: (r) => r.name },
+          { key: "orders", header: "발주 수", num: true, sort: (r) => r.orderCount, cell: (r) => r.orderCount },
+          { key: "qty", header: "수량", num: true, sort: (r) => r.quantity, cell: (r) => r.quantity },
+          { key: "amount", header: "금액", num: true, sort: (r) => r.amountWon, cell: (r) => formatWon(r.amountWon) },
+        ]}
+      />
+    </ListWorkspace>
   );
 }

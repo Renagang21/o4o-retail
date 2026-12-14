@@ -2,7 +2,7 @@ import { orderStatusLabel, type OrderStatus } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { OrderAnalysis } from './OrderAnalysis';
 import { api, can, downloadFile, type MembershipView } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, formatWon, useAction, useListQuery, useLoad } from '../ui';
+import { Badge, DataTable, ErrorNote, ListWorkspace, Section, formatDate, formatWon, listState, useAction, useListQuery, useLoad, usePage } from '../ui';
 import { orderTone } from './Orders';
 import { printOrderSheet } from '../print';
 import { guessColumn, readSpreadsheet, textOf, type SheetFile } from '../sheet';
@@ -120,6 +120,7 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
   }, [m.orgId, status]);
   const list = { ...first, data: first.data ? [...first.data, ...more] : null };
   const hasMore = first.data?.length === PAGE && morePageFull;
+  const orderPage = usePage(list.data ?? [], status);
   const [detail, setDetail] = useState<SupplierOrderDetail | null>(null);
   const [carrier, setCarrier] = useState('');
   const [tracking, setTracking] = useState('');
@@ -230,87 +231,11 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
         </div>
       )}
       {summary.data && canManage && <OrderTermsForm m={m} summary={summary.data} onSaved={() => void summary.reload()} />}
-      <Section
+      <ListWorkspace
         title="받은 발주"
-        aside={
-          <button
-            className="btn btn-sm"
-            disabled={action.busy}
-            title="지금 고른 상태대로 내려받습니다"
-            onClick={() => void action.run(() => downloadFile(`/api/org/supplier-orders/export${status ? `?status=${status}` : ''}`, m.orgId, '받은발주.csv'))}
-          >
-            내려받기(CSV)
-          </button>
-        }
-      >
-        <div className="tabs tabs-sm" role="tablist">
-          {filters.map((f) => (
-            <button
-              key={f.id || 'all'}
-              role="tab"
-              aria-selected={status === f.id}
-              className={status === f.id ? 'is-active' : ''}
-              onClick={() => {
-                setStatus(f.id);
-                setPicked(new Set());
-                setBulkResult(null);
-              }}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-        {list.data?.length === 0 && <Empty>해당하는 발주가 없습니다.</Empty>}
-        <ul className="plain list-click">
-          {list.data?.map((o) => (
-            <li key={o.id} className={canManage && bulk ? 'row-pick' : undefined}>
-              {canManage && bulk && (
-                <input type="checkbox" checked={picked.has(o.id)} onChange={(e) => togglePick(o.id, e.target.checked)} aria-label={`${o.storeName} 발주 고르기`} />
-              )}
-              {canManage && bulk?.action === 'ship' && picked.has(o.id) && (
-                <input
-                  className="input-sm"
-                  placeholder="송장 번호"
-                  maxLength={60}
-                  value={bulkTracking[o.id] ?? ''}
-                  onChange={(e) => setBulkTracking({ ...bulkTracking, [o.id]: e.target.value })}
-                  aria-label={`${o.storeName} 송장 번호`}
-                />
-              )}
-              <button className="row-btn" onClick={() => open(o.id)}>
-                <span>{formatDate(o.submittedAt)}</span>
-                <Badge tone={orderTone(o.status)}>{orderStatusLabel[o.status]}</Badge>
-                <span>{o.storeName}</span>
-                <span className="muted">
-                  {o.itemCount}개 품목 · {formatWon(o.totalWon)}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        {hasMore && (
-          <button
-            className="btn btn-sm"
-            disabled={action.busy}
-            onClick={() =>
-              action.run(async () => {
-                const last = list.data![list.data!.length - 1]!;
-                const page = await api<SupplierOrder[]>(pageUrl(last.submittedAt), { org: m.orgId });
-                setMore([...more, ...page]);
-                setMorePageFull(page.length === PAGE);
-              })
-            }
-          >
-            더 보기
-          </button>
-        )}
-        {canManage && bulk && (list.data?.length ?? 0) > 0 && (
-          <div className="form-inline">
-            <button className="btn btn-sm" onClick={() => setPicked(picked.size === list.data!.length ? new Set() : new Set(list.data!.map((o) => o.id)))}>
-              {picked.size === list.data!.length ? '모두 풀기' : '모두 고르기'}
-            </button>
-            {bulk.action === 'ship' && <input className="input-sm" placeholder="택배사" maxLength={60} value={bulkCarrier} onChange={(e) => setBulkCarrier(e.target.value)} aria-label="택배사(공통)" />}
-            {bulk.action === 'ship' && (
+        actions={
+          <>
+            {canManage && bulk?.action === 'ship' && (
               <label className="btn btn-sm" title="발주 CSV 에 송장번호를 채운 파일(엑셀·CSV). 파일은 이 브라우저 안에서만 읽습니다.">
                 송장 파일로 채우기
                 <input
@@ -326,80 +251,187 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
                 />
               </label>
             )}
-            <button className="btn btn-primary btn-sm" disabled={action.busy || picked.size === 0 || (bulk.action === 'ship' && !bulkCarrier.trim())} onClick={runBulk}>
-              {bulk.label} ({picked.size})
+            <button
+              className="btn btn-sm"
+              disabled={action.busy}
+              title="지금 고른 상태대로 내려받습니다"
+              onClick={() => void action.run(() => downloadFile(`/api/org/supplier-orders/export${status ? `?status=${status}` : ''}`, m.orgId, '받은발주.csv'))}
+            >
+              내려받기(CSV)
             </button>
+          </>
+        }
+        filterLabel="받은 발주 상태"
+        filters={
+          <div className="tabs tabs-sm" role="tablist">
+            {filters.map((f) => (
+              <button
+                key={f.id || 'all'}
+                type="button"
+                role="tab"
+                aria-selected={status === f.id}
+                className={status === f.id ? 'is-active' : ''}
+                onClick={() => {
+                  setStatus(f.id);
+                  setPicked(new Set());
+                  setBulkResult(null);
+                }}
+              >
+                {f.label}
+              </button>
+            ))}
           </div>
-        )}
-        {fileNote && bulk?.action === 'ship' && (
-          <div className={`note ${fileNote.error || fileNote.missed.length ? 'note-warn' : 'note-info'}`} role="status">
-            {fileNote.error ?? `${fileNote.ok}건에 송장번호를 채우고 골랐습니다. 확인한 뒤 ‘${bulk.label}’을 누르세요.`}
-            {fileNote.missed.length > 0 && (
+        }
+        selection={
+          canManage && bulk
+            ? {
+                count: picked.size,
+                onClear: () => setPicked(new Set()),
+                actions: (
+                  <>
+                    {bulk.action === 'ship' && (
+                      <input className="input-sm" placeholder="택배사" maxLength={60} value={bulkCarrier} onChange={(e) => setBulkCarrier(e.target.value)} aria-label="택배사(공통)" />
+                    )}
+                    <button className="btn btn-primary btn-sm" disabled={action.busy || picked.size === 0 || (bulk.action === 'ship' && !bulkCarrier.trim())} onClick={runBulk}>
+                      {bulk.label} ({picked.size})
+                    </button>
+                  </>
+                ),
+              }
+            : undefined
+        }
+        {...listState(first)}
+        isEmpty={(list.data?.length ?? 0) === 0}
+        emptyMessage="해당하는 발주가 없습니다."
+        pagination={
+          <>
+            {orderPage.pagination}
+            {hasMore && (
+              <button
+                className="btn btn-sm"
+                disabled={action.busy}
+                onClick={() =>
+                  action.run(async () => {
+                    const last = list.data![list.data!.length - 1]!;
+                    const page = await api<SupplierOrder[]>(pageUrl(last.submittedAt), { org: m.orgId });
+                    setMore([...more, ...page]);
+                    setMorePageFull(page.length === PAGE);
+                  })
+                }
+              >
+                이전 발주 더 불러오기
+              </button>
+            )}
+          </>
+        }
+      >
+        <DataTable
+          caption="받은 발주"
+          rows={orderPage.rows}
+          rowKey={(o) => o.id}
+          select={canManage && bulk ? { selected: picked, onChange: setPicked, label: (id) => `${list.data?.find((o) => o.id === id)?.storeName ?? ''} 발주 고르기` } : undefined}
+          rowClassName={(o) => (detail?.id === o.id ? 'is-picked' : undefined)}
+          columns={[
+            { key: 'store', header: '매장', cell: (o) => o.storeName, sort: (o) => o.storeName },
+            {
+              key: 'items',
+              header: '품목·금액',
+              cell: (o) => (
+                <span className="muted">
+                  {o.itemCount}개 품목 · {formatWon(o.totalWon)}
+                </span>
+              ),
+              sort: (o) => o.totalWon,
+            },
+            ...(canManage && bulk?.action === 'ship'
+              ? [
+                  {
+                    key: 'tracking',
+                    header: '송장 번호',
+                    cell: (o: SupplierOrder) =>
+                      picked.has(o.id) ? (
+                        <input
+                          className="input-sm"
+                          placeholder="송장 번호"
+                          maxLength={60}
+                          value={bulkTracking[o.id] ?? ''}
+                          onChange={(e) => setBulkTracking({ ...bulkTracking, [o.id]: e.target.value })}
+                          aria-label={`${o.storeName} 송장 번호`}
+                        />
+                      ) : (
+                        <span className="muted small">고르면 입력</span>
+                      ),
+                  },
+                ]
+              : []),
+            { key: 'status', header: '상태', cell: (o) => <Badge tone={orderTone(o.status)}>{orderStatusLabel[o.status]}</Badge> },
+            { key: 'date', header: '접수일', cell: (o) => formatDate(o.submittedAt), sort: (o) => o.submittedAt },
+          ]}
+          menu={(o) => ({ name: `${o.storeName} 발주`, actions: [], inline: { label: '열기', onClick: () => open(o.id) } })}
+        />
+      </ListWorkspace>
+      {fileNote && bulk?.action === 'ship' && (
+        <div className={`note ${fileNote.error || fileNote.missed.length ? 'note-warn' : 'note-info'}`} role="status">
+          {fileNote.error ?? `${fileNote.ok}건에 송장번호를 채우고 골랐습니다. 확인한 뒤 ‘${bulk.label}’을 누르세요.`}
+          {fileNote.missed.length > 0 && (
+            <ul>
+              {fileNote.missed.slice(0, 20).map((x) => (
+                <li key={x.row}>
+                  {x.row}줄 {x.value} — {x.why}
+                </li>
+              ))}
+              {fileNote.missed.length > 20 && <li>외 {fileNote.missed.length - 20}줄</li>}
+            </ul>
+          )}
+        </div>
+      )}
+      {bulkResult && (
+        <div className={`note ${bulkResult.failed ? 'note-error' : 'note-info'}`} role="status">
+          {bulkResult.done}건 처리했습니다.
+          {bulkResult.failed > 0 && (
+            <>
+              {' '}
+              {bulkResult.failed}건은 처리하지 못했습니다(고른 채로 남겨 두었습니다):
               <ul>
-                {fileNote.missed.slice(0, 20).map((x) => (
-                  <li key={x.row}>
-                    {x.row}줄 {x.value} — {x.why}
-                  </li>
-                ))}
-                {fileNote.missed.length > 20 && <li>외 {fileNote.missed.length - 20}줄</li>}
+                {bulkResult.results
+                  .filter((r) => !r.ok)
+                  .map((r) => (
+                    <li key={r.orderId}>
+                      {list.data?.find((o) => o.id === r.orderId)?.storeName ?? r.orderId.slice(0, 8)} — {r.error?.message}
+                    </li>
+                  ))}
               </ul>
-            )}
-          </div>
-        )}
-        {bulkResult && (
-          <div className={`note ${bulkResult.failed ? 'note-error' : 'note-info'}`} role="status">
-            {bulkResult.done}건 처리했습니다.
-            {bulkResult.failed > 0 && (
-              <>
-                {' '}
-                {bulkResult.failed}건은 처리하지 못했습니다(고른 채로 남겨 두었습니다):
-                <ul>
-                  {bulkResult.results
-                    .filter((r) => !r.ok)
-                    .map((r) => (
-                      <li key={r.orderId}>
-                        {list.data?.find((o) => o.id === r.orderId)?.storeName ?? r.orderId.slice(0, 8)} — {r.error?.message}
-                      </li>
-                    ))}
-                </ul>
-              </>
-            )}
-          </div>
-        )}
-        {detail && (
+            </>
+          )}
+        </div>
+      )}
+      {detail && (
+        <section className="card" aria-label="발주 상세">
           <div className="detail">
             <h3>
               {detail.storeName} <Badge tone={orderTone(detail.status)}>{orderStatusLabel[detail.status]}</Badge>
             </h3>
-            <div className="table-scroll">
-              <table className="table table-cards">
-                <thead>
-                  <tr>
-                    <th>상품</th>
-                    <th>공급자 코드</th>
-                    <th className="num">수량</th>
-                    <th className="num">공급가</th>
-                    <th className="num">현재 재고</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detail.items.map((i) => (
-                    <tr key={i.productId}>
-                      <td>
-                        {i.name}
-                        <div className="muted small">{i.barcode}</div>
-                      </td>
-                      <td>{i.supplierCode ?? '—'}</td>
-                      <td className="num">
-                        {i.quantity}
-                      </td>
-                      <td className="num">{formatWon(i.unitPriceWon)}</td>
-                      <td className="num">{i.stock ?? '미표시'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              caption="발주 품목"
+              rows={detail.items}
+              rowKey={(i) => i.productId}
+              columns={[
+                {
+                  key: 'name',
+                  header: '상품',
+                  cell: (i) => (
+                    <>
+                      {i.name}
+                      <div className="muted small">{i.barcode}</div>
+                    </>
+                  ),
+                },
+                { key: 'code', header: '공급자 코드', cell: (i) => i.supplierCode ?? '—' },
+                { key: 'qty', header: '수량', num: true, cell: (i) => i.quantity },
+                { key: 'price', header: '공급가', num: true, cell: (i) => formatWon(i.unitPriceWon) },
+                { key: 'stock', header: '현재 재고', num: true, cell: (i) => i.stock ?? '미표시' },
+              ]}
+            />
             <p>
               합계 {formatWon(detail.totalWon)}
               {detail.shippingFeeWon != null && ` + 배송비 ${formatWon(detail.shippingFeeWon)}`} · 대금은 매장과 직접 주고받습니다.
@@ -475,9 +507,9 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
               </button>
             )}
           </div>
-        )}
-        <ErrorNote error={action.error ?? list.error} loads={[list]} />
-      </Section>
+        </section>
+      )}
+      <ErrorNote error={action.error} />
       <OrderAnalysis m={m} side="supplier" />
     </div>
   );
