@@ -1,7 +1,7 @@
 import { useCan } from './adminNav';
 import { useState } from 'react';
 import { api } from '../api';
-import { Badge, DataTable, Empty, ErrorNote, Section, formatDate, useAction, useListQuery, useLoad } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useListQuery, useLoad, usePage } from '../ui';
 
 interface AdminUser {
   id: string;
@@ -23,110 +23,83 @@ const loginLabel: Record<string, string> = { credential: '이메일', kakao: '�
  */
 export function AdminUsers() {
   const can = useCan();
-  // 검색어·탈퇴 회원 조건은 주소(?users.q=·users.withdrawn=)에 남는다
+  // 검색어·회원 상태 조건은 주소(?users.q=·users.withdrawn=)에 남는다
   const [filter, setFilter] = useListQuery('users', { q: '', withdrawn: 'exclude' });
   const [q, setQ] = useState(filter.q);
   const query = filter.q;
   const withdrawn = filter.withdrawn as 'exclude' | 'only' | 'include';
   const list = useLoad(() => api<AdminUser[]>(`/api/admin/users?withdrawn=${withdrawn}${query ? `&q=${encodeURIComponent(query)}` : ''}`), [query, withdrawn]);
-  const [target, setTarget] = useState<AdminUser | null>(null);
-  const [reason, setReason] = useState('');
+  const page = usePage(list.data, filter);
   const action = useAction();
+  const withdraw = async (u: AdminUser) => {
+    if (await action.run(() => api(`/api/admin/users/${u.id}/withdraw`, { method: 'POST', body: {} }))) await list.reload();
+  };
 
   return (
-    <Section title="회원 관리" aside={<span className="muted">최근 100명</span>}>
-      <form
-        className="form-inline"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setFilter({ q: q.trim() });
-        }}
-      >
-        <input placeholder="이메일·이름 일부" value={q} onChange={(e) => setQ(e.target.value)} aria-label="회원 검색" />
-        <select value={withdrawn} onChange={(e) => setFilter({ withdrawn: e.target.value })} aria-label="탈퇴 회원 포함">
-          <option value="exclude">이용 중 회원</option>
-          <option value="only">탈퇴 회원만</option>
-          <option value="include">모두</option>
-        </select>
-        <button className="btn btn-sm">찾기</button>
-      </form>
-      <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      {list.data && (
-        <DataTable
-          caption="회원 목록"
-          rows={list.data}
-          rowKey={(u) => u.id}
-          empty={<Empty>찾는 회원이 없습니다.</Empty>}
-          columns={[
-            {
-              key: 'name',
-              header: '이름',
-              sort: (u) => u.name,
-              cell: (u) => (
-                <>
-                  {u.name} {u.isAdmin && <Badge>운영자</Badge>} {u.withdrawnAt && <Badge tone="warn">탈퇴 {formatDate(u.withdrawnAt)}</Badge>}
-                </>
-              ),
-            },
-            {
-              key: 'email',
-              header: '이메일',
-              sort: (u) => u.email,
-              className: 'small',
-              cell: (u) => (
-                <>
-                  {u.email} {!u.emailVerified && !u.withdrawnAt && <span className="muted">(미인증)</span>}
-                </>
-              ),
-            },
-            { key: 'logins', header: '로그인 수단', className: 'small', cell: (u) => (u.logins.length ? u.logins.map((l) => loginLabel[l] ?? l).join(' · ') : <span className="muted">없음</span>) },
-            { key: 'orgs', header: '사업체', num: true, sort: (u) => u.orgs, cell: (u) => u.orgs },
-            { key: 'createdAt', header: '가입일', sort: (u) => u.createdAt, className: 'muted', cell: (u) => formatDate(u.createdAt) },
-            {
-              key: 'actions',
-              header: '',
-              className: 'actions',
-              cell: (u) =>
-                can('admin.users.withdraw') &&
-                !u.withdrawnAt &&
-                !u.isAdmin && (
-                  <button className="btn btn-sm btn-danger" onClick={() => setTarget(u)}>
-                    탈퇴 처리
-                  </button>
-                ),
-            },
-          ]}
-        />
-      )}
-      {target && (
+    <ListWorkspace
+      title="회원 목록"
+      aside="최근 100명"
+      {...listState(list)}
+      isEmpty={!list.data?.length}
+      filterActive={!!query || withdrawn !== 'exclude'}
+      emptyMessage="회원이 없습니다."
+      noResultsMessage="찾는 회원이 없습니다."
+      filterLabel="회원 검색"
+      filters={
         <form
-          className="stack-sm note note-warn"
-          onSubmit={async (e) => {
+          className="form-inline"
+          onSubmit={(e) => {
             e.preventDefault();
-            const ok = await action.run(() => api(`/api/admin/users/${target.id}/withdraw`, { method: 'POST', body: { reason } }));
-            if (ok) {
-              setTarget(null);
-              setReason('');
-              await list.reload();
-            }
+            setFilter({ q: q.trim() });
           }}
         >
-          <strong>
-            {target.name} ({target.email}) 탈퇴 처리
-          </strong>
-          <span>로그인·세션·외부 AI 연결이 끊기고 이름·이메일이 익명으로 바뀝니다. 되돌릴 수 없습니다. 혼자 경영자인 사업체가 있으면 거절됩니다.</span>
-          <input placeholder="처리 사유(예: 문의함 탈퇴 요청 확인)" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} required aria-label="탈퇴 처리 사유" />
-          <div className="form-inline">
-            <button className="btn btn-danger" disabled={action.busy || !reason.trim()}>
-              탈퇴 처리
-            </button>
-            <button type="button" className="btn" onClick={() => setTarget(null)}>
-              취소
-            </button>
-          </div>
+          <input placeholder="이메일·이름 일부" value={q} onChange={(e) => setQ(e.target.value)} aria-label="회원 검색어" />
+          <select value={withdrawn} onChange={(e) => setFilter({ withdrawn: e.target.value })} aria-label="회원 상태">
+            <option value="exclude">이용 중</option>
+            <option value="only">탈퇴</option>
+            <option value="include">모든 상태</option>
+          </select>
+          <button className="btn btn-sm">찾기</button>
         </form>
-      )}
-    </Section>
+      }
+      pagination={page.pagination}
+    >
+      <ErrorNote error={action.error} />
+      <DataTable
+        caption="회원 목록"
+        rows={page.rows}
+        rowKey={(u) => u.id}
+        columns={[
+          {
+            key: 'name',
+            header: '회원',
+            sort: (u) => u.name,
+            cell: (u) => (
+              <>
+                {u.name} {u.isAdmin && <Badge>운영자</Badge>}
+                <div className="small muted">{u.email}</div>
+              </>
+            ),
+          },
+          { key: 'logins', header: '로그인 수단', className: 'small', cell: (u) => (u.logins.length ? u.logins.map((l) => loginLabel[l] ?? l).join(' · ') : <span className="muted">없음</span>) },
+          { key: 'orgs', header: '소속 사업체', num: true, sort: (u) => u.orgs, cell: (u) => (u.orgs ? `${u.orgs}곳` : <span className="muted">없음</span>) },
+          { key: 'status', header: '상태', cell: (u) => (u.withdrawnAt ? <Badge tone="warn">탈퇴 {formatDate(u.withdrawnAt)}</Badge> : <Badge tone="ok">이용 중</Badge>) },
+          { key: 'createdAt', header: '가입일', sort: (u) => u.createdAt, className: 'muted', cell: (u) => formatDate(u.createdAt) },
+        ]}
+        menu={(u) => ({
+          name: u.name,
+          actions: [
+            {
+              label: '탈퇴 처리',
+              danger: true,
+              hidden: !can('admin.users.withdraw') || !!u.withdrawnAt || u.isAdmin,
+              confirm: `${u.name} (${u.email}) 회원을 탈퇴 처리할까요? 로그인·세션·외부 AI 연결이 끊기고 이름·이메일이 지워집니다. 되돌릴 수 없습니다. 혼자 경영자인 사업체가 있으면 거절됩니다.`,
+              onClick: () => withdraw(u),
+            },
+          ],
+        })}
+      />
+    </ListWorkspace>
   );
 }
 

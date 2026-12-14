@@ -13,7 +13,7 @@ import {
 import { useRef, useState } from 'react';
 import { OrderAnalysis } from './OrderAnalysis';
 import { api, can, downloadFile, type MembershipView } from '../api';
-import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, formatWon, useAction, useListQuery, useLoad } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, confirmDialog, formatDate, formatWon, listState, useAction, useListQuery, useLoad, usePage } from '../ui';
 import { printOrderSheet } from '../print';
 
 interface SupplyOffer {
@@ -135,6 +135,8 @@ export function Orders({ m }: { m: MembershipView }) {
   }, [m.orgId, filter.status, filter.from, filter.to]);
   const orderList = [...(orders.data ?? []), ...more];
   const hasMore = orders.data?.length === PAGE && morePageFull;
+  const orderPage = usePage(orderList, filter);
+  const filtered = !!(filter.status || filter.from || filter.to);
   // 담은 상품: 검색·분류를 바꿔도 남도록 공급 상품 정보와 함께 따로 보관한다
   const [cart, setCart] = useState<Record<string, { offer: SupplyOffer; qty: string }>>({});
   const qtyOf = (offerId: string) => cart[offerId]?.qty ?? '';
@@ -340,9 +342,9 @@ export function Orders({ m }: { m: MembershipView }) {
         <ErrorNote error={offers.error} loads={[offers]} />
       </Section>
 
-      <Section
+      <ListWorkspace
         title="발주 목록"
-        aside={
+        actions={
           <button className="btn btn-sm" disabled={action.busy}
             title="지금 거르기 조건(상태·기간)대로 내려받습니다. 초안은 빠집니다"
             onClick={() => {
@@ -357,60 +359,73 @@ export function Orders({ m }: { m: MembershipView }) {
             내려받기(CSV)
           </button>
         }
-      >
-        <div className="form-inline" role="search" aria-label="발주 목록 거르기">
-          <select aria-label="상태" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
-            <option value="">모든 상태</option>
-            {orderStatuses.map((st) => (
-              <option key={st} value={st}>
-                {orderStatusLabel[st]}
-              </option>
-            ))}
-          </select>
-          <label>
-            시작일 <input type="date" value={filter.from} onChange={(e) => setFilter({ ...filter, from: e.target.value })} />
-          </label>
-          <label>
-            종료일 <input type="date" value={filter.to} onChange={(e) => setFilter({ ...filter, to: e.target.value })} />
-          </label>
-          {(filter.status || filter.from || filter.to) && (
-            <button className="btn btn-sm" onClick={() => setFilter({ status: '', from: '', to: '' })}>
-              전체 보기
-            </button>
-          )}
-        </div>
-        {orders.data?.length === 0 && <Empty>{filter.status || filter.from || filter.to ? '조건에 맞는 발주가 없습니다.' : '발주가 없습니다.'}</Empty>}
-        <ul className="plain list-click">
-          {orderList.map((o) => (
-            <li key={o.id}>
-              <button className="row-btn" onClick={() => open(o.id)}>
-                <span>{formatDate(o.submittedAt ?? o.createdAt)}</span>
-                <Badge tone={orderTone(o.status)}>{orderStatusLabel[o.status]}</Badge>
-                <span>{o.supplierName ?? '공급자 미정'}</span>
-                <span className="muted">
-                  {o.itemCount}개 품목{o.totalWon != null ? ` · ${formatWon(o.totalWon)}` : ''}
-                </span>
+        filterLabel="발주 목록 거르기"
+        filters={
+          <>
+            <select aria-label="상태" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
+              <option value="">모든 상태</option>
+              {orderStatuses.map((st) => (
+                <option key={st} value={st}>
+                  {orderStatusLabel[st]}
+                </option>
+              ))}
+            </select>
+            <label>
+              시작일 <input type="date" value={filter.from} onChange={(e) => setFilter({ ...filter, from: e.target.value })} />
+            </label>
+            <label>
+              종료일 <input type="date" value={filter.to} onChange={(e) => setFilter({ ...filter, to: e.target.value })} />
+            </label>
+            {filtered && (
+              <button className="btn btn-sm" onClick={() => setFilter({ status: '', from: '', to: '' })}>
+                전체 보기
               </button>
-            </li>
-          ))}
-        </ul>
-        {hasMore && (
-          <button
-            className="btn btn-sm"
-            disabled={action.busy}
-            onClick={() =>
-              action.run(async () => {
-                const last = orderList[orderList.length - 1]!;
-                const page = await api<OrderSummary[]>(listQuery(last.createdAt), { org: m.orgId });
-                setMore([...more, ...page]);
-                setMorePageFull(page.length === PAGE);
-              })
-            }
-          >
-            더 보기
-          </button>
-        )}
-        {detail && (
+            )}
+          </>
+        }
+        {...listState(orders)}
+        isEmpty={orderList.length === 0}
+        filterActive={filtered}
+        emptyMessage="발주가 없습니다."
+        noResultsMessage="조건에 맞는 발주가 없습니다."
+        pagination={
+          <>
+            {orderPage.pagination}
+            {hasMore && (
+              <button
+                className="btn btn-sm"
+                disabled={action.busy}
+                onClick={() =>
+                  action.run(async () => {
+                    const last = orderList[orderList.length - 1]!;
+                    const page = await api<OrderSummary[]>(listQuery(last.createdAt), { org: m.orgId });
+                    setMore([...more, ...page]);
+                    setMorePageFull(page.length === PAGE);
+                  })
+                }
+              >
+                이전 발주 더 불러오기
+              </button>
+            )}
+          </>
+        }
+      >
+        <DataTable
+          caption="발주 목록"
+          rows={orderPage.rows}
+          rowKey={(o) => o.id}
+          columns={[
+            { key: 'supplier', header: '공급자', cell: (o) => o.supplierName ?? '공급자 미정' },
+            { key: 'items', header: '품목·금액', className: 'muted', cell: (o) => `${o.itemCount}개 품목${o.totalWon != null ? ` · ${formatWon(o.totalWon)}` : ''}` },
+            { key: 'status', header: '상태', cell: (o) => <Badge tone={orderTone(o.status)}>{orderStatusLabel[o.status]}</Badge> },
+            { key: 'date', header: '날짜', className: 'muted', cell: (o) => formatDate(o.submittedAt ?? o.createdAt) },
+          ]}
+          menu={(o) => ({ name: o.supplierName ?? '발주', actions: [], inline: { label: '열기', onClick: () => open(o.id) } })}
+          rowClassName={(o) => (detail?.id === o.id ? 'is-picked' : undefined)}
+        />
+      </ListWorkspace>
+      {detail && (
+        <section className="card" aria-label="발주 상세">
           <div className="detail">
             <h3>
               {detail.supplierName ?? '공급자 미정'} <Badge tone={orderTone(detail.status)}>{orderStatusLabel[detail.status]}</Badge>
@@ -465,40 +480,35 @@ export function Orders({ m }: { m: MembershipView }) {
                 발주서 인쇄
               </button>
             )}
-            <table className="table table-cards">
-              <thead>
-                <tr>
-                  <th>상품</th>
-                  <th className="num">수량</th>
-                  <th className="num">공급가</th>
-                  <th className="num">금액</th>
-                </tr>
-              </thead>
-              <tbody>
-                {detail.items.map((i) => (
-                  <tr key={i.productId}>
-                    <td>{i.name}</td>
-                    <td className="num">
-                      {detail.status === 'draft' ? (
-                        <input
-                          className="input-sm num"
-                          type="number"
-                          min={0}
-                          max={100000}
-                          value={edit[i.productId] ?? String(i.quantity)}
-                          onChange={(e) => setEdit({ ...edit, [i.productId]: e.target.value })}
-                          aria-label={`초안 ${i.name} 수량`}
-                        />
-                      ) : (
-                        i.quantity
-                      )}
-                    </td>
-                    <td className="num">{formatWon(i.unitPriceWon)}</td>
-                    <td className="num">{i.unitPriceWon == null ? '—' : formatWon(i.unitPriceWon * i.quantity)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataTable
+              caption="발주 품목"
+              rows={detail.items}
+              rowKey={(i) => i.productId}
+              columns={[
+                { key: 'name', header: '상품', cell: (i) => i.name },
+                {
+                  key: 'qty',
+                  header: '수량',
+                  num: true,
+                  cell: (i) =>
+                    detail.status === 'draft' ? (
+                      <input
+                        className="input-sm num"
+                        type="number"
+                        min={0}
+                        max={100000}
+                        value={edit[i.productId] ?? String(i.quantity)}
+                        onChange={(e) => setEdit({ ...edit, [i.productId]: e.target.value })}
+                        aria-label={`초안 ${i.name} 수량`}
+                      />
+                    ) : (
+                      i.quantity
+                    ),
+                },
+                { key: 'unit', header: '공급가', num: true, cell: (i) => formatWon(i.unitPriceWon) },
+                { key: 'sum', header: '금액', num: true, cell: (i) => (i.unitPriceWon == null ? '—' : formatWon(i.unitPriceWon * i.quantity)) },
+              ]}
+            />
             {detail.status === 'draft' && Object.keys(edit).length > 0 && (
               <div className="form-inline">
                 <span className="muted small">0 으로 두면 그 상품을 뺍니다.</span>
@@ -617,9 +627,9 @@ export function Orders({ m }: { m: MembershipView }) {
               <p className="muted">공급자를 정하지 않은 옛 초안입니다. 위 공급 상품에서 다시 담아 주세요.</p>
             )}
           </div>
-        )}
-        <ErrorNote error={action.error ?? orders.error} loads={[orders]} />
-      </Section>
+        </section>
+      )}
+      <ErrorNote error={action.error} />
       <OrderAnalysis m={m} side="store" />
     </div>
   );

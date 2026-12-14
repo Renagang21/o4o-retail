@@ -160,150 +160,106 @@ export function CoopPicker({
     onChange(next);
   };
 
+  const filterActive = !!(query.q || query.industry || query.region);
   return (
-    <div className="stack-sm">
-      <form
-        className="form-inline"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setPage(1);
-          setQuery({ ...draft, q: draft.q.trim() });
-        }}
-      >
-        <input
-          placeholder="조합 이름·소개"
-          value={draft.q}
-          maxLength={60}
-          onChange={(e) => setDraft({ ...draft, q: e.target.value })}
-          aria-label="조합 검색어"
-        />
-        <select
-          value={draft.industry}
-          onChange={(e) => setDraft({ ...draft, industry: e.target.value })}
-          aria-label="업종"
+    <ListWorkspace
+      filterLabel="협동조합 찾기"
+      filters={
+        <form
+          className="form-inline"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setPage(1);
+            setQuery({ ...draft, q: draft.q.trim() });
+          }}
         >
-          <option value="">전체 업종</option>
-          {coopIndustries.map((i) => (
-            <option key={i} value={i}>
-              {coopIndustryLabel[i]}
-            </option>
-          ))}
-        </select>
-        <select
-          value={draft.region}
-          onChange={(e) => setDraft({ ...draft, region: e.target.value })}
-          aria-label="지역"
-        >
-          <option value="">전체 지역</option>
-          {koreanRegions.map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
-          ))}
-        </select>
-        <button className="btn">찾기</button>
-      </form>
-      <ErrorNote error={list.error} loads={[list]} />
-      {list.data && (
-        <p className="muted small">
-          {list.data.total}곳 · {page}/{pages}쪽
-        </p>
-      )}
-      {list.data?.items.length === 0 && (
-        <Empty>조건에 맞는 협동조합이 없습니다.</Empty>
-      )}
-      {(list.data?.items.length ?? 0) > 0 && (
-        <table className="table table-cards">
-          <thead>
-            <tr>
-              <th>
-                {!onOpen && (
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={allOnPage}
-                      disabled={selectable.length === 0}
-                      onChange={(e) => {
-                        const next = new Map(selected);
-                        for (const c of selectable)
-                          e.target.checked
-                            ? next.set(c.id, c)
-                            : next.delete(c.id);
-                        onChange(next);
-                      }}
-                      aria-label="이 쪽 모두 선택"
-                    />{" "}
-                    이 쪽 모두
-                  </label>
-                )}
-              </th>
-              <th>조합</th>
-              <th>업종·지역</th>
-              <th className="num">회원 매장</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.data?.items.map((c) => {
+          <input
+            placeholder="조합 이름·소개"
+            value={draft.q}
+            maxLength={60}
+            onChange={(e) => setDraft({ ...draft, q: e.target.value })}
+            aria-label="조합 검색어"
+          />
+          <select value={draft.industry} onChange={(e) => setDraft({ ...draft, industry: e.target.value })} aria-label="업종">
+            <option value="">전체 업종</option>
+            {coopIndustries.map((i) => (
+              <option key={i} value={i}>
+                {coopIndustryLabel[i]}
+              </option>
+            ))}
+          </select>
+          <select value={draft.region} onChange={(e) => setDraft({ ...draft, region: e.target.value })} aria-label="지역">
+            <option value="">전체 지역</option>
+            {koreanRegions.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+          <button className="btn">찾기</button>
+        </form>
+      }
+      {...listState(list)}
+      isEmpty={!list.data?.items.length}
+      filterActive={filterActive}
+      emptyMessage="등록된 협동조합이 없습니다."
+      noResultsMessage="조건에 맞는 협동조합이 없습니다."
+      aside={list.data ? `${list.data.total}곳` : undefined}
+      pagination={<Pagination page={page} total={list.data?.total ?? 0} size={size} onChange={setPage} />}
+    >
+      <DataTable
+        caption="협동조합 목록"
+        rows={list.data?.items ?? []}
+        rowKey={(c) => c.id}
+        rowClassName={(c) => (disabledReason?.(c) ? "is-dim" : undefined)}
+        select={
+          onOpen
+            ? undefined
+            : {
+                selected: new Set(selected.keys()),
+                // 고를 수 없는 조합(이미 제안 중 등)은 고르기에서 뺀다. 다른 쪽에서 고른 것은 그대로 둔다
+                onChange: (next) => {
+                  const items = new Map((list.data?.items ?? []).map((c) => [c.id, c]));
+                  const out = new Map<string, CoopCard>();
+                  for (const id of next) {
+                    const c = items.get(id) ?? selected.get(id);
+                    if (c && !disabledReason?.(c)) out.set(id, c);
+                  }
+                  onChange(out);
+                },
+                label: (id) => `${list.data?.items.find((c) => c.id === id)?.name ?? ""} 선택`,
+              }
+        }
+        columns={[
+          {
+            key: "name",
+            header: "조합",
+            cell: (c) => {
               const reason = disabledReason?.(c) ?? null;
               return (
-                <tr key={c.id} className={reason ? "is-dim" : ""}>
-                  <td>
-                    {onOpen ? (
-                      <button
-                        className="btn btn-sm"
-                        disabled={!!reason}
-                        onClick={() => onOpen(c)}
-                        aria-label={`${c.name} 소개 보기`}
-                      >
-                        소개 보기
-                      </button>
-                    ) : (
-                      <input
-                        type="checkbox"
-                        checked={selected.has(c.id)}
-                        disabled={!!reason}
-                        onChange={(e) => toggle(c, e.target.checked)}
-                        aria-label={`${c.name} 선택`}
-                      />
-                    )}
-                  </td>
-                  <td>
-                    <strong>{c.name}</strong>
-                    {reason && <Badge tone="warn">{reason}</Badge>}
-                    {c.approvedProposalId && !reason && (
-                      <Badge tone="ok">조건 적용 중</Badge>
-                    )}
-                    <div className="muted small">{c.intro}</div>
-                  </td>
-                  <td className="small">
-                    {coopIndustryLabel[c.industry]} · {c.region}
-                  </td>
-                  <td className="num">{c.memberCount}</td>
-                </tr>
+                <>
+                  <strong>{c.name}</strong>
+                  {reason && <Badge tone="warn">{reason}</Badge>}
+                  {c.approvedProposalId && !reason && <Badge tone="ok">조건 적용 중</Badge>}
+                  <div className="muted small">{c.intro}</div>
+                </>
               );
-            })}
-          </tbody>
-        </table>
-      )}
-      {pages > 1 && (
-        <div className="form-inline">
-          <button
-            className="btn btn-sm"
-            disabled={page <= 1}
-            onClick={() => setPage(page - 1)}
-          >
-            이전 쪽
-          </button>
-          <button
-            className="btn btn-sm"
-            disabled={page >= pages}
-            onClick={() => setPage(page + 1)}
-          >
-            다음 쪽
-          </button>
-        </div>
-      )}
-    </div>
+            },
+          },
+          { key: "where", header: "업종·지역", className: "small", cell: (c) => `${coopIndustryLabel[c.industry]} · ${c.region}` },
+          { key: "members", header: "회원 매장", num: true, cell: (c) => c.memberCount },
+        ]}
+        menu={
+          onOpen
+            ? (c) => ({
+                name: c.name,
+                inline: { label: "소개 보기", hidden: !!disabledReason?.(c), onClick: () => onOpen(c) },
+                actions: [],
+              })
+            : undefined
+        }
+      />
+    </ListWorkspace>
   );
 }
 

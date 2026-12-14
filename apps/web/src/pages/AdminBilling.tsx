@@ -1,7 +1,7 @@
 import { useCan } from './adminNav';
 import { useState, type FormEvent } from 'react';
 import { api, downloadFile } from '../api';
-import { Empty, ErrorNote, Section, confirmDialog, formatDate, useAction, useLoad } from '../ui';
+import { Badge, DataTable, ErrorNote, ListWorkspace, confirmDialog, formatDate, listState, useAction, useLoad, usePage } from '../ui';
 
 interface AdminBillingView {
   priceWon: number | null;
@@ -111,6 +111,8 @@ export function AdminBilling() {
       .then((ok) => ok && form.reset());
   };
 
+  const [priceOpen, setPriceOpen] = useState(false);
+  const [subsidyOpen, setSubsidyOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const saveSubsidy = (e: FormEvent<HTMLFormElement>, id: string) => {
     e.preventDefault();
@@ -132,147 +134,207 @@ export function AdminBilling() {
     });
   };
 
+  const subPage = usePage(billing.data?.subscriptions);
+  const subsidyPage = usePage(subsidies.data);
+  const usagePage = usePage(usage.data?.rows, usageQuery);
+  const subTone = (st: string) => (st === 'active' ? 'ok' : st === 'past_due' ? 'bad' : st === 'pending' ? 'neutral' : 'warn');
+
   return (
     <div className="stack">
-      <ErrorNote error={action.error ?? billing.error ?? subsidies.error ?? usage.error} loads={[billing, subsidies, usage]} />
-      <Section
+      <ErrorNote error={action.error} />
+      {priceOpen && canPrice && (
+        <section className="card">
+          <form
+            className="form form-inline"
+            onSubmit={(e) => {
+              setPrice(e);
+            }}
+          >
+            <label>
+              월 이용료(원)
+              <input name="amountWon" type="number" min={0} required />
+            </label>
+            <label>
+              적용 시작일 (비우면 즉시)
+              <input name="effectiveFrom" type="date" />
+            </label>
+            <button className="btn btn-primary" disabled={action.busy}>
+              가격 등록
+            </button>
+            <button type="button" className="btn" onClick={() => setPriceOpen(false)}>
+              닫기
+            </button>
+          </form>
+          <p className="muted small">이미 시작된 이용기간에는 다음 갱신부터 적용됩니다.</p>
+        </section>
+      )}
+      <ListWorkspace
         title="구독 가격"
-        aside={<span className="muted">현재 {billing.data?.priceWon == null ? '미정' : `${billing.data.priceWon.toLocaleString('ko-KR')}원`}</span>}
+        aside={`현재 ${billing.data?.priceWon == null ? '미정' : `${billing.data.priceWon.toLocaleString('ko-KR')}원`}`}
+        actions={
+          canPrice && !priceOpen ? (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setPriceOpen(true)}>
+              가격 등록
+            </button>
+          ) : undefined
+        }
+        {...listState(billing)}
+        isEmpty={!billing.data?.priceHistory.length}
+        emptyMessage="등록한 가격이 없습니다."
       >
-        {canPrice && (
-        <form className="form form-inline" onSubmit={setPrice}>
-          <label>
-            월 이용료(원)
-            <input name="amountWon" type="number" min={0} required />
-          </label>
-          <label>
-            적용 시작일 (비우면 즉시)
-            <input name="effectiveFrom" type="date" />
-          </label>
-          <button className="btn btn-primary" disabled={action.busy}>
-            가격 등록
-          </button>
-        </form>
-        )}
-        <p className="muted">이미 시작된 이용기간에는 다음 갱신부터 적용됩니다.</p>
-        <table className="table table-stack">
-          <tbody>
-            {billing.data?.priceHistory.map((p) => (
-              <tr key={p.id}>
-                <td>{p.amountWon.toLocaleString('ko-KR')}원</td>
-                <td className="muted">{formatDate(p.effectiveFrom)}부터</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Section>
-      <Section title="매장 구독 현황" aside={<span className="muted">{billing.data?.subscriptions.length ?? 0}곳</span>}>
-        {billing.data?.subscriptions.length === 0 && <Empty>구독 정보가 있는 매장이 없습니다.</Empty>}
-        <table className="table table-stack">
-          <tbody>
-            {billing.data?.subscriptions.map((s) => (
-              <tr key={s.org_id}>
-                <td>{s.name}</td>
-                <td>{subStatus[s.status] ?? s.status}</td>
-                <td className="muted">{s.current_period_end ? `~${new Date(s.current_period_end).toLocaleDateString('ko-KR')}` : '—'}</td>
-                <td className="muted">{s.card ? '카드 등록' : '카드 없음'}</td>
-                <td className="muted">{s.last_payment_status ? payStatus[s.last_payment_status] : ''}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Section>
-      <Section title="지원사업 기간">
-        {canPrice && (
-        <form className="form form-inline" onSubmit={addSubsidy}>
-          <label>
-            매장
-            <select name="orgId" required>
-              {stores.data?.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            사업명
-            <input name="programName" required maxLength={120} />
-          </label>
-          <label>
-            시작일
-            <input name="startsOn" type="date" required />
-          </label>
-          <label>
-            종료일
-            <input name="endsOn" type="date" required />
-          </label>
-          <button className="btn btn-primary" disabled={action.busy}>
-            등록
-          </button>
-        </form>
-        )}
-        <p className="muted">이 기간에 시작하는 이용기간은 매장에 청구하지 않고 지원사업 부담으로 기록합니다.</p>
-        <table className="table table-stack">
-          <tbody>
-            {subsidies.data?.map((s) =>
-              editing === s.id ? (
-                <tr key={s.id}>
-                  <td>{s.orgName}</td>
-                  <td colSpan={3}>
-                    <form className="form form-inline" onSubmit={(e) => saveSubsidy(e, s.id)}>
-                      <label>
-                        사업명
-                        <input name="programName" required maxLength={120} defaultValue={s.programName} />
-                      </label>
-                      <label>
-                        시작일
-                        <input name="startsOn" type="date" required defaultValue={s.startsOn} />
-                      </label>
-                      <label>
-                        종료일
-                        <input name="endsOn" type="date" required defaultValue={s.endsOn} />
-                      </label>
-                      <button className="btn btn-primary" disabled={action.busy}>
-                        저장
-                      </button>
-                      <button type="button" className="btn" onClick={() => setEditing(null)}>
-                        취소
-                      </button>
-                    </form>
-                    {s.used > 0 && <p className="small muted">이 기간으로 처리한 이용기간이 {s.used}건 있어, 그 기간을 벗어나게 줄일 수 없습니다.</p>}
-                  </td>
-                </tr>
-              ) : (
-                <tr key={s.id}>
-                  <td>{s.orgName}</td>
-                  <td>{s.programName}</td>
-                  <td className="muted">
-                    {s.startsOn} ~ {s.endsOn}
-                    {s.used > 0 && ` · 처리 ${s.used}건`}
-                  </td>
-                  <td>
-                    {canPrice && (
-                      <span className="form-inline">
-                        <button className="btn btn-sm" onClick={() => setEditing(s.id)}>
-                          고치기
-                        </button>
-                        <button className="btn btn-sm" disabled={action.busy || s.used > 0} title={s.used > 0 ? '처리한 이용기간이 있어 지울 수 없습니다' : undefined} onClick={() => void removeSubsidy(s)}>
-                          지우기
-                        </button>
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ),
-            )}
-          </tbody>
-        </table>
-      </Section>
-      <Section
+        <DataTable
+          caption="구독 가격 이력"
+          rows={billing.data?.priceHistory ?? []}
+          rowKey={(p) => p.id}
+          columns={[
+            { key: 'amount', header: '월 이용료', num: true, cell: (p) => `${p.amountWon.toLocaleString('ko-KR')}원` },
+            { key: 'from', header: '적용 시작', className: 'muted', cell: (p) => formatDate(p.effectiveFrom) },
+          ]}
+        />
+      </ListWorkspace>
+      <ListWorkspace
+        title="매장 구독 현황"
+        aside={`${billing.data?.subscriptions.length ?? 0}곳`}
+        {...listState(billing)}
+        isEmpty={!billing.data?.subscriptions.length}
+        emptyMessage="구독 정보가 있는 매장이 없습니다."
+        pagination={subPage.pagination}
+      >
+        <DataTable
+          caption="매장 구독 현황"
+          rows={subPage.rows}
+          rowKey={(s) => s.org_id}
+          columns={[
+            { key: 'name', header: '매장', sort: (s) => s.name, cell: (s) => s.name },
+            { key: 'card', header: '카드', className: 'muted', cell: (s) => (s.card ? '카드 등록' : '카드 없음') },
+            { key: 'pay', header: '마지막 결제', className: 'muted', cell: (s) => (s.last_payment_status ? payStatus[s.last_payment_status] : '—') },
+            { key: 'status', header: '상태', cell: (s) => <Badge tone={subTone(s.status)}>{subStatus[s.status] ?? s.status}</Badge> },
+            {
+              key: 'end',
+              header: '이용 종료',
+              sort: (s) => s.current_period_end,
+              className: 'muted',
+              cell: (s) => (s.current_period_end ? `~${new Date(s.current_period_end).toLocaleDateString('ko-KR')}` : '—'),
+            },
+          ]}
+        />
+      </ListWorkspace>
+      {subsidyOpen && canPrice && (
+        <section className="card">
+          <form
+            className="form form-inline"
+            onSubmit={(e) => {
+              addSubsidy(e);
+            }}
+          >
+            <label>
+              매장
+              <select name="orgId" required>
+                {stores.data?.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              사업명
+              <input name="programName" required maxLength={120} />
+            </label>
+            <label>
+              시작일
+              <input name="startsOn" type="date" required />
+            </label>
+            <label>
+              종료일
+              <input name="endsOn" type="date" required />
+            </label>
+            <button className="btn btn-primary" disabled={action.busy}>
+              등록
+            </button>
+            <button type="button" className="btn" onClick={() => setSubsidyOpen(false)}>
+              닫기
+            </button>
+          </form>
+          <p className="muted small">이 기간에 시작하는 이용기간은 매장에 청구하지 않고 지원사업 부담으로 기록합니다.</p>
+        </section>
+      )}
+      <ListWorkspace
+        title="지원사업 기간"
+        actions={
+          canPrice && !subsidyOpen ? (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setSubsidyOpen(true)}>
+              지원사업 등록
+            </button>
+          ) : undefined
+        }
+        {...listState(subsidies)}
+        isEmpty={!subsidies.data?.length}
+        emptyMessage="등록한 지원사업 기간이 없습니다."
+        pagination={subsidyPage.pagination}
+      >
+        <DataTable
+          caption="지원사업 기간"
+          rows={subsidyPage.rows}
+          rowKey={(s) => s.id}
+          columns={[
+            { key: 'org', header: '매장', sort: (s) => s.orgName, cell: (s) => s.orgName },
+            { key: 'program', header: '사업명', cell: (s) => s.programName },
+            { key: 'used', header: '처리', num: true, cell: (s) => (s.used > 0 ? `${s.used}건` : '—') },
+            { key: 'period', header: '기간', sort: (s) => s.startsOn, className: 'muted', cell: (s) => `${s.startsOn} ~ ${s.endsOn}` },
+          ]}
+          expand={(s) =>
+            editing === s.id ? (
+              <>
+                <form className="form form-inline" onSubmit={(e) => saveSubsidy(e, s.id)}>
+                  <label>
+                    사업명
+                    <input name="programName" required maxLength={120} defaultValue={s.programName} />
+                  </label>
+                  <label>
+                    시작일
+                    <input name="startsOn" type="date" required defaultValue={s.startsOn} />
+                  </label>
+                  <label>
+                    종료일
+                    <input name="endsOn" type="date" required defaultValue={s.endsOn} />
+                  </label>
+                  <button className="btn btn-primary" disabled={action.busy}>
+                    저장
+                  </button>
+                  <button type="button" className="btn" onClick={() => setEditing(null)}>
+                    취소
+                  </button>
+                </form>
+                {s.used > 0 && <p className="small muted">이 기간으로 처리한 이용기간이 {s.used}건 있어, 그 기간을 벗어나게 줄일 수 없습니다.</p>}
+              </>
+            ) : null
+          }
+          menu={(s) => ({
+            name: `${s.orgName} ${s.programName}`,
+            actions: [
+              { label: '고치기', hidden: !canPrice, onClick: () => setEditing(s.id) },
+              // 처리한 이용기간이 있으면 지울 수 없다(서버도 거절)
+              { label: '지우기', danger: true, hidden: !canPrice || s.used > 0, onClick: () => removeSubsidy(s) },
+            ],
+          })}
+        />
+      </ListWorkspace>
+      <ListWorkspace
         title="이용실적"
-        aside={
-          <span className="form-inline">
+        actions={
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={action.busy}
+            onClick={() => action.run(() => downloadFile(`/api/admin/usage?${usageQuery}&format=csv`, null, `이용실적-${usage.data?.from ?? ''}-${usage.data?.to ?? ''}.csv`))}
+          >
+            내려받기(CSV)
+          </button>
+        }
+        filterLabel="이용실적 기간"
+        filters={
+          <>
             <select value={period.days} onChange={(e) => setPeriod({ days: Number(e.target.value), from: '', to: '' })} aria-label="기간">
               {[7, 30, 90, 365].map((d) => (
                 <option key={d} value={d}>
@@ -282,55 +344,38 @@ export function AdminBilling() {
             </select>
             <input type="date" aria-label="시작일" value={period.from} onChange={(e) => setPeriod({ ...period, from: e.target.value })} />
             <input type="date" aria-label="종료일" value={period.to} onChange={(e) => setPeriod({ ...period, to: e.target.value })} />
-            <button className="btn btn-sm" disabled={action.busy} onClick={() => action.run(() => downloadFile(`/api/admin/usage?${usageQuery}&format=csv`, null, `이용실적-${usage.data?.from ?? ''}-${usage.data?.to ?? ''}.csv`))}>
-              내려받기(CSV)
-            </button>
-          </span>
+            {usage.data && (
+              <span className="muted small">
+                {usage.data.from} ~ {usage.data.to} (한국 날짜). 외부 AI 조회는 기록하지 않아 세지 않습니다.
+              </span>
+            )}
+          </>
         }
+        {...listState(usage)}
+        isEmpty={!usage.data?.rows.length}
+        emptyMessage="기간 내 이용 기록이 없습니다."
+        pagination={usagePage.pagination}
       >
-        {usage.data && (
-          <p className="muted small">
-            {usage.data.from} ~ {usage.data.to} (한국 날짜). 외부 AI 조회는 기록하지 않아 세지 않습니다.
-          </p>
-        )}
-        {usage.data?.rows.length === 0 && <Empty>기간 내 이용 기록이 없습니다.</Empty>}
-        <table className="table table-cards">
-          <thead>
-            <tr>
-              <th>사업체</th>
-              <th>업무 기록</th>
-              <th>이용일수</th>
-              <th>발주</th>
-              <th>상품</th>
-              <th>거래장</th>
-              <th>콘텐츠·QR</th>
-              <th>협력</th>
-              <th>외부 AI 쓰기</th>
-              <th>업무 AI 요청</th>
-              <th>PC 업무 완료</th>
-              <th>마지막 이용</th>
-            </tr>
-          </thead>
-          <tbody>
-            {usage.data?.rows.map((r) => (
-              <tr key={r.org_id}>
-                <td>{r.name}</td>
-                <td>{r.actions}</td>
-                <td>{r.active_days}</td>
-                <td>{r.orders}</td>
-                <td>{r.products}</td>
-                <td>{r.ledger}</td>
-                <td>{r.content}</td>
-                <td>{r.cooperation}</td>
-                <td>{r.mcp_writes}</td>
-                <td>{r.ai_requests}</td>
-                <td>{r.pc_tasks}</td>
-                <td className="muted">{r.last_at ? formatDate(r.last_at) : '-'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Section>
+        <DataTable
+          caption="이용실적"
+          rows={usagePage.rows}
+          rowKey={(r) => r.org_id}
+          columns={[
+            { key: 'name', header: '사업체', sort: (r) => r.name, cell: (r) => r.name },
+            { key: 'actions', header: '업무 기록', num: true, sort: (r) => r.actions, cell: (r) => r.actions },
+            { key: 'days', header: '이용일수', num: true, sort: (r) => r.active_days, cell: (r) => r.active_days },
+            { key: 'orders', header: '발주', num: true, sort: (r) => r.orders, cell: (r) => r.orders },
+            { key: 'products', header: '상품', num: true, sort: (r) => r.products, cell: (r) => r.products },
+            { key: 'ledger', header: '거래장', num: true, sort: (r) => r.ledger, cell: (r) => r.ledger },
+            { key: 'content', header: '콘텐츠·QR', num: true, sort: (r) => r.content, cell: (r) => r.content },
+            { key: 'coop', header: '협력', num: true, sort: (r) => r.cooperation, cell: (r) => r.cooperation },
+            { key: 'mcp', header: '외부 AI 쓰기', num: true, sort: (r) => r.mcp_writes, cell: (r) => r.mcp_writes },
+            { key: 'ai', header: '업무 AI 요청', num: true, sort: (r) => r.ai_requests, cell: (r) => r.ai_requests },
+            { key: 'pc', header: 'PC 업무 완료', num: true, sort: (r) => r.pc_tasks, cell: (r) => r.pc_tasks },
+            { key: 'last', header: '마지막 이용', sort: (r) => r.last_at, className: 'muted', cell: (r) => (r.last_at ? formatDate(r.last_at) : '-') },
+          ]}
+        />
+      </ListWorkspace>
     </div>
   );
 }

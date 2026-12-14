@@ -17,7 +17,7 @@ import { useState } from 'react';
 import { api, can, type MembershipView } from '../api';
 import { publicOrigin } from '../site';
 import { CoopPicker } from './CoopSupply';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog, promptDialog } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad, usePage, confirmDialog, promptDialog } from '../ui';
 
 const statusView: Record<CooperativeMembershipStatus, [string, 'ok' | 'warn' | 'bad' | 'neutral']> = {
   applied: ['결정 대기', 'warn'],
@@ -71,43 +71,60 @@ export function StoreCooperatives({ m }: { m: MembershipView }) {
 
   return (
     <div className="stack">
-      <Section title="참여 협업체">
-        {mine.data?.length === 0 && <Empty>참여 중인 협업체가 없습니다.</Empty>}
-        <ul className="plain">
-          {mine.data?.map((c) => (
-            <li key={c.cooperativeOrgId}>
-              {c.name} <Badge tone={statusView[c.status][1]}>{statusView[c.status][0]}</Badge>
-              {c.status === 'applied' && c.currentVersion != null && c.agreedVersion !== c.currentVersion && (
+      <ListWorkspace
+        title="참여 협업체"
+        {...listState(mine)}
+        isEmpty={!mine.data?.length}
+        emptyMessage="참여 중인 협업체가 없습니다."
+      >
+        <DataTable
+          caption="참여 협업체"
+          rows={mine.data ?? []}
+          rowKey={(c) => c.cooperativeOrgId}
+          columns={[
+            {
+              key: 'name',
+              header: '협업체',
+              cell: (c) => (
                 <>
-                  <Badge tone="warn">가입기준 변경 — 다시 동의 필요</Badge>
-                  {can(m, 'cooperatives.apply') && (
-                    <button className="link" onClick={() => openDetail(c.cooperativeOrgId)}>
-                      새 기준 읽고 동의
-                    </button>
+                  {c.name}
+                  {c.status === 'applied' && c.currentVersion != null && c.agreedVersion !== c.currentVersion && (
+                    <div>
+                      <Badge tone="warn">가입기준 변경 — 다시 동의 필요</Badge>
+                    </div>
                   )}
                 </>
-              )}
-              {can(m, 'cooperatives.apply') && (c.status === 'approved' || c.status === 'applied') && (
-                <button
-                  className="btn btn-sm"
-                  disabled={action.busy}
-                  onClick={() =>
+              ),
+            },
+            { key: 'status', header: '상태', cell: (c) => <Badge tone={statusView[c.status][1]}>{statusView[c.status][0]}</Badge> },
+          ]}
+          menu={(c) => {
+            const mayApply = can(m, 'cooperatives.apply');
+            const word = c.status === 'approved' ? '탈퇴' : '신청 철회';
+            return {
+              name: c.name,
+              inline: {
+                label: '새 기준 읽고 동의',
+                hidden: !mayApply || !(c.status === 'applied' && c.currentVersion != null && c.agreedVersion !== c.currentVersion),
+                onClick: () => openDetail(c.cooperativeOrgId),
+              },
+              actions: [
+                {
+                  label: word,
+                  danger: true,
+                  hidden: !mayApply || !(c.status === 'approved' || c.status === 'applied'),
+                  confirm: `${c.name} 협업체에서 ${word}할까요? 이 협업체 회원만 그만둡니다. 매장 계정·자료·Retail 이용과 다른 협업체 참여는 그대로이고, 이 협업체 전용 공급 조건·공유 자료는 더 쓸 수 없습니다. 다시 참여하려면 새로 신청합니다.`,
+                  onClick: () =>
                     action.run(async () => {
-                      const word = c.status === 'approved' ? '탈퇴' : '신청 철회';
-                      if (!(await confirmDialog(`${c.name} 협업체에서 ${word}할까요? 이 협업체 회원만 그만둡니다. 매장 계정·자료·Retail 이용과 다른 협업체 참여는 그대로이고, 이 협업체 전용 공급 조건·공유 자료는 더 쓸 수 없습니다. 다시 참여하려면 새로 신청합니다.`))) return;
                       await api(`/api/org/cooperatives/${c.cooperativeOrgId}/leave`, { method: 'POST', org: m.orgId });
                       await mine.reload();
-                    })
-                  }
-                >
-                  {c.status === 'approved' ? '탈퇴' : '신청 철회'}
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-        <ErrorNote error={mine.error ?? (can(m, 'cooperatives.apply') ? null : action.error)} loads={[mine]} />
-      </Section>
+                    }),
+                },
+              ],
+            };
+          }}
+        />
+      </ListWorkspace>
       <StoreCoopNotices m={m} />
       {can(m, 'cooperatives.apply') && (
         <Section title="협업체 찾기·참여 신청">
@@ -282,48 +299,60 @@ export function CoopApplications({ m }: { m: MembershipView }) {
     if (reason !== null) await decide(id, 'remove', reason);
   };
 
+  const page = usePage(list.data);
   return (
-    <Section title="참여 매장">
-      <ErrorNote error={action.error ?? list.error} loads={[list]} />
-      {list.data?.length === 0 && <Empty>참여 신청한 매장이 없습니다.</Empty>}
-      <table className="table table-stack">
-        <tbody>
-          {list.data?.map((s) => (
-            <tr key={s.storeOrgId}>
-              <td>
+    <ListWorkspace
+      title="참여 매장"
+      {...listState(list)}
+      isEmpty={!list.data?.length}
+      emptyMessage="참여 신청한 매장이 없습니다."
+      pagination={page.pagination}
+    >
+      <ErrorNote error={action.error} />
+      <DataTable
+        caption="참여 매장"
+        rows={page.rows}
+        rowKey={(s) => s.storeOrgId}
+        columns={[
+          {
+            key: 'name',
+            header: '매장',
+            sort: (s) => s.name,
+            cell: (s) => (
+              <>
                 {s.name}
                 {s.answer && <div className="muted small pre">{s.answer}</div>}
-              </td>
-              <td className="muted">
-                {formatDate(s.appliedAt)}
-                {s.agreedVersion != null && <div className="small">{s.agreedVersion}판 동의</div>}
-                {s.status === 'applied' && s.currentVersion != null && s.agreedVersion !== s.currentVersion && <Badge tone="warn">새 기준 동의 대기</Badge>}
-              </td>
-              <td>
-                <Badge tone={statusView[s.status][1]}>{statusView[s.status][0]}</Badge>
-              </td>
-              <td className="actions">
-                {s.status === 'applied' && (
-                  <>
-                    <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => decide(s.storeOrgId, 'approve')}>
-                      승인
-                    </button>
-                    <button className="btn btn-sm" disabled={action.busy} onClick={() => decide(s.storeOrgId, 'reject')}>
-                      거절
-                    </button>
-                  </>
+              </>
+            ),
+          },
+          {
+            key: 'agreed',
+            header: '참여 기준',
+            className: 'small',
+            cell: (s) => (
+              <>
+                {s.agreedVersion != null ? `${s.agreedVersion}판 동의` : <span className="muted">—</span>}
+                {s.status === 'applied' && s.currentVersion != null && s.agreedVersion !== s.currentVersion && (
+                  <div>
+                    <Badge tone="warn">새 기준 동의 대기</Badge>
+                  </div>
                 )}
-                {s.status === 'approved' && (
-                  <button className="btn btn-sm" disabled={action.busy} onClick={() => remove(s.storeOrgId, s.name)}>
-                    제명
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Section>
+              </>
+            ),
+          },
+          { key: 'status', header: '상태', cell: (s) => <Badge tone={statusView[s.status][1]}>{statusView[s.status][0]}</Badge> },
+          { key: 'appliedAt', header: '신청일', sort: (s) => s.appliedAt, className: 'muted', cell: (s) => formatDate(s.appliedAt) },
+        ]}
+        menu={(s) => ({
+          name: s.name,
+          inline: { label: '승인', hidden: s.status !== 'applied', onClick: () => decide(s.storeOrgId, 'approve') },
+          actions: [
+            { label: '거절', hidden: s.status !== 'applied', onClick: () => decide(s.storeOrgId, 'reject') },
+            { label: '제명', danger: true, hidden: s.status !== 'approved', onClick: () => remove(s.storeOrgId, s.name) },
+          ],
+        })}
+      />
+    </ListWorkspace>
   );
 }
 
