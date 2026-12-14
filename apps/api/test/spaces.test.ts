@@ -162,6 +162,15 @@ describe('관리자(admin.): Google 전용·12시간', () => {
       payload: { provider: 'google', idToken: { token } },
     });
 
+  it('로그인 시작 때 처음 연 관리자 화면(목록 조건 포함)을 돌아올 곳으로 받는다', async () => {
+    // 다른 사이트 주소는 운영에서 better-auth 가 trustedOrigins(admin.)로 거부한다(시험 환경은 이 검사를 끈다). 화면도 관리자 경로만 보낸다
+    const start = (callbackURL: string) =>
+      t.app.inject({ method: 'POST', url: '/api/admin-auth/sign-in/social', headers: { host: host('admin'), origin: origin('admin') }, payload: { provider: 'google', callbackURL, errorCallbackURL: '/' } });
+    const ok = await start('/operations/support/inquiries?inq.status=answered');
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(JSON.parse(ok.body).url).toMatch(/^https:\/\/accounts\.google\.com\//);
+  });
+
   it('Google 을 연결한 플랫폼 운영자만 들어오고, 세션은 12시간이며 admin. 에만 붙는다', async () => {
     const u = await signUpAtApex('admin');
     await t.db.insert(platformAdmins).values({ userId: u.userId });

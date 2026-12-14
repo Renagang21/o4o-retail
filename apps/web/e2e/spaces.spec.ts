@@ -81,6 +81,26 @@ test('운영 관리(admin.)는 Google 로그인만 있고, 들어오면 운영 �
   await expect(page).toHaveURL(new RegExp(`^${at()}/login`));
 });
 
+test('알림 링크(대표 주소의 처리 화면)는 admin. 의 같은 화면으로 가고, 로그인 뒤 그 화면·목록 조건으로 돌아온다', async ({ page }) => {
+  const path = '/operations/support/inquiries?inq.status=answered';
+  await page.goto(`${at()}${path}`);
+  await expect(page).toHaveURL(`${at('admin')}${path}`);
+  // Google 로그인을 시작할 때 돌아올 곳으로 지금 화면을 보낸다(실제 Google 로 가지 않게 여기서 멈춘다)
+  let callbackURL: string | undefined;
+  await page.route('**/api/admin-auth/sign-in/social', async (route) => {
+    callbackURL = (route.request().postDataJSON() as { callbackURL?: string }).callbackURL;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+  });
+  await page.getByRole('button', { name: 'Google 계정으로 로그인' }).click();
+  await expect.poll(() => callbackURL).toBe(path);
+  await page.unroute('**/api/admin-auth/sign-in/social');
+  const res = await post(page, '/api/admin-auth/sign-in/social', { provider: 'google', idToken: { token: 'e2e-google-admin' } });
+  expect(res.status, res.body).toBe(200);
+  await page.goto(`${at('admin')}${callbackURL}`);
+  await expect(page).toHaveURL(`${at('admin')}${path}`);
+  await expect(page.getByRole('tab', { name: '답변 완료' }).first()).toHaveAttribute('aria-selected', 'true');
+});
+
 /* ---- 대표 홈·My Home(WO-O4O-RETAIL-WORKSPACE-ARCHITECTURE-V2 PR-A) ---- */
 
 async function signUpAt(page: Page, label: string) {

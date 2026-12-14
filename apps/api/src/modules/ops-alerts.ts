@@ -33,11 +33,12 @@ export interface OpsAlert {
  */
 export async function operatorAlerts(db: Db, now = new Date(), grant?: AdminGrant): Promise<OpsAlert[]> {
   const out: OpsAlert[] = [];
-  const home = adminScreen('admin.home').path;
+  // 정기 작업 실패·지연은 시스템 상태 화면에서 확인한다
+  const system = adminScreen('admin.system').path;
   const { jobs } = await jobStatus(db, now);
   for (const j of jobs) {
-    if (j.lastStatus === 'failed') out.push({ key: `job-failed:${j.job}`, level: 'urgent', message: `정기 작업 실패: ${j.label}`, path: home, work: 'admin.system' });
-    else if (j.stale) out.push({ key: `job-stale:${j.job}`, level: 'urgent', message: `정기 작업 지연(마지막 성공이 오래됨): ${j.label}`, path: home, work: 'admin.system' });
+    if (j.lastStatus === 'failed') out.push({ key: `job-failed:${j.job}`, level: 'urgent', message: `정기 작업 실패: ${j.label}`, path: system, work: 'admin.system' });
+    else if (j.stale) out.push({ key: `job-stale:${j.job}`, level: 'urgent', message: `정기 작업 지연(마지막 성공이 오래됨): ${j.label}`, path: system, work: 'admin.system' });
   }
   const o = await adminOverview(db, now);
   for (const k of Object.keys(overviewWork) as (keyof typeof o)[]) {
@@ -45,6 +46,15 @@ export async function operatorAlerts(db: Db, now = new Date(), grant?: AdminGran
     if (o[k] > 0) out.push({ key: `pending:${k}`, level: 'pending', message: `${label} ${o[k]}건`, count: o[k], path: adminScreen(screen).path, work });
   }
   return grant ? out.filter((a) => canDoAdminWork(grant, a.work)) : out;
+}
+
+/**
+ * 알림 링크가 열 화면: 모두 같은 화면에서 처리하면 그 화면(대기 목록·시스템 상태),
+ * 여러 화면에 걸친 요약이면 운영 홈의 '오늘 할 일'(종류별 대기 건수와 각 목록 링크).
+ */
+export function alertPath(items: Pick<OpsAlert, 'path'>[]): string {
+  const paths = new Set(items.map((i) => i.path));
+  return paths.size === 1 ? [...paths][0]! : adminScreen('ops.home').path;
 }
 
 export interface OpsAlertDeps {
@@ -109,7 +119,7 @@ async function deliver(db: Db, deps: OpsAlertDeps, now: Date, title: string, ite
     const grant: AdminGrant = { role: a.role === 'admin' ? 'admin' : 'operator', duties: normalizeDuties(a.duties) };
     const mine = items.filter((i) => canDoAdminWork(grant, i.work));
     if (!mine.length) continue;
-    const url = `${deps.appOrigin}${mine[0]!.path}`;
+    const url = `${deps.appOrigin}${alertPath(mine)}`;
     const heading = mine.length === items.length ? title : `${title.replace(/ \d+건$/, '')} ${mine.reduce((n, i) => n + (i.count ?? 1), 0)}건`;
     if (deps.mailer && (await sendDirect(db, deps.mailer, 'ops.alert', opsAlertMail(a.email, heading, mine.map((i) => i.message), url), { userId: a.id }))) emails++;
     if (deps.kakao && deps.box) {
