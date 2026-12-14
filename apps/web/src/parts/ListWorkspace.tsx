@@ -170,7 +170,7 @@ export function RowMenu({ name, actions, inline }: { name: string; actions: RowA
   return (
     <div className="row-menu">
       {inline && !inline.hidden && (
-        <button type="button" className={`btn btn-sm${inline.danger ? ' btn-danger' : ''}`} onClick={() => void run(inline)}>
+        <button type="button" className={`btn btn-sm${inline.danger ? ' btn-danger' : ''}`} aria-label={`${name} ${inline.label}`} onClick={() => void run(inline)}>
           {inline.label}
         </button>
       )}
@@ -221,18 +221,18 @@ export function Pagination({ page, total, size = PAGE_SIZE, onChange }: { page: 
       <span className="muted small">
         {total.toLocaleString('ko-KR')}건 중 {from}–{to}
       </span>
-      <button type="button" className="btn btn-sm" disabled={page <= 1} onClick={() => onChange(page - 1)}>
+      <button type="button" className="btn btn-sm" aria-label="이전 쪽" disabled={page <= 1} onClick={() => onChange(page - 1)}>
         이전
       </button>
       {nums.map((n, i) => (
         <span key={n} className="pager-nums">
           {i > 0 && n - nums[i - 1]! > 1 && <span className="muted" aria-hidden="true">…</span>}
-          <button type="button" className={`btn btn-sm${n === page ? ' btn-primary' : ''}`} aria-current={n === page ? 'page' : undefined} onClick={() => onChange(n)}>
+          <button type="button" className={`btn btn-sm${n === page ? ' btn-primary' : ''}`} aria-current={n === page ? 'page' : undefined} aria-label={`${n}쪽`} onClick={() => onChange(n)}>
             {n}
           </button>
         </span>
       ))}
-      <button type="button" className="btn btn-sm" disabled={page >= pages} onClick={() => onChange(page + 1)}>
+      <button type="button" className="btn btn-sm" aria-label="다음 쪽" disabled={page >= pages} onClick={() => onChange(page + 1)}>
         다음
       </button>
     </nav>

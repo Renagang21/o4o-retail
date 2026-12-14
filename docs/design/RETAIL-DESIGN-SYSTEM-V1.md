@@ -185,9 +185,10 @@ N개 고름 [일괄 작업] [고르기 풀기]                  ← selection (�
 | --- | --- |
 | 상태 | 처음 불러오는 중(`listState(useLoad)`), 불러오기 실패는 오류 + 다시 시도(빈 목록으로 보이지 않음), 빈 목록은 `emptyMessage`(+ 가운데 첫 등록 단추 `emptyAction`), 검색 결과 없음은 `noResultsMessage`(`filterActive`) |
 | 행 업무 | 마지막 열 ⋯ 메뉴(`menu` → `RowMenu`, 상단 메뉴와 같은 펼침 메뉴·키보드). 가장 자주 하는 일 하나만 `inline` 으로 밖에. 위험한 일은 `danger` + `confirm` 문구(확인창). 권한·상태로 못 하는 일은 `hidden`(눌러도 안 되는 단추를 두지 않음) |
-| 고르기 | 실제 일괄 작업이 있는 목록만 `select` + `selection`. `useListSelection(범위)` 는 사업체·탭·검색이 바뀌면 고른 것을 비운다 |
+| 고르기 | 실제 일괄 작업이 있는 목록만 `select` + `selection`. `useListSelection(범위)` 는 사업체·탭·검색이 바뀌면 고른 것을 비운다. 고를 수 없는 행은 `select.disabled` |
+| 상세·서랍 | 행을 열어 보는 상세 카드·서랍은 `ListWorkspace` 밖에 둔다(목록이 비어도 열린 상세가 사라지지 않게). 양식 안에 넣은 고르기 목록은 카드 테두리 없이 보인다 |
 | 쪽 이동 | 20건씩. 화면에 받은 목록은 `usePage(rows, 조건)`(조건이 바뀌면 1쪽), 서버가 나눠 주는 목록은 `Pagination` 에 쪽·전체 건수를 넘긴다 |
 | 정렬 | 화면에 다 받은 목록에만 머리글 정렬(`sort`) |
 | 만들지 않는 것 | 실제 업무가 없는 고르기 칸·상태 바꾸기 단추·삭제 단추를 형식으로 넣지 않는다 |
-| 목록이 아닌 것 | 상품 진열·콘텐츠 갤러리·게시글 읽기·홈 요약·알림 흐름, 칸을 직접 고치는 작업 표(`match-table`·`ledger-rows`), 항목→값 상세(`dl.kv`) |
-| 자동 점검 | `check-design.mjs`: `<table>` 은 `parts/DataTable.tsx` 와 작업 표(`match-table`·`ledger-rows`)에서만 |
+| 목록이 아닌 것 | 상품 진열·콘텐츠 갤러리·카드형 둘러보기·게시글 읽기·홈 요약·알림 흐름, 칸을 직접 고치는 작업 표(`match-table`·`ledger-rows`), 항목→값 상세(`dl.kv`). 입력칸이 있는 작은 표·미리보기 표도 `DataTable`(메뉴 없이)로 그린다 |
+| 자동 점검 | `check-design.mjs`: `<table>` 은 `parts/DataTable.tsx` 와 작업 표(`match-table`·`ledger-rows`)에서만(인쇄용 `print.ts` 제외) |

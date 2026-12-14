@@ -244,62 +244,70 @@ export function Orders({ m }: { m: MembershipView }) {
         </form>
         {offers.data?.length === 0 && <Empty>찾는 공급 상품이 없습니다. 승인된 공급자가 검수된 상품을 판매 중일 때 보입니다.</Empty>}
         {offers.data && offers.data.length > 0 && (
-          <div className="table-scroll">
-            <table className="table table-cards">
-              <thead>
-                <tr>
-                  <th>상품 · 공급자</th>
-                  <th className="num">공급가 · 재고</th>
-                  <th className="num">수량</th>
-                </tr>
-              </thead>
-              <tbody>
-                {offers.data.map((o) => (
-                  <tr key={o.offerId}>
-                    <td>
-                      {o.product.name} {o.listed && <Badge tone="ok">취급 중</Badge>}
-                      <div className="muted small">
-                        {[
-                          o.supplier.name,
-                          o.product.brand,
-                          o.product.spec,
-                          o.product.category && productCategoryLabel[o.product.category],
-                          o.product.taxType === 'exempt' && taxTypeLabel.exempt,
-                          o.product.barcode,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
+          <DataTable
+            caption="공급 상품"
+            rows={offers.data}
+            rowKey={(o) => o.offerId}
+            columns={[
+              {
+                key: 'product',
+                header: '상품 · 공급자',
+                cell: (o) => (
+                  <>
+                    {o.product.name} {o.listed && <Badge tone="ok">취급 중</Badge>}
+                    <div className="muted small">
+                      {[
+                        o.supplier.name,
+                        o.product.brand,
+                        o.product.spec,
+                        o.product.category && productCategoryLabel[o.product.category],
+                        o.product.taxType === 'exempt' && taxTypeLabel.exempt,
+                        o.product.barcode,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  </>
+                ),
+              },
+              {
+                key: 'price',
+                header: '공급가 · 재고',
+                num: true,
+                cell: (o) => (
+                  <>
+                    {formatWon(o.supplyPriceWon)}
+                    {o.coopPrices.map((c) => (
+                      <div key={c.proposalId} className="small muted" title="조합 공급 조건으로 보낼 때의 공급가">
+                        {c.name} {c.kind === 'event' && `이벤트(~${c.eventEndsOn}) `}
+                        {formatWon(c.unitPriceWon)}
                       </div>
-                    </td>
-                    <td className="num">
-                      {formatWon(o.supplyPriceWon)}
-                      {o.coopPrices.map((c) => (
-                        <div key={c.proposalId} className="small muted" title="조합 공급 조건으로 보낼 때의 공급가">
-                          {c.name} {c.kind === 'event' && `이벤트(~${c.eventEndsOn}) `}
-                          {formatWon(c.unitPriceWon)}
-                        </div>
-                      ))}
-                      <div>
-                        <Badge tone={stockTone(o.stockState)}>{stockStateLabel[o.stockState]}</Badge>
-                      </div>
-                    </td>
-                    <td className="num">
-                      <input
-                        className="input-sm num input-qty"
-                        type="number"
-                        min={0}
-                        max={100000}
-                        disabled={o.stockState === 'out'}
-                        value={qtyOf(o.offerId)}
-                        onChange={(e) => setQty(o, e.target.value)}
-                        aria-label={`${o.product.name} 수량`}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    ))}
+                    <div>
+                      <Badge tone={stockTone(o.stockState)}>{stockStateLabel[o.stockState]}</Badge>
+                    </div>
+                  </>
+                ),
+              },
+              {
+                key: 'qty',
+                header: '수량',
+                num: true,
+                cell: (o) => (
+                  <input
+                    className="input-sm num input-qty"
+                    type="number"
+                    min={0}
+                    max={100000}
+                    disabled={o.stockState === 'out'}
+                    value={qtyOf(o.offerId)}
+                    onChange={(e) => setQty(o, e.target.value)}
+                    aria-label={`${o.product.name} 수량`}
+                  />
+                ),
+              },
+            ]}
+          />
         )}
         {bySupplier.size > 0 && (
           <div className="cart" aria-label="담은 상품">

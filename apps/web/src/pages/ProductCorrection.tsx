@@ -229,38 +229,34 @@ export function AdminProductCorrections() {
           const keys = KEYS.filter((k) => c.fields[k] !== undefined);
           return (
             <div className="stack">
-              <table className="table table-cards">
-                <thead>
-                  <tr>
-                    <th>항목</th>
-                    <th>지금</th>
-                    <th>요청</th>
-                    {c.status === 'pending' && <th>반영할 값</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {keys.map((k) => (
-                    <tr key={k}>
-                      <td>{FIELD_LABEL[k]}</td>
-                      <td>{show(k, c.product[k] as string | null)}</td>
-                      <td>{show(k, c.fields[k])}</td>
-                      {c.status === 'pending' && (
-                        <td>
-                          {k === 'category' || k === 'taxType' ? (
-                            show(k, f[k])
-                          ) : (
-                            <input
-                              aria-label={`${c.product.name} ${FIELD_LABEL[k]} 반영할 값`}
-                              value={(f[k] as string | undefined) ?? ''}
-                              onChange={(e) => setEdit({ ...edit, [c.id]: { ...f, [k]: e.target.value } })}
-                            />
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <DataTable
+                caption={`${c.product.name} 정정 항목`}
+                rows={keys}
+                rowKey={(k) => k}
+                columns={[
+                  { key: 'field', header: '항목', cell: (k) => FIELD_LABEL[k] },
+                  { key: 'now', header: '지금', cell: (k) => show(k, c.product[k] as string | null) },
+                  { key: 'req', header: '요청', cell: (k) => show(k, c.fields[k]) },
+                  ...(c.status === 'pending'
+                    ? [
+                        {
+                          key: 'apply',
+                          header: '반영할 값',
+                          cell: (k: (typeof keys)[number]) =>
+                            k === 'category' || k === 'taxType' ? (
+                              show(k, f[k])
+                            ) : (
+                              <input
+                                aria-label={`${c.product.name} ${FIELD_LABEL[k]} 반영할 값`}
+                                value={(f[k] as string | undefined) ?? ''}
+                                onChange={(e) => setEdit({ ...edit, [c.id]: { ...f, [k]: e.target.value } })}
+                              />
+                            ),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
               {c.status !== 'pending' && c.resolution && <p className="small muted">답변: {c.resolution}</p>}
             </div>
           );

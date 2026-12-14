@@ -5,8 +5,8 @@
  *  3. CSS 의 색(hex)은 tokens.css 에만 둔다(카카오·Google 버튼은 회사 가이드라서 예외).
  *  4. 화면 폭 기준은 639·767·1023px 세 가지만 쓴다.
  *  5. 겹침 순서(z-index)는 토큰(var(--z-*))이나 같은 묶음 안의 1·2 만 쓴다.
- *  6. 표(.table)는 휴대폰에서 카드가 되게 한다: 머리글 있으면 table-cards, 없으면 table-stack
- *     (옆으로 넘겨 보는 편집 표 match-table·ledger-rows 만 예외, table-scroll 안에 둔다).
+ *  6. 표는 표준 목록 표 DataTable(parts/DataTable.tsx)로만 그린다(기준서 12장). 직접 <table> 은
+ *     옆으로 넘겨 보는 편집 작업표 match-table·ledger-rows 만 예외(table-scroll 안에 둔다).
  *  7. 글자·배경 색 짝의 대비가 WCAG AA(본문 4.5:1, 선·아이콘 3:1)를 넘는다(tokens.css 값으로 계산).
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -45,9 +45,9 @@ for (const file of files) {
       HEX.lastIndex = 0;
       if (!NATIVE_OK.has(rel) && /(^|[^.\w])(window\.)?(alert|confirm|prompt)\(/.test(code))
         report(file, i + 1, '브라우저 기본 창 대신 ui.tsx 의 confirmDialog·promptDialog·noticeDialog 를 쓰세요');
-      const table = code.match(/<table className="([^"]*)"/);
-      if (table && /\btable\b/.test(table[1]) && !/\b(table-cards|table-stack|match-table|ledger-rows)\b/.test(table[1]))
-        report(file, i + 1, '표는 휴대폰 카드가 되게 table-cards(머리글 있음)나 table-stack(머리글 없음)을 붙이세요');
+      const table = code.match(/<table\b(?:[^>]*className="([^"]*)")?/);
+      if (table && rel !== 'parts/DataTable.tsx' && rel !== 'print.ts' && !/\b(match-table|ledger-rows)\b/.test(table[1] ?? ''))
+        report(file, i + 1, '업무 목록은 표준 목록(ListWorkspace + DataTable)으로 그리세요. 직접 <table> 은 편집 작업표(match-table·ledger-rows)만');
     });
   }
   if (file.endsWith('.css')) {

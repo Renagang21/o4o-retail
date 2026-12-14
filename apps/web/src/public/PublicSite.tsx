@@ -16,7 +16,7 @@ import {
 } from '@o4o-retail/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiFailure, api, policyApi, type Me, type PolicyBrief } from '../api';
-import { useLoad } from '../ui';
+import { DataTable, useLoad } from '../ui';
 import { ChatGptConnect } from '../parts/ChatGptConnect';
 import { apexHref } from '../site';
 import { PlaceLink, UserMenus } from '../shell/TopBar';
@@ -753,38 +753,21 @@ export function PolicyPage({ kind, signedIn }: { kind: PolicyKind; signedIn: boo
         {main.data && main.data.history.length > 0 && (
           <section>
             <h2>모든 판</h2>
-            <table className="table small table-cards">
-              <thead>
-                <tr>
-                  <th>판</th>
-                  <th>적용 기간</th>
-                  <th>구분</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {main.data.history.map((h) => (
-                  <tr key={h.id}>
-                    <td>
-                      제{h.version}판 · {policyPhaseLabel[h.phase]}
-                    </td>
-                    <td>
-                      {h.effectiveDate} ~ {h.effectiveTo ?? ''}
-                    </td>
-                    <td>
-                      {policyChangeTypeLabel[h.changeType]}
-                      {h.changeReason && ` · ${h.changeReason}`}
-                    </td>
-                    <td className="actions">
-                      <button className="btn-link" onClick={() => pick(h.version)}>
-                        보기
-                      </button>
-                      <a href={policyApi(h, '/download')}>내려받기</a>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataTable
+              rows={main.data.history}
+              rowKey={(h) => h.id}
+              caption="모든 판"
+              columns={[
+                { key: 'v', header: '판', cell: (h) => `제${h.version}판 · ${policyPhaseLabel[h.phase]}` },
+                { key: 'd', header: '적용 기간', cell: (h) => `${h.effectiveDate} ~ ${h.effectiveTo ?? ''}` },
+                { key: 't', header: '구분', cell: (h) => `${policyChangeTypeLabel[h.changeType]}${h.changeReason ? ` · ${h.changeReason}` : ''}` },
+              ]}
+              menu={(h) => ({
+                name: `제${h.version}판`,
+                inline: { label: '보기', onClick: () => pick(h.version) },
+                actions: [{ label: '내려받기', onClick: () => window.location.assign(policyApi(h, '/download')) }],
+              })}
+            />
           </section>
         )}
       </article>

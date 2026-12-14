@@ -197,7 +197,7 @@ export function CoopPicker({
       filterActive={filterActive}
       emptyMessage="등록된 협동조합이 없습니다."
       noResultsMessage="조건에 맞는 협동조합이 없습니다."
-      aside={list.data ? `${list.data.total}곳` : undefined}
+      aside={list.data ? `${list.data.total}곳 · ${page}/${Math.max(1, Math.ceil(list.data.total / size))}쪽` : undefined}
       pagination={<Pagination page={page} total={list.data?.total ?? 0} size={size} onChange={setPage} />}
     >
       <DataTable
@@ -221,6 +221,10 @@ export function CoopPicker({
                   onChange(out);
                 },
                 label: (id) => `${list.data?.items.find((c) => c.id === id)?.name ?? ""} 선택`,
+                disabled: (id) => {
+                  const c = list.data?.items.find((x) => x.id === id);
+                  return !!(c && disabledReason?.(c));
+                },
               }
         }
         columns={[
@@ -231,7 +235,13 @@ export function CoopPicker({
               const reason = disabledReason?.(c) ?? null;
               return (
                 <>
-                  <strong>{c.name}</strong>
+                  {onOpen && !reason ? (
+                    <button className="link" onClick={() => onOpen(c)} aria-label={`${c.name} 소개 보기`}>
+                      <strong>{c.name}</strong>
+                    </button>
+                  ) : (
+                    <strong>{c.name}</strong>
+                  )}{" "}
                   {reason && <Badge tone="warn">{reason}</Badge>}
                   {c.approvedProposalId && !reason && <Badge tone="ok">조건 적용 중</Badge>}
                   <div className="muted small">{c.intro}</div>
@@ -242,15 +252,6 @@ export function CoopPicker({
           { key: "where", header: "업종·지역", className: "small", cell: (c) => `${coopIndustryLabel[c.industry]} · ${c.region}` },
           { key: "members", header: "회원 매장", num: true, cell: (c) => c.memberCount },
         ]}
-        menu={
-          onOpen
-            ? (c) => ({
-                name: c.name,
-                inline: { label: "소개 보기", hidden: !!disabledReason?.(c), onClick: () => onOpen(c) },
-                actions: [],
-              })
-            : undefined
-        }
       />
     </ListWorkspace>
   );

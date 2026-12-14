@@ -2,7 +2,7 @@ import type { AiConnectConfig, AiConnectionStatus } from '@o4o-retail/shared';
 import { api, ApiFailure, authClient } from '../api';
 import { chatgptGuide } from '../pages/chatgpt-guide';
 import { apexHref } from '../site';
-import { Badge, useLoad } from '../ui';
+import { Badge, DataTable, useLoad } from '../ui';
 
 /*
  * ChatGPT 연결 안내(여러 화면에서 같이 쓴다): 공개 화면 /ai·소개, My Home 처음 시작하기·AI 연결, 사업체 홈.
@@ -193,24 +193,16 @@ export function DevModeGuide({ mcpUrl }: { mcpUrl: string }) {
           ))}
         </ol>
         <code className="copy">{mcpUrl}</code>
-        <table className="table table-cards">
-          <thead>
-            <tr>
-              <th>요금제</th>
-              <th>개발자 모드 연결</th>
-              <th>설명</th>
-            </tr>
-          </thead>
-          <tbody>
-            {g.devPlans.map((p) => (
-              <tr key={p.plan}>
-                <td>{p.plan}</td>
-                <td>{p.status}</td>
-                <td>{p.note}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <DataTable
+          caption="요금제별 개발자 모드 연결"
+          rows={g.devPlans}
+          rowKey={(p) => p.plan}
+          columns={[
+            { key: 'plan', header: '요금제', cell: (p) => p.plan },
+            { key: 'status', header: '개발자 모드 연결', cell: (p) => p.status },
+            { key: 'note', header: '설명', cell: (p) => p.note },
+          ]}
+        />
         <p className="muted">
           {g.checkedOn} 기준 OpenAI 안내로 정리했습니다. 최신 조건:{' '}
           {g.sources.map((s, i) => (

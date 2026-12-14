@@ -520,6 +520,7 @@ function ForumRequest() {
   const action = useAction();
   const statusLabel: Record<string, string> = { pending: '검토 중', approved: '개설됨', rejected: '반려' };
   return (
+    <>
     <Section title="포럼 개설 요청">
       <p className="muted">공개 포럼은 누구나, 회원 전용 포럼은 요청한 분이 넣은 회원만 봅니다. 운영자가 검토한 뒤 엽니다.</p>
       <form
@@ -547,15 +548,35 @@ function ForumRequest() {
           </button>
         </div>
       </form>
-      <ErrorNote error={action.error ?? mine.error} loads={[mine]} />
-      <ul className="plain">
-        {mine.data?.map((r) => (
-          <li key={r.id}>
-            {r.name} <span className="muted small">/{r.slug}</span> <Badge tone={r.status === 'approved' ? 'ok' : r.status === 'rejected' ? 'bad' : 'warn'}>{statusLabel[r.status]}</Badge>
-            {r.reviewComment && <span className="muted small"> {r.reviewComment}</span>}
-          </li>
-        ))}
-      </ul>
+      <ErrorNote error={action.error} />
     </Section>
+    <ListWorkspace title="내 개설 요청" {...listState(mine)} isEmpty={!mine.data?.length} emptyMessage="보낸 개설 요청이 없습니다.">
+      <DataTable
+        caption="내 포럼 개설 요청"
+        rows={mine.data ?? []}
+        rowKey={(r) => r.id}
+        columns={[
+          {
+            key: 'name',
+            header: '포럼',
+            sort: (r) => r.name,
+            cell: (r) => (
+              <>
+                {r.name} <span className="muted small">/{r.slug}</span>
+                {r.reviewComment && <div className="muted small">{r.reviewComment}</div>}
+              </>
+            ),
+          },
+          {
+            key: 'status',
+            header: '상태',
+            sort: (r) => r.status,
+            cell: (r) => <Badge tone={r.status === 'approved' ? 'ok' : r.status === 'rejected' ? 'bad' : 'warn'}>{statusLabel[r.status]}</Badge>,
+          },
+          { key: 'createdAt', header: '요청일', sort: (r) => r.createdAt, cell: (r) => formatDate(r.createdAt) },
+        ]}
+      />
+    </ListWorkspace>
+    </>
   );
 }

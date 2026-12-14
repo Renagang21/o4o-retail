@@ -26,6 +26,8 @@ export interface Selection {
   onChange: (next: Set<string>) => void;
   /** 고르기 칸 이름(화면 읽기용): 행 → "○○ 고르기" */
   label: (key: string) => string;
+  /** 고를 수 없는 행(이미 처리됨 등). 확인 칸을 막고 '모두 고르기'에서도 뺀다 */
+  disabled?: (key: string) => boolean;
 }
 
 type Dir = 'asc' | 'desc';
@@ -41,7 +43,7 @@ export function DataTable<T>({
   expand,
   rowClassName,
 }: {
-  rows: T[];
+  rows: readonly T[];
   columns: Column<T>[];
   rowKey: (row: T) => string;
   /** 표 이름(화면 읽기용, 화면에는 숨김) */
@@ -74,7 +76,8 @@ export function DataTable<T>({
   if (rows.length === 0) return null;
 
   const keys = sorted.map(rowKey);
-  const allPicked = !!select && keys.length > 0 && keys.every((k) => select.selected.has(k));
+  const pickable = keys.filter((k) => !select?.disabled?.(k));
+  const allPicked = !!select && pickable.length > 0 && pickable.every((k) => select.selected.has(k));
   const span = columns.length + (select ? 1 : 0) + (menu ? 1 : 0);
   const labelOf = (c: Column<T>) => c.label ?? (typeof c.header === 'string' ? c.header : '');
   const toggle = (k: string, on: boolean) => {
@@ -98,7 +101,7 @@ export function DataTable<T>({
                     type="checkbox"
                     checked={allPicked}
                     aria-label="모두 고르기"
-                    onChange={(e) => select.onChange(e.target.checked ? new Set([...select.selected, ...keys]) : new Set([...select.selected].filter((k) => !keys.includes(k))))}
+                    onChange={(e) => select.onChange(e.target.checked ? new Set([...select.selected, ...pickable]) : new Set([...select.selected].filter((k) => !pickable.includes(k))))}
                   />
                   <span className="pick-all-text" aria-hidden="true">모두 고르기</span>
                 </label>
@@ -139,7 +142,7 @@ export function DataTable<T>({
                 <tr className={[rowClassName?.(row), select?.selected.has(k) ? 'is-picked' : ''].filter(Boolean).join(' ') || undefined}>
                   {select && (
                     <td className="pick">
-                      <input type="checkbox" checked={select.selected.has(k)} aria-label={select.label(k)} onChange={(e) => toggle(k, e.target.checked)} />
+                      <input type="checkbox" checked={select.selected.has(k)} disabled={select.disabled?.(k)} aria-label={select.label(k)} onChange={(e) => toggle(k, e.target.checked)} />
                     </td>
                   )}
                   {columns.map((c) => (

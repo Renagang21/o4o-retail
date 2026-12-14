@@ -202,7 +202,8 @@ test('AI 연결 화면: 연결 직후는 실제 이용 미확인으로 보이고
   await expect(row.locator('.badge', { hasText: '이용 미확인' })).toBeVisible();
   await expect(row.locator('.badge', { hasText: '최근 정상 이용' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'ChatGPT 연결' }).getByText('O4O 계정 연결함')).toBeVisible();
-  await row.getByRole('button', { name: '해제' }).click();
+  await row.getByRole('button', { name: /업무$/ }).click();
+  await page.getByRole('menuitem', { name: '연결 해제' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '해제' }).click();
   await expect(page.getByText('연결된 AI 가 없습니다', { exact: false })).toBeVisible();
   await expect(page.getByRole('region', { name: 'ChatGPT 연결' }).getByText('O4O 계정 미연결')).toBeVisible();
