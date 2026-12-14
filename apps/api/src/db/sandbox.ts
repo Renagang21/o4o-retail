@@ -1,7 +1,7 @@
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { DbOrTx } from './client.js';
-import { memberships, organizations, products } from './schema/index.js';
+import { memberships, organizations, products, user } from './schema/index.js';
 
 /*
  * 시험·심사용(sandbox) 사업체 격리.
@@ -40,10 +40,11 @@ export function verifiedProductFor(view: SandboxView): SQL {
   return and(eq(products.status, 'verified'), sameSandboxOrgId(view, products.submittedByOrgId))!;
 }
 
-/** 사용자 ID 열의 사람이 시험·심사용 사업체에 속해 있는가(작성자·참여자가 사람 단위인 목록용) */
+/** 사용자 ID 열의 사람이 시험·심사용 쪽인가: 시험용 계정이거나 시험·심사용 사업체에 속해 있다(작성자·참여자가 사람 단위인 목록용) */
 export function userInSandbox(userIdColumn: AnyPgColumn | SQL): SQL {
-  return sql`exists (select 1 from ${memberships} sbm join ${organizations} sbo on sbo.id = sbm.org_id
-    where sbm.user_id = ${userIdColumn} and sbm.status = 'active' and sbo.sandbox)`;
+  return sql`(exists (select 1 from ${user} sbu where sbu.id = ${userIdColumn} and sbu.sandbox)
+    or exists (select 1 from ${memberships} sbm join ${organizations} sbo on sbo.id = sbm.org_id
+    where sbm.user_id = ${userIdColumn} and sbm.status = 'active' and sbo.sandbox))`;
 }
 
 /** 사람 단위 목록에서 작성자가 보는 쪽과 같은 쪽인가 */
@@ -51,8 +52,10 @@ export function sameSandboxUser(view: SandboxView, userIdColumn: AnyPgColumn | S
   return view === true ? userInSandbox(userIdColumn) : sql`not ${userInSandbox(userIdColumn)}`;
 }
 
-/** 사람(로그인 사용자)이 시험·심사용 쪽인가: 시험·심사용 사업체에 속해 있으면 그 쪽 */
+/** 사람(로그인 사용자)이 시험·심사용 쪽인가: 시험용 계정이거나 시험·심사용 사업체에 속해 있으면 그 쪽 */
 export async function viewerSandbox(db: DbOrTx, userId: string): Promise<boolean> {
+  const [me] = await db.select({ sandbox: user.sandbox }).from(user).where(eq(user.id, userId)).limit(1);
+  if (me?.sandbox) return true;
   const [row] = await db
     .select({ id: memberships.id })
     .from(memberships)

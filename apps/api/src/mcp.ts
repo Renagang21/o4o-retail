@@ -152,9 +152,10 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
     }
 
     const row = payload.sub
-      ? await db.query.user.findFirst({ where: eq(user.id, payload.sub), columns: { id: true, email: true, name: true } })
+      ? await db.query.user.findFirst({ where: eq(user.id, payload.sub), columns: { id: true, email: true, name: true, emailVerified: true } })
       : undefined;
-    if (!row) {
+    // 이메일 인증을 마치지 않은(또는 탈퇴한) 회원의 토큰은 받지 않는다
+    if (!row || !row.emailVerified) {
       if (await unauthLimited(request, reply)) return reply;
       return reply
         .status(401)

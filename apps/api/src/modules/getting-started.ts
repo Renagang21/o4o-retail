@@ -277,7 +277,7 @@ export function gettingStartedRoutes(app: FastifyInstance, ctx: RequestContext, 
     const noOrg = (
       await db.execute<{ n: number }>(sql`
         select count(*)::int as n from auth_user u
-        where u.withdrawn_at is null
+        where u.withdrawn_at is null and u.email_verified and not u.sandbox
           and not exists (select 1 from ${memberships} m where m.user_id = u.id and m.status <> 'revoked')
           and not exists (select 1 from platform_admins a where a.user_id = u.id)`)
     ).rows[0]?.n ?? 0;

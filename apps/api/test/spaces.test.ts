@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { account, platformAdmins, session } from '../src/db/schema/index.js';
+import { ensureVerifiedEmailUser } from '../src/account.js';
 import { createTestApp } from './helpers.js';
 
 /*
@@ -47,12 +48,14 @@ const cookiesOf = (res: { headers: Record<string, unknown> }) => {
 };
 
 async function signUpAtApex(label: string) {
+  // 이메일 가입은 메일 인증을 마쳐야 끝나므로, 인증을 마친 계정으로 대표 주소에서 로그인한다
   const email = `${label}-${randomUUID().slice(0, 8)}@example.test`;
+  await ensureVerifiedEmailUser(t.db, { email, password: 'correct-horse-battery', name: label });
   const res = await t.app.inject({
     method: 'POST',
-    url: '/api/auth/sign-up/email',
+    url: '/api/auth/sign-in/email',
     headers: { host: host(), origin: APEX },
-    payload: { email, password: 'correct-horse-battery', name: label },
+    payload: { email, password: 'correct-horse-battery' },
   });
   expect(res.statusCode).toBe(200);
   return { email, userId: JSON.parse(res.body).user.id as string, cookies: cookiesOf(res), setCookie: res.headers['set-cookie'] };

@@ -1,6 +1,6 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { anonymizedEmail } from '../src/account.js';
+import { anonymizedEmail, ensureVerifiedEmailUser } from '../src/account.js';
 import { auditLogs, memberships, policyAcceptances, policyDocuments, user, verification } from '../src/db/schema/index.js';
 import { contentHash, kstToday } from '../src/policy.js';
 import { runRetention } from '../src/retention.js';
@@ -88,14 +88,9 @@ describe('회원 탈퇴', () => {
     expect(JSON.stringify(logs)).not.toContain(staff.email);
 
     // 같은 이메일로 새로 가입할 수 있다(이전 계정과 섞이지 않음)
-    const again = await t.app.inject({
-      method: 'POST',
-      url: '/api/auth/sign-up/email',
-      headers: { origin: 'http://localhost:5173' },
-      payload: { email: staff.email, password: 'correct-horse-battery', name: '재가입' },
-    });
-    expect(again.statusCode).toBe(200);
-    expect(JSON.parse(again.body).user.id).not.toBe(staff.userId);
+    const again = await ensureVerifiedEmailUser(t.db, { email: staff.email, password: 'correct-horse-battery', name: '재가입' });
+    expect(again.created).toBe(true);
+    expect(again.userId).not.toBe(staff.userId);
 
     await t.db.execute(sql`delete from policy_acceptances where document_id = ${doc!.id}`);
     await t.db.execute(sql`delete from policy_documents where id = ${doc!.id}`);

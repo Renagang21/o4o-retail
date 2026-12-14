@@ -210,7 +210,8 @@ export async function requireParticipationConsent(db: DbOrTx, audience: PolicyAu
 
 /** 개정 게시 때 통지 대상 회원 */
 async function noticeRecipients(db: DbOrTx, audience: PolicyAudience) {
-  if (audience === 'all') return db.select({ id: user.id, email: user.email }).from(user);
+  // 이메일 인증을 마친 회원만(인증 전 가입 신청은 회원이 아니다)
+  if (audience === 'all') return db.select({ id: user.id, email: user.email }).from(user).where(eq(user.emailVerified, true));
   if (audience === 'creator') {
     return db.select({ id: user.id, email: user.email }).from(creatorProfiles).innerJoin(user, eq(user.id, creatorProfiles.userId));
   }

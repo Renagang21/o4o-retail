@@ -51,7 +51,7 @@ export function opsRoutes(
       operatorAlerts(db, now),
       db.execute<{ status: string; n: number }>(sql`select status, count(*)::int as n from mail_outbox where created_at > now() - interval '7 days' group by status`),
       db.execute<{ status: string; n: number }>(sql`select status::text, count(*)::int as n from organizations group by status`),
-      db.execute<{ n: number; withdrawn: number }>(sql`select count(*)::int as n, count(*) filter (where withdrawn_at is not null)::int as withdrawn from auth_user`),
+      db.execute<{ n: number; withdrawn: number }>(sql`select count(*)::int as n, count(*) filter (where withdrawn_at is not null)::int as withdrawn from auth_user where (email_verified or withdrawn_at is not null) and not sandbox`),
       db.execute<{ role: string; n: number }>(sql`select role, count(*)::int as n from platform_admins where revoked_at is null group by role`),
     ]);
     return {

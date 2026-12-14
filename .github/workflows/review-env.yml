@@ -8,17 +8,19 @@
 #   실제 사업체(sandbox 아님)가 하나라도 섞이면 정리하지 않고 멈춘다(review-seed 의 막힘 확인).
 # - 비밀번호는 Secret Manager(retail-review-password, retail-review-isolation-password)에서만 작업에 붙는다. 로그에는 이름만.
 # - 심사·격리 확인 계정 이메일은 로그에서 가린다(add-mask).
+# - 직역 시험 계정(roles-preview → roles): 저장소 변수 ROLE_TEST_EMAILS(경영자 공급자 직원 일반회원 순, 공백 구분)의
+#   네 계정과 시험 매장·공급자를 role-test-seed 로 만든다. 비밀번호는 Secret Manager(retail-role-test-password)에서만.
 name: review-env
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'preview(만들 것 보기) | check(남은 심사 자료) | isolation-check(실제↔심사 섞임, 읽기 전용) | policy-scan(취급 제외 상품 조사, 읽기 전용) | apply(백업 후 생성) | reset-preview(되돌릴 것 보기) | reset(백업 후 심사 사례 전 상태로) | cleanup-preview(지울 것 보기) | cleanup(백업 후 심사 자료 정리)'
+        description: 'preview(만들 것 보기) | check(남은 심사 자료) | isolation-check(실제↔심사 섞임, 읽기 전용) | policy-scan(취급 제외 상품 조사, 읽기 전용) | apply(백업 후 생성) | reset-preview(되돌릴 것 보기) | reset(백업 후 심사 사례 전 상태로) | cleanup-preview(지울 것 보기) | cleanup(백업 후 심사 자료 정리) | roles-preview | roles(백업 후 직역 시험 계정 만들기)'
         required: true
         default: preview
         type: choice
-        options: [preview, check, isolation-check, policy-scan, apply, reset-preview, reset, cleanup-preview, cleanup]
+        options: [preview, check, isolation-check, policy-scan, apply, reset-preview, reset, cleanup-preview, cleanup, roles-preview, roles]
       reviewer:
         description: '심사 계정 이메일(비우면 저장소 변수 REVIEW_EMAIL)'
         required: false
@@ -56,6 +58,7 @@ jobs:
           IN_ISOLATION: ${{ inputs.isolation }}
           VAR_REVIEWER: ${{ vars.REVIEW_EMAIL }}
           VAR_ISOLATION: ${{ vars.REVIEW_ISOLATION_EMAIL }}
+          VAR_ROLES: ${{ vars.ROLE_TEST_EMAILS }}
         run: |
           for v in PROJECT REGION SQL_INSTANCE; do
             if [ -z "${!v}" ]; then echo "저장소 변수 $v 가 없습니다"; exit 1; fi
@@ -71,6 +74,15 @@ jobs:
           done
           if { [ "$MODE" = preview ] || [ "$MODE" = apply ]; } && [ -z "$REVIEWER" ]; then echo "$MODE 에는 심사 계정 이메일이 필요합니다"; exit 1; fi
           { echo "REVIEWER=$REVIEWER"; echo "ISOLATION=$ISOLATION"; } >> "$GITHUB_ENV"
+          if [ "$MODE" = roles-preview ] || [ "$MODE" = roles ]; then
+            read -r R_OWNER R_SUPPLIER R_STAFF R_MEMBER R_EXTRA <<< "$VAR_ROLES"
+            if [ -z "$R_MEMBER" ] || [ -n "$R_EXTRA" ]; then echo "저장소 변수 ROLE_TEST_EMAILS 에 네 이메일(경영자 공급자 직원 일반회원)이 필요합니다"; exit 1; fi
+            for e in "$R_OWNER" "$R_SUPPLIER" "$R_STAFF" "$R_MEMBER"; do
+              echo "::add-mask::$e"
+              printf '%s' "$e" | grep -Eq "$EMAIL_RE" || { echo "이메일 형식이 맞지 않습니다"; exit 1; }
+            done
+            echo "ROLE_ARGS=dist/scripts/role-test-seed.js,--owner,${R_OWNER},--supplier,${R_SUPPLIER},--staff,${R_STAFF},--member,${R_MEMBER}" >> "$GITHUB_ENV"
+          fi
 
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
@@ -94,6 +106,7 @@ jobs:
             SECRETS="${SECRETS},REVIEW_PASSWORD=retail-review-password:latest"
             if [ -n "$ISOLATION" ]; then SECRETS="${SECRETS},REVIEW_ISOLATION_PASSWORD=retail-review-isolation-password:latest"; fi
           fi
+          if [ "$MODE" = roles ]; then SECRETS="${SECRETS},ROLE_TEST_PASSWORD=retail-role-test-password:latest"; fi
           gcloud run jobs deploy "$JOB" --quiet \
             --project "$PROJECT" --region "$REGION" --image "$IMAGE" \
             --service-account "$RUN_SA" --set-cloudsql-instances "$SQL" \
@@ -163,7 +176,7 @@ jobs:
 
       # 생성·되돌리기·정리 직전 수동 백업(deploy.yml 과 같은 방식). 실패하면 진행하지 않는다.
       - name: Back up database before seeding
-        if: env.MODE == 'apply' || env.MODE == 'cleanup' || env.MODE == 'reset'
+        if: env.MODE == 'apply' || env.MODE == 'cleanup' || env.MODE == 'reset' || env.MODE == 'roles'
         run: |
           gcloud sql backups create --quiet \
             --project "$PROJECT" --instance "$SQL_INSTANCE" \
@@ -203,8 +216,19 @@ jobs:
           "$RUNNER_TEMP/run_review.sh" "$ARGS"
           "$RUNNER_TEMP/run_review.sh" "dist/scripts/review-seed.js,--isolation-check"
 
+      - name: Role test accounts preview (read only)
+        if: env.MODE == 'roles-preview'
+        run: '"$RUNNER_TEMP/run_review.sh" "$ROLE_ARGS"'
+
+      # 직역 시험 계정 네 개·시험 매장·시험 공급자(있으면 그대로 쓴다). 메일은 보내지 않는다
+      - name: Create role test accounts
+        if: env.MODE == 'roles'
+        run: |
+          "$RUNNER_TEMP/run_review.sh" "${ROLE_ARGS},--apply"
+          "$RUNNER_TEMP/run_review.sh" "dist/scripts/review-seed.js,--isolation-check"
+
       - name: Remove password secrets from the job definition
-        if: always() && env.MODE == 'apply'
+        if: always() && (env.MODE == 'apply' || env.MODE == 'roles')
         run: |
           gcloud run jobs update "$JOB" --quiet --project "$PROJECT" --region "$REGION" \
-            --remove-secrets REVIEW_PASSWORD,REVIEW_ISOLATION_PASSWORD || true
+            --remove-secrets REVIEW_PASSWORD,REVIEW_ISOLATION_PASSWORD,ROLE_TEST_PASSWORD || true

@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auditLogs } from '../src/db/schema/index.js';
+import { ensureVerifiedEmailUser } from '../src/account.js';
 import { runDeadlineReminders } from '../src/reminders.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
@@ -265,11 +266,12 @@ describe('약국(O4O)과 Retail 로그인 쿠키 분리 (ARCH 6-4)', () => {
 
   it('Retail 세션 쿠키는 호스트 전용·HttpOnly 이고, 약국 쿠키 이름을 건드리지 않는다', async () => {
     const email = `cookie-${randomUUID().slice(0, 8)}@example.test`;
+    await ensureVerifiedEmailUser(t.db, { email, password: 'correct-horse-battery', name: '쿠키 시험' });
     const up = await t.app.inject({
       method: 'POST',
-      url: '/api/auth/sign-up/email',
+      url: '/api/auth/sign-in/email',
       headers: { origin: 'http://localhost:5173', cookie: pharmacy },
-      payload: { email, password: 'correct-horse-battery', name: '쿠키 시험' },
+      payload: { email, password: 'correct-horse-battery' },
     });
     expect(up.statusCode).toBe(200);
     const set = ([] as string[]).concat(up.headers['set-cookie'] ?? []);

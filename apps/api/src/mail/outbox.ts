@@ -78,6 +78,13 @@ export async function queueUserMail(db: DbOrTx, n: { userId: string; kind: strin
   return 1;
 }
 
+/** 주소 가운데 시험용 계정(auth_user.sandbox)의 주소 */
+async function testAccountEmails(db: DbOrTx, emails: string[]) {
+  if (!emails.length) return new Set<string>();
+  const rows = await db.select({ email: user.email }).from(user).where(and(inArray(user.email, [...new Set(emails.map((e) => e.toLowerCase()))]), eq(user.sandbox, true)));
+  return new Set(rows.map((r) => r.email));
+}
+
 /** 대기 중인 알림 메일을 보낸다. 여러 인스턴스가 함께 돌아도 같은 행을 두 번 잡지 않는다 */
 export async function dispatchMail(db: Db, mailer: Mailer, opts: { limit?: number; now?: Date } = {}) {
   const now = opts.now ?? new Date();
@@ -101,7 +108,13 @@ export async function dispatchMail(db: Db, mailer: Mailer, opts: { limit?: numbe
     .returning();
   let sent = 0;
   let failed = 0;
+  // 시험용 계정 주소로는 보내지 않는다(직역 시험 계정은 실제 메일 주소일 수 있다)
+  const testAddrs = await testAccountEmails(db, claimed.map((r) => r.toEmail));
   for (const row of claimed) {
+    if (testAddrs.has(row.toEmail.toLowerCase())) {
+      await db.update(mailOutbox).set({ status: 'skipped', lastError: 'test account', ...NO_BODY }).where(eq(mailOutbox.id, row.id));
+      continue;
+    }
     if (!row.bodyText || !row.bodyHtml) {
       await db.update(mailOutbox).set({ status: 'skipped', lastError: 'no body' }).where(eq(mailOutbox.id, row.id));
       continue;
@@ -137,6 +150,10 @@ export async function sendDirect(
   ids: { userId?: string | null; orgId?: string | null } = {},
 ) {
   if (!mailer) return false;
+  if ((await testAccountEmails(db, [message.to])).size) {
+    await db.insert(mailOutbox).values({ kind, toEmail: message.to, userId: ids.userId ?? null, orgId: ids.orgId ?? null, subject: message.subject, status: 'skipped', lastError: 'test account' });
+    return false;
+  }
   const [row] = await db
     .insert(mailOutbox)
     .values({ kind, toEmail: message.to, userId: ids.userId ?? null, orgId: ids.orgId ?? null, subject: message.subject, status: 'pending', attempts: 1 })

@@ -50,8 +50,8 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 10,
-      // 메일 발송이 확인된 뒤 REQUIRE_EMAIL_VERIFICATION=true 로 켠다(그전까지는 인증 없이 로그인).
-      requireEmailVerification: env.REQUIRE_EMAIL_VERIFICATION === 'true',
+      // 이메일 가입은 메일 인증을 마쳐야 가입이 끝난다(인증 전에는 로그인·세션이 없다)
+      requireEmailVerification: true,
       // 비밀번호 찾기: 메일이 꺼져 있으면 보내지 않는다(같은 응답). 바꾸면 다른 기기의 로그인을 모두 끊는다.
       ...(mailer
         ? {
@@ -67,7 +67,8 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
       ? {
           emailVerification: {
             sendOnSignUp: true,
-            sendOnSignIn: env.REQUIRE_EMAIL_VERIFICATION === 'true',
+            // 인증 전에 로그인하려 하면 인증 메일을 다시 보낸다(다시 보내기)
+            sendOnSignIn: true,
             autoSignInAfterVerification: true,
             expiresIn: 60 * 60,
             sendVerificationEmail: async ({ user, url }) => {
@@ -101,8 +102,15 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
     },
     databaseHooks: {
       // 회원 세션에는 접속 IP·브라우저를 남기지 않는다(쓰는 기능이 없음). 로그인 시도 제한은 요청의 IP 로 따로 센다
+      // 이메일 인증을 마치지 않은 회원에게는 세션을 만들지 않는다(어느 로그인 수단이든). 그래서 회원 업무·외부 AI 연결도 못 한다
       session: {
-        create: { before: async (data) => ({ data: { ...data, ipAddress: null, userAgent: null } }) },
+        create: {
+          before: async (data) => {
+            const u = await db.query.user.findFirst({ where: eq(schema.user.id, data.userId), columns: { emailVerified: true } });
+            if (!u?.emailVerified) return false;
+            return { data: { ...data, ipAddress: null, userAgent: null } };
+          },
+        },
       },
       account: {
         // 소셜 제공자의 토큰은 쓰지 않으므로 저장하지 않는다(로그인 확인에만 쓰고 버림).
@@ -140,6 +148,10 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
             throw new APIError('BAD_REQUEST', { code: 'INVALID_NAME', message: '이름은 1~50자로 적어 주세요.' });
           }
           return { context: { body: { name } } };
+        }
+        // 메일을 보낼 수 없으면 이메일 가입을 받지 않는다(인증할 수 없는 가입을 만들지 않음)
+        if (ctx.path === '/sign-up/email' && !mailer) {
+          throw new APIError('SERVICE_UNAVAILABLE', { code: 'MAIL_UNAVAILABLE', message: '지금은 이메일 가입을 받을 수 없습니다. 소셜 로그인으로 가입하거나 잠시 뒤 다시 시도하세요.' });
         }
         // 외부 AI 등록: 콜백 주소 허용 목록(OAUTH_REDIRECT_ALLOWLIST)이 있으면 그 밖의 주소는 등록하지 않는다
         if (ctx.path === '/oauth2/register') {

@@ -2,6 +2,7 @@ import { ORG_HEADER } from '@o4o-retail/shared';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { buildApp } from '../src/app.js';
 import type { TossClient } from '../src/billing/toss.js';
+import { ensureVerifiedEmailUser } from '../src/account.js';
 import { platformAdmins } from '../src/db/schema/index.js';
 import { loadEnv } from '../src/env.js';
 import type { FileStore } from '../src/storage.js';
@@ -44,19 +45,22 @@ export interface Client {
   ) => Promise<{ status: number; body: any }>;
 }
 
-/** 회원가입한 사용자의 세션 쿠키로 요청하는 클라이언트 */
+/**
+ * 이메일 인증을 마친 회원(시험용 계정 만들기와 같은 경로)으로 로그인한 클라이언트.
+ * 메일 인증을 거치는 실제 가입 흐름은 mail.test.ts 가 시험한다.
+ */
 export async function signUp(t: App, label: string): Promise<Client> {
   const email = `${label}-${randomUUID().slice(0, 8)}@example.test`;
+  const { userId } = await ensureVerifiedEmailUser(t.db, { email, password: 'correct-horse-battery', name: label });
   const res = await t.app.inject({
     method: 'POST',
-    url: '/api/auth/sign-up/email',
+    url: '/api/auth/sign-in/email',
     headers: { origin: 'http://localhost:5173' },
-    payload: { email, password: 'correct-horse-battery', name: label },
+    payload: { email, password: 'correct-horse-battery' },
   });
-  if (res.statusCode !== 200) throw new Error(`sign-up failed ${res.statusCode} ${res.body}`);
+  if (res.statusCode !== 200) throw new Error(`sign-in failed ${res.statusCode} ${res.body}`);
   const setCookie = res.headers['set-cookie'];
   const cookies = (Array.isArray(setCookie) ? setCookie : [setCookie ?? '']).map((c) => c.split(';')[0]).join('; ');
-  const userId = JSON.parse(res.body).user.id as string;
   return {
     userId,
     email,

@@ -23,6 +23,8 @@ export const user = pgTable("auth_user", {
   withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
   /** 만 14세 이상임을 본인이 확인한 시각(가입·첫 동의 화면). 없으면 작업공간 전에 확인을 받는다 */
   ageConfirmedAt: timestamp("age_confirmed_at", { withTimezone: true }),
+  /** 시험용 계정(직역 시험 계정). 시험·심사용 사업체 구성원과 같은 쪽으로 보고, 메일을 보내지 않으며 집계에서 뺀다 */
+  sandbox: boolean("sandbox").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
