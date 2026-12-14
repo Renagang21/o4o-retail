@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, writeFile, symlink } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { pcJobs } from '../src/db/schema/index.js';
+import { pcDevices, pcJobs, pcProcedures } from '../src/db/schema/index.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
@@ -61,7 +61,7 @@ describe('매장 PC 연결과 업무', () => {
     const outside = await mkdtemp(join(tmpdir(), 'o4o-out-'));
     await writeFile(join(outside, 'secret.csv'), 'a,b\n1,2\n');
     await symlink(join(outside, 'secret.csv'), join(dir, 'link.csv'));
-    const config = { ...(await agent.loadConfig()), folders: { 거래처: dir }, programs: {} };
+    const config = { ...(await agent.loadConfig()), folders: { 거래처: dir } };
     const { readFile } = await import('node:fs/promises');
     const credential = (await readFile(join(process.env.O4O_AGENT_HOME!, 'credential'), 'utf8')).trim();
 
@@ -118,8 +118,9 @@ describe('매장 PC 연결과 업무', () => {
     expect((await s.owner.request('POST', `/api/org/pc/jobs/${web.body.id}/confirm`, { org: s.id })).status).toBe(409);
 
     // 실행 중 연결이 끊긴 위험 업무는 needs_review, 다시 내려가지 않는다
-    const run = await job(s.owner, s.id, { kind: 'program.run', input: { program: '없음' } });
-    expect(run.status).toBe(400); // PC 에 등록되지 않은 프로그램
+    // AI 는 프로그램을 실행하지 않는다: 프로그램 실행 업무는 없다
+    const run = await job(s.owner, s.id, { kind: 'program.run', input: { program: '포스' } });
+    expect(run.status).toBe(400);
     const web2 = await job(s.owner, s.id, { kind: 'web.open', input: { url: 'https://example.com/a' } });
     expect((await s.owner.request('POST', `/api/org/pc/jobs/${web2.body.id}/confirm`, { org: s.id })).body.status).toBe('queued');
     const hb = await fetch(`${server}/api/pc-agent/heartbeat`, { method: 'POST', headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ folders: ['거래처'] }) });
@@ -150,7 +151,7 @@ describe('매장 PC 연결과 업무', () => {
     const paired = await agent.pair({ server, code: code.body.code, name: '두 번째 PC' });
     const { readFile } = await import('node:fs/promises');
     const credential = (await readFile(join(process.env.O4O_AGENT_HOME!, 'credential'), 'utf8')).trim();
-    const config = { server, folders: {}, programs: {} };
+    const config = { server, folders: {} };
 
     expect((await job(other.owner, other.id, { kind: 'system.info', deviceId: paired.deviceId })).status).toBe(404);
     expect((await other.owner.request('POST', `/api/org/pc/devices/${paired.deviceId}/revoke`, { org: other.id })).status).toBe(404);
@@ -181,8 +182,8 @@ describe('매장 PC 연결과 업무', () => {
     const credential = (await readFile(join(process.env.O4O_AGENT_HOME!, 'credential'), 'utf8')).trim();
     const dir = await mkdtemp(join(tmpdir(), 'o4o-steps-'));
     await writeFile(join(dir, '입고.csv'), '상품명,수량\n수분크림,3\n');
-    const config = { server, folders: { 입고: dir }, programs: {} };
-    await agent.pollOnce(config, credential); // 별칭·업무 목록 알림
+    const config = { server, folders: { 입고: dir } };
+    await agent.pollOnce(config, credential); // 폴더 별칭·업무 목록 알림
     const drain = async () => {
       for (let i = 0; i < 6; i++) if (!(await agent.pollOnce(config, credential)).job) break;
     };
@@ -193,6 +194,18 @@ describe('매장 PC 연결과 업무', () => {
     // 창 입력은 한 줄·정해진 키만
     expect((await job(s.owner, s.id, { kind: 'window.input', input: { program: '포스', action: 'type', text: 'a\nb' } })).status).toBe(400);
     expect((await job(s.owner, s.id, { kind: 'window.input', input: { program: '포스', action: 'key', key: 'F5' } })).status).toBe(400);
+    // 창 조작은 등록 없이 실행 중인 프로그램 이름으로 찾는다. 예전 판(0.4.0 전) 연결 프로그램에는 업데이트를 안내한다
+    const [dev] = await t.db.select().from(pcDevices).where(eq(pcDevices.orgId, s.id));
+    await t.db.update(pcDevices).set({ agentVersion: '0.3.2', capabilities: { folders: ['입고'], tasks: ['window.check', 'window.focus'] } }).where(eq(pcDevices.id, dev!.id));
+    expect((await job(s.owner, s.id, { kind: 'window.check', input: { program: '엑셀' } })).body.error.code).toBe('PC_AGENT_UPDATE_REQUIRED');
+    await t.db.update(pcDevices).set({ agentVersion: '0.4.0' }).where(eq(pcDevices.id, dev!.id));
+    const list = await job(s.owner, s.id, { kind: 'window.check', input: {} });
+    expect(list.body).toMatchObject({ status: 'queued', input: {} });
+    const pick = await job(s.owner, s.id, { kind: 'window.focus', input: { program: 'Microsoft Excel', window: '132456' } });
+    expect(pick.body).toMatchObject({ status: 'waiting_for_user', input: { program: 'Microsoft Excel', window: '132456' } });
+    expect((await job(s.owner, s.id, { kind: 'window.focus', input: { program: '엑셀', window: 'abc' } })).status).toBe(400);
+    for (const id of [list.body.id, pick.body.id]) await s.owner.request('POST', `/api/org/pc/jobs/${id}/cancel`, { org: s.id });
+    await agent.pollOnce(config, credential); // 실제 연결 프로그램 판·업무 목록으로 되돌린다
 
     // 읽기만 있는 절차: 확인 없이 바로 시작, 단계가 차례로 끝난다
     const saved = await s.owner.request('POST', '/api/org/pc/procedures', {
@@ -255,6 +268,16 @@ describe('매장 PC 연결과 업무', () => {
     await agent.pair({ server, code: otherCode.body.code, name: '다른 매장 PC' });
     expect((await other.owner.request('POST', `/api/org/pc/procedures/${saved.body.id}/run`, { org: other.id, body: { requestId: randomUUID() } })).status).toBe(404);
     expect((await s.owner.request('GET', '/api/org/pc/runs', { org: s.id })).body).toHaveLength(4);
+
+    // 0042 마이그레이션: 예전 '프로그램 실행' 단계는 '실행 중인 프로그램 확인'(같은 이름)으로 바뀌고 절차는 그대로 쓴다
+    const [oldProc] = await t.db
+      .insert(pcProcedures)
+      .values({ orgId: s.id, name: '예전 포스 절차', createdBy: s.owner.userId, steps: [{ kind: 'program.run', input: { program: '포스' }, note: '포스 켜기' }, { kind: 'system.info', input: {} }] as never })
+      .returning();
+    const sqlText = await readFile(new URL('../drizzle/0042_pc_running_programs.sql', import.meta.url), 'utf8');
+    for (const stmt of sqlText.split('--> statement-breakpoint')) await t.db.execute(sql.raw(stmt));
+    const [fixed] = await t.db.select().from(pcProcedures).where(eq(pcProcedures.id, oldProc!.id));
+    expect(fixed!.steps).toEqual([{ kind: 'window.check', input: { program: '포스', waitSeconds: 0 }, note: '포스 켜기' }, { kind: 'system.info', input: {} }]);
   });
 
   it('한 사람이 하루에 요청할 수 있는 PC 업무 수(300)를 넘으면 거절한다', async () => {

@@ -13,9 +13,13 @@
 - CONFLICT: 그 사이에 내용이 바뀌었습니다. 새로 불러온 뒤 다시 하세요.
 - ALREADY_LISTED: 이미 취급상품입니다. 취급상품 목록에서 확인하세요.
 - PRODUCT_NOT_FOUND: 공통 상품 DB 에 없습니다. 상품 등록 요청을 남기세요.
-- PC_NOT_DESIGNATED: 매장 PC 메뉴에서 PC 를 연결하고 지정 PC 로 정하세요.
+- PC_NOT_DESIGNATED: 실제 업무를 하는 매장 PC 에서 ‘매장 PC’ 메뉴를 열어 연결한 뒤, 하려던 업무를 다시 요청하세요.
 - PC_FOLDER_UNKNOWN: PC 연결 프로그램에서 폴더를 별칭으로 등록한 뒤 다시 요청하세요.
-- PC_PROGRAM_UNKNOWN: PC 연결 프로그램에서 프로그램을 별칭으로 등록한 뒤 다시 요청하세요.
+- PC_PROGRAM_NOT_RUNNING: 실행 중인 프로그램 목록에서 고르거나, PC 에서 프로그램을 직접 실행한 뒤 다시 요청하세요.
+- PC_PROGRAM_AMBIGUOUS: 이름이 여러 프로그램에 맞습니다. 실행 중인 프로그램 목록에서 정확한 이름을 골라 다시 요청하세요.
+- PC_WINDOW_AMBIGUOUS: 같은 프로그램 창이 여럿입니다. 실행 중인 프로그램 확인 결과에서 작업할 창을 골라 window 값을 넣으세요. 다른 창을 닫을 필요는 없습니다.
+- PC_WINDOW_NOT_FOUND: 창이 닫혔거나 바뀌었습니다. 실행 중인 프로그램을 다시 확인하세요.
+- PC_AGENT_UPDATE_REQUIRED: PC 연결 프로그램을 새 판으로 업데이트한 뒤 다시 요청하세요.
 - PC_QUEUE_FULL: PC 를 켜서 대기 업무를 처리하거나 필요 없는 요청을 취소하세요.
 - STORE_DATA_DISABLED: 경영자가 '판매·재고' 화면에서 수집을 켜야 가져올 수 있습니다.
 - STORE_DATA_FIELD_NOT_ALLOWED: 금액 열을 빼고 가져오거나, 경영자가 판매 금액 수집을 켜세요.

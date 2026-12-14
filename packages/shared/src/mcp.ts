@@ -19,7 +19,7 @@ export const mcpScopeLabels: Record<McpScopeName, string> = {
   'ledger:write': '거래명세서 사진을 읽어 거래장 초안 작성 (확정은 화면에서 직접)',
   'content:read': '콘텐츠 자료함·공급자 공유 자료·홈페이지 디자인 자료·QR 코드와 TV 화면 목록 보기',
   'content:write': '콘텐츠와 매장 홈페이지의 비공개 초안 저장 (공개·QR·TV·홈페이지 게시는 화면에서 직접)',
-  'pc:use': '내 지정 매장 PC 에 업무 요청·결과 보기 (웹 열기·프로그램 실행·창 조작은 화면에서 확인해야 실행)',
+  'pc:use': '내 지정 매장 PC 에 업무 요청·결과 보기 (이미 실행 중인 프로그램에서 일함. 웹 열기·창 조작은 화면에서 확인해야 실행)',
 };
 
 export const oauthBaseScopeLabels: Record<string, string> = {

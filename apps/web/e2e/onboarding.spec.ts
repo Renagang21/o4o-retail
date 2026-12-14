@@ -7,7 +7,7 @@ import { ADMIN, BASE, activeOrg, call, openWork, signIn, signUp } from './helper
  *  - 일반 회원: 사업 참여·AI 연결 안내, 해당 없음은 서버에 저장되어 다시 열어도 그대로
  *  - 매장 경영자: 사업체 안내·첫 업무, 사업체 홈 카드 접기는 새로 고쳐도 유지
  *  - ChatGPT 안내: 공개 전에는 앱 목록에서 찾을 수 있다고 하지 않는다, 확인 못 한 연결을 정상이라 하지 않는다
- *  - 매장 PC: 연결 점검(연결 PC 없음 안내)·매뉴얼 등록(민감정보는 저장 단추가 막힘)
+ *  - 매장 PC: 연결 점검(연결 PC 없음 안내)·매뉴얼 등록(민감정보는 저장 단추가 막힘). 매뉴얼은 처음 시작하기 항목이 아니다(2026-12-14)
  */
 let admin: APIRequestContext;
 test.beforeAll(async () => {
@@ -51,7 +51,9 @@ test('매장 경영자: 사업체 안내·첫 업무, 사업체 홈 카드 접�
   await page.goto('/my/start');
   const card = page.getByRole('region', { name: '시작 안내 매장 처음 해 둘 일' });
   await expect(card.getByText('사업체 정보 적기')).toBeVisible();
-  await expect(card.getByText('PC 업무 프로그램 매뉴얼 등록')).toBeVisible();
+  // 처음 이용 환경 설정은 PC 연결뿐: 업무 프로그램 매뉴얼은 안내 항목이 아니다(매뉴얼은 매장 PC 화면에서 선택)
+  await expect(card.getByText('매장 PC 연결').first()).toBeVisible();
+  await expect(card.getByText('PC 업무 프로그램 매뉴얼 등록')).toHaveCount(0);
   await expect(card.getByText('발주 초안 만들기')).toBeVisible();
   await expect(card.getByText('ChatGPT 에게: “지난달 많이 팔린 상품으로 발주 초안 만들어 줘”')).toBeVisible();
 
@@ -82,9 +84,6 @@ test('매장 경영자: 사업체 안내·첫 업무, 사업체 홈 카드 접�
   await page.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
   await expect(page.getByRole('cell', { name: '하루 마감' }).first()).toBeVisible();
 
-  // 처음 시작하기에 반영
-  await page.goto('/my/start');
-  await expect(page.getByRole('region', { name: '시작 안내 매장 처음 해 둘 일' }).locator('.start-item', { hasText: 'PC 업무 프로그램 매뉴얼' }).getByText('완료')).toBeVisible();
 });
 
 /*
