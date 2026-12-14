@@ -624,6 +624,24 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
   const { db } = ctx;
   const idParam = z.object({ id: z.uuid() });
 
+  /**
+   * 연결 프로그램 배포 파일: 공개 버킷 agent/ 를 앱 주소로 내려준다(버킷 익명 공개 없이).
+   * 서명·sha256 은 연결 프로그램이 확인한다. _check-*.txt 는 pc-agent-release 점검용.
+   */
+  app.get('/api/public/pc-agent/:file', async (request, reply) => {
+    const parsed = z.object({ file: z.string().regex(/^(o4o-pc-agent-\d+\.\d+\.\d+\.zip|_check-\d+\.txt)$/) }).safeParse(request.params);
+    if (!parsed.success || !ctx.files) throw notFound('파일');
+    const { file } = parsed.data;
+    const bytes = await ctx.files.get('public', `agent/${file}`);
+    if (!bytes) throw notFound('파일');
+    const zip = file.endsWith('.zip');
+    return reply
+      .header('content-type', zip ? 'application/zip' : 'text/plain; charset=utf-8')
+      .header('cache-control', zip ? 'public, max-age=31536000, immutable' : 'no-store')
+      .header('content-disposition', `attachment; filename="${file}"`)
+      .send(bytes);
+  });
+
   // 화면
   app.get('/api/org/pc', async (request) => ({
     ...(await pcOverview(db, await requireOrg(ctx, request, 'pc.use'))),
