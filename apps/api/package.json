@@ -19,7 +19,8 @@
     "mail:dispatch": "tsx --env-file-if-exists=../../.env src/scripts/mail-dispatch.ts",
     "db:cleanup": "tsx --env-file-if-exists=../../.env src/scripts/cleanup-test-data.ts",
     "products:policy-scan": "tsx --env-file-if-exists=../../.env src/scripts/product-policy-scan.ts",
-    "docs:reference": "tsx src/scripts/gen-reference.ts"
+    "docs:reference": "tsx src/scripts/gen-reference.ts",
+    "knowledge:gen": "tsx src/scripts/gen-knowledge.ts"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.29",
