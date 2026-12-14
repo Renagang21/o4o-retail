@@ -2,7 +2,7 @@ import { adminDutyHint, adminDutyLabel, adminDuties, adminRoleLabel, type AdminD
 import { useContext, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { apexHref } from '../site';
-import { Badge, DataTable, Empty, ErrorNote, Field, Section, confirmDialog, formatDate, useAction, useLoad } from '../ui';
+import { Badge, DataTable, ErrorNote, Field, ListWorkspace, Section, confirmDialog, formatDate, listState, useAction, useLoad } from '../ui';
 import { AdminAccessContext } from './adminNav';
 
 interface StaffRow {
@@ -110,13 +110,18 @@ export function AdminStaff() {
   const staff = data.data?.staff ?? [];
   return (
     <>
-      <ErrorNote error={action.error ?? data.error} loads={[data]} />
-      <Section title="관리자·운영자" aside={<span className="muted">지정 {staff.filter((s) => s.active).length}명</span>}>
+      <ErrorNote error={action.error} />
+      <ListWorkspace
+        title="관리자·운영자"
+        aside={`지정 ${staff.filter((s) => s.active).length}명`}
+        {...listState(data)}
+        isEmpty={staff.length === 0}
+        emptyMessage="지정된 사람이 없습니다."
+      >
         <DataTable
           caption="관리자·운영자 목록"
           rows={staff}
           rowKey={(r) => r.userId}
-          empty={<Empty>지정된 사람이 없습니다.</Empty>}
           columns={[
             {
               key: 'name',
@@ -145,24 +150,15 @@ export function AdminStaff() {
                 ),
             },
             { key: 'granted', header: '지정', className: 'muted small', cell: (r) => `${formatDate(r.grantedAt)}${r.grantedBy ? ` · ${r.grantedBy}` : ''}` },
-            {
-              key: 'actions',
-              header: '',
-              className: 'actions',
-              cell: (r) =>
-                r.active &&
-                r.userId !== me && (
-                  <>
-                    <button className="btn btn-sm" disabled={action.busy} onClick={() => setEditing({ row: r, role: r.role, duties: r.duties })}>
-                      바꾸기
-                    </button>
-                    <button className="btn btn-sm btn-danger" disabled={action.busy} onClick={() => void revoke(r)}>
-                      해제
-                    </button>
-                  </>
-                ),
-            },
           ]}
+          menu={(r) => {
+            const off = !r.active || r.userId === me;
+            return {
+              name: r.name,
+              inline: { label: '바꾸기', hidden: off, onClick: () => setEditing({ row: r, role: r.role, duties: r.duties }) },
+              actions: [{ label: '지정 해제', danger: true, hidden: off, onClick: () => void revoke(r) }],
+            };
+          }}
         />
         {editing && (
           <div className="stack-sm card">
@@ -186,7 +182,7 @@ export function AdminStaff() {
             </div>
           </div>
         )}
-      </Section>
+      </ListWorkspace>
 
       <Section title="초대하기">
         <form className="stack-sm" onSubmit={(e) => void submitInvite(e)}>
@@ -216,30 +212,26 @@ export function AdminStaff() {
         )}
       </Section>
 
-      <Section title="수락 전 초대" aside={<span className="muted">{data.data?.invitations.length ?? 0}건</span>}>
+      <ListWorkspace
+        title="수락 전 초대"
+        aside={`${data.data?.invitations.length ?? 0}건`}
+        {...listState(data)}
+        isEmpty={!data.data?.invitations.length}
+        emptyMessage="수락을 기다리는 초대가 없습니다."
+      >
         <DataTable
           caption="수락 전 초대"
           rows={data.data?.invitations ?? []}
           rowKey={(i) => i.id}
-          empty={<Empty>수락을 기다리는 초대가 없습니다.</Empty>}
           columns={[
             { key: 'email', header: '이메일', cell: (i) => i.email },
             { key: 'role', header: '역할', cell: (i) => adminRoleLabel[i.role] },
             { key: 'duties', header: '담당 업무', className: 'small', cell: dutyText },
             { key: 'expires', header: '기한', cell: (i) => (i.expired ? <Badge tone="warn">기한 지남</Badge> : <span className="muted">{formatDate(i.expiresAt)}까지</span>) },
-            {
-              key: 'actions',
-              header: '',
-              className: 'actions',
-              cell: (i) => (
-                <button className="btn btn-sm" disabled={action.busy} onClick={() => void revokeInvite(i)}>
-                  초대 취소
-                </button>
-              ),
-            },
           ]}
+          menu={(i) => ({ name: i.email, actions: [{ label: '초대 취소', danger: true, onClick: () => void revokeInvite(i) }] })}
         />
-      </Section>
+      </ListWorkspace>
     </>
   );
 }

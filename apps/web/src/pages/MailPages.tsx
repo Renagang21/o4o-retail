@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { BrandLogo } from '../brand';
 import { api, authClient } from '../api';
-import { Badge, Empty, ErrorNote, Field, Section, formatDate, useAction, useLoad } from '../ui';
+import { Badge, DataTable, ErrorNote, Field, ListWorkspace, Section, formatDate, listState, useAction, useLoad, usePage } from '../ui';
 
 /** 로그인 전 화면이 메일 기능(비밀번호 찾기)을 보일지 */
 export function useMailFeature() {
@@ -203,36 +203,45 @@ const mailStatus: Record<string, { label: string; tone: 'ok' | 'warn' | 'bad' | 
 export function AdminMail() {
   const log = useLoad(() => api<MailLog>('/api/admin/mail'), []);
   const d = log.data;
+  const page = usePage(d?.items);
   return (
-    <Section
+    <ListWorkspace
       title="메일 발송"
-      aside={d && <span className="muted">{d.mailEnabled ? `24시간 ${d.counts.sent24h}통 · 대기 ${d.counts.pending} · 실패 ${d.counts.failed}` : '꺼짐'}</span>}
+      aside={d ? (d.mailEnabled ? `24시간 ${d.counts.sent24h}통 · 대기 ${d.counts.pending} · 실패 ${d.counts.failed}` : '꺼짐') : undefined}
+      {...listState(log)}
+      isEmpty={!d?.items.length}
+      emptyMessage="발송 기록이 없습니다."
+      filters={
+        d?.alimtalk && (
+          <p className="muted small">
+            카카오 알림톡: {d.alimtalk.enabled ? `켜짐(${d.alimtalk.provider})` : '준비만 됨(꺼짐)'} · 검수용 템플릿 초안 {d.alimtalk.templates.length}개. 발송 대행사 계약·템플릿 승인·휴대전화
+            수집 동의가 끝나면 켭니다.
+          </p>
+        )
+      }
+      pagination={page.pagination}
     >
-      <ErrorNote error={log.error} loads={[log]} />
-      {d?.alimtalk && (
-        <p className="muted small">
-          카카오 알림톡: {d.alimtalk.enabled ? `켜짐(${d.alimtalk.provider})` : '준비만 됨(꺼짐)'} · 검수용 템플릿 초안 {d.alimtalk.templates.length}개. 발송 대행사 계약·템플릿 승인·휴대전화
-          수집 동의가 끝나면 켭니다.
-        </p>
-      )}
-      {d && !d.items.length && <Empty>발송 기록이 없습니다.</Empty>}
-      {d && !!d.items.length && (
-        <table className="table table-stack">
-          <tbody>
-            {d.items.slice(0, 30).map((m) => (
-              <tr key={m.id}>
-                <td className="muted small">{formatDate(m.createdAt)}</td>
-                <td>{m.subject}</td>
-                <td className="mono small">{m.toEmail}</td>
-                <td>
-                  <Badge tone={mailStatus[m.status]?.tone ?? 'neutral'}>{mailStatus[m.status]?.label ?? m.status}</Badge>
-                  {m.lastError && <span className="small muted"> {m.lastError}</span>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Section>
+      <DataTable
+        caption="메일 발송 기록"
+        rows={page.rows}
+        rowKey={(m) => m.id}
+        columns={[
+          { key: 'subject', header: '제목', cell: (m) => m.subject },
+          { key: 'to', header: '받는 주소', className: 'mono small', cell: (m) => m.toEmail },
+          {
+            key: 'status',
+            header: '상태',
+            cell: (m) => (
+              <>
+                <Badge tone={mailStatus[m.status]?.tone ?? 'neutral'}>{mailStatus[m.status]?.label ?? m.status}</Badge>
+                {m.attempts > 1 && <span className="small muted"> {m.attempts}회 시도</span>}
+                {m.lastError && <div className="small muted">{m.lastError}</div>}
+              </>
+            ),
+          },
+          { key: 'at', header: '요청 시각', sort: (m) => m.createdAt, className: 'muted small', cell: (m) => formatDate(m.createdAt) },
+        ]}
+      />
+    </ListWorkspace>
   );
 }

@@ -118,7 +118,7 @@ test('공급자: 받은 발주를 여러 건 골라 한 번에 접수하고 재�
 
   await page.goto(`/?org=${supOrg}`);
   await openWork(page, '받은 발주');
-  await page.getByRole('button', { name: '모두 고르기' }).click();
+  await page.getByRole('checkbox', { name: '모두 고르기' }).check();
   await page.getByRole('button', { name: '고른 발주 접수 (2)' }).click();
   await expect(page.getByRole('status').filter({ hasText: '2건 처리했습니다.' })).toBeVisible();
 
@@ -163,12 +163,13 @@ test('매장: 취급상품 판매가를 고치고 취급을 멈추며, 공급자
   await page.getByRole('button', { name: '저장' }).click();
   await expect(page.getByText('4,500원')).toBeVisible();
 
-  await page.getByRole('button', { name: '취급 중지' }).click();
+  await page.getByRole('button', { name: /업무$/ }).first().click();
+  await page.getByRole('menuitem', { name: '취급 중지' }).click();
   // 브라우저 기본 창이 아니라 화면 안 확인 창
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('취급상품에서 뺄까요?');
-  await dialog.getByRole('button', { name: '확인' }).click();
-  await expect(page.getByRole('button', { name: '취급 중지' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: '취급 중지' }).click();
+  await expect(page.getByRole('button', { name: /업무$/ })).toHaveCount(0);
 
   await openWork(page, '발주');
   await page.getByRole('button', { name: /조건시험 유통/ }).click();
@@ -204,7 +205,7 @@ test('매장: 사업체 정보에 주소를 적기 전에는 발주 초안에 �
   const p2 = await supPage.newPage();
   await p2.goto(`/?org=${supOrg}`);
   await openWork(p2, '받은 발주');
-  await p2.getByText('배송지시험 매장').first().click();
+  await p2.getByRole('button', { name: '배송지시험 매장 발주 열기' }).first().click();
   await expect(p2.locator('.detail')).toContainText('가상시 가상로 7');
   await expect(p2.locator('.detail')).toContainText('02-000-7777');
   await supPage.close();
@@ -252,7 +253,7 @@ test('공급자: 발주를 그대로 접수하고, 송장 파일로 출고를 �
   // 첫 발주: 화면에서 그대로 접수. 줄마다 수량을 바꾸는 칸은 없다
   await page.goto(`/?org=${supOrg}`);
   await openWork(page, '받은 발주');
-  await page.locator('.row-btn').filter({ hasText: '4차 매장' }).last().click();
+  await page.getByRole('button', { name: '4차 매장 발주 열기' }).last().click();
   await expect(page.getByLabel('r4 수분크림 접수 수량')).toHaveCount(0);
   await page.getByRole('button', { name: '접수(재고 차감)' }).click();
   await expect(page.getByRole('button', { name: '접수(재고 차감)' })).toHaveCount(0);
@@ -276,7 +277,7 @@ test('공급자: 발주를 그대로 접수하고, 송장 파일로 출고를 �
   const p2 = await ctx.newPage();
   await p2.goto(`/?org=${store}`);
   await openWork(p2, '발주');
-  await p2.locator('.row-btn').filter({ hasText: '4차 유통' }).last().click();
+  await p2.getByRole('button', { name: /^4차 유통.* 열기$/ }).last().click();
   await expect(p2.getByText('공급자가 일부 수량을 바꿔 접수했습니다')).toHaveCount(0);
   await expect(p2.getByText('공급자 연락처: 02-000-4444')).toBeVisible();
   await expect(p2.getByRole('button', { name: '발주서 인쇄' })).toBeVisible();
@@ -396,7 +397,7 @@ test('매장: 취급상품 가격표를 골라 인쇄 주소를 만들고, 공�
   await page.goto(`/?org=${store}`);
   await openWork(page, '취급상품');
   // 가격표: 두 상품을 모두 고르면 인쇄 주소에 두 취급상품이 담긴다
-  await page.getByRole('checkbox', { name: '취급상품 모두 고르기' }).check();
+  await page.getByRole('checkbox', { name: '모두 고르기' }).check();
   await expect(page.getByText('2개 고름')).toBeVisible();
   const big = page.getByRole('link', { name: /가격표 인쇄\(크게/ });
   const href = (await big.getAttribute('href'))!;
@@ -407,7 +408,8 @@ test('매장: 취급상품 가격표를 골라 인쇄 주소를 만들고, 공�
   expect(await sheet.text()).toContain('class="tags large"');
 
   // 정보 정정 요청
-  await page.getByRole('button', { name: '정보 정정' }).first().click();
+  await page.getByRole('button', { name: /업무$/ }).first().click();
+  await page.getByRole('menuitem', { name: '정보 정정' }).click();
   const form = page.getByRole('form', { name: /정보 정정 요청/ });
   await form.getByLabel('브랜드').fill('고친 브랜드');
   await form.getByLabel('이유').fill('포장 표기와 다릅니다.');
@@ -506,7 +508,8 @@ test('전체 관리자: 운영자 초대는 담당 업무를 직접 고른다(�
   const invites = page.getByRole('table', { name: '수락 전 초대' });
   const row = invites.locator('tr', { hasText: email });
   await expect(row).toContainText('고객 지원');
-  await row.getByRole('button', { name: '초대 취소' }).click();
+  await row.getByRole('button', { name: /업무$/ }).click();
+  await page.getByRole('menuitem', { name: '초대 취소' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '확인' }).click();
   await expect(invites.locator('tr', { hasText: email })).toHaveCount(0);
   await ctx.close();

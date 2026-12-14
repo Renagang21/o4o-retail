@@ -1,7 +1,7 @@
 import { CAMPAIGN_NOTICE, FUNDING_NOTICE } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, can, type MembershipView } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, formatWon, useAction, useLoad } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, formatWon, listState, promptDialog, useAction, useLoad, usePage } from '../ui';
 
 /*
  * 협력 업무 화면: 판매 매장 모집 · 유통참여형 펀딩 · 크리에이터 캠페인.
@@ -170,7 +170,8 @@ export function SupplierRecruitments({ m }: { m: MembershipView }) {
   const offers = useOffers(m.orgId);
   const action = useAction();
   const [editing, setEditing] = useState<{ id: string | null; form: typeof emptyRecruitment } | null>(null);
-  const [reason, setReason] = useState<Record<string, string>>({});
+  const listPage = usePage(list.data, m.orgId);
+  const appsPage = usePage(apps.data, m.orgId);
 
   const save = () =>
     action.run(async () => {
@@ -195,10 +196,18 @@ export function SupplierRecruitments({ m }: { m: MembershipView }) {
     });
   const decide = (a: Application, decision: 'approve' | 'reject' | 'terminate') =>
     action.run(async () => {
+      let reason: string | null = null;
+      if (decision !== 'approve') {
+        reason = await promptDialog(
+          decision === 'reject' ? `${a.storeName}의 신청을 반려합니다.` : `${a.storeName}와의 거래를 종료합니다.`,
+          { label: decision === 'reject' ? '반려 사유' : '종료 사유', required: true, minLength: 2, maxLength: 300, confirmLabel: decision === 'reject' ? '반려' : '거래 종료', danger: true },
+        );
+        if (reason === null) return;
+      }
       await api(`/api/org/recruitment-applications/${a.id}/decide`, {
         method: 'POST',
         org: m.orgId,
-        body: decision === 'approve' ? { decision } : { decision, reason: reason[a.id] ?? '' },
+        body: decision === 'approve' ? { decision } : { decision, reason },
       });
       await Promise.all([apps.reload(), list.reload()]);
     });
@@ -206,18 +215,22 @@ export function SupplierRecruitments({ m }: { m: MembershipView }) {
 
   return (
     <div className="stack">
-      <Section
+      <ListWorkspace
         title="판매 매장 모집"
-        aside={
+        actions={
           canManage && (
             <button className="btn btn-primary btn-sm" onClick={() => setEditing({ id: null, form: { ...emptyRecruitment } })}>
               새 모집
             </button>
           )
         }
+        {...listState(list)}
+        isEmpty={!list.data?.length}
+        emptyMessage="아직 모집이 없습니다."
+        pagination={listPage.pagination}
       >
         <p className="lead">공급 상품을 취급할 매장을 모집합니다. 승인한 매장의 취급상품에 그 상품이 들어갑니다(검수 완료 상품일 때).</p>
-        <ErrorNote error={list.error ?? action.error} loads={[list]} />
+        <ErrorNote error={action.error} />
         {editing && (
           <div className="review">
             <h3>{editing.id ? '모집 고치기' : '새 모집'}</h3>
@@ -264,127 +277,115 @@ export function SupplierRecruitments({ m }: { m: MembershipView }) {
             </div>
           </div>
         )}
-        {list.data && !list.data.length && <Empty>아직 모집이 없습니다.</Empty>}
-        {!!list.data?.length && (
-          <div className="table-scroll">
-            <table className="table table-cards">
-              <thead>
-                <tr>
-                  <th>모집 · 상품</th>
-                  <th className="num">공급가</th>
-                  <th>상태</th>
-                  <th>신청</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {list.data.map((r) => (
-                  <tr key={r.id}>
-                    <td>
-                      <strong>{r.title}</strong>
-                      <div className="small muted">{r.product.name}</div>
-                    </td>
-                    <td className="num">{formatWon(r.supplyPriceWon)}</td>
-                    <td>{r.status === 'recruiting' ? <Badge tone="ok">모집 중</Badge> : <Badge>마감</Badge>}</td>
-                    <td className="small">
-                      대기 {r.counts.pending ?? 0} · 승인 {r.counts.approved ?? 0}
-                    </td>
-                    <td className="actions">
-                      {canManage && (
-                        <>
-                          <button
-                            className="btn btn-sm"
-                            onClick={() =>
-                              setEditing({
-                                id: r.id,
-                                form: {
-                                  productId: r.productId,
-                                  title: r.title,
-                                  description: r.description,
-                                  supplyPriceWon: String(r.supplyPriceWon),
-                                  consumerPriceWon: r.consumerPriceWon == null ? '' : String(r.consumerPriceWon),
-                                  conditions: r.conditions,
-                                },
-                              })
-                            }
-                          >
-                            고치기
-                          </button>
-                          <button className="btn btn-sm" disabled={action.busy} onClick={() => void status(r.id, r.status === 'recruiting' ? 'closed' : 'recruiting')}>
-                            {r.status === 'recruiting' ? '마감' : '다시 열기'}
-                          </button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Section>
+        <DataTable
+          caption="판매 매장 모집"
+          rows={listPage.rows}
+          rowKey={(r) => r.id}
+          columns={[
+            {
+              key: 'title',
+              header: '모집 · 상품',
+              sort: (r) => r.title,
+              cell: (r) => (
+                <>
+                  <strong>{r.title}</strong>
+                  <div className="small muted">{r.product.name}</div>
+                </>
+              ),
+            },
+            { key: 'price', header: '공급가', num: true, sort: (r) => r.supplyPriceWon, cell: (r) => formatWon(r.supplyPriceWon) },
+            {
+              key: 'apps',
+              header: '신청',
+              cell: (r) => (
+                <span className="small">
+                  대기 {r.counts.pending ?? 0} · 승인 {r.counts.approved ?? 0}
+                </span>
+              ),
+            },
+            {
+              key: 'status',
+              header: '상태',
+              sort: (r) => r.status,
+              cell: (r) => (r.status === 'recruiting' ? <Badge tone="ok">모집 중</Badge> : <Badge>마감</Badge>),
+            },
+          ]}
+          menu={(r) => ({
+            name: r.title,
+            actions: canManage
+              ? [
+                  {
+                    label: '고치기',
+                    onClick: () =>
+                      setEditing({
+                        id: r.id,
+                        form: {
+                          productId: r.productId,
+                          title: r.title,
+                          description: r.description,
+                          supplyPriceWon: String(r.supplyPriceWon),
+                          consumerPriceWon: r.consumerPriceWon == null ? '' : String(r.consumerPriceWon),
+                          conditions: r.conditions,
+                        },
+                      }),
+                  },
+                  {
+                    label: r.status === 'recruiting' ? '마감' : '다시 열기',
+                    onClick: () => void status(r.id, r.status === 'recruiting' ? 'closed' : 'recruiting'),
+                  },
+                ]
+              : [],
+          })}
+        />
+      </ListWorkspace>
       {canManage && (
-        <Section title="매장 신청">
-          <ErrorNote error={apps.error} loads={[apps]} />
-          {apps.data && !apps.data.length && <Empty>들어온 신청이 없습니다.</Empty>}
-          {!!apps.data?.length && (
-            <div className="table-scroll">
-              <table className="table table-cards">
-                <thead>
-                  <tr>
-                    <th>매장</th>
-                    <th>모집</th>
-                    <th>상태</th>
-                    <th>처리</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {apps.data.map((a) => (
-                    <tr key={a.id}>
-                      <td>
-                        <strong>{a.storeName}</strong>
-                        {a.message && <div className="small muted">“{a.message}”</div>}
-                        <div className="small muted">{formatDate(a.createdAt)}</div>
-                      </td>
-                      <td className="small">{a.recruitmentTitle}</td>
-                      <td>
-                        <AppBadge s={a.status} />
-                        {a.decisionReason && <div className="small muted">{a.decisionReason}</div>}
-                      </td>
-                      <td>
-                        {(a.status === 'pending' || a.status === 'approved') && (
-                          <div className="row-actions">
-                            <input aria-label={a.status === 'pending' ? '반려 사유' : '종료 사유'}
-                              className="input-sm"
-                              placeholder={a.status === 'pending' ? '반려 사유' : '종료 사유'}
-                              maxLength={300}
-                              value={reason[a.id] ?? ''}
-                              onChange={(e) => setReason({ ...reason, [a.id]: e.target.value })}
-                            />
-                            {a.status === 'pending' ? (
-                              <>
-                                <button className="btn btn-primary btn-sm" disabled={action.busy} onClick={() => void decide(a, 'approve')}>
-                                  승인
-                                </button>
-                                <button className="btn btn-sm" disabled={action.busy || (reason[a.id] ?? '').trim().length < 2} onClick={() => void decide(a, 'reject')}>
-                                  반려
-                                </button>
-                              </>
-                            ) : (
-                              <button className="btn btn-sm" disabled={action.busy || (reason[a.id] ?? '').trim().length < 2} onClick={() => void decide(a, 'terminate')}>
-                                거래 종료
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Section>
+        <ListWorkspace
+          title="매장 신청"
+          {...listState(apps)}
+          isEmpty={!apps.data?.length}
+          emptyMessage="들어온 신청이 없습니다."
+          pagination={appsPage.pagination}
+        >
+          <DataTable
+            caption="매장 신청"
+            rows={appsPage.rows}
+            rowKey={(a) => a.id}
+            columns={[
+              {
+                key: 'store',
+                header: '매장',
+                sort: (a) => a.storeName,
+                cell: (a) => (
+                  <>
+                    <strong>{a.storeName}</strong>
+                    {a.message && <div className="small muted">“{a.message}”</div>}
+                  </>
+                ),
+              },
+              { key: 'recruitment', header: '모집', sort: (a) => a.recruitmentTitle, cell: (a) => <span className="small">{a.recruitmentTitle}</span> },
+              {
+                key: 'status',
+                header: '상태',
+                sort: (a) => a.status,
+                cell: (a) => (
+                  <>
+                    <AppBadge s={a.status} />
+                    {a.decisionReason && <div className="small muted">{a.decisionReason}</div>}
+                  </>
+                ),
+              },
+              { key: 'createdAt', header: '신청일', sort: (a) => a.createdAt, cell: (a) => formatDate(a.createdAt) },
+            ]}
+            menu={(a) => ({
+              name: a.storeName,
+              inline: { label: '승인', hidden: a.status !== 'pending', onClick: () => void decide(a, 'approve') },
+              actions: [
+                { label: '반려', danger: true, hidden: a.status !== 'pending', onClick: () => void decide(a, 'reject') },
+                { label: '거래 종료', danger: true, hidden: a.status !== 'approved', onClick: () => void decide(a, 'terminate') },
+              ],
+            })}
+          />
+        </ListWorkspace>
       )}
     </div>
   );
@@ -643,6 +644,7 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
   const action = useAction();
   const [editing, setEditing] = useState<{ id: string | null; version?: number; form: ReturnType<typeof emptyFunding> } | null>(null);
   const [accountFor, setAccountFor] = useState<SupplierFunding | null>(null);
+  const page = usePage(list.data, m.orgId);
   const set = (k: keyof ReturnType<typeof emptyFunding>, v: string) => editing && setEditing({ ...editing, form: { ...editing.form, [k]: v } });
   const save = () =>
     action.run(async () => {
@@ -682,16 +684,20 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
     ['rewardText', '참여 혜택', 'area'],
   ];
   return (
-    <Section
+    <ListWorkspace
       title="유통참여형 펀딩"
-      aside={
+      {...listState(list)}
+      isEmpty={!list.data?.length}
+      emptyMessage="아직 펀딩이 없습니다."
+      pagination={page.pagination}
+      actions={
         <button className="btn btn-primary btn-sm" onClick={() => setEditing({ id: null, form: emptyFunding() })}>
           새 펀딩
         </button>
       }
     >
       <p className="lead">매장의 참여 의사를 모읍니다. 작성 후 검토를 요청하면 운영자가 확인하고 엽니다. 입금·환불과 목표 달성 여부는 운영자가 기록합니다.</p>
-      <ErrorNote error={list.error ?? action.error} loads={[list]} />
+      <ErrorNote error={action.error} />
       {editing && (
         <div className="review">
           <h3>{editing.id ? '펀딩 고치기' : '새 펀딩'}</h3>
@@ -744,91 +750,73 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
           }}
         />
       )}
-      {list.data && !list.data.length && <Empty>아직 펀딩이 없습니다.</Empty>}
-      {!!list.data?.length && (
-        <div className="table-scroll">
-          <table className="table table-cards">
-            <thead>
-              <tr>
-                <th>펀딩</th>
-                <th>입금 계좌</th>
-                <th>상태</th>
-                <th className="num">참여 · 의사 합계</th>
-                <th className="num">입금 확인</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {list.data.map((f) => (
-                <tr key={f.id}>
-                  <td>
-                    <strong>{f.title}</strong>
-                    <div className="small muted">
-                      {f.startsOn} ~ {f.endsOn} · 목표 {formatWon(f.targetAmountWon)}
-                    </div>
-                    {f.operatorNote && <div className="small text-warn">운영자: {f.operatorNote}</div>}
-                  </td>
-                  <td className="small">
-                    {f.account ? `${f.account.bankName} ${f.account.accountNumber}` : <span className="text-warn">미지정</span>}
-                    {f.accountPending && (
-                      <div>
-                        <Badge tone="warn">계좌 검토 중</Badge>
-                      </div>
-                    )}
-                    {!f.accountPending && f.status !== 'closed' && (
-                      <div>
-                        <button className="link small" onClick={() => setAccountFor(f)}>
-                          {f.account ? '계좌 변경' : '계좌 지정'}
-                        </button>
-                      </div>
-                    )}
-                  </td>
-                  <td>
-                    <FundingBadge s={f.status} />
-                  </td>
-                  <td className="num">
-                    {f.totals.participants}곳 · {formatWon(f.totals.pledgedWon)}
-                  </td>
-                  <td className="num">{formatWon(f.totals.depositedWon - f.totals.refundedWon)}</td>
-                  <td className="actions">
-                    {f.status === 'draft' && (
-                      <>
-                        <button
-                          className="btn btn-sm"
-                          onClick={() =>
-                            setEditing({
-                              id: f.id,
-                              version: f.version,
-                              form: {
-                                title: f.title,
-                                summary: f.summary,
-                                description: f.description,
-                                productId: f.productId ?? '',
-                                targetAmountWon: String(f.targetAmountWon),
-                                minPledgeWon: String(f.minPledgeWon),
-                                maxParticipants: String(f.maxParticipants),
-                                startsOn: f.startsOn,
-                                endsOn: f.endsOn,
-                                rewardText: f.rewardText,
-                              },
-                            })
-                          }
-                        >
-                          고치기
-                        </button>
-                        <button className="btn btn-primary btn-sm" disabled={action.busy} onClick={() => void submit(f.id)}>
-                          검토 요청
-                        </button>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Section>
+      <DataTable
+        caption="유통참여형 펀딩"
+        rows={page.rows}
+        rowKey={(f) => f.id}
+        columns={[
+          {
+            key: 'title',
+            header: '펀딩',
+            sort: (f) => f.title,
+            cell: (f) => (
+              <>
+                <strong>{f.title}</strong>
+                <div className="small muted">
+                  {f.startsOn} ~ {f.endsOn} · 목표 {formatWon(f.targetAmountWon)}
+                </div>
+                {f.operatorNote && <div className="small text-warn">운영자: {f.operatorNote}</div>}
+              </>
+            ),
+          },
+          {
+            key: 'account',
+            header: '입금 계좌',
+            cell: (f) => (
+              <span className="small">
+                {f.account ? `${f.account.bankName} ${f.account.accountNumber}` : <span className="text-warn">미지정</span>}
+                {f.accountPending && (
+                  <div>
+                    <Badge tone="warn">계좌 검토 중</Badge>
+                  </div>
+                )}
+              </span>
+            ),
+          },
+          { key: 'pledged', header: '참여 · 의사 합계', num: true, sort: (f) => f.totals.pledgedWon, cell: (f) => `${f.totals.participants}곳 · ${formatWon(f.totals.pledgedWon)}` },
+          { key: 'deposited', header: '입금 확인', num: true, sort: (f) => f.totals.depositedWon - f.totals.refundedWon, cell: (f) => formatWon(f.totals.depositedWon - f.totals.refundedWon) },
+          { key: 'status', header: '상태', sort: (f) => f.status, cell: (f) => <FundingBadge s={f.status} /> },
+        ]}
+        menu={(f) => ({
+          name: f.title,
+          inline: { label: '검토 요청', hidden: f.status !== 'draft', onClick: () => void submit(f.id) },
+          actions: [
+            {
+              label: '고치기',
+              hidden: f.status !== 'draft',
+              onClick: () =>
+                setEditing({
+                  id: f.id,
+                  version: f.version,
+                  form: {
+                    title: f.title,
+                    summary: f.summary,
+                    description: f.description,
+                    productId: f.productId ?? '',
+                    targetAmountWon: String(f.targetAmountWon),
+                    minPledgeWon: String(f.minPledgeWon),
+                    maxParticipants: String(f.maxParticipants),
+                    startsOn: f.startsOn,
+                    endsOn: f.endsOn,
+                    rewardText: f.rewardText,
+                  },
+                }),
+            },
+            { label: f.account ? '계좌 변경' : '계좌 지정', hidden: f.accountPending || f.status === 'closed', onClick: () => setAccountFor(f) },
+          ],
+        })}
+      />
+    </ListWorkspace>
   );
 }
 

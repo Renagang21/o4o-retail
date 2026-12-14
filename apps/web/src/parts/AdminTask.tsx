@@ -213,25 +213,6 @@ export function TaskHistory({ kind, id, version = 0 }: { kind: AdminTaskKindKey;
   );
 }
 
-/** 쪽 나누기(전체 수 + 이전·다음) */
-export function Pager<T>({ page, onPage }: { page: AdminPage<T> | null | undefined; onPage: (p: number) => void }) {
-  if (!page || page.total <= page.size) return page ? <p className="pager muted small">전체 {page.total}건</p> : null;
-  const last = Math.max(1, Math.ceil(page.total / page.size));
-  return (
-    <nav className="pager" aria-label="쪽 이동">
-      <span className="muted small">
-        전체 {page.total}건 · {page.page}/{last}쪽
-      </span>
-      <button type="button" className="btn btn-sm" disabled={page.page <= 1} onClick={() => onPage(page.page - 1)}>
-        이전
-      </button>
-      <button type="button" className="btn btn-sm" disabled={page.page >= last} onClick={() => onPage(page.page + 1)}>
-        다음
-      </button>
-    </nav>
-  );
-}
-
 /**
  * 일괄 처리: 차례로 처리하고 결과 창에 성공·실패 건과 사유를 보인다(IR 6-3 5항).
  * 서버 쪽 한 건 처리 함수를 그대로 쓴다(일괄 전용 주소를 따로 두지 않는다).

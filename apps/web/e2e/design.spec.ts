@@ -112,8 +112,8 @@ test('운영 관리: 회원 표 정렬·검색 주소 유지·휴대폰 카드·
   const users = page.getByRole('table', { name: '회원 목록' });
   await expect(users).toBeVisible();
 
-  // 정렬: 이름 머리글을 누르면 오름차순, 한 번 더 누르면 내림차순
-  const nameHead = users.getByRole('columnheader', { name: /이름/ });
+  // 정렬: 회원(이름) 머리글을 누르면 오름차순, 한 번 더 누르면 내림차순
+  const nameHead = users.getByRole('columnheader', { name: /회원/ });
   await nameHead.getByRole('button').click();
   await expect(nameHead).toHaveAttribute('aria-sort', 'ascending');
   const names = async () => (await users.locator('tbody tr td:first-child').allInnerTexts()).map((t) => t.split(/\s/)[0]!);
@@ -133,7 +133,7 @@ test('운영 관리: 회원 표 정렬·검색 주소 유지·휴대폰 카드·
   // 휴대폰: 카드 보기(머리글 숨김, 칸 이름표), 가로 넘침 없음
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(users.locator('thead')).toHaveCSS('position', 'absolute');
-  await expect(users.locator('tbody td[data-label="이메일"]').first()).toBeVisible();
+  await expect(users.locator('tbody td[data-label="로그인 수단"]').first()).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(1);
 
   // 서랍 메뉴: 열면 첫 메뉴에 포커스, Esc 로 닫으면 단추로 돌아오고, 메뉴를 고르면 그 화면 주소로 옮긴다
@@ -171,12 +171,12 @@ test('발주 목록 거르기 조건은 주소에 남아 새로 고침에도 유
   const store = await activeOrg(page.request, admin, 'store', '조건 주소 매장');
   await page.goto(`/?org=${store}`);
   await openWork(page, '발주');
-  const status = page.getByRole('search', { name: '발주 목록 거르기' }).getByLabel('상태');
+  const status = page.getByRole('search', { name: '발주 목록 조건' }).getByLabel('상태');
   await status.selectOption('accepted');
   const chosen = 'accepted';
   await expect(page).toHaveURL(new RegExp(`orders\\.status=${chosen}`));
   await page.reload();
-  await expect(page.getByRole('search', { name: '발주 목록 거르기' }).getByLabel('상태')).toHaveValue(chosen);
+  await expect(page.getByRole('search', { name: '발주 목록 조건' }).getByLabel('상태')).toHaveValue(chosen);
   await admin.dispose();
 });
 

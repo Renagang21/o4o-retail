@@ -2,7 +2,7 @@ import { pcJobStatusLabel, pcRunStatusLabel, type PcJobStatus, type PcRunStatus,
 import { useEffect, useState } from 'react';
 import { api, type MembershipView } from '../api';
 import { download, handOffPcSheet, type Cell } from '../sheet';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad, confirmDialog } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad } from '../ui';
 import { PcCheck, ProgramManuals } from './PcSupport';
 
 interface Device {
@@ -215,15 +215,24 @@ export function PcWork({ m }: { m: MembershipView }) {
           ))}
         </div>
       </Section>
-      <Section title="저장한 작업 절차">
+      <ListWorkspace
+        title="저장한 작업 절차"
+        {...listState(procs)}
+        isEmpty={!procs.data?.length}
+        emptyMessage="저장한 절차가 없습니다. 완료한 업무에서 ‘절차로 저장’을 누르거나, 업무 요청 칸에서 단계를 추가하세요."
+      >
         <p className="lead">자주 하는 PC 업무를 순서대로 묶어 저장해 두면 다음에 한 번에 실행할 수 있고, 내장·외부 AI 도 같은 절차를 씁니다.</p>
-        {procs.data && !procs.data.length && <Empty>저장한 절차가 없습니다. 완료한 업무에서 ‘절차로 저장’을 누르거나, 업무 요청 칸에서 단계를 추가하세요.</Empty>}
-        <table className="table table-stack">
-          <tbody>
-            {procs.data?.map((p) => (
-              <tr key={p.id}>
-                <td>
-                  <strong>{p.name}</strong> {p.risk === 'confirm' && <Badge tone="warn">확인 필요</Badge>} <span className="small muted">{p.steps.length}단계 · {p.useCount}회</span>
+        <DataTable
+          caption="저장한 작업 절차"
+          rows={procs.data ?? []}
+          rowKey={(p) => p.id}
+          columns={[
+            {
+              key: 'name',
+              header: '절차',
+              cell: (p) => (
+                <>
+                  <strong>{p.name}</strong>
                   <ol className="small muted">
                     {p.steps.map((st, i) => (
                       <li key={i}>
@@ -232,42 +241,37 @@ export function PcWork({ m }: { m: MembershipView }) {
                     ))}
                   </ol>
                   {p.followUp && <div className="small">다음 단계: {p.followUp}</div>}
-                </td>
-                <td className="actions">
-                  <button className="btn btn-sm btn-primary" disabled={action.busy || !ov.data?.designated} onClick={() => void runProcedure(p)}>
-                    실행
-                  </button>
-                  <button
-                    className="btn btn-sm"
-                    disabled={action.busy}
-                    title="단계 순서·내용과 이름을 고칩니다. 업무 요청 칸에서 단계를 더 넣을 수 있습니다."
-                    onClick={() => {
-                      setDraft(p.steps.map((st) => ({ kind: st.kind as PcTaskKind, input: st.input, label: st.label, note: st.note })));
-                      setDraftName(p.name);
-                      setEditing({ id: p.id, description: p.description ?? '', followUp: p.followUp ?? '' });
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                  >
-                    고치기
-                  </button>
-                  <button
-                    className="btn btn-sm"
-                    disabled={action.busy}
-                    onClick={() =>
-                      void action.run(async () => {
-                        await api(`/api/org/pc/procedures/${p.id}/archive`, { method: 'POST', org: m.orgId });
-                        await procs.reload();
-                      })
-                    }
-                  >
-                    보관
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Section>
+                </>
+              ),
+            },
+            { key: 'meta', header: '단계·실행', className: 'small muted', cell: (p) => `${p.steps.length}단계 · ${p.useCount}회` },
+            { key: 'risk', header: '실행 전 확인', cell: (p) => (p.risk === 'confirm' ? <Badge tone="warn">확인 필요</Badge> : null) },
+          ]}
+          menu={(p) => ({
+            name: p.name,
+            inline: { label: '실행', hidden: !ov.data?.designated, onClick: () => runProcedure(p) },
+            actions: [
+              {
+                label: '고치기',
+                onClick: () => {
+                  setDraft(p.steps.map((st) => ({ kind: st.kind as PcTaskKind, input: st.input, label: st.label, note: st.note })));
+                  setDraftName(p.name);
+                  setEditing({ id: p.id, description: p.description ?? '', followUp: p.followUp ?? '' });
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                },
+              },
+              {
+                label: '보관',
+                onClick: () =>
+                  action.run(async () => {
+                    await api(`/api/org/pc/procedures/${p.id}/archive`, { method: 'POST', org: m.orgId });
+                    await procs.reload();
+                  }),
+              },
+            ],
+          })}
+        />
+      </ListWorkspace>
       <ProgramManuals m={m} />
     </div>
   );
@@ -286,78 +290,83 @@ function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null 
   }, [code]);
   const server = window.location.origin;
   return (
-    <Section
-      title="매장 PC 연결"
-      aside={
-        <button
-          className="btn btn-sm btn-primary"
-          disabled={action.busy}
-          onClick={() =>
-            void action.run(async () => {
-              setCode(await api('/api/org/pc/pairing-codes', { method: 'POST', org: m.orgId }));
-            })
-          }
-        >
-          PC 연결 코드 받기
-        </button>
-      }
-    >
-      <p className="lead">{ov?.guide ?? '불러오는 중…'}</p>
-      {code && (
-        <div className="review">
-          {left > 0 ? (
-            <>
-              <div>
-                연결 코드 <strong className="mono pc-code">{code.code}</strong> <span className="small muted">{left}초 남음 · 한 번만 쓸 수 있습니다</span>
-              </div>
-              <ol className="small">
-                <li>
-                  매장 PC(Windows)에 Node.js 22 이상을 설치하고, O4O 연결 프로그램
-                  {ov?.agentDownloadUrl ? (
-                    <>
-                      {' '}
-                      <a href={ov.agentDownloadUrl} target="_blank" rel="noopener noreferrer">
-                        설치 파일(v{ov.latestAgentVersion})
-                      </a>
-                    </>
-                  ) : (
-                    ' 설치 파일'
-                  )}
-                  을 받아 압축을 풉니다.
-                </li>
-                <li>
-                  PowerShell 에서 실행(로그인할 때 자동으로 켜지게 등록됩니다):{' '}
-                  <code className="mono">
-                    powershell -ExecutionPolicy Bypass -File windows\install.ps1 -Server {server} -Code {code.code} -Name "카운터 PC"
-                  </code>
-                  <div className="muted">
-                    직접 실행할 때: <code className="mono">node agent.mjs pair --server {server} --code {code.code} --name "카운터 PC"</code>
-                  </div>
-                </li>
-                <li>
-                  읽을 폴더·실행할 프로그램을 PC 에서 등록합니다: <code className="mono">node agent.mjs folder add 거래처엑셀 "C:\…\폴더"</code>
-                </li>
-                <li>
-                  <code className="mono">node agent.mjs run</code> 으로 켜 두면 이 화면에 ‘연결됨’으로 보입니다.
-                </li>
-              </ol>
-              <p className="small muted">폴더·프로그램은 PC 에서만 등록합니다. O4O 와 AI 는 등록된 별칭만 쓰고, 다른 경로·명령은 보낼 수 없습니다.</p>
-            </>
-          ) : (
-            <span className="small muted">코드가 만료되었습니다. 다시 받으세요.</span>
-          )}
-        </div>
-      )}
-      <ErrorNote error={action.error} />
-      {ov && !ov.devices.length && <Empty>연결한 PC 가 없습니다.</Empty>}
-      {!!ov?.devices.length && (
-        <table className="table table-stack">
-          <tbody>
-            {ov.devices.map((d) => (
-              <tr key={d.id}>
-                <td>
-                  <strong>{d.name}</strong> {d.designated && <Badge tone="ok">지정 PC</Badge>}{' '}
-                  {d.status === 'revoked' ? <Badge tone="bad">해제됨</Badge> : d.online ? <Badge tone="ok">연결됨</Badge> : <Badge>꺼짐</Badge>}
+    <>
+      <Section
+        title="매장 PC 연결"
+        aside={
+          <button
+            className="btn btn-sm btn-primary"
+            disabled={action.busy}
+            onClick={() =>
+              void action.run(async () => {
+                setCode(await api('/api/org/pc/pairing-codes', { method: 'POST', org: m.orgId }));
+              })
+            }
+          >
+            PC 연결 코드 받기
+          </button>
+        }
+      >
+        <p className="lead">{ov?.guide ?? '불러오는 중…'}</p>
+        {code && (
+          <div className="review">
+            {left > 0 ? (
+              <>
+                <div>
+                  연결 코드 <strong className="mono pc-code">{code.code}</strong> <span className="small muted">{left}초 남음 · 한 번만 쓸 수 있습니다</span>
+                </div>
+                <ol className="small">
+                  <li>
+                    매장 PC(Windows)에 Node.js 22 이상을 설치하고, O4O 연결 프로그램
+                    {ov?.agentDownloadUrl ? (
+                      <>
+                        {' '}
+                        <a href={ov.agentDownloadUrl} target="_blank" rel="noopener noreferrer">
+                          설치 파일(v{ov.latestAgentVersion})
+                        </a>
+                      </>
+                    ) : (
+                      ' 설치 파일'
+                    )}
+                    을 받아 압축을 풉니다.
+                  </li>
+                  <li>
+                    PowerShell 에서 실행(로그인할 때 자동으로 켜지게 등록됩니다):{' '}
+                    <code className="mono">
+                      powershell -ExecutionPolicy Bypass -File windows\install.ps1 -Server {server} -Code {code.code} -Name "카운터 PC"
+                    </code>
+                    <div className="muted">
+                      직접 실행할 때: <code className="mono">node agent.mjs pair --server {server} --code {code.code} --name "카운터 PC"</code>
+                    </div>
+                  </li>
+                  <li>
+                    읽을 폴더·실행할 프로그램을 PC 에서 등록합니다: <code className="mono">node agent.mjs folder add 거래처엑셀 "C:\…\폴더"</code>
+                  </li>
+                  <li>
+                    <code className="mono">node agent.mjs run</code> 으로 켜 두면 이 화면에 ‘연결됨’으로 보입니다.
+                  </li>
+                </ol>
+                <p className="small muted">폴더·프로그램은 PC 에서만 등록합니다. O4O 와 AI 는 등록된 별칭만 쓰고, 다른 경로·명령은 보낼 수 없습니다.</p>
+              </>
+            ) : (
+              <span className="small muted">코드가 만료되었습니다. 다시 받으세요.</span>
+            )}
+          </div>
+        )}
+        <ErrorNote error={action.error} />
+      </Section>
+      <ListWorkspace title="연결한 PC" loading={!ov} isEmpty={!ov?.devices.length} emptyMessage="연결한 PC 가 없습니다.">
+        <DataTable
+          caption="연결한 PC"
+          rows={ov?.devices ?? []}
+          rowKey={(d) => d.id}
+          columns={[
+            {
+              key: 'name',
+              header: 'PC',
+              cell: (d) => (
+                <>
+                  <strong>{d.name}</strong> {d.designated && <Badge tone="ok">지정 PC</Badge>}
                   <div className="small muted">
                     {d.platform} · v{d.agentVersion}
                     {d.status === 'active' && ov?.latestAgentVersion && olderThan(d.agentVersion, ov.latestAgentVersion) && (
@@ -365,10 +374,23 @@ function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null 
                         {' '}
                         <Badge tone="warn">새 버전 v{ov.latestAgentVersion}</Badge>
                       </>
-                    )}{' '}
-                    · 마지막 연결 {d.lastSeenAt ? formatDate(d.lastSeenAt) : '없음'}
+                    )}
                     {!d.mine && ' · 다른 구성원의 PC'}
                   </div>
+                  {d.status === 'active' && (
+                    <div className="small">
+                      폴더: {d.folders.join(', ') || '없음'} · 프로그램: {d.programs.join(', ') || '없음'}
+                    </div>
+                  )}
+                </>
+              ),
+            },
+            {
+              key: 'status',
+              header: '상태',
+              cell: (d) => (
+                <>
+                  {d.status === 'revoked' ? <Badge tone="bad">해제됨</Badge> : d.online ? <Badge tone="ok">연결됨</Badge> : <Badge>꺼짐</Badge>}
                   {d.status === 'active' && d.updateError && (
                     <div className="small">
                       <Badge tone={d.updateError.rolledBack === false ? 'bad' : 'warn'}>
@@ -380,49 +402,39 @@ function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null 
                       </span>
                     </div>
                   )}
-                  {d.status === 'active' && (
-                    <div className="small">
-                      폴더: {d.folders.join(', ') || '없음'} · 프로그램: {d.programs.join(', ') || '없음'}
-                    </div>
-                  )}
-                </td>
-                <td className="actions">
-                  {d.status === 'active' && d.mine && !d.designated && (
-                    <button
-                      className="btn btn-sm"
-                      disabled={action.busy}
-                      onClick={() =>
-                        void action.run(async () => {
-                          await api(`/api/org/pc/devices/${d.id}/designate`, { method: 'POST', org: m.orgId });
-                          await reload();
-                        })
-                      }
-                    >
-                      지정 PC 로
-                    </button>
-                  )}
-                  {d.status === 'active' && (
-                    <button
-                      className="btn btn-sm"
-                      disabled={action.busy}
-                      onClick={async () => {
-                        if (!(await confirmDialog(`${d.name} 연결을 해제합니다. 대기 중인 업무는 취소되고 PC 는 즉시 접속할 수 없습니다.`))) return;
-                        void action.run(async () => {
-                          await api(`/api/org/pc/devices/${d.id}/revoke`, { method: 'POST', org: m.orgId });
-                          await reload();
-                        });
-                      }}
-                    >
-                      연결 해제
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Section>
+                </>
+              ),
+            },
+            { key: 'lastSeen', header: '마지막 연결', className: 'small', cell: (d) => (d.lastSeenAt ? formatDate(d.lastSeenAt) : '없음') },
+          ]}
+          menu={(d) => ({
+            name: d.name,
+            inline: {
+              label: '지정 PC 로',
+              hidden: !(d.status === 'active' && d.mine && !d.designated),
+              onClick: () =>
+                action.run(async () => {
+                  await api(`/api/org/pc/devices/${d.id}/designate`, { method: 'POST', org: m.orgId });
+                  await reload();
+                }),
+            },
+            actions: [
+              {
+                label: '연결 해제',
+                danger: true,
+                hidden: d.status !== 'active',
+                confirm: `${d.name} 연결을 해제합니다. 대기 중인 업무는 취소되고 PC 는 즉시 접속할 수 없습니다.`,
+                onClick: () =>
+                  action.run(async () => {
+                    await api(`/api/org/pc/devices/${d.id}/revoke`, { method: 'POST', org: m.orgId });
+                    await reload();
+                  }),
+              },
+            ],
+          })}
+        />
+      </ListWorkspace>
+    </>
   );
 }
 
@@ -682,50 +694,32 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
       {job.status === 'needs_review' && !job.reviewedAt && <div className="small">{job.nextAction}</div>}
       <ErrorNote error={action.error} />
       {result?.files && (
-        <table className="table table-stack">
-          <tbody>
-            {result.files.map((f) => (
-              <tr key={f.name}>
-                <td>{f.name}</td>
-                <td className="num small">{Math.ceil(f.size / 1024).toLocaleString()}KB</td>
-                <td className="small muted">{formatDate(f.modifiedAt)}</td>
-                <td className="actions">
-                  {/\.(xlsx|csv|txt)$/i.test(f.name) && (
-                    <button className="btn btn-sm" onClick={() => void onRequest('excel.read', { folder: job.input.folder, file: f.name }, { note: f.name })}>
-                      읽기
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <DataTable
+          caption="PC 폴더 파일"
+          rows={result.files}
+          rowKey={(f) => f.name}
+          columns={[
+            { key: 'name', header: '파일', cell: (f) => f.name },
+            { key: 'size', header: '크기', num: true, className: 'small', cell: (f) => `${Math.ceil(f.size / 1024).toLocaleString()}KB` },
+            { key: 'at', header: '고친 때', className: 'small muted', cell: (f) => formatDate(f.modifiedAt) },
+          ]}
+          menu={(f) => ({
+            name: f.name,
+            actions: [],
+            inline: {
+              label: '읽기',
+              hidden: !/\.(xlsx|csv|txt)$/i.test(f.name),
+              onClick: () => void onRequest('excel.read', { folder: job.input.folder, file: f.name }, { note: f.name }),
+            },
+          })}
+        />
       )}
       {result?.header && (
         <>
           <div className="small muted">
             {result.file} · {result.totalRows}줄{result.truncated ? ` 중 ${result.rows?.length}줄만 읽음` : ''}
           </div>
-          <div className="table-scroll">
-            <table className="table table-cards">
-              <thead>
-                <tr>
-                  {result.header.map((h, i) => (
-                    <th key={i}>{String(h)}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {result.rows?.slice(0, 50).map((r, i) => (
-                  <tr key={i}>
-                    {r.map((c, k) => (
-                      <td key={k}>{String(c ?? '')}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <SheetTable caption={`${result.file ?? 'PC 엑셀'} 미리보기`} header={result.header} rows={result.rows?.slice(0, 50) ?? []} />
           <div className="row-actions">
             {m.kind === 'store' && m.role !== 'staff' && (
               <button
@@ -846,6 +840,19 @@ function RunRow({ m, run, onChange }: { m: MembershipView; run: Run; onChange: (
   );
 }
 
+/** PC 에서 읽은 엑셀 앞부분 미리보기(머리글 줄 그대로 열 이름) */
+function SheetTable({ caption, header, rows }: { caption: string; header: Cell[]; rows: Cell[][] }) {
+  const indexed = rows.map((r, i) => ({ i, r }));
+  return (
+    <DataTable
+      caption={caption}
+      rows={indexed}
+      rowKey={(x) => String(x.i)}
+      columns={header.map((h, k) => ({ key: `c${k}`, header: String(h ?? ''), cell: (x: { r: Cell[] }) => String(x.r[k] ?? '') }))}
+    />
+  );
+}
+
 /** 절차 단계 결과: 파일 목록·표는 읽기 쉽게, 나머지는 항목만 */
 function StepResult({ result }: { result: unknown }) {
   const r = result as { files?: { name: string; size: number }[]; header?: Cell[]; rows?: Cell[][]; totalRows?: number; truncated?: boolean } & Record<string, unknown>;
@@ -859,24 +866,7 @@ function StepResult({ result }: { result: unknown }) {
   if (r.header)
     return (
       <div className="table-scroll">
-        <table className="table table-cards">
-          <thead>
-            <tr>
-              {r.header.map((h, i) => (
-                <th key={i}>{String(h)}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {r.rows?.slice(0, 10).map((row, i) => (
-              <tr key={i}>
-                {row.map((c, k) => (
-                  <td key={k}>{String(c ?? '')}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <SheetTable caption="절차 결과 미리보기" header={r.header} rows={r.rows?.slice(0, 10) ?? []} />
         <div className="small muted">
           {r.totalRows}줄{(r.rows?.length ?? 0) > 10 ? ' 중 10줄만 표시 · 전체는 PC 업무 목록의 결과 보기에서' : ''}
         </div>

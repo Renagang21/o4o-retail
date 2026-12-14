@@ -42,12 +42,12 @@
 - 화면은 지금 방식(CSS 변수 + 의미 있는 클래스 + 작은 React 부품)으로 만든다. Tailwind 등 새 스타일 프레임워크를 들이지 않는다. 주색은 로고 청록.
 - 색·간격·곡률·그림자·겹침 순서는 `apps/web/src/styles/tokens.css` 의 토큰만 쓴다. hex 색은 `tokens.css` 에만, `.tsx` 에는 hex·인라인 색을 쓰지 않는다.
 - 확인·사유 입력·알림은 `confirmDialog`·`promptDialog`·`noticeDialog`(`ui.tsx`). `window.alert/confirm/prompt` 는 쓰지 않는다. 화면 안 안내는 `.note` 4종.
-- 새 목록 표는 `DataTable`, 손으로 쓴 표는 `table table-cards` + `<thead>`, 머리글 없는 표는 `table table-stack`(휴대폰 카드 보기). 입력칸은 `Field`, 목록 검색·거르기 조건은 `useListQuery` 로 주소에 남긴다.
+- 모든 업무 목록은 **표준 목록** `ListWorkspace` + `DataTable`(기준서 12장): 제목·상단 버튼 → 검색·필터 → 고른 항목 작업 → 표(마지막 열 ⋯ 행 업무 메뉴) → 쪽 이동. 직접 `<table>` 을 짜지 않는다. 실제 업무 없는 고르기 칸·상태·삭제 단추는 넣지 않는다. 입력칸은 `Field`, 목록 검색·거르기 조건은 `useListQuery` 로 주소에 남긴다.
 - 화면 폭 기준은 639·767·1023px 세 값만. 격자는 `minmax(0, …)` 로 만들어 가로로 넘치지 않게 한다.
 - 탭은 `role="tablist"`·`role="tab"`·`aria-selected` 로 만든다(키보드 이동은 `a11y.ts` 가 붙인다). 새 클래스를 만들기 전에 `styles/` 에서 같은 모양을 찾는다.
 - 새 화면 경로는 `apps/web/e2e/design.spec.ts` 화면 폭 점검에 넣는다. 화면을 바꾼 PR 은 PC(1280)·휴대폰(390) 캡처를 대표자에게 보낸다.
 - 서버 공개 화면·메일 색은 `apps/api/src/design/tokens.ts`(웹 토큰과 같은 값, 시험으로 확인)만 쓴다.
-- 규칙은 `apps/web/scripts/check-design.mjs`(CI, 표 휴대폰 보기·색 대비 포함)가 검사한다. 기준을 바꿀 때는 기준서·점검 스크립트·시험을 함께 고친다.
+- 규칙은 `apps/web/scripts/check-design.mjs`(CI, 표준 목록 밖 표·색 대비 포함)가 검사한다. 기준을 바꿀 때는 기준서·점검 스크립트·시험을 함께 고친다.
 
 ## 구조 규칙 (Core + Extension, 2026-12-11)
 - 기준: `docs/architecture/RETAIL-CORE-REGISTRY-V1.md`(Core 목록·계층·변경 등급). 약국과 Retail 은 저장소·운영을 나누고 설계·성과만 서로 들인다(PLAN-O4O-CORE-EXTENSION-CROSS-PLATFORM-EVOLUTION-V1, 통합 TODO 는 CHECK 9장).
