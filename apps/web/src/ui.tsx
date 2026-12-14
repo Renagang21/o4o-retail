@@ -251,3 +251,4 @@ export function ConfirmHost() {
 export { DataTable, type Column, type Selection } from './parts/DataTable';
 export { Field } from './parts/Field';
 export { useListQuery } from './parts/listQuery';
+export { ListWorkspace, RowMenu, Pagination, usePage, useListSelection, listState, PAGE_SIZE, type RowAction } from './parts/ListWorkspace';

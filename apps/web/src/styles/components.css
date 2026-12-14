@@ -51,6 +51,22 @@
 .table .pick label { display: inline-flex; align-items: center; gap: var(--space-1); font-weight: var(--weight-regular); }
 .pick-all-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .table tr.is-picked td { background: var(--accent-soft); }
+/* 표준 목록(ListWorkspace): 제목·업무 버튼 → 검색·필터 → 고른 항목 작업 → 표 → 쪽 이동 */
+.list-ws { display: flex; flex-direction: column; gap: var(--space-2h); min-width: 0; }
+.list-ws-head { align-items: center; }
+.list-ws-head h1, .list-ws-head h2, .list-ws-head h3 { margin: 0; }
+.list-ws-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
+.list-ws-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.list-ws-filters > input, .list-ws-filters > select { flex: 1 1 12rem; min-width: 0; }
+.list-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-3) 0; text-align: center; }
+.row-menu { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--space-1); }
+.row-menu-dd .dd-btn { min-width: 36px; justify-content: center; padding: 4px 8px; }
+.row-menu-dd .dd-panel { width: min(220px, calc(100vw - 24px)); }
+.dd-item-danger .dd-item-label { color: var(--bad); }
+.table th.row-actions, .table td.row-actions { width: 1%; white-space: nowrap; text-align: right; }
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1); }
+.pager > .muted { margin-right: auto; }
+.pager-nums { display: inline-flex; align-items: center; gap: var(--space-1); }
 .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2h); background: var(--accent-soft); border-radius: var(--radius-md); position: sticky; top: var(--topbar-h); z-index: 2; }
 
 /* 입력칸 한 줄(Field): 이름 · 입력 · 도움말 · 오류 */
