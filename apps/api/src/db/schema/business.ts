@@ -440,7 +440,7 @@ export const notificationSeen = pgTable(
 );
 
 /**
- * 내 알림: 사업체 범위 밖에서 이 계정 본인에게 오는 알림(구성원 승인·해제·역할 변경).
+ * 내 알림: 사업체 범위 밖에서 이 계정 본인에게 오는 알림(구성원 승인·해제·역할 변경, 포럼 개설 신청 결과).
  * 승인 대기·해제된 사람은 사업체 알림을 볼 수 없어 따로 둔다.
  */
 export const userNotices = pgTable(
