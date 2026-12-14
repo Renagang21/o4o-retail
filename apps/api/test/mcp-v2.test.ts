@@ -3,7 +3,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { and, eq } from 'drizzle-orm';
 import { mcpScopeLabels, MCP_OFFLINE_SCOPE } from '@o4o-retail/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { auditLogs, consultRequests, importRequests } from '../src/db/schema/index.js';
+import { auditLogs, consultRequests, importRequests, notifications, orders } from '../src/db/schema/index.js';
+import { bizTools } from '../src/ai/tools.js';
+import type { OrgScope } from '../src/http/context.js';
 import { encodeToolResult, mcpToolCatalog, structuredOf } from '../src/mcp.js';
 import { mcpTools } from '../src/mcp/tools/index.js';
 import { redirectAllowed } from '../src/auth.js';
@@ -261,6 +263,29 @@ describe('W3 새 도구', () => {
       expect(x.count).toBeGreaterThan(0);
     }
     expect(r.data.notifications).toHaveProperty('unread');
+  });
+
+  it('get_order·오늘 할 일 알림: 상태와 단계 시각은 주되 택배사·송장번호·배송지는 AI 에 주지 않는다', async () => {
+    const d = await c.call(rw, 'create_order_draft', { orgId: storeId, requestId: randomUUID(), items: [{ productId, quantity: 1 }] });
+    const orderId = d.data.order.id as string;
+    const shippedAt = new Date();
+    await t.db.update(orders).set({ status: 'shipped', shippedAt, carrier: '시험택배', trackingNumber: 'TRK-555', shipTo: { name: '받는 곳' } as never }).where(eq(orders.id, orderId));
+    await t.db.insert(notifications).values({ orgId: storeId, kind: 'order.shipped', message: '시험 공급이(가) 발주 물건을 보냈습니다 (시험택배 TRK-555).', targetType: 'order', targetId: orderId });
+    const o = await c.call(rw, 'get_order', { orgId: storeId, orderId });
+    expect(o.data).toMatchObject({ status: 'shipped' });
+    expect(o.data.shippedAt).toBeTruthy();
+    for (const k of ['carrier', 'trackingNumber', 'shipTo']) expect(o.data).not.toHaveProperty(k);
+    const tasks = await c.call(rw, 'get_today_tasks', { orgId: storeId });
+    const text = JSON.stringify(tasks.data.notifications);
+    expect(text).toContain('발주 물건을 보냈습니다.');
+    expect(text).not.toContain('TRK-555');
+    expect(text).not.toContain('시험택배');
+    // 내장 AI 도 같은 기준
+    const internal = bizTools.find((x) => x.name === 'get_order')!;
+    const scope = { org: { id: storeId, name: 'V2 매장', kind: 'store', sandbox: false }, role: 'owner', serviceLimited: false, actor: { userId: owner.userId } } as unknown as OrgScope;
+    const r = (await internal.run(t.db, scope, { orderId } as never, 'internal')) as Record<string, unknown>;
+    expect(r.status).toBe('shipped');
+    for (const k of ['carrier', 'trackingNumber', 'shipTo']) expect(r).not.toHaveProperty(k);
   });
 
   it('update_order_draft: 품목을 바꾸고, 그사이 바뀌었으면 막고, 다른 매장 초안은 못 고친다', async () => {

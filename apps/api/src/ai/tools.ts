@@ -23,6 +23,7 @@ import type { MCP_SCOPES } from '../auth.js';
 import type { ToolOutput } from '../mcp/define.js';
 import { AppError, notFound } from '../http/errors.js';
 import { kstToday } from '../time.js';
+import { orderDetail } from '../mcp/views.js';
 
 /** AI 로 남기는 문의: 탈퇴 요청은 받지 않는다(계정 화면에서 본인이 직접) */
 export const improvementRequestInput = z.object({
@@ -181,7 +182,7 @@ export const bizTools: BizTool[] = [
   },
   {
     name: 'get_order',
-    description: '발주 상세(상품·수량·보낼 때 고정한 공급가·택배사·송장번호)를 봅니다.',
+    description: '발주 상세(상품·수량·보낼 때 고정한 공급가·진행 상태)를 봅니다. 배송 상세는 O4O 발주 화면에서 봅니다.',
     permission: 'orders.read',
     mcpScope: 'retail:read',
     write: false,
@@ -190,7 +191,7 @@ export const bizTools: BizTool[] = [
     run: async (db, scope, input: { orderId: string }) => {
       const o = await loadOrder(db, scope.org.id, input.orderId);
       if (!o) throw notFound('주문 초안');
-      return o;
+      return orderDetail(o);
     },
   },
   {
@@ -237,7 +238,7 @@ export const bizTools: BizTool[] = [
     mcp: true,
     output: { fields: { id: '발주 ID', status: '상태', storeName: '매장', items: '품목', totalWon: '합계' } },
     input: z.object({ orderId: z.uuid() }),
-    run: (db, scope, input: { orderId: string }) => loadSupplierOrder(db, scope, input.orderId),
+    run: async (db, scope, input: { orderId: string }) => orderDetail(await loadSupplierOrder(db, scope, input.orderId)),
   },
   {
     name: 'update_supplier_offers',

@@ -11,6 +11,8 @@ import { listNotifications } from '../../notify.js';
 import { OVERWRITE, READ, tool, CREATE } from '../define.js';
 
 const aiKinds = new Set<string>(aiNotificationKinds);
+/** 출고 알림 글에는 택배사·송장번호가 들어 있어 AI 에는 괄호 부분을 빼고 보낸다(배송 상세는 발주 화면에서) */
+const aiMessage = (kind: string, message: string) => (kind === 'order.shipped' ? message.replace(/\s*\([^()]*\)\.?$/, '.') : message);
 
 const period = {
   from: z.iso.date().optional().describe('시작일 YYYY-MM-DD(한국 날짜). 비우면 끝일 전 29일'),
@@ -53,7 +55,7 @@ export const workdayTools = [
           items: n.items
             .filter((i) => aiKinds.has(i.kind))
             .slice(0, 10)
-            .map((i) => ({ kind: i.kind, message: i.message, date: i.createdAt, unread: i.unread })),
+            .map((i) => ({ kind: i.kind, message: aiMessage(i.kind, i.message), date: i.createdAt, unread: i.unread })),
         },
         screenUrl: screenUrl(),
         nextAction: signals.length

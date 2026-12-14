@@ -11,9 +11,12 @@ const orderListRow = (r: unknown) => {
   return Object.fromEntries(Object.entries(r as Row).filter(([k]) => !ORDER_LIST_DROP.includes(k)));
 };
 
-/** 발주 상세: 배송지·공급자 연락처·송장번호는 외부 AI 에 보내지 않는다(화면에서 본다) */
-const ORDER_DETAIL_DROP = ['shipTo', 'supplierContact', 'trackingNumber'];
-const orderDetail = (out: unknown) => {
+/**
+ * 발주 상세: 배송지·공급자 연락처·택배사·송장번호는 AI(외부·내장)에 보내지 않는다(대표자 결정 2026-12-14).
+ * 상태와 단계별 시각(접수·출고·배송 완료)은 그대로 주고, 배송 상세는 O4O 발주 화면에서 본다.
+ */
+const ORDER_DETAIL_DROP = ['shipTo', 'supplierContact', 'carrier', 'trackingNumber'];
+export const orderDetail = (out: unknown) => {
   if (!out || typeof out !== 'object' || Array.isArray(out)) return out;
   return Object.fromEntries(Object.entries(out as Row).filter(([k]) => !ORDER_DETAIL_DROP.includes(k)));
 };
