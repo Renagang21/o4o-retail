@@ -34,6 +34,7 @@ import {
 } from '../db/schema/index.js';
 import { requireActor, requireAdminWork, type Actor, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../http/errors.js';
+import { noticeUser } from '../user-notice.js';
 import { coopFeatureEnabled, coopFeatureOn, memberCoops } from '../http/coop-access.js';
 
 /*
@@ -580,6 +581,17 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
         .returning();
       await audit(tx, { actorUserId: actor.userId, action: `community.forum_request_${decision}`, targetType: 'community_forum_request', targetId: id });
       await finishAdminTask(tx, 'community_forum_request', id);
+      // 신청자에게 결과를 알린다(내 알림 + 메일). 거절 사유는 운영자가 적은 그대로.
+      await noticeUser(tx, {
+        userId: r.requesterId,
+        kind: 'community.forum_request',
+        message:
+          decision === 'approve'
+            ? `‘${r.name}’ 포럼 개설 신청이 승인되었습니다.${r.kind === 'private' ? ' 포럼에서 회원을 초대할 수 있습니다.' : ''}`
+            : `‘${r.name}’ 포럼 개설 신청이 반려되었습니다.${comment ? ` 사유: ${comment}` : ''}`,
+        orgName: '커뮤니티',
+        path: decision === 'approve' ? `/?go=community` : '/',
+      });
       return row;
     });
   });

@@ -81,6 +81,19 @@ describe('커뮤니티', () => {
     expect(req.status).toBe(201);
     expect((await admin.request('POST', `/api/admin/community/forum-requests/${req.body.id}/approve`, { body: {} })).body.status).toBe('approved');
     expect((await admin.request('POST', `/api/admin/community/forum-requests/${req.body.id}/approve`, { body: {} })).status).toBe(409);
+    // 신청자에게 결과 알림
+    const notices = (await owner.request('GET', '/api/me/notices')).body;
+    expect(notices.items[0]).toMatchObject({ kind: 'community.forum_request', readAt: null });
+    expect(notices.items[0].message).toContain('강남 상인 모임');
+    expect(notices.items[0].message).toContain('승인');
+    // 반려: 사유가 신청자 알림에 그대로
+    const req2 = await friend.request('POST', '/api/community/forum-requests', { body: { name: '중복 모임', slug: 'dup-shops', kind: 'open', description: '같은 주제' } });
+    expect(req2.status, JSON.stringify(req2.body)).toBe(201);
+    expect((await admin.request('POST', `/api/admin/community/forum-requests/${req2.body.id}/reject`, { body: { comment: '비슷한 포럼이 이미 있습니다' } })).body.status).toBe('rejected');
+    const n2 = (await friend.request('GET', '/api/me/notices')).body.items[0];
+    expect(n2.kind).toBe('community.forum_request');
+    expect(n2.message).toContain('반려');
+    expect(n2.message).toContain('비슷한 포럼이 이미 있습니다');
     expect((await owner.request('GET', '/api/community/forums')).body.find((f: { slug: string }) => f.slug === 'gangnam-shops')).toMatchObject({ kind: 'private', mine: true });
     expect((await stranger.request('GET', '/api/community/forums/gangnam-shops/posts')).status).toBe(404);
     expect((await stranger.request('GET', '/api/community/forums')).body.some((f: { slug: string }) => f.slug === 'gangnam-shops')).toBe(false);
