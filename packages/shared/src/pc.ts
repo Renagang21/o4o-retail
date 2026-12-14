@@ -3,13 +3,15 @@ import { z } from 'zod';
 /*
  * 매장 PC 연결·업무자동화 (약국 O4O local-agent · remote_pc_jobs 계승, 최신 정책 반영).
  * - 매장 PC 의 연결 프로그램(pc-agent)은 사람 로그인과 별개의 PC 자격증명으로 접속한다(일회용 연결 코드로 발급).
- * - 서버는 정해진 업무 종류만 요청할 수 있다. 폴더·프로그램은 PC 쪽에서 사용자가 등록한 별칭으로만 가리킨다
- *   (서버·AI 가 임의 경로·명령을 보내지 못한다).
- * - 위험한 업무(웹 열기·프로그램 실행)는 사람이 화면에서 확인해야 실행된다. 외부·내장 AI 는 확인할 수 없다.
+ * - 서버는 정해진 업무 종류만 요청할 수 있다. 폴더는 PC 쪽에서 사용자가 등록한 별칭으로만 가리킨다
+ *   (서버·AI 가 임의 경로·명령을 보내지 못한다). 프로그램을 실행하는 업무는 없다.
+ * - 위험한 업무(웹 열기·창 앞으로·창 입력)는 사람이 화면에서 확인해야 실행된다. 외부·내장 AI 는 확인할 수 없다.
  * - 실행 중 연결이 끊긴 위험 업무는 자동으로 다시 실행하지 않고 '확인 필요(needs_review)'로 둔다.
- * - POS·ERP 프로그램별 전용 연결은 만들지 않는다. 기존 프로그램은 '등록한 프로그램 실행'·'창 조작'과 파일(엑셀) 읽기로 쓴다.
- * - 창 조작은 약국 local-agent 의 화면 조작 경계를 따른다: 등록한 프로그램의 창 하나 안에서 요청 1건 = 왼쪽 클릭 1회 ·
- *   한 줄 입력 · ENTER/TAB/ESC 1회. 대화상자·로그인 창이면 멈추고 사람에게 넘긴다. 비밀번호·인증번호는 입력하지 않는다.
+ * - 범용 업무 자동화: POS·ERP·엑셀·발주 프로그램을 구분하지 않는다(대표자 결정 2026-12-14, WO-O4O-RETAIL-PC-ACTIVE-APPLICATION-AUTOMATION-V1).
+ *   사용자가 실행해 둔 프로그램(작업표시줄에 보이는 창, 최소화 포함)에서 이름으로 찾는다. 프로그램을 미리 등록하지 않고 AI 가 실행하지 않는다.
+ *   없으면 실행 중인 프로그램 목록을 보여 주고, 같은 프로그램 창이 여럿이면 사용자가 창(window)을 고른다.
+ * - 창 조작 경계: 창 하나 안에서 요청 1건 = 왼쪽 클릭 1회 · 한 줄 입력 · ENTER/TAB/ESC 1회.
+ *   대화상자·로그인 창이면 멈추고 사람에게 넘긴다. 비밀번호·인증번호는 입력하지 않는다.
  * - 여러 업무를 순서대로 묶은 '절차'는 실행할 때 사람이 한 번 확인하면(위험 단계가 있을 때) 단계별로 이어서 실행되고,
  *   한 단계라도 실패·취소·확인 필요가 되면 거기서 멈춘다.
  */
@@ -44,7 +46,16 @@ const typedText = z
   .refine((v) => !/[\u0000-\u001f\u007f]/.test(v), '한 줄 글자만 입력합니다 (줄바꿈·제어문자 없음)');
 /** 화면 요소 인식(UI Automation)이 다루는 조작 요소 종류. 표·목록 내용은 읽지 않는다 */
 export const pcElementTypes = ['Button', 'MenuItem', 'TabItem', 'Hyperlink', 'CheckBox', 'RadioButton', 'Edit', 'ComboBox'] as const;
-const windowTarget = { program: alias, waitSeconds: z.number().int().min(0).max(30).default(0) };
+/** 실행 중인 프로그램 이름(실행 파일 이름이나 프로그램 설명, 일부만 맞아도 됨). 등록한 별칭이 아니다 */
+const programName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .refine((v) => !/[\u0000-\u001f\u007f]/.test(v), '한 줄 이름만 씁니다');
+/** 같은 프로그램 창이 여럿일 때 고른 창(window.check 결과의 window 값) */
+const windowId = z.string().regex(/^[0-9]{1,19}$/, 'window.check 결과의 window 값을 그대로 씁니다');
+const windowTarget = { program: programName, window: windowId.optional(), waitSeconds: z.number().int().min(0).max(30).default(0) };
 
 export const pcTaskInputs = {
   'system.info': z.object({}).strict(),
@@ -53,18 +64,18 @@ export const pcTaskInputs = {
     .object({ folder: alias, file: fileName, sheet: z.union([z.string().trim().min(1).max(60), z.number().int().min(1).max(50)]).optional(), maxRows: z.number().int().min(1).max(2000).default(500) })
     .strict(),
   'web.open': z.object({ url: z.url({ protocol: /^https$/ }).max(2000) }).strict(),
-  'program.run': z.object({ program: alias }).strict(),
-  'window.check': z.object(windowTarget).strict(),
+  'window.check': z.object({ ...windowTarget, program: programName.optional() }).strict(),
   'window.focus': z.object(windowTarget).strict(),
   'window.input': z.discriminatedUnion('action', [
-    z.object({ program: alias, action: z.literal('click'), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict(),
-    z.object({ program: alias, action: z.literal('type'), text: typedText }).strict(),
-    z.object({ program: alias, action: z.literal('key'), key: z.enum(['ENTER', 'TAB', 'ESC']) }).strict(),
+    z.object({ program: programName, window: windowId.optional(), action: z.literal('click'), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict(),
+    z.object({ program: programName, window: windowId.optional(), action: z.literal('type'), text: typedText }).strict(),
+    z.object({ program: programName, window: windowId.optional(), action: z.literal('key'), key: z.enum(['ENTER', 'TAB', 'ESC']) }).strict(),
   ]),
   'window.elements': z.object({ ...windowTarget, type: z.enum(pcElementTypes).optional() }).strict(),
   'window.invoke': z
     .object({
-      program: alias,
+      program: programName,
+      window: windowId.optional(),
       name: z.string().trim().min(1).max(60).optional(),
       automationId: z.string().trim().min(1).max(80).optional(),
       type: z.enum(pcElementTypes).optional(),
@@ -79,27 +90,35 @@ export type PcTaskKind = keyof typeof pcTaskInputs;
 export const pcTaskKinds = Object.keys(pcTaskInputs) as PcTaskKind[];
 
 export const pcTasks: Record<PcTaskKind, { label: string; risk: 'read' | 'confirm'; guide: string }> = {
-  'system.info': { label: 'PC 상태 확인', risk: 'read', guide: '연결 프로그램 버전·운영체제·등록한 폴더/프로그램 별칭을 확인합니다.' },
+  'system.info': { label: 'PC 상태 확인', risk: 'read', guide: '연결 프로그램 버전·운영체제·등록한 폴더 별칭을 확인합니다.' },
   'files.list': { label: '폴더 파일 목록', risk: 'read', guide: 'PC 에 등록한 폴더(별칭)의 파일 이름·크기·수정일을 봅니다. 하위 폴더는 보지 않습니다.' },
   'excel.read': { label: '엑셀·CSV 읽기', risk: 'read', guide: '등록한 폴더의 엑셀/CSV 파일을 표로 읽어 옵니다. POS·거래처 프로그램이 내보낸 파일을 상품 정리·매입 분석에 씁니다.' },
   'web.open': { label: '웹 페이지 열기', risk: 'confirm', guide: 'PC 의 기본 브라우저로 https 주소를 엽니다. 사람이 화면에서 확인해야 실행됩니다.' },
-  'program.run': { label: '등록한 프로그램 실행', risk: 'confirm', guide: 'PC 에 등록한 프로그램(별칭)을 실행합니다. 인자는 보낼 수 없습니다. 사람이 화면에서 확인해야 실행됩니다.' },
-  'window.check': { label: '프로그램 창 확인', risk: 'read', guide: '등록한 프로그램의 창이 열려 있는지·앞에 있는지 봅니다(Windows). 창 제목·화면 내용은 가져오지 않습니다. waitSeconds 동안 창이 뜨기를 기다릴 수 있습니다.' },
-  'window.focus': { label: '프로그램 창 앞으로', risk: 'confirm', guide: '등록한 프로그램의 창(하나일 때만)을 앞으로 가져옵니다(Windows). 사람이 화면에서 확인해야 실행됩니다.' },
+  'window.check': {
+    label: '실행 중인 프로그램 확인',
+    risk: 'read',
+    guide:
+      '사용자가 실행해 둔 프로그램(작업표시줄에 보이는 창, 최소화 포함)을 봅니다(Windows). program 없이 부르면 실행 중인 프로그램 목록, program(실행 파일 이름·프로그램 이름, 일부만 맞아도 됨)을 주면 맞는 프로그램과 창 목록을 줍니다. 없으면 실행 중인 목록을 함께 줍니다. 창 제목은 같은 프로그램 창이 여럿일 때만 고르기용으로 짧게 보이고, 화면 내용은 가져오지 않습니다. waitSeconds 동안 창이 뜨기를 기다릴 수 있습니다.',
+  },
+  'window.focus': {
+    label: '프로그램 창 앞으로',
+    risk: 'confirm',
+    guide: '실행 중인 프로그램의 창을 앞으로 가져옵니다(최소화돼 있으면 되살림, Windows). 창이 여럿이면 window 로 고른 창만 합니다. 사람이 화면에서 확인해야 실행됩니다.',
+  },
   'window.input': {
     label: '프로그램 창 입력',
     risk: 'confirm',
-    guide: '앞에 있는 등록 프로그램 창 안에서 왼쪽 클릭 1회(창 안 위치 0~1) · 한 줄 입력 · ENTER/TAB/ESC 중 하나를 합니다(Windows). 대화상자·로그인 창이면 멈춥니다. 비밀번호·인증번호는 입력하지 마세요. 사람이 화면에서 확인해야 실행됩니다.',
+    guide: '앞에 있는 프로그램 창 안에서 왼쪽 클릭 1회(창 안 위치 0~1) · 한 줄 입력 · ENTER/TAB/ESC 중 하나를 합니다(Windows). 대화상자·로그인 창이면 멈춥니다. 비밀번호·인증번호는 입력하지 마세요. 사람이 화면에서 확인해야 실행됩니다.',
   },
   'window.elements': {
     label: '창 요소 보기',
     risk: 'read',
-    guide: '등록한 프로그램 창 안의 버튼·메뉴·탭·입력칸 같은 조작 요소의 종류·이름·자동화 ID 를 봅니다(Windows, 최대 150개). 표·목록 내용과 입력칸 값, 비밀번호 칸 이름은 가져오지 않습니다. ‘요소 누르기’에 쓸 이름을 확인할 때 씁니다.',
+    guide: '실행 중인 프로그램 창 안의 버튼·메뉴·탭·입력칸 같은 조작 요소의 종류·이름·자동화 ID 를 봅니다(Windows, 최대 150개). 표·목록 내용과 입력칸 값, 비밀번호 칸 이름은 가져오지 않습니다. ‘요소 누르기’에 쓸 이름을 확인할 때 씁니다.',
   },
   'window.invoke': {
     label: '창 요소 누르기·입력',
     risk: 'confirm',
-    guide: '앞에 있는 등록 프로그램 창에서 이름 또는 자동화 ID 로 요소 하나를 찾아 누르거나(invoke) 입력칸에 한 줄을 넣습니다(set)(Windows). 정확히 하나일 때만 하고, 비밀번호 칸·로그인 창·대화상자면 멈춥니다. 위치 클릭보다 화면 크기·배치가 바뀌어도 안정적입니다. 사람이 화면에서 확인해야 실행됩니다.',
+    guide: '앞에 있는 프로그램 창에서 이름 또는 자동화 ID 로 요소 하나를 찾아 누르거나(invoke) 입력칸에 한 줄을 넣습니다(set)(Windows). 정확히 하나일 때만 하고, 비밀번호 칸·로그인 창·대화상자면 멈춥니다. 위치 클릭보다 화면 크기·배치가 바뀌어도 안정적입니다. 사람이 화면에서 확인해야 실행됩니다.',
   },
 };
 

@@ -22,6 +22,10 @@ public static class O4OWin {
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+  [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, EnumProc cb, IntPtr l);
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int size);
 
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
@@ -30,6 +34,14 @@ public static class O4OWin {
   [StructLayout(LayoutKind.Explicit)] public struct InputUnion { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
   [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public InputUnion u; }
 
+  static string ClassOf(IntPtr h) { var sb = new StringBuilder(256); GetClassName(h, sb, 256); return sb.ToString(); }
+  static readonly HashSet<string> ShellClasses = new HashSet<string> { "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW", "Windows.UI.Core.CoreWindow" };
+
+  /*
+   * 보이는 최상위 창. 작업표시줄에 보이는 창(taskbar)을 따로 표시한다:
+   * 숨김(cloaked, 다른 가상 데스크톱·일시 중단 앱)·소유 창(대화상자)·도구 창·셸 창·제목 없는 창은 작업표시줄에 없다.
+   * 최소화한 창은 포함한다. UWP 앱(ApplicationFrameHost)은 안쪽 실제 앱의 프로세스로 바꾼다.
+   */
   public static List<object[]> List() {
     var r = new List<object[]>();
     EnumWindows((h, l) => {
@@ -38,7 +50,16 @@ public static class O4OWin {
       GetWindowText(h, sb, 512);
       uint pid; GetWindowThreadProcessId(h, out pid);
       bool owned = GetWindow(h, 4) != IntPtr.Zero; // GW_OWNER: 대화상자 등
-      r.Add(new object[] { h.ToInt64(), (long)pid, sb.ToString(), IsIconic(h), owned });
+      int cloaked = 0; DwmGetWindowAttribute(h, 14, out cloaked, 4); // DWMWA_CLOAKED
+      long ex = GetWindowLongPtr(h, -20).ToInt64(); // GWL_EXSTYLE
+      bool tool = (ex & 0x80) != 0 && (ex & 0x40000) == 0; // WS_EX_TOOLWINDOW 이면서 WS_EX_APPWINDOW 아님
+      string cls = ClassOf(h);
+      bool taskbar = cloaked == 0 && !owned && !tool && sb.Length > 0 && !ShellClasses.Contains(cls);
+      uint app = pid;
+      if (cls == "ApplicationFrameWindow") {
+        EnumChildWindows(h, (c, l2) => { uint cp; GetWindowThreadProcessId(c, out cp); if (cp != pid) { app = cp; return false; } return true; }, IntPtr.Zero);
+      }
+      r.Add(new object[] { h.ToInt64(), (long)app, sb.ToString(), IsIconic(h), owned, taskbar });
       return true;
     }, IntPtr.Zero);
     return r;

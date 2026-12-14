@@ -16,7 +16,6 @@ interface Device {
   mine: boolean;
   designated: boolean;
   folders: string[];
-  programs: string[];
   updateError: { version: string; message: string; rolledBack: boolean | null; at: string } | null;
 }
 interface Overview {
@@ -81,6 +80,12 @@ interface Run {
   createdAt: string;
   nextAction?: string;
 }
+/** 실행 중인 프로그램(작업표시줄). 창 이름은 같은 프로그램 창이 여럿일 때만 온다 */
+interface RunningProgram {
+  program: string;
+  process: string;
+  windows: { window: string; minimized: boolean; foreground: boolean; title?: string }[];
+}
 type DraftStep = { kind: PcTaskKind; input: Record<string, unknown>; label: string; note?: string };
 
 const runTone = (s: PcRunStatus) => (s === 'completed' ? 'ok' : s === 'failed' || s === 'needs_review' ? 'bad' : s === 'waiting_for_user' ? 'warn' : 'neutral');
@@ -90,7 +95,7 @@ const inputText = (j: { kind: string; input: Record<string, unknown> }) =>
   Object.entries(j.input)
     .map(
       ([k, v]) =>
-        `${{ folder: '폴더', file: '파일', url: '주소', program: '프로그램', extension: '종류', sheet: '시트', maxRows: '줄', waitSeconds: '기다림(초)', action: '동작', x: '가로', y: '세로', text: '글자', key: '키' }[k] ?? k} ${
+        `${{ folder: '폴더', file: '파일', url: '주소', program: '프로그램', window: '창', extension: '종류', sheet: '시트', maxRows: '줄', waitSeconds: '기다림(초)', action: '동작', x: '가로', y: '세로', text: '글자', key: '키' }[k] ?? k} ${
           k === 'action' ? ({ click: '클릭', type: '입력', key: '키' }[String(v)] ?? String(v)) : String(v)
         }`,
     )
@@ -207,7 +212,7 @@ export function PcWork({ m }: { m: MembershipView }) {
         </Section>
       )}
       <Section title="PC 업무" aside={<button className="btn btn-sm" onClick={() => void jobs.reload()}>새로 보기</button>}>
-        <p className="lead">화면·내장 AI·외부 AI 가 요청한 업무가 모두 여기에 보입니다. 웹 열기·프로그램 실행·창 조작은 여기서 확인해야 PC 에서 실행됩니다.</p>
+        <p className="lead">화면·내장 AI·외부 AI 가 요청한 업무가 모두 여기에 보입니다. 웹 열기·창 조작은 여기서 확인해야 PC 에서 실행됩니다. 업무 프로그램은 사용자가 PC 에서 직접 실행해 두고, O4O 는 실행 중인 프로그램에서 일합니다.</p>
         {jobs.data && !jobs.data.length && <Empty>요청한 업무가 없습니다.</Empty>}
         <div className="stack">
           {jobs.data?.map((j) => (
@@ -340,13 +345,13 @@ function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null 
                     </div>
                   </li>
                   <li>
-                    읽을 폴더·실행할 프로그램을 PC 에서 등록합니다: <code className="mono">node agent.mjs folder add 거래처엑셀 "C:\…\폴더"</code>
+                    엑셀 자료를 읽을 폴더가 있으면 PC 에서 등록합니다: <code className="mono">node agent.mjs folder add 거래처엑셀 "C:\…\폴더"</code>
                   </li>
                   <li>
                     <code className="mono">node agent.mjs run</code> 으로 켜 두면 이 화면에 ‘연결됨’으로 보입니다.
                   </li>
                 </ol>
-                <p className="small muted">폴더·프로그램은 PC 에서만 등록합니다. O4O 와 AI 는 등록된 별칭만 쓰고, 다른 경로·명령은 보낼 수 없습니다.</p>
+                <p className="small muted">폴더는 PC 에서만 등록합니다(O4O 와 AI 는 폴더 별칭만 쓰고 다른 경로는 보낼 수 없습니다). 업무 프로그램은 등록하지 않습니다. PC 에서 실행 중인 프로그램을 이름으로 찾아 쓰며, O4O 와 AI 는 프로그램을 실행하지 않습니다.</p>
               </>
             ) : (
               <span className="small muted">코드가 만료되었습니다. 다시 받으세요.</span>
@@ -379,7 +384,7 @@ function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null 
                   </div>
                   {d.status === 'active' && (
                     <div className="small">
-                      폴더: {d.folders.join(', ') || '없음'} · 프로그램: {d.programs.join(', ') || '없음'}
+                      등록 폴더: {d.folders.join(', ') || '없음'}
                     </div>
                   )}
                 </>
@@ -455,7 +460,19 @@ function NewJob({
   const [folder, setFolder] = useState(device.folders[0] ?? '');
   const [file, setFile] = useState('');
   const [url, setUrl] = useState('https://');
-  const [program, setProgram] = useState(device.programs[0] ?? '');
+  const [program, setProgram] = useState('');
+  const [winId, setWinId] = useState('');
+  // ‘실행 중인 프로그램 확인’ 결과에서 고른 프로그램·창을 받는다
+  useEffect(() => {
+    const pick = (e: Event) => {
+      const d = (e as CustomEvent<{ program: string; window?: string; kind?: PcTaskKind }>).detail;
+      setProgram(d.program);
+      setWinId(d.window ?? '');
+      if (d.kind) setKind(d.kind);
+    };
+    window.addEventListener('o4o:pc-pick', pick);
+    return () => window.removeEventListener('o4o:pc-pick', pick);
+  }, []);
   const [note, setNote] = useState('');
   const [wait, setWait] = useState(0);
   const [act, setAct] = useState<'click' | 'type' | 'key'>('click');
@@ -467,6 +484,7 @@ function NewJob({
   const [elAct, setElAct] = useState<'invoke' | 'set'>('invoke');
   const task = tasks.find((t) => t.kind === kind);
   const windowKind = kind.startsWith('window.');
+  const target = { program: program.trim(), ...(/^\d{1,19}$/.test(winId) ? { window: winId } : {}) };
   const input: Record<string, unknown> =
     kind === 'files.list'
       ? { folder }
@@ -474,29 +492,30 @@ function NewJob({
         ? { folder, file }
         : kind === 'web.open'
           ? { url }
-          : kind === 'program.run'
-            ? { program }
-            : kind === 'window.check' || kind === 'window.focus'
-              ? { program, ...(wait ? { waitSeconds: wait } : {}) }
+          : kind === 'window.check'
+            ? { ...(program.trim() ? { program: program.trim() } : {}), ...(wait ? { waitSeconds: wait } : {}) }
+            : kind === 'window.focus'
+              ? { ...target, ...(wait ? { waitSeconds: wait } : {}) }
               : kind === 'window.input'
                 ? act === 'click'
-                  ? { program, action: 'click', x, y }
+                  ? { ...target, action: 'click', x, y }
                   : act === 'type'
-                    ? { program, action: 'type', text }
-                    : { program, action: 'key', key }
+                    ? { ...target, action: 'type', text }
+                    : { ...target, action: 'key', key }
                 : kind === 'window.elements'
-                  ? { program }
+                  ? target
                   : kind === 'window.invoke'
-                    ? { program, name: elName.trim(), action: elAct, ...(elAct === 'set' ? { text } : {}) }
+                    ? { ...target, name: elName.trim(), action: elAct, ...(elAct === 'set' ? { text } : {}) }
                     : {};
   const ready =
     kind === 'system.info' ||
     (kind === 'files.list' && folder) ||
     (kind === 'excel.read' && folder && file.trim()) ||
     (kind === 'web.open' && /^https:\/\/.+/.test(url)) ||
-    ((kind === 'program.run' || kind === 'window.check' || kind === 'window.focus' || kind === 'window.elements') && program) ||
-    (kind === 'window.invoke' && program && elName.trim() && (elAct === 'invoke' || (text.length > 0 && !/[\u0000-\u001f]/.test(text)))) ||
-    (kind === 'window.input' && program && (act !== 'type' || (text.length > 0 && !/[\u0000-\u001f]/.test(text))));
+    kind === 'window.check' ||
+    ((kind === 'window.focus' || kind === 'window.elements') && program.trim()) ||
+    (kind === 'window.invoke' && program.trim() && elName.trim() && (elAct === 'invoke' || (text.length > 0 && !/[\u0000-\u001f]/.test(text)))) ||
+    (kind === 'window.input' && program.trim() && (act !== 'type' || (text.length > 0 && !/[\u0000-\u001f]/.test(text))));
   return (
     <Section title={`업무 요청 — ${device.name}`}>
       <div className="form form-inline">
@@ -534,15 +553,16 @@ function NewJob({
             <input value={url} onChange={(e) => setUrl(e.target.value)} />
           </label>
         )}
-        {(kind === 'program.run' || windowKind) && (
+        {windowKind && (
           <label>
-            프로그램
-            <select value={program} onChange={(e) => setProgram(e.target.value)}>
-              {!device.programs.length && <option value="">PC 에 등록된 프로그램 없음</option>}
-              {device.programs.map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
+            실행 중인 프로그램{kind === 'window.check' ? ' (비우면 전체 목록)' : ''}
+            <input value={program} maxLength={80} placeholder="예: 엑셀, 메모장, POS 이름" onChange={(e) => setProgram(e.target.value)} />
+          </label>
+        )}
+        {windowKind && kind !== 'window.check' && (
+          <label>
+            창 번호 (여러 창일 때)
+            <input value={winId} inputMode="numeric" maxLength={19} placeholder="확인 결과에서 고르기" onChange={(e) => setWinId(e.target.value.replace(/\D/g, ''))} />
           </label>
         )}
         {(kind === 'window.check' || kind === 'window.focus') && (
@@ -626,6 +646,7 @@ function NewJob({
         )}
       </div>
       {windowKind && device.platform !== 'windows' && <p className="small text-warn">창 조작은 Windows PC 에서만 됩니다. 지금 지정 PC 는 {device.platform} 입니다.</p>}
+      {windowKind && <p className="small muted">프로그램은 PC 에서 직접 실행해 두세요(최소화돼 있어도 됩니다). 같은 프로그램 창이 여럿이면 ‘실행 중인 프로그램 확인’ 결과에서 작업할 창을 고르세요. 다른 창을 닫을 필요는 없습니다.</p>}
       {kind === 'window.input' && <p className="small muted">클릭 위치는 창 안쪽을 0~1 로 적습니다(왼쪽 위 0,0 · 오른쪽 아래 1,1). 비밀번호·인증번호는 입력하지 마세요. 대화상자·로그인 창이 뜨면 멈춥니다.</p>}
       {task && <p className="small muted">{task.guide}</p>}
     </Section>
@@ -646,8 +667,19 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
       setDetail(detail ? null : await api<Job>(`/api/org/pc/jobs/${job.id}`, { org: m.orgId }));
     });
   const result = detail?.result as
-    | { files?: { name: string; size: number; modifiedAt: string }[]; header?: Cell[]; rows?: Cell[][]; totalRows?: number; truncated?: boolean; file?: string }
+    | {
+        files?: { name: string; size: number; modifiedAt: string }[];
+        header?: Cell[];
+        rows?: Cell[][];
+        totalRows?: number;
+        truncated?: boolean;
+        file?: string;
+        running?: RunningProgram[];
+        matches?: RunningProgram[];
+        found?: boolean;
+      }
     | undefined;
+  const programs = result?.matches ?? result?.running;
   return (
     <div className="review">
       <div className="row-actions">
@@ -713,6 +745,30 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
             },
           })}
         />
+      )}
+      {programs && (
+        <>
+          {result?.found === false && <div className="small text-warn">‘{String(job.input.program)}’ 을(를) 찾지 못했습니다. 아래 실행 중인 프로그램에서 고르거나 PC 에서 직접 실행하세요.</div>}
+          {programs.length === 0 && <Empty>작업표시줄에 실행 중인 프로그램이 없습니다. PC 에서 프로그램을 실행한 뒤 다시 확인하세요.</Empty>}
+          <DataTable
+            caption="실행 중인 프로그램"
+            rows={programs.flatMap((p) => p.windows.map((w, i) => ({ ...w, program: p.program, first: i === 0, count: p.windows.length })))}
+            rowKey={(r) => r.window}
+            columns={[
+              { key: 'program', header: '프로그램', cell: (r) => (r.first ? <strong>{r.program}</strong> : <span className="muted">〃</span>) },
+              { key: 'window', header: '창', cell: (r) => (r.count > 1 ? `${r.title ?? ''} (창 ${r.window})` : '창 1개') },
+              { key: 'state', header: '상태', className: 'small', cell: (r) => (r.foreground ? <Badge tone="ok">앞에 있음</Badge> : r.minimized ? <Badge>최소화</Badge> : '') },
+            ]}
+            menu={(r) => ({
+              name: `${r.program} 창`,
+              actions: [],
+              inline: {
+                label: '이 창으로 작업',
+                onClick: () => window.dispatchEvent(new CustomEvent('o4o:pc-pick', { detail: { program: r.program, ...(r.count > 1 ? { window: r.window } : {}), kind: 'window.elements' } })),
+              },
+            })}
+          />
+        </>
       )}
       {result?.header && (
         <>

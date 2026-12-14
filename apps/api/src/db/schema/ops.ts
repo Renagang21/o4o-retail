@@ -59,7 +59,8 @@ export const opsAlertState = pgTable('ops_alert_state', {
 });
 
 /**
- * 운영자 카카오톡 알림 연결(Retail 전용 PlayMCP 클라이언트, 운영자 본인 카카오 계정의 '나에게 보내기').
+ * 카카오톡 알림 연결(Retail 전용 PlayMCP 클라이언트, 본인 카카오 계정의 '나에게 보내기'). 운영자 알림과 회원 알림이 같은 연결을 쓴다
+ * (표 이름은 처음 운영자용으로 만들 때 그대로). noticeCheckedAt: 회원 새 알림을 마지막으로 살핀 때(그 뒤 알림만 건수로 보낸다).
  * 토큰은 암호화해 둔다(사용자 ID 를 함께 묶어 다른 사람 행으로 옮겨도 풀리지 않는다).
  * problem: reconnect_required(갱신 실패) · disconnected. sentDay/sentCount 는 하루 발송 한도용.
  */
@@ -74,5 +75,6 @@ export const operatorKakaoConnections = pgTable('operator_kakao_connections', {
   lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
   lastError: text('last_error'),
   connectedAt: timestamp('connected_at', { withTimezone: true }),
+  noticeCheckedAt: timestamp('notice_checked_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

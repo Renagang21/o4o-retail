@@ -1222,6 +1222,7 @@ erDiagram
 | last_sent_at | timestamp with time zone | 예 |  |  |
 | last_error | text | 예 |  |  |
 | connected_at | timestamp with time zone | 예 |  |  |
+| notice_checked_at | timestamp with time zone | 예 |  |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
 
 ## ops_alert_state

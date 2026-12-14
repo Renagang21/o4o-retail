@@ -59,7 +59,6 @@ function deviceView(d: typeof pcDevices.$inferSelect, designatedId: string | nul
     mine: d.userId === actorId,
     designated: d.id === designatedId,
     folders: d.capabilities?.folders ?? [],
-    programs: d.capabilities?.programs ?? [],
     updateError: d.capabilities?.updateError ?? null,
     createdAt: d.createdAt,
   };
@@ -161,7 +160,7 @@ export async function pcOverview(db: Db, scope: OrgScope) {
       ? designated.online
         ? '지정 PC 가 연결되어 있습니다. 읽기 업무는 바로 실행되고, 위험 업무는 화면 확인 후 실행됩니다.'
         : '지정 PC 가 꺼져 있거나 연결 프로그램이 실행 중이 아닙니다. 요청은 대기열에 쌓였다가 PC 가 켜지면 처리됩니다. 다른 PC 로 넘기지 않습니다.'
-      : '지정 PC 가 없습니다. 매장 PC 메뉴에서 PC 를 연결하고 "지정 PC" 로 정하세요.',
+      : '업무용 PC 가 아직 연결되지 않았습니다. 실제 업무를 하는 매장 PC 에서 매장 업무 공간의 ‘매장 PC’ 메뉴를 열어 연결 프로그램을 설치·연결하세요(휴대폰·다른 PC 에서는 연결하지 않습니다). 연결이 끝나면 하려던 업무를 이어서 요청하세요.',
   };
 }
 
@@ -177,7 +176,7 @@ async function resolveDevice(db: DbOrTx, scope: OrgScope, deviceId?: string) {
   let id = deviceId;
   if (!id) {
     const d = await db.query.pcDesignations.findFirst({ where: and(eq(pcDesignations.orgId, scope.org.id), eq(pcDesignations.userId, scope.actor.userId)) });
-    if (!d) throw conflict('PC_NOT_DESIGNATED', '지정 PC 가 없습니다.', '매장 PC 메뉴에서 PC 를 연결하고 지정 PC 로 정하세요.');
+    if (!d) throw conflict('PC_NOT_DESIGNATED', '업무용 PC 가 아직 연결되지 않았습니다.', '실제 업무를 하는 매장 PC 에서 O4O 매장 업무 공간의 ‘매장 PC’ 메뉴를 열어 연결 프로그램을 설치·연결하세요. 연결이 끝나면 같은 업무를 다시 요청하면 됩니다(내용을 다시 입력할 필요 없음).');
     id = d.deviceId;
   }
   const device = await db.query.pcDevices.findFirst({ where: and(eq(pcDevices.id, id), eq(pcDevices.orgId, scope.org.id)) });
@@ -187,16 +186,19 @@ async function resolveDevice(db: DbOrTx, scope: OrgScope, deviceId?: string) {
   return device;
 }
 
-/** PC 쪽에 등록되지 않은 별칭·업무는 미리 막는다 (PC 가 알려 준 목록이 있을 때) */
+/** 창 조작이 '실행 중인 프로그램에서 찾기'로 바뀐 연결 프로그램 판(0.4.0). 그 전 판은 프로그램 별칭만 알아 새 요청을 처리하지 못한다 */
+export const PC_ACTIVE_APP_AGENT = '0.4.0';
+
+/** PC 쪽에 등록되지 않은 폴더 별칭·업무는 미리 막는다 (PC 가 알려 준 목록이 있을 때) */
 function checkCapabilities(device: typeof pcDevices.$inferSelect, kind: PcTaskKind, parsed: Record<string, unknown>) {
+  if (kind.startsWith('window.') && device.agentVersion && olderVersion(device.agentVersion, PC_ACTIVE_APP_AGENT))
+    throw badRequest('PC_AGENT_UPDATE_REQUIRED', `이 PC 의 연결 프로그램(${device.agentVersion})은 실행 중인 프로그램을 찾지 못하는 예전 판입니다.`, `PC 연결 프로그램을 ${PC_ACTIVE_APP_AGENT} 이상으로 업데이트하세요.`);
   const caps = device.capabilities;
   if (!caps) return;
   if (caps.tasks.length && !caps.tasks.includes(kind))
     throw badRequest('PC_TASK_UNSUPPORTED', `이 PC 의 연결 프로그램은 '${pcTasks[kind].label}' 업무를 하지 못합니다.`, '연결 프로그램을 새 버전으로 바꾸세요. 창 조작은 Windows PC 에서만 됩니다.');
   if (typeof parsed.folder === 'string' && !caps.folders.includes(parsed.folder))
     throw badRequest('PC_FOLDER_UNKNOWN', `PC 에 '${parsed.folder}' 폴더가 등록되어 있지 않습니다.`, `등록된 폴더: ${caps.folders.join(', ') || '없음'}. PC 연결 프로그램 설정에서 폴더를 추가하세요.`);
-  if (typeof parsed.program === 'string' && !caps.programs.includes(parsed.program))
-    throw badRequest('PC_PROGRAM_UNKNOWN', `PC 에 '${parsed.program}' 프로그램이 등록되어 있지 않습니다.`, `등록된 프로그램: ${caps.programs.join(', ') || '없음'}. PC 연결 프로그램 설정에서 추가하세요.`);
 }
 
 async function checkQuota(tx: DbOrTx, scope: OrgScope, count: number) {
@@ -570,7 +572,8 @@ const capabilitiesInput = z
   .object({
     agentVersion: z.string().trim().max(20).optional(),
     folders: z.array(z.string().regex(/^[\p{L}\p{N}_-]{1,40}$/u)).max(50).default([]),
-    programs: z.array(z.string().regex(/^[\p{L}\p{N}_-]{1,40}$/u)).max(50).default([]),
+    /** 0.3 까지의 연결 프로그램이 보내던 프로그램 별칭. 받기만 하고 쓰지 않는다 */
+    programs: z.array(z.string().max(80)).max(50).optional(),
     tasks: z.array(z.string().max(40)).max(20).default([]),
     /** 마지막 자동 업데이트 실패(되돌림 여부 포함). 성공하거나 새 판이 되면 null 로 지운다 */
     updateError: z
@@ -578,7 +581,7 @@ const capabilitiesInput = z
       .nullable()
       .optional(),
   })
-  .default({ folders: [], programs: [], tasks: [] });
+  .default({ folders: [], tasks: [] });
 
 export interface PcAgentRelease {
   latestVersion: string | null;
@@ -733,7 +736,7 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
     return db.transaction(async (tx) => {
       await tx
         .update(pcDevices)
-        .set({ lastSeenAt: new Date(), capabilities: { folders: caps.folders, programs: caps.programs, tasks: caps.tasks, updateError: caps.updateError ?? null }, ...(caps.agentVersion ? { agentVersion: caps.agentVersion } : {}) })
+        .set({ lastSeenAt: new Date(), capabilities: { folders: caps.folders, tasks: caps.tasks, updateError: caps.updateError ?? null }, ...(caps.agentVersion ? { agentVersion: caps.agentVersion } : {}) })
         .where(eq(pcDevices.id, device.id));
       await recoverLeases(tx, { deviceId: device.id });
       const [next] = await tx
