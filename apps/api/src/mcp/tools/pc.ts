@@ -16,13 +16,13 @@ export const pcTools = [
     consent: 'pc:use',
     excludeFrom: NOT_CHATGPT,
     permission: 'pc.use',
-    description: '내 지정 매장 PC 의 연결 상태, PC 에 등록된 폴더 별칭, 요청할 수 있는 업무 종류와 위험도, 저장된 작업 절차를 봅니다. PC 가 연결돼 있지 않으면 guide 의 연결 화면 안내를 사용자에게 전하세요.',
+    description: '내 지정 매장 PC 의 연결 상태, PC 에 등록된 폴더 별칭, 요청할 수 있는 업무 종류와 위험도, 저장된 작업 절차를 봅니다. PC 가 연결돼 있지 않거나 응답하지 않으면 guide 를 전하고 screenUrl 을 독립된 줄의 Markdown 링크로 주세요.',
     input: {},
     hints: READ,
-    output: { fields: { designated: '지정 PC·연결 상태', tasks: '요청할 수 있는 업무와 위험도', guide: '안내', procedures: '저장된 절차' } },
-    handle: async ({ db, scope }) => {
+    output: { fields: { designated: '지정 PC·연결 상태', tasks: '요청할 수 있는 업무와 위험도', guide: '안내', screenUrl: '웹 매장 PC 화면(설치·연결·상태 확인)', procedures: '저장된 절차' } },
+    handle: async ({ db, scope, screenUrl }) => {
       const o = await pcOverview(db, scope);
-      return { designated: o.designated, tasks: o.tasks, guide: o.guide, procedures: await listPcProcedures(db, scope) };
+      return { designated: o.designated, tasks: o.tasks, guide: o.guide, screenUrl: screenUrl('pc'), procedures: await listPcProcedures(db, scope) };
     },
   }),
   tool({
