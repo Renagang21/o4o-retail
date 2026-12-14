@@ -53,16 +53,26 @@ describe('메일', () => {
     const staffEmail = `mail-staff-${Math.random().toString(36).slice(2, 10)}@example.test`;
     const inv = await owner.request('POST', '/api/org/invitations', { org, body: { email: staffEmail, role: 'staff' } });
     expect(inv.status).toBe(201);
-    const r = await t.app.inject({
-      method: 'POST',
-      url: '/api/auth/sign-up/email',
-      headers: { origin: 'http://localhost:5173' },
-      payload: { email: staffEmail, password: 'correct-horse-battery', name: 'staff' },
-    });
-    const cookie = (r.headers['set-cookie'] as string[]).map((c) => c.split(';')[0]).join('; ');
+    const { cookie } = await signUpAndVerify(staffEmail);
     const accepted = await t.app.inject({ method: 'POST', url: '/api/invitations/accept', headers: { cookie }, payload: { token: inv.body.token } });
     expect(accepted.statusCode).toBe(200);
     return { staffEmail, inv: inv.body as { token: string; mailed: boolean } };
+  };
+  /** 이메일 가입 → 인증 메일 링크 → 로그인(인증을 마쳐야 세션이 생긴다) */
+  const signUpAndVerify = async (email: string) => {
+    const up = await t.app.inject({
+      method: 'POST',
+      url: '/api/auth/sign-up/email',
+      headers: { origin: 'http://localhost:5173' },
+      payload: { email, password: 'correct-horse-battery', name: 'staff' },
+    });
+    expect(up.statusCode).toBe(200);
+    const mail = fake.sent.find((m) => m.to === email && m.subject.includes('이메일 주소'))!;
+    const go = await t.app.inject({ method: 'GET', url: pathOf(linkIn(mail)) });
+    expect([200, 302]).toContain(go.statusCode);
+    const cookie = ([] as string[]).concat(go.headers['set-cookie'] ?? []).map((c) => c.split(';')[0]).join('; ');
+    expect(cookie).toContain('session_token');
+    return { cookie };
   };
   const verify = (c: Client) => t.db.update(user).set({ emailVerified: true }).where(eq(user.id, c.userId));
 
@@ -71,20 +81,50 @@ describe('메일', () => {
     expect(r.json()).toEqual({ mail: true, social: [] });
   });
 
-  it('가입하면 인증 메일이 가고, 링크로 인증된다', async () => {
-    const c = await signUp(t, 'verify');
-    const mail = fake.sent.find((m) => m.to === c.email && m.subject.includes('이메일 주소'));
+  it('가입하면 인증 메일이 가고, 인증 전에는 로그인되지 않으며 링크로 인증하면 가입이 끝난다', async () => {
+    const email = `verify-${Math.random().toString(36).slice(2, 10)}@example.test`;
+    const signIn = () =>
+      t.app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { origin: 'http://localhost:5173' }, payload: { email, password: 'correct-horse-battery' } });
+    const up = await t.app.inject({
+      method: 'POST',
+      url: '/api/auth/sign-up/email',
+      headers: { origin: 'http://localhost:5173' },
+      payload: { email, password: 'correct-horse-battery', name: 'verify' },
+    });
+    expect(up.statusCode).toBe(200);
+    // 가입 신청만으로는 세션이 생기지 않는다
+    expect(String(up.headers['set-cookie'] ?? '')).not.toContain('session_token=');
+    const mail = fake.sent.find((m) => m.to === email && m.subject.includes('이메일 주소'));
     expect(mail).toBeDefined();
     expect(mail!.html).not.toContain('<script');
-    let settings = await c.request('GET', '/api/me/mail-settings');
-    expect(settings.body).toMatchObject({ mailEnabled: true, emailVerified: false, notifyEmail: true });
+    // 인증 전 로그인은 막히고 인증 메일을 다시 보낸다
+    const before = fake.sent.filter((m) => m.to === email).length;
+    const early = await signIn();
+    expect(early.statusCode).toBe(403);
+    expect(early.json().code).toBe('EMAIL_NOT_VERIFIED');
+    expect(fake.sent.filter((m) => m.to === email).length).toBe(before + 1);
+    // 링크로 인증하면 로그인된다
     const r = await t.app.inject({ method: 'GET', url: pathOf(linkIn(mail!)) });
     expect([200, 302]).toContain(r.statusCode);
-    settings = await c.request('GET', '/api/me/mail-settings');
-    expect(settings.body.emailVerified).toBe(true);
+    expect((await signIn()).statusCode).toBe(200);
+    const [row] = await t.db.select({ v: user.emailVerified }).from(user).where(eq(user.email, email));
+    expect(row!.v).toBe(true);
     // 기록에는 본문(토큰)을 남기지 않는다
-    const rows = await t.db.select().from(mailOutbox).where(eq(mailOutbox.toEmail, c.email));
+    const rows = await t.db.select().from(mailOutbox).where(eq(mailOutbox.toEmail, email));
     expect(rows.find((x) => x.kind === 'auth.verify')).toMatchObject({ status: 'sent', bodyText: null, bodyHtml: null });
+  });
+
+  it('인증을 마치지 않은 회원에게는 로그인 세션을 만들지 않는다', async () => {
+    const c = await signUp(t, 'unverified-old');
+    await t.db.update(user).set({ emailVerified: false }).where(eq(user.id, c.userId));
+    // 새 세션은 만들지 않는다
+    const again = await t.app.inject({
+      method: 'POST',
+      url: '/api/auth/sign-in/email',
+      headers: { origin: 'http://localhost:5173' },
+      payload: { email: c.email, password: 'correct-horse-battery' },
+    });
+    expect(again.statusCode).toBe(403);
   });
 
   it('비밀번호 찾기: 메일 링크로 새 비밀번호를 정하고, 기존 로그인은 끊긴다. 없는 주소도 같은 응답', async () => {
@@ -140,7 +180,7 @@ describe('메일', () => {
     expect(notice).toBeDefined();
     expect(notice!.subject).toContain('메일 시험 매장');
     expect(linkIn(notice!)).toBe(`http://localhost:5173/?org=${org}`);
-    // 인증 안 한 수신자(직원 본인)는 업무 메일을 받지 않는다
+    // 직원 본인은 구성원 승인 요청 메일을 받지 않는다
     expect(fake.sent.some((m) => m.to === staffEmail && m.subject.includes('구성원'))).toBe(false);
     // 일반 알림 메일은 안내 문구만(내용은 로그인해서 본다), 보낸 뒤 본문을 남기지 않는다
     expect(notice!.text).toContain('새 알림이 있습니다');

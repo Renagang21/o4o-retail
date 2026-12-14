@@ -1,4 +1,4 @@
-import { and, lt, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { audit } from './audit.js';
 import type { Db } from './db/client.js';
@@ -16,6 +16,7 @@ import {
   oauthRefreshToken,
   publicInquiries,
   session,
+  user,
   userNotices,
   verification,
 } from './db/schema/index.js';
@@ -26,6 +27,8 @@ import {
  * 건수만 보려면 `storage retention --dry-run`.
  */
 export const RETENTION_DAYS = {
+  /** 이메일 인증을 마치지 않은 가입 신청(인증 메일은 1시간 유효, 로그인을 시도하면 다시 보낸다) */
+  unverifiedSignups: 7,
   /** 만료된 로그인 세션 */
   expiredSessions: 1,
   /** 만료된 인증 코드(메일 확인·비밀번호 재설정·OAuth 인가 코드) */
@@ -89,8 +92,36 @@ export async function runRetention(db: Db, opts: { now?: Date; dryRun?: boolean 
       counts[key] = res.rowCount ?? 0;
     }
   }
+  counts.unverifiedSignups = await purgeUnverifiedSignups(db, ago(D.unverifiedSignups), !!opts.dryRun);
   if (!opts.dryRun && Object.values(counts).some((n) => n > 0)) {
     await audit(db, { actorUserId: null, action: 'retention.purged', targetType: 'system', targetId: now.toISOString().slice(0, 10), detail: counts });
   }
   return { purged: !opts.dryRun, counts, days: RETENTION_DAYS };
+}
+
+/**
+ * 이메일 인증을 마치지 않은 가입 신청(회원이 아님)을 지운다. 대상: 인증 안 됨·탈퇴 아님·기간 지남·
+ * 사업체 구성원·운영자·소셜 로그인 연결이 없음. 업무 기록이 남아 있는 예전 계정은 외래키가 막으므로 건너뛴다.
+ */
+async function purgeUnverifiedSignups(db: Db, before: Date, dryRun: boolean) {
+  const ids = (
+    await db.execute<{ id: string }>(sql`
+      select u.id from auth_user u
+      where not u.email_verified and u.withdrawn_at is null and u.created_at < ${before}
+        and not exists (select 1 from memberships m where m.user_id = u.id)
+        and not exists (select 1 from platform_admins p where p.user_id = u.id)
+        and not exists (select 1 from auth_account a where a.user_id = u.id and a.provider_id <> 'credential')
+      limit 1000`)
+  ).rows.map((r) => r.id);
+  if (dryRun) return ids.length;
+  let n = 0;
+  for (const id of ids) {
+    try {
+      await db.transaction((tx) => tx.delete(user).where(eq(user.id, id)));
+      n++;
+    } catch {
+      /* 업무 기록이 가리키는 계정: 남긴다 */
+    }
+  }
+  return n;
 }

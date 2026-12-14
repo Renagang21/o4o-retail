@@ -52,8 +52,6 @@ const schema = z.object({
   /** 보내는 주소. 비우면 SMTP_USER */
   EMAIL_FROM: z.email().optional(),
   EMAIL_FROM_NAME: z.string().min(1).max(60).default('O4O Retail'),
-  /** true 면 이메일 인증 전에는 로그인할 수 없다. 메일 발송이 확인된 뒤 켠다 */
-  REQUIRE_EMAIL_VERIFICATION: z.enum(['true', 'false']).default('false'),
   /** 매장 PC 연결 프로그램 최신 배포판(없으면 업데이트 안내를 하지 않는다). 내려받기 주소는 https, sha256 은 64자 16진수 */
   PC_AGENT_LATEST_VERSION: z.string().regex(/^\d+\.\d+\.\d+$/).optional(),
   PC_AGENT_DOWNLOAD_URL: z.url({ protocol: /^https$/ }).optional(),
@@ -139,9 +137,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const d = parsed.data;
   if (d.SMTP_HOST && (!d.SMTP_USER || !d.SMTP_PASS)) {
     throw new Error('환경변수 설정 오류: SMTP_HOST 를 쓰려면 SMTP_USER·SMTP_PASS 가 필요합니다.');
-  }
-  if (d.REQUIRE_EMAIL_VERIFICATION === 'true' && !d.SMTP_HOST) {
-    throw new Error('환경변수 설정 오류: REQUIRE_EMAIL_VERIFICATION 을 켜려면 메일 발송(SMTP_HOST)이 필요합니다.');
   }
   for (const p of ['GOOGLE', 'KAKAO'] as const) {
     if (!!d[`${p}_CLIENT_ID`] !== !!d[`${p}_CLIENT_SECRET`]) {

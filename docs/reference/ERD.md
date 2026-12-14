@@ -413,6 +413,7 @@ erDiagram
 | image | text | 예 |  |  |
 | withdrawn_at | timestamp with time zone | 예 |  |  |
 | age_confirmed_at | timestamp with time zone | 예 |  |  |
+| sandbox | boolean |  | `false` |  |
 | created_at | timestamp with time zone |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
 

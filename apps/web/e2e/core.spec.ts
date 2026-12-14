@@ -1,7 +1,7 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { ADMIN, BASE, PASSWORD, activeOrg, call, signIn, signUp, supplierWithOffers, openWork } from './helpers';
+import { ADMIN, BASE, PASSWORD, activeOrg, call, mailLink, signIn, signUp, supplierWithOffers, openWork } from './helpers';
 
 /**
  * 웹 핵심 화면 자동 시험(실제 API + 빌드한 웹).
@@ -48,6 +48,20 @@ test('가입 → 로그인 실패 안내 → 로그인', async ({ page }) => {
   await page.getByRole('checkbox', { name: /만 14세 이상입니다/ }).check();
   await expect(page.getByRole('link', { name: '개인정보처리방침' })).toBeVisible();
   await page.getByRole('button', { name: '가입하기' }).click();
+  // 가입 신청만으로는 끝나지 않는다: 인증 메일 안내가 보이고, 인증 전에는 로그인되지 않는다
+  await expect(page.getByText('인증 메일을 보냈습니다.')).toBeVisible();
+  expect((await page.request.get('/api/me')).status()).toBe(401);
+  await page.getByRole('button', { name: '로그인 화면으로' }).click();
+  await page.getByLabel('이메일').fill(email);
+  await page.getByLabel('비밀번호').fill(PASSWORD);
+  await page.getByRole('button', { name: '로그인', exact: true }).last().click();
+  await expect(page.getByRole('alert')).toContainText('이메일 인증을 아직 마치지 않았습니다');
+  // 메일의 링크를 누르면 가입이 끝나고 로그인된다. 만 14세 이상 확인은 첫 동의 화면에서 기록한다
+  const link = await mailLink(email);
+  expect(link).toBeTruthy();
+  await page.goto(new URL(link!).pathname + new URL(link!).search);
+  await page.getByRole('checkbox', { name: /만 14세 이상/ }).check();
+  await page.getByRole('button', { name: '동의하고 계속' }).click();
   await expect(page.getByText('사업 참여').first()).toBeVisible();
 
   await page.context().clearCookies();

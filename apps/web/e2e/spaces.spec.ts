@@ -24,7 +24,8 @@ async function post(page: Page, path: string, data: unknown) {
 test('대표 주소 로그인 → 내 홈 → 매장 공간, 안내 화면은 대표 주소로, 하단 사업자 표기', async ({ page }) => {
   const email = `space-${randomUUID().slice(0, 8)}@example.test`;
   await page.goto(`${at()}/about`);
-  const signUp = await post(page, '/api/auth/sign-up/email', { email, password: PASSWORD, name: '공간 시험' });
+  await makeUser(email, '공간 시험');
+  const signUp = await post(page, '/api/auth/sign-in/email', { email, password: PASSWORD });
   expect(signUp.status, signUp.body).toBe(200);
   await confirmAge(page);
   await page.goto(`${at('store')}/`);
@@ -85,10 +86,17 @@ test('운영 관리(admin.)는 Google 로그인만 있고, 들어오면 운영 �
 async function signUpAt(page: Page, label: string) {
   const email = `${label}-${randomUUID().slice(0, 8)}@example.test`;
   await page.goto(`${at()}/about`);
-  const res = await post(page, '/api/auth/sign-up/email', { email, password: PASSWORD, name: label });
+  await makeUser(email, label);
+  const res = await post(page, '/api/auth/sign-in/email', { email, password: PASSWORD });
   expect(res.status, res.body).toBe(200);
   await confirmAge(page);
   return email;
+}
+
+/** 인증을 마친 시험 계정(시험 서버가 만든다. 이메일 가입 화면 자체는 core.spec 에서 본다) */
+async function makeUser(email: string, name: string) {
+  const r = await fetch(`${BASE}/__e2e/users`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD, name }) });
+  expect(r.status).toBe(200);
 }
 
 /** 가입 화면을 거치지 않고 만든 계정이므로 만 14세 확인을 API 로 남긴다 */

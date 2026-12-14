@@ -23,12 +23,37 @@ export const isOAuthLogin = (search = window.location.search) => {
   return q.has('client_id') && (q.has('response_type') || q.has('sig'));
 };
 
+/**
+ * 인증 메일 링크를 누른 뒤 갈 곳. 외부 AI 연결 중 가입했으면 같은 연결 요청(인가 주소)으로 돌아가 동의 화면으로 이어진다
+ * (서명 값은 로그인 화면용이라 빼고 원래 요청 값만 다시 보낸다)
+ */
+const verifyCallback = (search = window.location.search) => {
+  if (!isOAuthLogin(search)) return '/?verified=1';
+  const q = new URLSearchParams(search);
+  q.delete('sig');
+  q.delete('exp');
+  return `/api/auth/oauth2/authorize?${q}`;
+};
+
+const SENT_KEY = 'retail.signup.sentTo';
+
 /** 로그인·가입 뒤 갈 곳: 같은 사이트 안의 경로만 받는다 */
 const nextPath = () => safeNext(new URLSearchParams(window.location.search).get('next'));
 
 export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup' }) {
   const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>(initial);
-  const { mail: mailOn, social } = usePublicFeatures();
+  const { mail: mailOn, social, loaded } = usePublicFeatures();
+  // 이메일 가입은 인증 메일을 보내야 끝나므로, 메일 발송이 꺼져 있으면 받지 않는다(소셜 가입은 그대로)
+  const emailSignupOff = mode === 'signup' && loaded && !mailOn;
+  /** 가입 신청 뒤 인증 메일을 보낸 주소(인증 링크를 눌러야 가입이 끝난다) */
+  // 가입 뒤 인증 클라이언트가 로그인 상태를 다시 읽으며 화면이 새로 그려져도 안내가 남도록 탭 저장소에 둔다
+  const [sentTo, setSentToState] = useState<string | null>(() => sessionStorage.getItem(SENT_KEY));
+  const setSentTo = (v: string | null) => {
+    if (v) sessionStorage.setItem(SENT_KEY, v);
+    else sessionStorage.removeItem(SENT_KEY);
+    setSentToState(v);
+  };
+  const [resent, setResent] = useState(false);
   const socialError = socialErrorMessage(useUrlError());
   const [policies, setPolicies] = useState<PublishedPolicy[]>([]);
   const [agreed, setAgreed] = useState(false);
@@ -57,15 +82,20 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
     const res =
       mode === 'signin'
         ? await authClient.signIn.email({ email, password })
-        : await authClient.signUp.email({ email, password, name: String(f.get('name')), callbackURL: '/?verified=1' });
+        : await authClient.signUp.email({ email, password, name: String(f.get('name')), callbackURL: verifyCallback() });
     if (res.error) {
       setBusy(false);
+      // 인증을 마치지 않은 계정의 로그인: 서버가 인증 메일을 다시 보낸다
+      if (res.error.code === 'EMAIL_NOT_VERIFIED') return setError('이메일 인증을 아직 마치지 않았습니다. 인증 메일을 다시 보냈으니 메일의 링크를 눌러 가입을 마치세요.');
       return setError(res.error.message ?? '처리하지 못했습니다.');
     }
-    // 가입할 때 동의한 이용약관 판과 만 14세 이상 확인을 기록한다(실패하면 첫 동의 화면에서 다시 받는다)
+    // 이메일 가입은 인증 메일의 링크를 눌러야 끝난다. 약관 동의·만 14세 확인은 인증 뒤 첫 동의 화면에서 기록한다
     if (mode === 'signup') {
-      await api('/api/me/policy-acceptances', { method: 'POST', body: { documentIds: consentDocs.map((p) => p.id), ageConfirmed: true } }).catch(() => undefined);
+      setBusy(false);
+      setResent(false);
+      return setSentTo(email);
     }
+    sessionStorage.removeItem(SENT_KEY);
     setBusy(false);
     // 외부 AI 연결 중이면 서버가 { redirect, url } 로 동의 화면을 돌려주고 auth 클라이언트가 이동시킨다.
     const redirecting = (res.data as { redirect?: boolean } | null)?.redirect;
@@ -99,6 +129,40 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
         )}
         {mode === 'forgot' ? (
           <ForgotPassword onBack={() => setMode('signin')} />
+        ) : sentTo ? (
+          <div className="stack-sm">
+            <div className="note note-ok" role="status">
+              <strong>{en('인증 메일을 보냈습니다.', 'Check your email.')}</strong> {sentTo} 로 보낸 메일의 링크를 누르면 가입이 끝납니다. 인증 전에는 로그인할 수 없고, 7일 안에 인증하지 않으면 가입 신청은 지워집니다.
+            </div>
+            {resent && (
+              <div className="note note-info" role="status">
+                인증 메일을 다시 보냈습니다.
+              </div>
+            )}
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                await authClient.sendVerificationEmail({ email: sentTo, callbackURL: verifyCallback() }).catch(() => undefined);
+                setBusy(false);
+                setResent(true);
+              }}
+            >
+              인증 메일 다시 받기
+            </button>
+            <button
+              type="button"
+              className="btn btn-link"
+              onClick={() => {
+                setSentTo(null);
+                setMode('signin');
+              }}
+            >
+              로그인 화면으로
+            </button>
+          </div>
         ) : (
         <>
         <SocialLoginButtons providers={social} mode={mode} next={nextPath()} />
@@ -107,7 +171,12 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
             {mode === 'signin' ? en('이메일로 로그인', 'Sign in with email') : en('이메일로 가입', 'Sign up with email')} <span aria-hidden="true">{showEmail ? '▲' : '▼'}</span>
           </button>
         )}
-        {showEmail && (
+        {showEmail && emailSignupOff && (
+          <div className="note note-info" role="note">
+            지금은 이메일 가입을 받지 않습니다. 위의 소셜 로그인으로 가입하거나 잠시 뒤 다시 시도하세요.
+          </div>
+        )}
+        {showEmail && !emailSignupOff && (
         <form className="form" id="email-auth" onSubmit={submit}>
           {mode === 'signup' && (
             <Field label={en('이름', 'Name')} required>
@@ -136,7 +205,7 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
               비밀번호를 잊으셨나요?
             </button>
           )}
-          {mode === 'signup' && mailOn && <small className="muted">가입하면 이메일 주소 확인 메일을 보내 드립니다.</small>}
+          {mode === 'signup' && <small className="muted">가입 신청 뒤 보내 드리는 인증 메일의 링크를 눌러야 가입이 끝납니다.</small>}
         </form>
         )}
         </>

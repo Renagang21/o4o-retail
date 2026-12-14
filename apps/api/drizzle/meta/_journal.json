@@ -281,6 +281,20 @@
       "when": 1797080108735,
       "tag": "0039_privacy_simplification",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797213235038,
+      "tag": "0040_unverified_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797213979056,
+      "tag": "0041_user_sandbox",
+      "breakpoints": true
     }
   ]
 }
