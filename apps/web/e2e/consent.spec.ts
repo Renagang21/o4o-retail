@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { createHash, randomBytes } from 'node:crypto';
-import { BASE, PASSWORD, signIn, signUp } from './helpers';
+import { BASE, PASSWORD, mailLink, signIn, signUp } from './helpers';
 
 /**
  * 외부 AI(ChatGPT·Claude) 연결 동의 화면(V2 W1): 연결할 계정이 보이고, 다른 계정으로 바꿀 수 있고,
@@ -104,12 +104,17 @@ test('AI 연결 중 이메일 가입 → 동의 화면으로 복귀 → 허용�
   await page.getByLabel(/비밀번호 \(Password\)/).fill(PASSWORD);
   for (const box of await page.locator('#email-auth input[type="checkbox"]').all()) await box.check();
   await page.getByRole('button', { name: '가입하기 (Sign up)' }).click();
+  await expect(page.getByText(/인증 메일을 보냈습니다/)).toBeVisible();
 
-  // 가입하면 같은 연결 요청의 동의 화면으로 돌아온다
+  // 인증 메일의 링크를 누르면 같은 연결 요청으로 돌아가, 만 14세 이상 확인 뒤 동의 화면이 나온다
+  const link = await mailLink(email);
+  expect(link).toBeTruthy();
+  await page.goto(new URL(link!).pathname + new URL(link!).search);
   await expect(page).toHaveURL(new RegExp(`/consent\\?.*client_id=${clientId}`));
+  await page.getByRole('checkbox', { name: /만 14세 이상/ }).check();
+  await page.getByRole('button', { name: '동의하고 계속' }).click();
   await expect(page.getByRole('heading', { name: '‘ChatGPT’ 연결 요청' })).toBeVisible();
   await expect(page.locator('.consent-account')).toContainText(email);
-  // 가입 화면에서 한 만 14세 이상 확인이 동의 화면으로 넘어가기 전에 기록됐다
   const policies = await page.request.get('/api/me/policies');
   expect(policies.status()).toBe(200);
   expect((await policies.json()).ageConfirmRequired).toBe(false);

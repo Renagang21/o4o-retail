@@ -1,10 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { verifyPassword } from 'better-auth/crypto';
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { ORG_HEADER } from '@o4o-retail/shared';
 import type { FastifyInstance } from 'fastify';
-import { withdrawAccount } from '../account.js';
+import { ensureVerifiedEmailUser, withdrawAccount } from '../account.js';
 import type { Db } from '../db/client.js';
-import { cooperativeProfiles, platformAdmins, subscriptions, user } from '../db/schema/index.js';
+import { account, cooperativeProfiles, platformAdmins, subscriptions, user } from '../db/schema/index.js';
 import { kstToday } from '../time.js';
 import { audit } from '../audit.js';
 import { deleteSandboxOrgs, planSandboxOrgs, type ReviewBlock } from '../purge.js';
@@ -116,7 +117,7 @@ export interface ReviewSeedResult {
   counts: typeof REVIEW_COUNTS;
 }
 
-interface Session {
+export interface Session {
   userId: string;
   call: (method: 'GET' | 'POST' | 'PATCH', url: string, opts?: { body?: unknown; org?: string }) => Promise<any>;
 }
@@ -130,6 +131,52 @@ export async function assertSandboxSupported(db: Db) {
     sql`select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'organizations' and column_name = 'sandbox'`,
   );
   if (!rows.length) throw new Error('이 DB 에는 시험·심사용 사업체 격리(organizations.sandbox)가 없습니다. 마이그레이션 0034 를 적용한 뒤 실행하세요.');
+}
+
+/**
+ * 시험·심사용 계정 세션: 인증을 마친 계정을 만들거나(이미 있으면 그대로 쓴다) 로그인하고, 화면과 같은 첫 동의를 마친다.
+ * 회원가입 경로를 쓰지 않으므로 인증 메일이 나가지 않는다.
+ */
+export async function accountSession(
+  app: FastifyInstance,
+  db: Db,
+  o: { email: string; password: string; name: string; origin: string; host: string; /** 시험용 계정으로 표시(메일 없음·시험 쪽) */ sandbox?: boolean },
+): Promise<Session & { created: boolean }> {
+  const made = await ensureVerifiedEmailUser(db, { email: o.email, password: o.password, name: o.name });
+  if (!made.created) {
+    // 이미 있던 계정은 받은 비밀번호가 맞을 때만 쓴다(남의 계정을 시험 계정으로 바꾸지 않는다)
+    const cred = await db.query.account.findFirst({ where: and(eq(account.userId, made.userId), eq(account.providerId, 'credential')), columns: { password: true } });
+    if (!cred?.password || !(await verifyPassword({ hash: cred.password, password: o.password }))) {
+      throw new Error('기존 계정의 비밀번호가 받은 값과 다릅니다. 계정 주인이 맞는지, 받은 비밀번호가 맞는지 확인하세요.');
+    }
+  }
+  // 이미 있던 계정이 인증 전이면 시험용 계정 만들기 절차로 인증을 마친 것으로 둔다
+  if (!made.emailVerified || o.sandbox) {
+    await db.update(user).set({ emailVerified: true, ...(o.sandbox ? { sandbox: true } : {}), updatedAt: new Date() }).where(eq(user.id, made.userId));
+  }
+  const inject = (method: 'GET' | 'POST' | 'PATCH', url: string, headers: Record<string, string>, body?: unknown) =>
+    app.inject({ method, url, headers: { host: o.host, ...headers }, ...(body !== undefined ? { payload: body as object } : {}) });
+  const res = await inject('POST', '/api/auth/sign-in/email', { origin: o.origin }, { email: o.email.trim().toLowerCase(), password: o.password });
+  if (res.statusCode !== 200) {
+    throw new Error(made.created ? `로그인 실패(${res.statusCode})` : `기존 계정에 로그인하지 못했습니다(${res.statusCode}). 받은 비밀번호가 그 계정의 비밀번호와 같은지 확인하세요.`);
+  }
+  const set = res.headers['set-cookie'];
+  const cookie = (Array.isArray(set) ? set : [set ?? '']).map((c) => c.split(';')[0]).join('; ');
+  const s: Session & { created: boolean } = {
+    userId: made.userId,
+    created: made.created,
+    async call(method, url, c = {}) {
+      const r = await inject(method, url, { cookie, origin: o.origin, ...(c.org ? { [ORG_HEADER]: c.org } : {}) }, c.body);
+      const body = r.body ? JSON.parse(r.body) : null;
+      if (r.statusCode >= 300) throw new Error(`${method} ${url} 실패(${r.statusCode}): ${body?.error?.code ?? ''} ${body?.error?.message ?? ''}`);
+      return body;
+    },
+  };
+  const state = (await s.call('GET', '/api/me/policies')) as { required: { id: string }[]; ageConfirmRequired: boolean };
+  if (state.required.length || state.ageConfirmRequired) {
+    await s.call('POST', '/api/me/policy-acceptances', { body: { documentIds: state.required.map((d) => d.id), ageConfirmed: true } });
+  }
+  return s;
 }
 
 /** 같은 서버 코드(업무 규칙·감사 기록)를 그대로 거쳐 만든다. 운영자 승인만 임시 운영 보조 계정으로 하고 그 권한은 끝에 회수한다 */
@@ -169,29 +216,8 @@ export async function seedReviewEnvironment(
   const inject = (method: 'GET' | 'POST' | 'PATCH', url: string, headers: Record<string, string>, body?: unknown) =>
     app.inject({ method, url, headers: { host: appHost, ...headers }, ...(body !== undefined ? { payload: body as object } : {}) });
 
-  /** 가입 → 메일 인증 처리 → 화면과 같은 첫 동의(가입 약관·만 14세 이상 확인) */
-  const signUp = async (email: string, password: string, name: string): Promise<Session> => {
-    const res = await inject('POST', '/api/auth/sign-up/email', { origin: opts.origin }, { email, password, name });
-    if (res.statusCode !== 200) throw new Error(`계정 만들기 실패(${res.statusCode})`);
-    const set = res.headers['set-cookie'];
-    const cookie = (Array.isArray(set) ? set : [set ?? '']).map((c) => c.split(';')[0]).join('; ');
-    const userId = JSON.parse(res.body).user.id as string;
-    await db.update(user).set({ emailVerified: true }).where(eq(user.id, userId));
-    const s: Session = {
-      userId,
-      async call(method, url, o = {}) {
-        const r = await inject(method, url, { cookie, origin: opts.origin, ...(o.org ? { [ORG_HEADER]: o.org } : {}) }, o.body);
-        const body = r.body ? JSON.parse(r.body) : null;
-        if (r.statusCode >= 300) throw new Error(`${method} ${url} 실패(${r.statusCode}): ${body?.error?.code ?? ''} ${body?.error?.message ?? ''}`);
-        return body;
-      },
-    };
-    const state = (await s.call('GET', '/api/me/policies')) as { required: { id: string }[]; ageConfirmRequired: boolean };
-    if (state.required.length || state.ageConfirmRequired) {
-      await s.call('POST', '/api/me/policy-acceptances', { body: { documentIds: state.required.map((d) => d.id), ageConfirmed: true } });
-    }
-    return s;
-  };
+  /** 인증을 마친 계정 만들기(메일 없음) → 로그인 → 화면과 같은 첫 동의(가입 약관·만 14세 이상 확인) */
+  const signUp = (email: string, password: string, name: string) => accountSession(app, db, { email, password, name, origin: opts.origin, host: appHost });
   const internal = () => `${INTERNAL_LOCAL_PREFIX}${randomUUID().slice(0, 8)}@${domain}`;
   const throwaway = () => randomBytes(24).toString('base64url');
 

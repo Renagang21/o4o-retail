@@ -42,6 +42,8 @@ export function accountRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
         and(
           q.q ? or(ilike(user.email, like), ilike(user.name, like)) : undefined,
           q.withdrawn === 'only' ? isNotNull(user.withdrawnAt) : q.withdrawn === 'exclude' ? isNull(user.withdrawnAt) : undefined,
+          // 이메일 인증을 마치지 않은 가입 신청은 회원이 아니다(탈퇴 회원은 인증 표시가 지워져도 목록에 남긴다)
+          or(eq(user.emailVerified, true), isNotNull(user.withdrawnAt)),
         ),
       )
       .orderBy(desc(user.createdAt))

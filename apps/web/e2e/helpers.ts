@@ -12,12 +12,21 @@ const origin = (_r: APIRequestContext) => ({ origin: BASE });
 
 export async function signUp(r: APIRequestContext, label: string) {
   const email = `${label}-${randomUUID().slice(0, 8)}@example.test`;
-  const res = await r.post('/api/auth/sign-up/email', { headers: origin(r), data: { email, password: PASSWORD, name: label } });
+  // 이메일 가입은 메일 인증을 마쳐야 끝나므로, 시험 서버가 인증을 마친 계정을 만들고 로그인한다(가입 화면은 core.spec 에서 본다)
+  const made = await r.post(`${BASE}/__e2e/users`, { data: { email, password: PASSWORD, name: label } });
+  expect(made.status(), await made.text()).toBe(200);
+  const res = await r.post('/api/auth/sign-in/email', { headers: origin(r), data: { email, password: PASSWORD } });
   expect(res.status(), await res.text()).toBe(200);
-  // 가입 화면처럼 만 14세 이상 확인을 기록한다(약관이 게시되지 않은 시험 DB 라 약관 동의는 없음)
+  // 가입 뒤 첫 동의 화면처럼 만 14세 이상 확인을 기록한다(약관이 게시되지 않은 시험 DB 라 약관 동의는 없음)
   const age = await r.post('/api/me/policy-acceptances', { headers: origin(r), data: { documentIds: [], ageConfirmed: true } });
   expect(age.status(), await age.text()).toBe(200);
   return { email, userId: (await res.json()).user.id as string };
+}
+
+/** 그 주소로 보낸 마지막 메일의 링크(시험 서버 메모리) */
+export async function mailLink(to: string) {
+  const r = await fetch(`${BASE}/__e2e/mail-link?to=${encodeURIComponent(to)}`);
+  return ((await r.json()) as { link: string | null }).link;
 }
 
 export async function signIn(r: APIRequestContext, email: string, password: string) {

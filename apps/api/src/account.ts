@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { hashPassword } from 'better-auth/crypto';
 import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { audit } from './audit.js';
 import { unlinkKakaoUser } from './kakao-api.js';
@@ -35,6 +37,26 @@ import { conflict, notFound } from './http/errors.js';
  * - 혼자 경영자인 사업체가 있으면 탈퇴할 수 없다(경영자 넘기기 또는 계약 해지 먼저).
  */
 export const WITHDRAW_CONFIRM = '탈퇴';
+
+/**
+ * 시험·심사용 계정 만들기(review-seed·시험 도구 전용, 회원가입 경로에는 없음): 메일 없이 이메일 인증을 마친 계정.
+ * 같은 이메일이 있으면 만들지 않고 그 계정을 돌려준다(created: false). 비밀번호는 Better Auth 와 같은 방식으로 저장한다.
+ */
+export async function ensureVerifiedEmailUser(db: Db, input: { email: string; password: string; name: string }) {
+  const email = input.email.trim().toLowerCase();
+  const found = await db.query.user.findFirst({ where: eq(user.email, email), columns: { id: true, emailVerified: true, withdrawnAt: true } });
+  if (found) {
+    if (found.withdrawnAt) throw conflict('ACCOUNT_WITHDRAWN', '탈퇴한 계정입니다.');
+    return { userId: found.id, created: false, emailVerified: found.emailVerified };
+  }
+  const now = new Date();
+  const userId = randomUUID();
+  await db.transaction(async (tx) => {
+    await tx.insert(user).values({ id: userId, email, name: input.name, emailVerified: true, createdAt: now, updatedAt: now });
+    await tx.insert(account).values({ id: randomUUID(), userId, accountId: userId, providerId: 'credential', password: await hashPassword(input.password), createdAt: now, updatedAt: now });
+  });
+  return { userId, created: true, emailVerified: true };
+}
 
 export const anonymizedEmail = (userId: string) => `withdrawn-${userId.toLowerCase().replace(/[^a-z0-9]/g, '')}@withdrawn.invalid`;
 

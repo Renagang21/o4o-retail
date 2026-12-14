@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { buildApp } from '../../api/src/app.js';
 import { createDb } from '../../api/src/db/client.js';
 import { runMigrations } from '../../api/src/db/migrate.js';
+import { ensureVerifiedEmailUser } from '../../api/src/account.js';
 import { account, platformAdmins } from '../../api/src/db/schema/index.js';
+import type { Mailer, MailMessage } from '../../api/src/mail/mailer.js';
 import { loadEnv } from '../../api/src/env.js';
 import { createMemoryStore } from '../../api/src/storage.js';
 import { adminDuties } from '@o4o-retail/shared';
@@ -32,22 +34,35 @@ const env = loadEnv({
   WEB_ORIGINS: origin,
   WEB_DIST_DIR: fileURLToPath(new URL('../dist', import.meta.url)),
 });
-const { app, db } = await buildApp(env, { files: createMemoryStore(), gemini: null, voice: null, mailer: null });
+// 메일은 밖으로 보내지 않고 메모리에만 둔다(가입 인증 메일 링크를 시험에서 꺼내 쓴다)
+const sent: MailMessage[] = [];
+const mailer: Mailer = { async send(m) { sent.push(m); } };
+const { app, db } = await buildApp(env, { files: createMemoryStore(), gemini: null, voice: null, mailer });
+/*
+ * 시험 서버에만 있는 주소(앱에는 없다):
+ * - /__e2e/mail-link?to= : 그 주소로 보낸 마지막 메일의 링크
+ * - /__e2e/users : 인증을 마친 시험 계정 만들기(가입 화면 자체를 보는 시험이 아닌 곳에서 쓴다)
+ */
+app.get('/__e2e/mail-link', async (req) => {
+  const to = String((req.query as { to?: string }).to ?? '');
+  const m = [...sent].reverse().find((x) => x.to === to);
+  return { link: m?.text.match(/https?:\/\/\S+/)?.[0] ?? null };
+});
+app.post('/__e2e/users', async (req) => {
+  const b = req.body as { email: string; password: string; name: string };
+  return ensureVerifiedEmailUser(db, b);
+});
 await app.listen({ port, host: '127.0.0.1' });
 
 // 시험용 운영자 계정(가짜 이메일·비밀번호)
 const ADMIN = { email: 'e2e-admin@example.test', password: 'e2e-admin-password-1', name: '시험 운영자' };
-const res = await app.inject({ method: 'POST', url: '/api/auth/sign-up/email', headers: { origin }, payload: ADMIN });
-if (res.statusCode !== 200) throw new Error(`admin sign-up failed ${res.body}`);
-const adminId = (JSON.parse(res.body) as { user: { id: string } }).user.id;
+const adminId = (await ensureVerifiedEmailUser(db, ADMIN)).userId;
 await db.insert(platformAdmins).values({ userId: adminId }).onConflictDoNothing();
 // 담당 업무 하나씩만 맡은 업무 운영자(묶음마다 한 명, A5 화면 권한 점검용). 가짜 이메일·비밀번호
 const staffIds = [adminId];
 for (const duty of adminDuties) {
   const op = { email: `e2e-op-${duty}@example.test`, password: 'e2e-operator-password-1', name: `시험 ${duty} 운영자` };
-  const r = await app.inject({ method: 'POST', url: '/api/auth/sign-up/email', headers: { origin }, payload: op });
-  if (r.statusCode !== 200) throw new Error(`operator sign-up failed ${r.body}`);
-  const id = (JSON.parse(r.body) as { user: { id: string } }).user.id;
+  const id = (await ensureVerifiedEmailUser(db, op)).userId;
   await db.insert(platformAdmins).values({ userId: id, role: 'operator', duties: [duty] }).onConflictDoNothing();
   staffIds.push(id);
 }
@@ -82,7 +97,7 @@ const spaces = await buildApp(spacesEnv, {
   files: createMemoryStore(),
   gemini: null,
   voice: null,
-  mailer: null,
+  mailer,
   adminGoogle: {
     verifyIdToken: async (token) => token === 'e2e-google-admin',
     getUserInfo: async (t) =>

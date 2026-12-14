@@ -8,10 +8,10 @@ const accountLabel = (providerId: string) => (providerId === 'credential' ? '이
 
 /** 서버에서 켜진 기능(메일·소셜로그인). 소셜 버튼은 운영 설정이 있는 것만 보인다 */
 export function usePublicFeatures() {
-  const [features, setFeatures] = useState<{ mail: boolean; social: SocialProvider[] }>({ mail: false, social: [] });
+  const [features, setFeatures] = useState<{ mail: boolean; social: SocialProvider[]; loaded: boolean }>({ mail: false, social: [], loaded: false });
   useEffect(() => {
     api<{ mail: boolean; social?: SocialProvider[] }>('/api/public/features').then(
-      (f) => setFeatures({ mail: f.mail, social: f.social ?? [] }),
+      (f) => setFeatures({ mail: f.mail, social: f.social ?? [], loaded: true }),
       () => undefined,
     );
   }, []);
