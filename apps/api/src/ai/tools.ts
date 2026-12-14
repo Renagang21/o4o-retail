@@ -447,7 +447,7 @@ export const bizTools: BizTool[] = [
   },
   {
     name: 'get_pc_connection',
-    description: '내 지정 매장 PC 연결 상태와 PC 에 등록된 폴더·프로그램 별칭, 저장한 작업 절차를 봅니다.',
+    description: '내 지정 매장 PC 연결 상태와 PC 에 등록된 폴더 별칭, 저장한 작업 절차를 봅니다.',
     permission: 'pc.use',
     mcpScope: 'pc:use',
     write: false,
@@ -506,7 +506,7 @@ export const bizTools: BizTool[] = [
   {
     name: 'request_pc_task',
     description:
-      '내 지정 PC 에 업무를 요청합니다(사용자 확인 후 요청). kind: system.info | files.list{folder} | excel.read{folder,file} | web.open{url} | program.run{program} | window.check{program,waitSeconds?} | window.focus{program,waitSeconds?} | window.input{program,action:click{x,y 0~1}|type{text 한 줄}|key{key:ENTER|TAB|ESC}} | window.elements{program,type?} | window.invoke{program,name|automationId,type?,action:invoke|set,text?}. 웹 열기·프로그램 실행·창 앞으로·창 입력은 PC 화면 확인이 한 번 더 필요합니다. 비밀번호·인증번호는 입력하지 않습니다.',
+      '내 지정 PC 에 업무를 요청합니다(사용자 확인 후 요청). kind: system.info | files.list{folder} | excel.read{folder,file} | web.open{url} | window.check{program?,waitSeconds?} | window.focus{program,window?} | window.input{program,window?,action:click{x,y 0~1}|type{text 한 줄}|key{key:ENTER|TAB|ESC}} | window.elements{program,window?,type?} | window.invoke{program,window?,name|automationId,type?,action:invoke|set,text?}. program 은 사용자가 이미 실행해 둔 프로그램 이름이며 등록이 필요 없고 실행하지 않습니다. program 없이 window.check 하면 실행 중인 프로그램 목록이 옵니다. 웹 열기·창 앞으로·창 입력은 PC 화면 확인이 한 번 더 필요합니다. 비밀번호·인증번호는 입력하지 않습니다.',
     permission: 'pc.use',
     mcpScope: 'pc:use',
     write: true,

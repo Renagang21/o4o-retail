@@ -4,7 +4,7 @@ import { loadEnv } from '../env.js';
 import { recordJobRun } from '../jobs.js';
 import { createSmtpMailer } from '../mail/mailer.js';
 import { configureMail, dispatchMail } from '../mail/outbox.js';
-import { runOpsAlerts } from '../modules/ops-alerts.js';
+import { runMemberKakao, runOpsAlerts } from '../modules/ops-alerts.js';
 import { recoverAllPcLeases } from '../modules/pc.js';
 import { createGrantBox, kakaoFromEnv } from '../ops-kakao.js';
 
@@ -35,16 +35,16 @@ try {
     console.log(JSON.stringify(total));
   }
   // 메일이 꺼져 있어도 카카오톡 알림·기록은 돈다
-  const alerts = await recordJobRun(db, 'ops-alerts', () =>
-    runOpsAlerts(db, {
-      mailer,
-      kakao: kakaoFromEnv(env),
-      box: env.BILLING_ENCRYPTION_KEY ? createGrantBox(env.BILLING_ENCRYPTION_KEY) : null,
-      appOrigin: webOrigin(env),
-      kakaoDailyLimit: env.OPS_KAKAO_DAILY_LIMIT,
-    }),
-  );
+  const kakaoDeps = {
+    kakao: kakaoFromEnv(env),
+    box: env.BILLING_ENCRYPTION_KEY ? createGrantBox(env.BILLING_ENCRYPTION_KEY) : null,
+    appOrigin: webOrigin(env),
+    kakaoDailyLimit: env.OPS_KAKAO_DAILY_LIMIT,
+  };
+  const alerts = await recordJobRun(db, 'ops-alerts', () => runOpsAlerts(db, { mailer, ...kakaoDeps }));
   console.log(JSON.stringify({ opsAlerts: alerts }));
+  // 회원 카카오톡 알림(연결한 회원에게 새 알림 건수만). 기록은 ops-alerts 와 따로 두지 않는다(같은 연결·같은 작업)
+  console.log(JSON.stringify({ memberKakao: await runMemberKakao(db, kakaoDeps) }));
   // PC 업무 임대 정리: 조회 화면·외부 AI 읽기 도구는 상태를 바꾸지 않으므로 여기서 정리한다(PC 가 켜져 있으면 폴링에서도 정리)
   const pcLeases = await recordJobRun(db, 'pc-leases', () => recoverAllPcLeases(db));
   console.log(JSON.stringify({ pcLeases }));

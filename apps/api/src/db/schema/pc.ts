@@ -30,8 +30,8 @@ export const pcDevices = pgTable(
     agentVersion: text('agent_version').notNull(),
     credentialHash: text('credential_hash').notNull(),
     status: pcDeviceStatus('status').notNull().default('active'),
-    /** PC 쪽에서 사용자가 등록한 폴더·프로그램 별칭 (heartbeat 로 알려 온다, 경로는 받지 않는다) */
-    capabilities: jsonb('capabilities').$type<{ folders: string[]; programs: string[]; tasks: string[]; updateError?: { version: string; message: string; rolledBack: boolean | null; at: string } | null }>(),
+    /** PC 쪽에서 사용자가 등록한 폴더 별칭·할 수 있는 업무 (heartbeat 로 알려 온다, 경로는 받지 않는다). 업무 프로그램은 등록하지 않는다 */
+    capabilities: jsonb('capabilities').$type<{ folders: string[]; tasks: string[]; updateError?: { version: string; message: string; rolledBack: boolean | null; at: string } | null }>(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     revokedBy: text('revoked_by').references(() => user.id),

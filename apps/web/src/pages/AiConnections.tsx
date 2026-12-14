@@ -45,7 +45,7 @@ const guides: { title: string; who: string; ask: string[]; done: string }[] = [
     title: '매장 PC 업무(Claude 등, ChatGPT 연결에는 없음)',
     who: '매장·공급자 · PC 를 연결한 경우',
     ask: ['“지정 PC 의 거래처 폴더에서 최신 엑셀 읽어 줘”', '“저장해 둔 ‘포스에서 상품 찾기’ 절차 실행해 줘”'],
-    done: 'ChatGPT 에서는 PC 업무를 요청할 수 없습니다. Claude 등 다른 연결에서도 웹 열기·프로그램 실행·창 조작은 매장 PC 메뉴에서 사람이 확인해야 실행됩니다.',
+    done: 'ChatGPT 에서는 PC 업무를 요청할 수 없습니다. Claude 등 다른 연결에서는 PC 에서 이미 실행해 둔 프로그램으로 일하며(AI 가 프로그램을 실행하지 않음), 웹 열기·창 조작은 매장 PC 메뉴에서 사람이 확인해야 실행됩니다.',
   },
 ];
 

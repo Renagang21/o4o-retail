@@ -16,7 +16,7 @@ export const pcTools = [
     consent: 'pc:use',
     excludeFrom: NOT_CHATGPT,
     permission: 'pc.use',
-    description: '내 지정 매장 PC 의 연결 상태, PC 에 등록된 폴더·프로그램 별칭, 요청할 수 있는 업무 종류와 위험도, 저장된 작업 절차를 봅니다.',
+    description: '내 지정 매장 PC 의 연결 상태, PC 에 등록된 폴더 별칭, 요청할 수 있는 업무 종류와 위험도, 저장된 작업 절차를 봅니다. PC 가 연결돼 있지 않으면 guide 의 연결 화면 안내를 사용자에게 전하세요.',
     input: {},
     hints: READ,
     output: { fields: { designated: '지정 PC·연결 상태', tasks: '요청할 수 있는 업무와 위험도', guide: '안내', procedures: '저장된 절차' } },
@@ -32,7 +32,7 @@ export const pcTools = [
     excludeFrom: NOT_CHATGPT,
     permission: 'pc.use',
     description:
-      '내 지정 PC 에 업무를 요청합니다. kind: system.info | files.list{folder} | excel.read{folder,file,sheet?,maxRows?} | web.open{url(https)} | program.run{program} | window.check{program,waitSeconds?} | window.focus{program,waitSeconds?} | window.input{program,action:"click",x,y(창 안 0~1)}|{program,action:"type",text(한 줄)}|{program,action:"key",key:"ENTER"|"TAB"|"ESC"} | window.elements{program,type?}(창 안 버튼·메뉴·입력칸 이름 보기) | window.invoke{program,name 또는 automationId,type?,action:"invoke"|"set",text?}(이름으로 요소 누르기·입력칸 채우기, 위치 클릭보다 안정적). folder·program 은 get_pc_connection 의 별칭만 씁니다. 위험 업무(web.open·program.run·window.focus·window.input·window.invoke)는 waiting_for_user 로 남고 사용자가 화면에서 확인해야 실행됩니다. window.* 는 Windows PC 만 됩니다.',
+      '내 지정 PC 에 업무를 요청합니다. kind: system.info | files.list{folder} | excel.read{folder,file,sheet?,maxRows?} | web.open{url(https)} | window.check{program?,waitSeconds?} | window.focus{program,window?,waitSeconds?} | window.input{program,window?,action:"click",x,y(창 안 0~1)}|{program,window?,action:"type",text(한 줄)}|{program,window?,action:"key",key:"ENTER"|"TAB"|"ESC"} | window.elements{program,window?,type?}(창 안 버튼·메뉴·입력칸 이름 보기) | window.invoke{program,window?,name 또는 automationId,type?,action:"invoke"|"set",text?}(이름으로 요소 누르기·입력칸 채우기). program 은 사용자가 PC 에서 이미 실행해 둔 프로그램 이름(예: 엑셀, 메모장, POS 프로그램 이름)이며 등록이 필요 없습니다. 프로그램을 실행하지는 않습니다. window.check 를 program 없이 요청하면 작업표시줄의 실행 중인 프로그램 목록을 돌려줍니다. 찾는 프로그램이 없으면(PC_PROGRAM_NOT_RUNNING) 목록을 보여 주고 사용자가 고르거나 PC 에서 직접 실행하게 하세요. 같은 프로그램 창이 여럿이면(PC_WINDOW_AMBIGUOUS) 목록을 보여 주고 사용자가 고른 창의 window 값을 넣으세요. 다른 창을 닫으라고 하지 않습니다. folder 는 get_pc_connection 의 별칭만 씁니다. 위험 업무(web.open·window.focus·window.input·window.invoke)는 waiting_for_user 로 남고 사용자가 화면에서 확인해야 실행됩니다. window.* 는 Windows PC 만 됩니다.',
     input: {
       requestId: z.uuid().describe('요청마다 새 UUID. 재전송은 같은 업무를 돌려줍니다'),
       kind: z.enum(pcTaskKinds as [string, ...string[]]),

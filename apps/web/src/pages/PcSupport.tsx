@@ -224,7 +224,7 @@ export function ProgramManuals({ m }: { m: MembershipView }) {
         }
         {...listState(list)}
         isEmpty={!rows.length}
-        emptyMessage={<>등록한 매뉴얼이 없습니다. {intro}</>}
+        emptyMessage="등록한 매뉴얼이 없습니다."
       >
         <p className="small muted">{intro}</p>
         {!draft && <ErrorNote error={action.error} />}
