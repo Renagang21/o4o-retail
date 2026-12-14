@@ -588,9 +588,9 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
         message:
           decision === 'approve'
             ? `‘${r.name}’ 포럼 개설 신청이 승인되었습니다.${r.kind === 'private' ? ' 포럼에서 회원을 초대할 수 있습니다.' : ''}`
-            : `‘${r.name}’ 포럼 개설 신청이 반려되었습니다.${comment ? ` 사유: ${comment}` : ''}`,
+            : `‘${r.name}’ 포럼 개설 신청이 반려되었습니다.${comment ? ` 사유: ${comment}` : ''} 내용을 고쳐 커뮤니티 ‘포럼 개설 요청’에서 다시 신청할 수 있습니다.`,
         orgName: '커뮤니티',
-        path: decision === 'approve' ? `/?go=community` : '/',
+        path: '/?go=community',
       });
       return row;
     });

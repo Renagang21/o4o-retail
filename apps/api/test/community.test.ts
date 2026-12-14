@@ -94,6 +94,9 @@ describe('커뮤니티', () => {
     expect(n2.kind).toBe('community.forum_request');
     expect(n2.message).toContain('반려');
     expect(n2.message).toContain('비슷한 포럼이 이미 있습니다');
+    expect(n2.message).toContain('다시 신청');
+    // 반려된 주소로 고쳐 다시 신청할 수 있다(보완 요청 단계를 따로 두지 않음)
+    expect((await friend.request('POST', '/api/community/forum-requests', { body: { name: '중복 모임 2', slug: 'dup-shops', kind: 'open', description: '주제를 바꿈' } })).status).toBe(201);
     expect((await owner.request('GET', '/api/community/forums')).body.find((f: { slug: string }) => f.slug === 'gangnam-shops')).toMatchObject({ kind: 'private', mine: true });
     expect((await stranger.request('GET', '/api/community/forums/gangnam-shops/posts')).status).toBe(404);
     expect((await stranger.request('GET', '/api/community/forums')).body.some((f: { slug: string }) => f.slug === 'gangnam-shops')).toBe(false);
