@@ -592,11 +592,30 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
     await audit(db, { actorUserId: actor.userId, action: 'community.forum_create', targetType: 'community_forum', targetId: row!.id });
     return reply.status(201).send(row);
   });
+  /** 운영 화면 포럼 목록: 보관한 포럼까지(조합 포럼 제외 — 조합 기능 설정이 정한다) */
+  app.get('/api/admin/community/forums', async (request) => {
+    await requireAdminWork(ctx, request, 'content.community');
+    return db
+      .select({
+        id: communityForums.id,
+        slug: communityForums.slug,
+        name: communityForums.name,
+        kind: communityForums.kind,
+        archived: communityForums.archived,
+        createdAt: communityForums.createdAt,
+        postCount: sql<number>`(select count(*)::int from ${communityPosts} p where p.forum_id = ${communityForums.id} and p.status = 'published')`,
+        lastPostAt: sql<string | null>`(select max(p.created_at) from ${communityPosts} p where p.forum_id = ${communityForums.id} and p.status = 'published')`,
+      })
+      .from(communityForums)
+      .where(sql`${communityForums.kind} <> 'coop'`)
+      .orderBy(communityForums.archived, desc(communityForums.createdAt))
+      .limit(500);
+  });
   app.post('/api/admin/community/forums/:id/archive', async (request) => {
     const actor = await requireAdminWork(ctx, request, 'admin.community.forums');
     const id = idParam(request.params);
     const { archived } = z.object({ archived: z.boolean() }).parse(request.body);
-    const [row] = await db.update(communityForums).set({ archived }).where(eq(communityForums.id, id)).returning();
+    const [row] = await db.update(communityForums).set({ archived }).where(and(eq(communityForums.id, id), sql`${communityForums.kind} <> 'coop'`)).returning();
     if (!row) throw notFound('포럼');
     await audit(db, { actorUserId: actor.userId, action: archived ? 'community.forum_archive' : 'community.forum_restore', targetType: 'community_forum', targetId: id });
     return row;

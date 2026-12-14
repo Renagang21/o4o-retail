@@ -792,7 +792,7 @@ O4O 약국 표준 목록 계약을 Retail 부품으로 옮겨(약국 코드·의
 - **실제 운영 시험: 하지 않음**(배포 후 확인, 4-2): ① 실제 Windows PC 에 0.4.0 설치·연결, 실행 중 프로그램 목록·선택 ② 실제 프로그램(엑셀·POS) 창 작업 ③ 실제 카카오톡 ‘나에게 보내기’ 알림 ④ 역할별 첫 로그인·처음 시작하기 ⑤ 예전 판 PC 의 업데이트 안내.
 - **병합·배포(2026-12-14)**: #93 병합(68476a8)·배포(run 49270410759) 성공. 배포 전 DB 백업 → 마이그레이션 작업 성공(종료 0, 0042·0043 개별 줄은 Cloud Run 로그). `/health` 200, `/getting-started`·`/pc`·`/my/pc`·`/account` 200. 실제 운영 시험 ①~⑤ 는 **아직 미확인**.
 - **후속**
-  - 커뮤니티 비교: [IR-RETAIL-PHARMACY-COMMUNITY-COMPARISON-V1](../investigations/IR-RETAIL-PHARMACY-COMMUNITY-COMPARISON-V1.md). Retail TODO 는 R1(포럼 개설 결과 신청자 알림)·R2(포럼 보관 화면 연결)이고 다음 개발 묶음에 넣는다. 약국 의견 P1~P8 은 독립 문서 [PH-IMPROVEMENT-OPINIONS-FROM-RETAIL-V1](../investigations/PH-IMPROVEMENT-OPINIONS-FROM-RETAIL-V1.md)(현재 상태·Retail 개선·필요 이유·고려점·위치·우선순위)로 약국 개발팀장 세션에 넘긴다(약국 코드 수정 없음).
+  - 커뮤니티 비교: [IR-RETAIL-PHARMACY-COMMUNITY-COMPARISON-V1](../investigations/IR-RETAIL-PHARMACY-COMMUNITY-COMPARISON-V1.md). Retail TODO 는 R1(포럼 개설 결과 신청자 알림)·R2(포럼 보관 화면 연결)이고 다음 개발 묶음에 넣는다. **R2 완료(2026-12-14)**: 운영 화면 ‘커뮤니티’에 포럼 목록 표를 넣었다(보관한 포럼 포함, 글 수·마지막 글). ⋯ 메뉴로 보관(확인 후)·되살리기를 하고, 기존 보관 API 를 쓴다. 단추는 ‘포럼 직접 개설·보관’ 권한이 있을 때만 보인다. 새 API `GET /api/admin/community/forums`(콘텐츠 운영 권한). 조합 포럼은 조합 기능 설정이 정하므로 목록과 보관에서 뺐다. 새 화면 주소·마이그레이션·환경변수 없음. 약국 의견 P1~P8 은 독립 문서 [PH-IMPROVEMENT-OPINIONS-FROM-RETAIL-V1](../investigations/PH-IMPROVEMENT-OPINIONS-FROM-RETAIL-V1.md)(현재 상태·Retail 개선·필요 이유·고려점·위치·우선순위)로 약국 개발팀장 세션에 넘긴다(약국 코드 수정 없음).
 
 ## 1-21. PC 연결 프로그램 자동 업데이트 (대표자 결정 B안, 2026-12-14, 개발 1)
 
