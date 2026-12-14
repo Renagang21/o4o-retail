@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { olderVersion } from '../src/modules/pc.js';
+import { createMemoryStore } from '../src/storage.js';
 import { activeOrg, createTestApp, makeAdmin, signUp } from './helpers.js';
 
 /** PC 연결 프로그램 새 버전 알림: 옛 버전이 heartbeat 하면 내려받기 주소·sha256 을 함께 알려 준다 */
@@ -8,9 +9,11 @@ import { activeOrg, createTestApp, makeAdmin, signUp } from './helpers.js';
 const SHA = 'a'.repeat(64);
 const SIG = `${'A'.repeat(86)}==`;
 let t: Awaited<ReturnType<typeof createTestApp>>;
+const files = createMemoryStore();
 
 beforeAll(async () => {
   t = await createTestApp({
+    files,
     env: { PC_AGENT_LATEST_VERSION: '0.3.0', PC_AGENT_DOWNLOAD_URL: 'https://example.com/o4o-pc-agent-0.3.0.zip', PC_AGENT_DOWNLOAD_SHA256: SHA, PC_AGENT_DOWNLOAD_SIGNATURE: SIG },
   });
 });
@@ -19,6 +22,19 @@ afterAll(async () => {
 });
 
 describe('PC 연결 프로그램 업데이트 알림', () => {
+  it('배포 파일은 앱 주소로 내려준다(정해진 이름만)', async () => {
+    await files.put('public', 'agent/o4o-pc-agent-0.3.0.zip', Buffer.from('PK-zip'), { contentType: 'application/zip', metadata: {} });
+    await files.put('public', 'agent/latest.json', Buffer.from('{}'), { contentType: 'application/json', metadata: {} });
+    const ok = await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/o4o-pc-agent-0.3.0.zip' });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.headers['content-type']).toBe('application/zip');
+    expect(ok.body).toBe('PK-zip');
+    expect(ok.headers['content-length']).toBe('6');
+    expect((await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/o4o-pc-agent-9.9.9.zip' })).statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/latest.json' })).statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/..%2Forgs%2Fx' })).statusCode).toBe(404);
+  });
+
   it('버전 비교', () => {
     expect(olderVersion('0.2.0', '0.3.0')).toBe(true);
     expect(olderVersion('0.3.0', '0.3.0')).toBe(false);

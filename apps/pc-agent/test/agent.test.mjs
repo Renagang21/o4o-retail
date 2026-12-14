@@ -235,6 +235,19 @@ test('업데이트: 버전 비교, 고정 공개키 서명, sha256 확인', asyn
   await assert.rejects(downloadVerified({ ...good, sha256: evil, signature: sig('0.4.0', evil) }, fake, keys), /sha256/);
   await assert.rejects(downloadVerified({ ...good, downloadUrl: 'http://example.com/a.zip' }, fake, keys), /https/);
   await assert.rejects(downloadVerified({ ...good, sha256: undefined }, fake, keys), /sha256/);
+  // 끊김·서버 오류(5xx)는 한 번 더 받고, 4xx 는 다시 받지 않는다
+  let calls = 0;
+  const flaky = async () => (++calls === 1 ? Promise.reject(new Error('socket hang up')) : fake());
+  assert.deepEqual(await downloadVerified(good, flaky, keys), body);
+  assert.equal(calls, 2);
+  calls = 0;
+  const down = async () => (++calls, { ok: false, status: 503 });
+  await assert.rejects(downloadVerified(good, down, keys), /503/);
+  assert.equal(calls, 2);
+  calls = 0;
+  const missing = async () => (++calls, { ok: false, status: 404 });
+  await assert.rejects(downloadVerified(good, missing, keys), /404/);
+  assert.equal(calls, 1);
 });
 
 async function fakeInstall(versions, state) {
@@ -343,7 +356,9 @@ test('Windows PowerShell 5.1 이 한글을 바로 읽도록 스크립트는 UTF-
   // 두 번 눌러 설치하는 파일·명령 도우미: cmd 는 한글을 잘못 읽을 수 있어 영문만 쓴다
   const install = await readFile(new URL('../install.cmd', import.meta.url), 'utf8');
   assert.match(install, /windows\\install\.ps1/);
-  for (const t of [install, await readFile(new URL('o4o-agent.cmd', dir), 'utf8')]) assert.match(t, /^[\x00-\x7f]*$/);
+  const keykit = new URL('../keykit/', import.meta.url);
+  for (const t of [install, await readFile(new URL('o4o-agent.cmd', dir), 'utf8'), await readFile(new URL('make-signing-key.cmd', keykit), 'utf8')]) assert.match(t, /^[\x00-\x7f]*$/);
+  assert.deepEqual([...(await readFile(new URL('make-signing-key.ps1', keykit))).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
 });
 
 test('배포판 번호(package.json)와 연결 프로그램이 알리는 번호가 같다', async () => {

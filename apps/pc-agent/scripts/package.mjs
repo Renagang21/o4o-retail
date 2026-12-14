@@ -7,7 +7,7 @@
 //   node scripts/package.mjs --no-node               Node.js 빼고(로컬 시험용, 설치에는 PC 의 node 필요)
 //   node scripts/package.mjs --key <비밀키 PEM 경로>  서명(경로는 저장소 밖). 서명 뒤 agent.mjs 의 고정 공개키로 다시 확인하고,
 //                                                    맞지 않으면 실패한다(PC 가 받아들이지 못할 배포판을 내지 않는다)
-//   --base-url https://storage.googleapis.com/<버킷>/agent   release.json 의 내려받기 주소
+//   --base-url https://o4o-retail.co.kr/api/public/pc-agent   release.json 의 내려받기 주소(앱이 공개 버킷 agent/ 를 내려줌)
 // 서명 키는 GitHub 보호 환경 pc-agent-release 에만 둔다(docs/operations/PC-AGENT-AUTO-UPDATE-PLAN-V1.md).
 import { execFileSync } from 'node:child_process';
 import { createHash, createPrivateKey, sign } from 'node:crypto';
