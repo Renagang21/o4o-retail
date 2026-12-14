@@ -1,0 +1,1 @@
+ALTER TABLE "operator_kakao_connections" ADD COLUMN "notice_checked_at" timestamp with time zone;

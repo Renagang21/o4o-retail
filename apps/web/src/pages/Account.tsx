@@ -1,3 +1,4 @@
+import { KakaoConnect } from '../parts/KakaoConnect';
 import { inquiryCategories, inquiryCategoryLabel, inquiryStatusLabel, userNoticeKindLabel, type InquiryCategory, type InquiryStatus, type UserNoticeKind } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
 import { api, authClient, type MembershipView } from '../api';
@@ -44,9 +45,22 @@ export function AccountSettings({ email }: { email: string }) {
   return (
     <div className="stack">
       <MailSettingsSection email={email} />
+      <KakaoSection />
       <MyPolicies />
       <WithdrawSection />
     </div>
+  );
+}
+
+/** 카카오톡 알림(나에게 보내기). 카카오 연동이 켜져 있을 때만 보인다. 처음 시작하기의 링크(#kakao)가 이 칸으로 온다 */
+function KakaoSection() {
+  useEffect(() => {
+    if (window.location.hash === '#kakao') document.getElementById('kakao')?.scrollIntoView();
+  }, []);
+  return (
+    <section id="kakao">
+      <KakaoConnect base="/api/me/kakao-alerts" intro="새 알림이 생기면 건수만 카카오톡 ‘나와의 채팅’으로 알려 드립니다. 내용은 O4O 에서 확인합니다. 카카오 로그인과는 별개입니다." />
+    </section>
   );
 }
 

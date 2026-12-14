@@ -51,6 +51,8 @@ describe('처음 시작하기', () => {
     expect(g.orgs).toEqual([]);
     expect(itemOf(g.personal, 'join')).toMatchObject({ state: 'todo', optional: true, marks: ['later', 'na'] });
     expect(itemOf(g.personal, 'ai')).toMatchObject({ state: 'todo', href: '/my/ai' });
+    // 카카오 연동 설정이 없으면 쓸 수 없는 연결이므로 안내하지 않는다
+    expect(itemOf(g.personal, 'kakao')).toBeUndefined();
 
     g = (await u.request('POST', '/api/me/getting-started/marks', { body: { scope: 'me', key: 'join', mark: 'na' } })).body;
     expect(itemOf(g.personal, 'join')!.state).toBe('na');
@@ -120,7 +122,8 @@ describe('처음 시작하기', () => {
     expect(itemOf(o, 'profile')!.state).toBe('todo');
     expect(itemOf(o, 'billing')).toBeTruthy();
     expect(itemOf(o, 'pc')!.state).toBe('todo');
-    expect(itemOf(o, 'manual')).toMatchObject({ state: 'todo', optional: true, marks: ['later', 'na'] });
+    // 처음 이용 환경 설정은 PC·ChatGPT·카카오톡뿐: 업무 프로그램 매뉴얼은 안내 항목이 아니다(매뉴얼 기능은 매장 PC 화면에 그대로)
+    expect(itemOf(o, 'manual')).toBeUndefined();
     expect(o.firstTasks.map((x) => x.key)).toEqual(['today', 'search', 'order-draft', 'guide', 'qr-tv', 'pc']);
     expect(o.firstTasks.find((x) => x.key === 'pc')!.how).toBe('web');
 
@@ -174,10 +177,7 @@ describe('처음 시작하기', () => {
     const pending = await owner.request('POST', '/api/organizations', { body: { kind: 'store', name: '승인 대기 매장' } });
     const g = await gs(owner);
     expect(orgOf(g, sup).firstTasks.map((x) => x.key)).toEqual(['product-register', 'offers', 'orders', 'proposal']);
-    expect(itemOf(orgOf(g, sup), 'manual')).toBeTruthy();
     expect(orgOf(g, coop).firstTasks.map((x) => x.key)).toEqual(['members', 'notices', 'supply', 'joint']);
-    // 협업체는 PC 를 쓰지 않는다
-    expect(itemOf(orgOf(g, coop), 'manual')).toBeUndefined();
     if (pending.status === 200 || pending.status === 201) {
       expect(g.waiting.map((w) => w.reason)).toContain('운영자 승인 대기');
       expect(g.orgs.find((o) => o.orgId === pending.body.id)).toBeUndefined();
@@ -233,9 +233,6 @@ describe('PC 프로그램 매뉴얼', () => {
     // 고칠 때도 민감정보 거절
     expect((await staff.request('POST', `/api/org/program-manuals/${made.body.id}`, { org: store, body: { ...base, sourceNote: 'pw=secret99' } })).status).toBe(400);
 
-    // 처음 시작하기: 매뉴얼 항목 완료
-    expect(itemOf(orgOf(await gs(owner), store), 'manual')!.state).toBe('done');
-
     // 다른 사업체는 볼 수 없다
     const other = await signUp(t, 'pm-other');
     const otherStore = await activeOrg(admin, other, 'store', '남의 매장');
@@ -250,7 +247,6 @@ describe('PC 프로그램 매뉴얼', () => {
     // 지우기(경영자) → 목록에서 사라지고 다시 시작 전
     expect((await owner.request('POST', `/api/org/program-manuals/${made.body.id}/archive`, { org: store })).body).toEqual({ id: made.body.id, archived: true });
     expect((await owner.request('GET', '/api/org/program-manuals', { org: store })).body).toEqual([]);
-    expect(itemOf(orgOf(await gs(owner), store), 'manual')!.state).toBe('todo');
   });
 });
 
@@ -262,18 +258,11 @@ describe('PC 프로그램 매뉴얼: 사업체 자산 권한', () => {
     const manager = await member(owner, store, 'pm2-manager', 'manager');
     const base = { programName: '회계', programVersion: '', title: '월말 정리', body: '1. 월말 메뉴\n2. 마감', sourceNote: '' };
 
-    // 매뉴얼이 없는 직원은 '해당 없음'으로 건너뛴다(자기 안내에만)
-    await staff.request('POST', '/api/me/getting-started/marks', { body: { scope: store, key: 'manual', mark: 'na' } });
-    expect(itemOf(orgOf(await gs(staff), store), 'manual')!.state).toBe('na');
-    expect(itemOf(orgOf(await gs(owner), store), 'manual')!.state).toBe('todo');
-
     const made = (await staff.request('POST', '/api/org/program-manuals', { org: store, body: base })).body;
     // 관리자(pc.manage)는 직원이 쓴 매뉴얼을 고칠 수 있다
     const byManager = await manager.request('POST', `/api/org/program-manuals/${made.id}`, { org: store, body: { ...base, title: '월말 정리(관리자 수정)' } });
     expect(byManager.status).toBe(200);
     expect(byManager.body.canEdit).toBe(true);
-    // 매뉴얼이 생기면 자동 판단(완료)이 회원 표시(해당 없음)보다 앞선다
-    expect(itemOf(orgOf(await gs(staff), store), 'manual')!.state).toBe('done');
 
     // 직원 퇴사(구성원 해제): 목록·보기·고치기·등록 모두 바로 막힌다
     expect((await owner.request('POST', `/api/org/members/${staff.membershipId}/revoke`, { org: store })).status).toBe(200);

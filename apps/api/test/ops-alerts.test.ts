@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { operatorKakaoConnections, opsAlertState, platformAdmins } from '../src/db/schema/index.js';
+import { operatorKakaoConnections, opsAlertState, platformAdmins, userNotices } from '../src/db/schema/index.js';
 import type { Mailer, MailMessage } from '../src/mail/mailer.js';
-import { alertPath, operatorAlerts, runOpsAlerts } from '../src/modules/ops-alerts.js';
+import { alertPath, operatorAlerts, runMemberKakao, runOpsAlerts } from '../src/modules/ops-alerts.js';
 import { createGrantBox, KakaoGatewayError, type Grant, type KakaoGateway } from '../src/ops-kakao.js';
 import { createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
@@ -135,4 +135,34 @@ describe('운영자 알림', () => {
     const r = await runOpsAlerts(t.db, deps(new Date('2026-12-13T01:00:00Z')));
     expect(r.kakao).toBe(0);
   });
+
+  it('회원도 같은 방식으로 연결하고, 연결 뒤 생긴 새 알림은 건수만 카카오톡으로 한 번 받는다', async () => {
+    fake.refreshFails = false;
+    const member = await signUp(t, 'kakao-member');
+    expect((await member.request('GET', '/api/admin/kakao-alerts')).status).toBe(403);
+    expect((await member.request('GET', '/api/me/kakao-alerts')).body).toMatchObject({ available: true, connected: false });
+    // 처음 시작하기: 연동이 켜져 있으면 카카오톡 알림 연결을 안내하고, 연결하면 완료로 바뀐다
+    const kakaoItem = async () => (await member.request('GET', '/api/me/getting-started')).body.personal.find((i: { key: string }) => i.key === 'kakao');
+    expect(await kakaoItem()).toMatchObject({ state: 'todo', optional: true, href: '/my/settings#kakao' });
+    // 연결 전 알림은 보내지 않는다
+    await t.db.insert(userNotices).values({ userId: member.userId, kind: 'member.approved', message: '연결 전 알림' });
+    expect((await member.request('POST', '/api/me/kakao-alerts/connection', { body: { token: 'good-ott' } })).status).toBe(200);
+    expect((await kakaoItem()).state).toBe('done');
+    const at = new Date(Date.now() + 60_000);
+    expect(await runMemberKakao(t.db, deps(at), at)).toMatchObject({ kakao: 0 });
+    await t.db.insert(userNotices).values([
+      { userId: member.userId, kind: 'member.approved', message: '○○ 매장 승인', createdAt: new Date(at.getTime() + 1000) },
+      { userId: member.userId, kind: 'member.approved', message: '△△ 매장 승인', createdAt: new Date(at.getTime() + 2000) },
+    ]);
+    memos.length = 0;
+    const later = new Date(at.getTime() + 600_000);
+    expect(await runMemberKakao(t.db, deps(later), later)).toMatchObject({ kakao: 1 });
+    expect(memos.filter((m) => m.text.includes('새 알림 2건'))).toHaveLength(1);
+    expect(memos.some((m) => m.text.includes('매장 승인'))).toBe(false); // 내용은 보내지 않는다
+    const again = new Date(later.getTime() + 600_000);
+    expect((await runMemberKakao(t.db, deps(again), again)).kakao).toBe(0);
+    expect((await t.app.inject({ method: 'DELETE', url: '/api/me/kakao-alerts/connection', headers: { cookie: member.cookies, origin: 'http://localhost:5173' } })).statusCode).toBe(200);
+    expect((await member.request('GET', '/api/me/kakao-alerts')).body).toMatchObject({ connected: false });
+  });
 });
+

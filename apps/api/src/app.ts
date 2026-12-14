@@ -203,7 +203,7 @@ export async function buildApp(
   coopRoutes(app, ctx);
   communityRoutes(app, ctx);
   meRoutes(app, ctx);
-  gettingStartedRoutes(app, ctx, { chatgptAppUrl: env.CHATGPT_APP_URL ?? null, mcpUrl: mcpResource(env) });
+  gettingStartedRoutes(app, ctx, { chatgptAppUrl: env.CHATGPT_APP_URL ?? null, mcpUrl: mcpResource(env) }, { kakao: !!((opts.kakao !== undefined ? opts.kakao : kakaoFromEnv(env)) && env.BILLING_ENCRYPTION_KEY) });
   aiConnectionRoutes(app, ctx);
   programManualRoutes(app, ctx);
   workspaceRoutes(app, ctx);

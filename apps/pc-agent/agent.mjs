@@ -4,11 +4,12 @@
  *
  * - 바깥으로만 접속한다(HTTPS 폴링). PC 에 열리는 포트가 없다.
  * - 화면에서 받은 일회용 연결 코드(2분)로 PC 자격증명을 받는다. 자격증명은 이 PC 의 사용자 폴더에만 둔다(권한 600).
- * - 서버·AI 는 정해진 업무 종류만 요청할 수 있다. 폴더·프로그램은 이 PC 에서 사용자가 등록한 별칭으로만 가리킨다.
- *   서버가 경로·명령줄·인자를 보내지 못한다.
- * - 웹 열기·프로그램 실행은 서버에서 사람이 확인한 업무만 내려온다.
- * - 창 조작(Windows): 등록한 프로그램의 창 하나 안에서만, 요청 1건 = 왼쪽 클릭 1회 · 한 줄 입력 · ENTER/TAB/ESC 1회.
- *   창은 등록한 실행 파일 이름으로 찾고(제목·화면 내용은 서버로 보내지 않는다), 정확히 하나일 때만 다룬다.
+ * - 서버·AI 는 정해진 업무 종류만 요청할 수 있다. 폴더는 이 PC 에서 사용자가 등록한 별칭으로만 가리킨다.
+ *   서버가 경로·명령줄·인자를 보내지 못한다. 프로그램을 실행하는 업무는 없다.
+ * - 웹 열기는 서버에서 사람이 확인한 업무만 내려온다.
+ * - 창 조작(Windows): 사용자가 실행해 둔 프로그램(작업표시줄에 보이는 창, 최소화 포함)에서 이름으로 찾는다. 미리 등록하지 않는다.
+ *   같은 프로그램 창이 여럿이면 멈추고 사용자에게 고르게 한다(창 id). 창 제목은 그때만 40자로 줄여 보내고, 화면 내용은 보내지 않는다.
+ *   요청 1건 = 창 하나 안에서 왼쪽 클릭 1회 · 한 줄 입력 · ENTER/TAB/ESC 1회.
  * - 화면 요소 인식(Windows UI Automation): 창 안의 버튼·메뉴·탭·입력칸 같은 조작 요소의 종류·이름·자동화 ID 만 읽고,
  *   이름/ID 로 하나를 골라 누르거나 입력칸에 한 줄을 넣는다. 표·목록 내용, 입력칸의 값, 비밀번호 칸은 읽지 않는다.
  *   대화상자·로그인/비밀번호 창이 있으면 멈추고 사람에게 넘긴다. PowerShell 은 저장소에 있는 스크립트(windows/*.ps1)만
@@ -17,7 +18,6 @@
  * 사용법:
  *   node agent.mjs pair --server https://api.example --code ABCD2345 --name "카운터 PC"
  *   node agent.mjs folder add 거래처엑셀 "C:\\Users\\me\\Documents\\거래처"
- *   node agent.mjs program add 포스 "C:\\POS\\pos.exe"
  *   node agent.mjs status
  *   node agent.mjs run
  *   node agent.mjs update            서버가 알려 준 새 버전을 내려받아(고정 공개키 서명·sha256 확인) 설치 폴더에 풀기(Windows)
@@ -25,16 +25,16 @@
  *
  * 설치·자동 시작(Windows): windows/install.ps1 — 사용자 폴더에 복사하고, 로그인할 때 시작하는 예약 작업을 등록한다.
  */
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { createHash, createPublicKey, verify as verifySignature } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, stat, writeFile, chmod } from 'node:fs/promises';
 import { homedir, platform as osPlatform, release, arch } from 'node:os';
-import { basename, dirname, extname, join, resolve, sep, win32 } from 'node:path';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const AGENT_VERSION = '0.3.0';
+export const AGENT_VERSION = '0.4.0';
 const WINDOW_TASKS = ['window.check', 'window.focus', 'window.input', 'window.elements', 'window.invoke'];
-export const TASKS = ['system.info', 'files.list', 'excel.read', 'web.open', 'program.run', ...(process.platform === 'win32' ? WINDOW_TASKS : [])];
+export const TASKS = ['system.info', 'files.list', 'excel.read', 'web.open', ...(process.platform === 'win32' ? WINDOW_TASKS : [])];
 const ALIAS = /^[\p{L}\p{N}_-]{1,40}$/u;
 
 export function configDir() {
@@ -49,7 +49,7 @@ export async function loadConfig() {
   try {
     return JSON.parse(await readFile(configPath(), 'utf8'));
   } catch {
-    return { server: null, folders: {}, programs: {} };
+    return { server: null, folders: {} };
   }
 }
 async function saveConfig(c) {
@@ -158,75 +158,123 @@ export const windowsBridge = {
     }),
 };
 
-/** 등록한 프로그램(실행 파일 이름)의 창들. 대화상자(소유 창)는 따로 */
-async function programWindows(config, alias, win, waitSeconds = 0) {
-  const exe = config.programs?.[alias];
-  if (!exe) throw new TaskError('PC_PROGRAM_UNKNOWN', `이 PC 에 '${alias}' 프로그램이 등록되어 있지 않습니다.`);
-  // Windows 경로(\\) 도 / 도 처리한다
-  const proc = win32.basename(exe, win32.extname(exe)).toLowerCase();
-  const until = Date.now() + Math.min(Number(waitSeconds) || 0, 30) * 1000;
+// 사용자가 실행해 둔 프로그램(작업표시줄에 보이는 창)에서 대상을 찾는다. 프로그램을 미리 등록하지 않고, 실행하지 않는다.
+const norm = (v) => String(v ?? '').toLowerCase().replace(/\.exe$/, '').replace(/\s+/g, '');
+/** 같은 프로그램 창이 여러 개일 때 고르기용 짧은 제목(로그인 창은 제목 대신 표시만). 저장하지 않는 값이다 */
+const shortTitle = (t) => (SENSITIVE_TITLE.test(t ?? '') ? '(로그인·인증 창)' : String(t ?? '').slice(0, 40));
+
+/** 창 목록 → 실행 중인 프로그램 묶음(프로세스 이름 기준). wins 는 이 PC 안에서만 쓰는 값 */
+function runningPrograms(all) {
+  const groups = new Map();
+  // taskbar 표시가 없는 옛 목록(시험용 가짜 포함)은 소유 창이 아니고 제목이 있는 창을 작업표시줄 창으로 본다
+  for (const w of all.filter((x) => (x.taskbar ?? (!x.owned && !!x.title)))) {
+    const key = norm(w.process) || `pid${w.pid}`;
+    if (!groups.has(key)) groups.set(key, { program: String(w.label || w.process || '이름 없음').slice(0, 80), process: String(w.process ?? ''), wins: [] });
+    groups.get(key).wins.push(w);
+  }
+  return [...groups.values()];
+}
+
+/** 서버로 보내는 모양: 프로그램 이름·창 id·최소화·앞에 있음. 창이 여럿일 때만 짧은 제목 */
+const programView = (g) => ({
+  program: g.program,
+  process: g.process,
+  windows: g.wins.map((w) => ({ window: String(w.hwnd), minimized: !!w.minimized, foreground: !!w.foreground, ...(g.wins.length > 1 ? { title: shortTitle(w.title) } : {}) })),
+});
+
+/** 이름으로 찾기: 프로세스 이름·프로그램 설명이 같으면 그것만, 아니면 포함하는 것 */
+function matchPrograms(groups, query) {
+  const q = norm(query);
+  if (!q) return groups;
+  const exact = groups.filter((g) => norm(g.process) === q || norm(g.program) === q);
+  if (exact.length) return exact;
+  return groups.filter((g) => norm(g.process).includes(q) || norm(g.program).includes(q));
+}
+
+async function currentWindows(win, input) {
+  const until = Date.now() + Math.min(Number(input.waitSeconds) || 0, 30) * 1000;
   for (;;) {
-    const all = (await win.list()).filter((w) => String(w.process ?? '').toLowerCase() === proc);
-    const main = all.filter((w) => !w.owned && w.title);
-    if (main.length || Date.now() >= until) return { main, dialogs: all.filter((w) => w.owned) };
+    const all = await win.list();
+    const groups = runningPrograms(all);
+    const matched = input.program ? matchPrograms(groups, input.program) : groups;
+    // waitSeconds: 사용자가 프로그램을 막 실행했을 때 창이 뜨기를 기다린다
+    if (!input.program || matched.length || Date.now() >= until) return { all, groups, matched };
     await new Promise((r) => setTimeout(r, 1000));
   }
 }
 
-function onlyWindow(alias, found) {
-  if (!found.main.length) throw new TaskError('PC_WINDOW_NOT_FOUND', `'${alias}' 프로그램 창이 열려 있지 않습니다. 프로그램을 먼저 실행하세요.`);
-  if (found.main.length > 1) throw new TaskError('PC_WINDOW_AMBIGUOUS', `'${alias}' 프로그램 창이 ${found.main.length}개라 어느 창인지 정할 수 없습니다. 하나만 남기고 닫으세요.`);
-  return found.main[0];
+const notRunning = (name, groups) =>
+  new TaskError(
+    'PC_PROGRAM_NOT_RUNNING',
+    `'${name}' 프로그램이 실행 중이 아닙니다. 사용자가 PC 에서 직접 실행한 뒤 다시 요청하세요(AI 는 프로그램을 실행하지 않습니다). 지금 실행 중: ${groups.map((g) => g.program).join(', ') || '없음'}`,
+  );
+
+/** 작업할 창 하나를 정한다. 여러 개면 멈추고 사용자에게 고르게 한다(다른 창을 닫으라고 하지 않는다) */
+function pickWindow(input, found) {
+  const name = String(input.program ?? '');
+  if (input.window) {
+    const w = found.matched.flatMap((g) => g.wins.map((x) => ({ ...x, group: g }))).find((x) => String(x.hwnd) === String(input.window));
+    if (!w) throw new TaskError('PC_WINDOW_NOT_FOUND', `고른 창이 닫혔거나 '${name}' 프로그램의 창이 아닙니다. 실행 중인 프로그램을 다시 확인(window.check)한 뒤 창을 다시 고르세요.`);
+    return w;
+  }
+  if (!found.matched.length) throw notRunning(name, found.groups);
+  if (found.matched.length > 1)
+    throw new TaskError('PC_PROGRAM_AMBIGUOUS', `'${name}' 에 맞는 프로그램이 여러 개입니다(${found.matched.map((g) => g.program).join(', ')}). 사용자에게 어느 프로그램인지 물어 정확한 이름이나 창(window)으로 다시 요청하세요.`);
+  const g = found.matched[0];
+  if (g.wins.length > 1)
+    throw new TaskError('PC_WINDOW_AMBIGUOUS', `'${g.program}' 창이 ${g.wins.length}개입니다. window.check 로 창 목록을 보여 주고 사용자가 고른 창의 window 값을 넣어 다시 요청하세요.`);
+  return { ...g.wins[0], group: g };
 }
 
-function needsPerson(alias, found, target) {
-  if (found.dialogs.length) return `'${alias}' 프로그램에 대화상자가 떠 있습니다. 사람이 직접 확인·닫은 뒤 다시 실행하세요.`;
-  if (SENSITIVE_TITLE.test(target.title ?? '')) return `'${alias}' 창이 로그인·비밀번호 화면으로 보입니다. 로그인은 사람이 직접 하세요.`;
+function needsPerson(target, all) {
+  if (all.some((w) => w.owned && w.pid === target.pid)) return `'${target.group.program}' 프로그램에 대화상자가 떠 있습니다. 사람이 직접 확인·닫은 뒤 다시 실행하세요.`;
+  if (SENSITIVE_TITLE.test(target.title ?? '')) return `'${target.group.program}' 창이 로그인·비밀번호 화면으로 보입니다. 로그인은 사람이 직접 하세요.`;
   return null;
 }
 
-async function windowTask(config, kind, input, win) {
+async function windowTask(kind, input, win) {
   if (process.platform !== 'win32' && win === windowsBridge) throw new TaskError('PC_PLATFORM_UNSUPPORTED', '창 조작은 Windows PC 에서만 됩니다.');
-  const found = await programWindows(config, input.program, win, input.waitSeconds);
+  const found = await currentWindows(win, input);
   if (kind === 'window.check') {
+    // 프로그램 없이: 지금 실행 중인 프로그램 목록. 있으면: 맞는 프로그램과 창(없으면 실행 중 목록을 함께)
+    if (!input.program) return { running: found.groups.map(programView), total: found.groups.length };
+    if (!found.matched.length) return { program: input.program, found: false, running: found.groups.map(programView) };
+    const pids = new Set(found.matched.flatMap((g) => g.wins.map((w) => w.pid)));
     return {
       program: input.program,
-      found: found.main.length > 0,
-      windowCount: found.main.length,
-      foreground: found.main.some((w) => w.foreground),
-      minimized: found.main.length > 0 && found.main.every((w) => w.minimized),
-      dialogOpen: found.dialogs.length > 0,
+      found: true,
+      matches: found.matched.map(programView),
+      dialogOpen: found.all.some((w) => w.owned && pids.has(w.pid)),
     };
   }
-  const target = onlyWindow(input.program, found);
+  const target = pickWindow(input, found);
+  const who = { program: target.group.program, window: String(target.hwnd) };
   if (kind === 'window.elements') {
     const r = await win.elements(target.hwnd);
-    if (r?.error) throw new TaskError(r.error, '창 안의 요소를 읽지 못했습니다.');
+    if (r?.error) throw new TaskError(r.error, r.error === 'PC_WINDOW_NOT_FOUND' ? '창이 닫혔습니다. 실행 중인 프로그램을 다시 확인하세요.' : '창 안의 요소를 읽지 못했습니다.');
     const list = (r?.elements ?? []).filter((e) => !input.type || e.type === input.type);
     // 비밀번호 칸은 이름을 비우고, 이름이 민감해 보이는 요소도 이름을 보내지 않는다
     const elements = list.map((e) => ({ type: e.type, name: e.password || SENSITIVE_TITLE.test(e.name ?? '') ? '' : String(e.name ?? '').slice(0, 60), automationId: String(e.automationId ?? '').slice(0, 80), enabled: !!e.enabled, ...(e.password ? { password: true } : {}) }));
-    return { program: input.program, elements, total: elements.length };
+    return { ...who, elements, total: elements.length };
   }
+  if (kind === 'window.focus') {
+    const r = await win.activate(target.hwnd);
+    if (r?.error) throw new TaskError(r.error, r.error === 'PC_WINDOW_NOT_FOUND' ? '창이 닫혔습니다. 실행 중인 프로그램을 다시 확인하세요.' : '창을 앞으로 가져오지 못했습니다.');
+    if (!r?.foreground) throw new TaskError('PC_WINDOW_NOT_FOREGROUND', 'Windows 가 창을 앞으로 가져오지 못하게 했습니다. 작업 표시줄에서 창을 한 번 눌러 주세요.');
+    return { ...who, activated: true, restored: !!target.minimized };
+  }
+  // 입력·요소 조작: 대화상자·로그인 창이면 멈추고, 그 창이 앞에 있어야 한다(다른 창으로 바뀌었으면 멈춘다)
+  const stop = needsPerson(target, found.all);
+  if (stop) throw new TaskError('PC_USER_ACTION_REQUIRED', stop);
+  if (!target.foreground) throw new TaskError('PC_WINDOW_NOT_FOREGROUND', `'${target.group.program}' 창이 앞에 있지 않습니다(다른 창으로 바뀌었거나 최소화됨). '창 앞으로' 단계를 먼저 실행하세요.`);
   if (kind === 'window.invoke') {
-    const stop = needsPerson(input.program, found, target);
-    if (stop) throw new TaskError('PC_USER_ACTION_REQUIRED', stop);
-    if (!target.foreground) throw new TaskError('PC_WINDOW_NOT_FOREGROUND', `'${input.program}' 창이 앞에 있지 않습니다. '창 앞으로' 단계를 먼저 실행하세요.`);
     if (!input.name && !input.automationId) throw new TaskError('PC_ELEMENT_TARGET', '요소 이름(name) 또는 자동화 ID(automationId) 가 필요합니다.');
     if (input.action === 'set' && (!input.text || String(input.text).length > 500 || /[\u0000-\u001f\u007f]/.test(input.text))) throw new TaskError('PC_INPUT_TEXT', '한 줄 글자(500자 이내)만 입력합니다.');
     const r = await win.invoke(target.hwnd, { name: input.name, automationId: input.automationId, type: input.type, action: input.action === 'set' ? 'set' : 'invoke', text: input.text });
     if (r?.error) throw new TaskError(r.error, ELEMENT_ERRORS[r.error] ?? '요소를 조작하지 못했습니다.');
-    return { program: input.program, done: r?.done ?? input.action, type: r?.type ?? null, ...(input.action === 'set' ? { typedLength: String(input.text).length } : {}) };
-  }
-  if (kind === 'window.focus') {
-    const r = await win.activate(target.hwnd);
-    if (r?.error) throw new TaskError(r.error, '창을 앞으로 가져오지 못했습니다.');
-    if (!r?.foreground) throw new TaskError('PC_WINDOW_NOT_FOREGROUND', 'Windows 가 창을 앞으로 가져오지 못하게 했습니다. 작업 표시줄에서 창을 한 번 눌러 주세요.');
-    return { program: input.program, activated: true };
+    return { ...who, done: r?.done ?? input.action, type: r?.type ?? null, ...(input.action === 'set' ? { typedLength: String(input.text).length } : {}) };
   }
   // window.input
-  const stop = needsPerson(input.program, found, target);
-  if (stop) throw new TaskError('PC_USER_ACTION_REQUIRED', stop);
-  if (!target.foreground) throw new TaskError('PC_WINDOW_NOT_FOREGROUND', `'${input.program}' 창이 앞에 있지 않습니다. '창 앞으로' 단계를 먼저 실행하세요.`);
   const action =
     input.action === 'click'
       ? { action: 'click', x: Number(input.x), y: Number(input.y) }
@@ -239,11 +287,11 @@ async function windowTask(config, kind, input, win) {
   const r = await win.input(target.hwnd, action);
   if (r?.error) throw new TaskError(r.error, r.error === 'PC_WINDOW_NOT_FOREGROUND' ? '입력 직전에 다른 창이 앞으로 와서 멈췄습니다.' : '입력하지 못했습니다.');
   // 입력한 글자 본문은 결과로 돌려보내지 않는다
-  return { program: input.program, done: action.action, ...(action.action === 'type' ? { typedLength: action.text.length } : {}), ...(action.action === 'key' ? { key: action.key } : {}) };
+  return { ...who, done: action.action, ...(action.action === 'type' ? { typedLength: action.text.length } : {}), ...(action.action === 'key' ? { key: action.key } : {}) };
 }
 
 export async function runTask(config, kind, input, deps = {}) {
-  if (WINDOW_TASKS.includes(kind)) return windowTask(config, kind, input, deps.windows ?? windowsBridge);
+  if (WINDOW_TASKS.includes(kind)) return windowTask(kind, input, deps.windows ?? windowsBridge);
   switch (kind) {
     case 'system.info':
       return {
@@ -253,7 +301,6 @@ export async function runTask(config, kind, input, deps = {}) {
         arch: arch(),
         node: process.version,
         folders: Object.keys(config.folders ?? {}),
-        programs: Object.keys(config.programs ?? {}),
         tasks: TASKS,
       };
     case 'files.list': {
@@ -294,18 +341,6 @@ export async function runTask(config, kind, input, deps = {}) {
         process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url.href]] : process.platform === 'darwin' ? ['open', [url.href]] : ['xdg-open', [url.href]];
       await new Promise((ok, fail) => execFile(cmd, args, { timeout: 15000 }, (e) => (e ? fail(new TaskError('PC_OPEN_FAILED', '브라우저를 열지 못했습니다.')) : ok())));
       return { opened: url.origin };
-    }
-    case 'program.run': {
-      const path = config.programs?.[input.program];
-      if (!path) throw new TaskError('PC_PROGRAM_UNKNOWN', `이 PC 에 '${input.program}' 프로그램이 등록되어 있지 않습니다.`);
-      // 셸을 거치지 않고, 인자 없이 실행만 한다
-      const child = spawn(path, [], { detached: true, stdio: 'ignore', shell: false });
-      await new Promise((ok, fail) => {
-        child.once('error', () => fail(new TaskError('PC_PROGRAM_FAILED', '프로그램을 실행하지 못했습니다.')));
-        child.once('spawn', ok);
-      });
-      child.unref();
-      return { started: input.program };
     }
     default:
       throw new TaskError('PC_TASK_UNKNOWN', `이 연결 프로그램 버전은 '${kind}' 업무를 모릅니다. 연결 프로그램을 업데이트하세요.`);
@@ -445,7 +480,6 @@ export async function pollOnce(config, credential, log = () => {}) {
   const beat = await call(config.server, credential, '/api/pc-agent/heartbeat', {
     agentVersion: AGENT_VERSION,
     folders: Object.keys(config.folders ?? {}),
-    programs: Object.keys(config.programs ?? {}),
     tasks: TASKS,
     updateError: updateState.failed,
   });
@@ -484,7 +518,12 @@ async function runLoop() {
   const credential = await loadCredential();
   if (!config.server || !credential) throw new Error('아직 연결되지 않았습니다. 먼저 pair 를 실행하세요.');
   const log = (m) => console.log(`[${new Date().toLocaleString('ko-KR')}] ${m}`);
-  log(`O4O Retail PC 연결 프로그램 ${AGENT_VERSION} 시작 — 폴더 ${Object.keys(config.folders).length}개, 프로그램 ${Object.keys(config.programs).length}개`);
+  // 0.3 까지의 프로그램 별칭 등록은 더 쓰지 않는다(실행 중인 프로그램에서 찾는다). 남은 설정은 지운다
+  if (config.programs) {
+    delete config.programs;
+    await saveConfig(config);
+  }
+  log(`O4O Retail PC 연결 프로그램 ${AGENT_VERSION} 시작 — 폴더 ${Object.keys(config.folders ?? {}).length}개`);
   let wait = 1000;
   for (;;) {
     try {
@@ -524,24 +563,22 @@ async function main(argv) {
     const args = [sub, ...rest];
     const r = await pair({ server: arg(args, 'server'), code: arg(args, 'code'), name: arg(args, 'name') });
     console.log(`연결했습니다 (PC ID ${r.deviceId}). 'node agent.mjs run' 으로 시작하세요.`);
-  } else if (cmd === 'folder' || cmd === 'program') {
+  } else if (cmd === 'folder') {
     const [alias, path] = rest;
-    const key = cmd === 'folder' ? 'folders' : 'programs';
     const config = await loadConfig();
-    config[key] ??= {};
+    config.folders ??= {};
     if (sub === 'add') {
       if (!ALIAS.test(alias ?? '')) throw new Error('별칭은 글자·숫자·-·_ 만, 40자 이내로 씁니다.');
       const full = resolve(path ?? '');
-      const s = await stat(full);
-      if (cmd === 'folder' ? !s.isDirectory() : !s.isFile()) throw new Error(cmd === 'folder' ? '폴더가 아닙니다.' : '실행 파일이 아닙니다.');
-      config[key][alias] = full;
-    } else if (sub === 'remove') delete config[key][alias];
-    else throw new Error(`${cmd} add <별칭> <경로> | ${cmd} remove <별칭>`);
+      if (!(await stat(full)).isDirectory()) throw new Error('폴더가 아닙니다.');
+      config.folders[alias] = full;
+    } else if (sub === 'remove') delete config.folders[alias];
+    else throw new Error('folder add <별칭> <경로> | folder remove <별칭>');
     await saveConfig(config);
-    console.log(`${cmd === 'folder' ? '폴더' : '프로그램'} 목록: ${Object.keys(config[key]).join(', ') || '없음'}`);
+    console.log(`폴더 목록: ${Object.keys(config.folders).join(', ') || '없음'}`);
   } else if (cmd === 'status') {
     const config = await loadConfig();
-    console.log(JSON.stringify({ version: AGENT_VERSION, autoUpdate: !!config.autoUpdate, server: config.server, deviceId: config.deviceId, paired: !!(await loadCredential()), folders: config.folders, programs: config.programs, configDir: configDir() }, null, 2));
+    console.log(JSON.stringify({ version: AGENT_VERSION, autoUpdate: !!config.autoUpdate, server: config.server, deviceId: config.deviceId, paired: !!(await loadCredential()), folders: config.folders, configDir: configDir() }, null, 2));
   } else if (cmd === 'run') {
     await runLoop();
   } else if (cmd === 'auto-update') {
@@ -553,11 +590,11 @@ async function main(argv) {
     const config = await loadConfig();
     const credential = await loadCredential();
     if (!config.server || !credential) throw new Error('아직 연결되지 않았습니다. 먼저 pair 를 실행하세요.');
-    const beat = await call(config.server, credential, '/api/pc-agent/heartbeat', { agentVersion: AGENT_VERSION, folders: Object.keys(config.folders ?? {}), programs: Object.keys(config.programs ?? {}), tasks: TASKS });
+    const beat = await call(config.server, credential, '/api/pc-agent/heartbeat', { agentVersion: AGENT_VERSION, folders: Object.keys(config.folders ?? {}), tasks: TASKS });
     if (!beat.update || !isOlder(AGENT_VERSION, beat.update.latestVersion)) console.log(`최신 버전(${AGENT_VERSION})입니다.`);
     else await applyUpdate(beat.update);
   } else {
-    console.log('사용법: pair | folder add/remove | program add/remove | status | run | update | auto-update on/off  (agent.mjs 맨 위 설명 참고)');
+    console.log('사용법: pair | folder add/remove | status | run | update | auto-update on/off  (agent.mjs 맨 위 설명 참고)');
   }
 }
 

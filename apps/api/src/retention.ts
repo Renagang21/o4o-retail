@@ -1,4 +1,4 @@
-import { and, eq, lt, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { audit } from './audit.js';
 import type { Db } from './db/client.js';
@@ -14,6 +14,8 @@ import {
   notifications,
   oauthAccessToken,
   oauthRefreshToken,
+  pcJobs,
+  pcProcedureRuns,
   publicInquiries,
   session,
   user,
@@ -41,6 +43,8 @@ export const RETENTION_DAYS = {
   requestReplay: 7,
   /** 외부 AI 화면 확인 요청: 만료 뒤 */
   aiPending: 7,
+  /** 끝난 매장 PC 업무·절차 실행과 그 결과(파일 목록·엑셀 표·창 이름). 저장한 절차 자체는 남는다 */
+  pcResults: 30,
   /** 사업체 알림·개인 알림(화면은 최근 것만 보여 준다) */
   notices: 90,
   /** 로그인 전 공개 문의(이름·연락처): 접수 후 1년 */
@@ -75,6 +79,9 @@ export async function runRetention(db: Db, opts: { now?: Date; dryRun?: boolean 
     importRequests: { table: importRequests, where: lt(importRequests.createdAt, ago(D.requestReplay)) },
     aiActionLogs: { table: aiActionLogs, where: lt(aiActionLogs.createdAt, ago(D.requestReplay)) },
     aiPending: { table: aiPendingActions, where: lt(aiPendingActions.expiresAt, ago(D.aiPending)) },
+    // 절차 실행을 지우면 그 단계 업무도 함께 지워진다(run_id cascade)
+    pcRuns: { table: pcProcedureRuns, where: and(inArray(pcProcedureRuns.status, ['completed', 'failed', 'cancelled', 'needs_review']), lt(pcProcedureRuns.createdAt, ago(D.pcResults))) },
+    pcJobs: { table: pcJobs, where: and(isNull(pcJobs.runId), inArray(pcJobs.status, ['completed', 'failed', 'cancelled', 'needs_review']), lt(pcJobs.createdAt, ago(D.pcResults))) },
     notifications: { table: notifications, where: lt(notifications.createdAt, ago(D.notices)) },
     userNotices: { table: userNotices, where: lt(userNotices.createdAt, ago(D.notices)) },
     publicInquiries: { table: publicInquiries, where: lt(publicInquiries.createdAt, ago(D.publicInquiries)) },

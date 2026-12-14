@@ -13,17 +13,17 @@ import {
 import { and, eq, gte, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { Db } from '../db/client.js';
-import { memberships, oauthClient, oauthConsent, onboardingMarks, organizations, pcDevices, programManuals } from '../db/schema/index.js';
+import { memberships, oauthClient, oauthConsent, onboardingMarks, operatorKakaoConnections, organizations, pcDevices, programManuals } from '../db/schema/index.js';
 import { requireActor, requireAdminWork, requireOrg, resolveOrgScope, type Actor, type OrgScope, type RequestContext } from '../http/context.js';
 import { badRequest } from '../http/errors.js';
 import { kstText } from '../http/csv.js';
 import { listAiConnections, summarizeAiConnections } from './ai-connections.js';
-import { countProgramManuals } from './program-manuals.js';
 import { onboardingSteps } from './workspace.js';
 
 /*
  * 처음 시작하기: 회원 한 사람의 개인 안내 + 참여 사업체별 안내 + 사업체별 첫 업무.
- * - 상태는 실제 자료로 매번 판단한다(사업체 정보·구독·취급상품·PC 통신·매뉴얼·AI 연결 동의). 읽었다고 완료되지 않는다.
+ * - 상태는 실제 자료로 매번 판단한다(사업체 정보·구독·취급상품·PC 통신·AI 연결 동의·카카오톡 알림 연결). 읽었다고 완료되지 않는다.
+ * - 처음 이용 환경 설정은 PC 연결·ChatGPT 연결·카카오톡 알림 세 가지다. 업무 프로그램 설치·등록은 O4O 가 다루지 않는다.
  * - 회원이 고른 '나중에'·'해당 없음'·'접기'만 저장한다(onboarding_marks). 자동 판단이 완료·재점검이면 그것이 이긴다.
  * - 사업체 안내는 그 사업체에서 내 역할이 할 수 있는 일만 보인다(권한 표 그대로). 다른 사업체 자료는 읽지 않는다.
  * - ChatGPT 등 외부 AI 는 '연결 동의가 있는지'만 본다. 실제 업무 호출이 정상인지는 이 서버에 기록이 없어 판단하지 않는다
@@ -57,7 +57,7 @@ const item = (s: Omit<StartItem, 'detail' | 'tab' | 'href' | 'marks'> & Partial<
 const isComplete = (items: StartItem[]) =>
   items.every((i) => i.state !== 'recheck') && items.filter((i) => !i.optional).every((i) => i.state === 'done' || i.state === 'na');
 
-async function personalItems(db: Db, actor: Actor, rows: MembershipRow[], now: Date): Promise<StartItem[]> {
+async function personalItems(db: Db, actor: Actor, rows: MembershipRow[], now: Date, kakaoAvailable: boolean): Promise<StartItem[]> {
   const live = rows.filter((r) => r.memberStatus !== 'revoked' && r.orgStatus !== 'closed');
   const working = live.filter((r) => r.memberStatus === 'active' && r.orgStatus === 'active');
   const waiting = live.filter((r) => r.memberStatus === 'pending_approval' || r.orgStatus === 'pending');
@@ -99,7 +99,26 @@ async function personalItems(db: Db, actor: Actor, rows: MembershipRow[], now: D
     href: '/my/ai',
     marks: ['later', 'na'],
   });
-  return working.length || waiting.length ? [ai, join] : [join, ai];
+  const kakao = kakaoAvailable ? await kakaoItem(db, actor.userId) : null;
+  const items = working.length || waiting.length ? [ai, join] : [join, ai];
+  return kakao ? [...items.slice(0, 1), kakao, ...items.slice(1)] : items;
+}
+
+/** 카카오톡 알림(나에게 보내기) 연결. 카카오 로그인과 별개. Retail 카카오 연동 설정이 있을 때만 안내한다 */
+async function kakaoItem(db: Db, userId: string): Promise<StartItem> {
+  const [c] = await db.select({ cipher: operatorKakaoConnections.credentialCipher, problem: operatorKakaoConnections.problem }).from(operatorKakaoConnections).where(eq(operatorKakaoConnections.userId, userId));
+  const connected = !!c?.cipher;
+  const broken = !connected && c?.problem === 'reconnect_required';
+  return item({
+    key: 'kakao',
+    label: '카카오톡 알림 연결',
+    hint: 'O4O 새 알림을 내 카카오톡 ‘나와의 채팅’으로 받습니다(건수만, 내용은 O4O 에서 봅니다). 카카오 로그인과는 별개입니다. 하지 않아도 메일·화면 알림은 그대로 옵니다.',
+    state: connected ? 'done' : broken ? 'recheck' : 'todo',
+    optional: true,
+    detail: broken ? '카카오톡 알림 연결이 끊겼습니다. 계정 설정에서 다시 연결하세요.' : null,
+    href: '/my/settings#kakao',
+    marks: connected || broken ? [] : ['later', 'na'],
+  });
 }
 
 /** PC 연결 상태(등록 기록이 아니라 실제 통신으로). 경영자·관리자는 사업체 전체, 직원은 내 PC */
@@ -125,22 +144,6 @@ async function orgItems(db: Db, scope: OrgScope, now: Date): Promise<{ items: St
   for (const s of steps) {
     const base = item({ key: s.key, label: s.label, hint: s.hint, state: s.done ? 'done' : 'todo', optional: s.optional, tab: s.tab, marks: s.optional && !s.done ? ['later', 'na'] : [] });
     out.push(s.key === 'pc' ? await pcItem(db, scope, base, now) : base);
-  }
-  // PC 를 쓰는 사업체: 업무 프로그램 매뉴얼(선택, 없으면 해당 없음)
-  if (hasPermission(scope.org.kind, scope.role, 'pc.use')) {
-    const n = await countProgramManuals(db, scope.org.id);
-    out.push(
-      item({
-        key: 'manual',
-        label: 'PC 업무 프로그램 매뉴얼 등록',
-        hint: 'POS·회계·ERP 등 PC 업무 프로그램의 매뉴얼이 있으면 등록해 두세요. 없으면 ‘해당 없음’으로 두고 나중에 추가할 수 있습니다.',
-        state: n ? 'done' : 'todo',
-        optional: true,
-        detail: n ? `등록 ${n}건` : null,
-        tab: 'pc',
-        marks: n ? [] : ['later', 'na'],
-      }),
-    );
   }
   return { items: out, purposes };
 }
@@ -179,7 +182,7 @@ export async function orgEntry(db: Db, scope: OrgScope, marks: Marks, now: Date)
   };
 }
 
-export async function gettingStarted(db: Db, actor: Actor, now = new Date()): Promise<GettingStarted> {
+export async function gettingStarted(db: Db, actor: Actor, now = new Date(), opts: { kakao?: boolean } = {}): Promise<GettingStarted> {
   const rows = (await db
     .select({ orgId: organizations.id, name: organizations.name, kind: organizations.kind, orgStatus: organizations.status, role: memberships.role, memberStatus: memberships.status })
     .from(memberships)
@@ -188,7 +191,7 @@ export async function gettingStarted(db: Db, actor: Actor, now = new Date()): Pr
     .orderBy(organizations.name)) as MembershipRow[];
   const marks = await loadMarks(db, actor.userId);
 
-  const personal = (await personalItems(db, actor, rows, now)).map((i) => applyMark(i, marks, 'me'));
+  const personal = (await personalItems(db, actor, rows, now, !!opts.kakao)).map((i) => applyMark(i, marks, 'me'));
   const orgs: StartOrg[] = [];
   const waiting: GettingStarted['waiting'] = [];
   for (const r of rows) {
@@ -215,13 +218,14 @@ export async function gettingStarted(db: Db, actor: Actor, now = new Date()): Pr
   };
 }
 
-export function gettingStartedRoutes(app: FastifyInstance, ctx: RequestContext, opts: AiConnectConfig) {
+export function gettingStartedRoutes(app: FastifyInstance, ctx: RequestContext, opts: AiConnectConfig, extra: { kakao: boolean } = { kakao: false }) {
   const { db } = ctx;
 
   /** 로그인 전 화면도 쓰는 ChatGPT 연결 안내 설정(공개 정보만) */
   app.get('/api/public/ai-connect', async () => opts);
+  const gsOpts = { kakao: extra.kakao };
 
-  app.get('/api/me/getting-started', async (request) => gettingStarted(db, await requireActor(ctx, request), ctx.now?.() ?? new Date()));
+  app.get('/api/me/getting-started', async (request) => gettingStarted(db, await requireActor(ctx, request), ctx.now?.() ?? new Date(), gsOpts));
 
   /** 사업체 홈 카드: 이 사업체의 안내만(사업체 머리글로 고른 사업체) */
   app.get('/api/org/getting-started', async (request) => {
@@ -245,7 +249,7 @@ export function gettingStartedRoutes(app: FastifyInstance, ctx: RequestContext, 
         .values({ userId: actor.userId, scope: input.scope, itemKey: input.key, mark: input.mark })
         .onConflictDoUpdate({ target: [onboardingMarks.userId, onboardingMarks.scope, onboardingMarks.itemKey], set: { mark: input.mark, updatedAt: new Date() } });
     }
-    return gettingStarted(db, actor, ctx.now?.() ?? new Date());
+    return gettingStarted(db, actor, ctx.now?.() ?? new Date(), gsOpts);
   });
 
   /**

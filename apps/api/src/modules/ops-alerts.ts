@@ -173,3 +173,35 @@ export async function sendOperatorKakao(db: Db, deps: Pick<OpsAlertDeps, 'kakao'
     return 'failed' as const;
   }
 }
+
+/**
+ * 회원 카카오톡 알림: 연결한 사람에게 지난번 살핀 뒤 생긴 내 알림·사업체 알림의 **건수만** 한 통으로 보낸다(내용은 O4O 에서 본다).
+ * 메일 발송 작업(10분마다)에서 돈다. 보내지 못하면 다음 번에 다시 센다. 하루 한도는 운영자 알림과 같이 센다.
+ */
+export async function runMemberKakao(db: Db, deps: Pick<OpsAlertDeps, 'kakao' | 'box' | 'kakaoDailyLimit' | 'appOrigin'>, now = new Date()) {
+  const out = { kakao: 0, kakaoFailed: 0 };
+  if (!deps.kakao || !deps.box) return out;
+  // 이 기능 전에 연결한 사람은 지금부터 센다
+  await db.update(operatorKakaoConnections).set({ noticeCheckedAt: now }).where(and(isNull(operatorKakaoConnections.noticeCheckedAt), sql`${operatorKakaoConnections.credentialCipher} is not null`));
+  const rows = (
+    await db.execute<{ user_id: string; n: number }>(sql`
+      select c.user_id,
+        (select count(*) from user_notices u where u.user_id = c.user_id and u.created_at > c.notice_checked_at and u.created_at <= ${now})::int
+        + (select count(*) from notifications n join memberships m on m.org_id = n.org_id and m.user_id = c.user_id and m.status = 'active'
+            where n.created_at > c.notice_checked_at and n.created_at <= ${now} and (n.audience = 'all' or m.role in ('owner', 'manager')))::int as n
+      from operator_kakao_connections c
+      where c.credential_cipher is not null and c.notice_checked_at < ${now}`)
+  ).rows;
+  for (const r of rows) {
+    if (r.n > 0) {
+      const res = await sendOperatorKakao(db, deps, r.user_id, memoText(`[O4O Retail] 새 알림 ${r.n}건이 있습니다.`, `${deps.appOrigin}/my`), now);
+      if (res === 'failed') {
+        out.kakaoFailed++;
+        continue;
+      }
+      if (res === 'sent') out.kakao++;
+    }
+    await db.update(operatorKakaoConnections).set({ noticeCheckedAt: now }).where(eq(operatorKakaoConnections.userId, r.user_id));
+  }
+  return out;
+}
