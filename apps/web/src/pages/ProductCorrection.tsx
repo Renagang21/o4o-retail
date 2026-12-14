@@ -183,7 +183,6 @@ export function AdminProductCorrections() {
   return (
     <ListWorkspace
       title="공통 상품 정정 요청"
-      filterLabel="정정 요청 거르기"
       filters={
         <select aria-label="정정 요청 상태" value={status} onChange={(e) => setStatus(e.target.value as MyCorrection['status'])}>
           <option value="pending">검토 대기</option>

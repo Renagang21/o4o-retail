@@ -160,17 +160,16 @@ export function Ledger({ m }: { m: MembershipView }) {
                 </span>
               )}
             </div>
-            <table className="table table-stack">
-              <tbody>
-                {stats.data.bySeller.slice(0, 8).map((s) => (
-                  <tr key={s.sellerName}>
-                    <td>{s.sellerName}</td>
-                    <td className="muted">{s.count}건</td>
-                    <td className="num">{won(s.net)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataTable
+              caption="거래처별 매입"
+              rows={stats.data.bySeller.slice(0, 8)}
+              rowKey={(s) => s.sellerName}
+              columns={[
+                { key: "seller", header: "거래처", cell: (s) => s.sellerName },
+                { key: "count", header: "건수", className: "muted", cell: (s) => `${s.count}건` },
+                { key: "net", header: "매입", num: true, cell: (s) => won(s.net) },
+              ]}
+            />
           </>
         )}
       </Section>
@@ -179,7 +178,6 @@ export function Ledger({ m }: { m: MembershipView }) {
 
       <ListWorkspace
         title="거래장 기록"
-        filterLabel="거래장 상태"
         filters={
           <div className="tabs tabs-sm" role="tablist">
             {(["", "draft", "confirmed", "duplicate"] as const).map((f) => (

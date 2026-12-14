@@ -191,7 +191,6 @@ function ForumPosts({ slug, go }: { slug: string; go: (v: View) => void }) {
         filterActive={!!query}
         emptyMessage="글이 없습니다."
         noResultsMessage="찾는 글이 없습니다."
-        filterLabel="글 검색"
         filters={
           <form
             className="form-inline"
@@ -467,7 +466,6 @@ function ForumMembers({ slug }: { slug: string }) {
       {...listState(list)}
       isEmpty={!list.data?.length}
       emptyMessage="아직 넣은 회원이 없습니다."
-      filterLabel="회원 넣기"
       filters={
         <form
           className="form-inline"

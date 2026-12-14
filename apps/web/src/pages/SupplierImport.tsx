@@ -313,42 +313,36 @@ function ImportSection({
         </div>
       )}
       {rowsToShow.length > 0 && (
-        <table className="table table-cards">
-          <thead>
-            <tr>
-              <th>줄</th>
-              <th>처리</th>
-              <th>내용</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rowsToShow.slice(0, 300).map((r) => (
-              <tr key={r.row}>
-                <td className="muted">{r.row}</td>
-                <td>
-                  {"outcome" in r ? (
-                    <Badge tone={outcomeText[r.outcome][1]}>
-                      {outcomeText[r.outcome][0]}
-                    </Badge>
-                  ) : r.status === "error" ? (
-                    <Badge tone="bad">오류</Badge>
-                  ) : (
-                    <Badge tone={actionText[r.action!][1]}>
-                      {actionText[r.action!][0]}
-                    </Badge>
-                  )}
-                </td>
-                <td>
-                  {r.issues.map((x, i) => (
-                    <div key={i} className="small">
-                      {x.message}
-                    </div>
-                  ))}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <DataTable
+          caption="줄별 처리 결과"
+          rows={rowsToShow.slice(0, 300)}
+          rowKey={(r) => String(r.row)}
+          columns={[
+            { key: "row", header: "줄", className: "muted", cell: (r) => r.row },
+            {
+              key: "action",
+              header: "처리",
+              cell: (r) =>
+                "outcome" in r ? (
+                  <Badge tone={outcomeText[r.outcome][1]}>{outcomeText[r.outcome][0]}</Badge>
+                ) : r.status === "error" ? (
+                  <Badge tone="bad">오류</Badge>
+                ) : (
+                  <Badge tone={actionText[r.action!][1]}>{actionText[r.action!][0]}</Badge>
+                ),
+            },
+            {
+              key: "issues",
+              header: "내용",
+              cell: (r) =>
+                r.issues.map((x, i) => (
+                  <div key={i} className="small">
+                    {x.message}
+                  </div>
+                )),
+            },
+          ]}
+        />
       )}
     </Section>
   );

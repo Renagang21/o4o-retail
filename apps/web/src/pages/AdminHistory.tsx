@@ -45,7 +45,6 @@ export function AdminAudit() {
       filterActive={!!(q.action || q.targetType || q.targetId || q.actor || q.from || q.to)}
       emptyMessage="감사 기록이 없습니다."
       noResultsMessage="조건에 맞는 기록이 없습니다."
-      filterLabel="감사 기록 찾기"
       pagination={list.data && <Pagination page={list.data.page} total={list.data.total} size={list.data.size} onChange={(p) => setQ({ page: String(p) })} />}
       filters={
       <form

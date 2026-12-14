@@ -635,7 +635,6 @@ function ConsultRequests({ m }: { m: MembershipView }) {
       {...listState(list)}
       isEmpty={!list.data?.length}
       emptyMessage={status === 'open' ? '기다리는 호출이 없습니다.' : '처리한 호출이 없습니다.'}
-      filterLabel="호출 상태"
       filters={
         <div className="tabs tabs-sm" role="tablist">
           {(['open', 'done'] as const).map((s) => (

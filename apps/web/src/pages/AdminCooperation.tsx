@@ -157,50 +157,49 @@ function FundingEntries({ id, onChange }: { id: string; onChange: () => Promise<
   return (
     <div className="table-scroll">
       <ErrorNote error={detail.error ?? action.error} loads={[detail]} />
-      <table className="table table-cards">
-        <thead>
-          <tr>
-            <th>매장</th>
-            <th className="num">의사</th>
-            <th className="num">입금 / 환불</th>
-            <th>기록</th>
-          </tr>
-        </thead>
-        <tbody>
-          {detail.data?.participants.map((p) => {
-            const f = get(p.id);
-            return (
-              <tr key={p.id}>
-                <td>
-                  {p.storeName} {p.withdrawnAt && <Badge>취소함</Badge>}
-                  {p.entries.map((e) => (
-                    <div key={e.id} className="small muted">
-                      {formatDate(e.createdAt)} {e.kind === 'deposit' ? '입금' : '환불'} {formatWon(e.amountWon)} {e.note}
-                    </div>
-                  ))}
-                </td>
-                <td className="num">{formatWon(p.pledgeWon)}</td>
-                <td className="num">
-                  {formatWon(p.depositedWon)} / {formatWon(p.refundedWon)}
-                </td>
-                <td>
-                  <div className="row-actions">
-                    <select aria-label="입금·환불 구분" value={f.kind} onChange={(e) => setForm({ ...form, [p.id]: { ...f, kind: e.target.value as 'deposit' | 'refund' } })}>
-                      <option value="deposit">입금</option>
-                      <option value="refund">환불</option>
-                    </select>
-                    <input aria-label="금액" className="input-sm" inputMode="numeric" placeholder="금액" value={f.amount} onChange={(e) => setForm({ ...form, [p.id]: { ...f, amount: e.target.value.replace(/\D/g, '') } })} />
-                    <input aria-label="메모" className="input-sm" placeholder="메모" value={f.note} onChange={(e) => setForm({ ...form, [p.id]: { ...f, note: e.target.value } })} />
-                    <button className="btn btn-sm" disabled={action.busy || !f.amount} onClick={() => void record(p.id)}>
-                      기록
-                    </button>
+      <DataTable
+        caption="참여 매장 입금·환불"
+        rows={detail.data?.participants ?? []}
+        rowKey={(p) => p.id}
+        columns={[
+          {
+            key: 'store',
+            header: '매장',
+            cell: (p) => (
+              <>
+                {p.storeName} {p.withdrawnAt && <Badge>취소함</Badge>}
+                {p.entries.map((e) => (
+                  <div key={e.id} className="small muted">
+                    {formatDate(e.createdAt)} {e.kind === 'deposit' ? '입금' : '환불'} {formatWon(e.amountWon)} {e.note}
                   </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                ))}
+              </>
+            ),
+          },
+          { key: 'pledge', header: '의사', num: true, cell: (p) => formatWon(p.pledgeWon) },
+          { key: 'paid', header: '입금 / 환불', num: true, cell: (p) => `${formatWon(p.depositedWon)} / ${formatWon(p.refundedWon)}` },
+          {
+            key: 'record',
+            header: '기록',
+            cell: (p) => {
+              const f = get(p.id);
+              return (
+                <div className="row-actions">
+                  <select aria-label="입금·환불 구분" value={f.kind} onChange={(e) => setForm({ ...form, [p.id]: { ...f, kind: e.target.value as 'deposit' | 'refund' } })}>
+                    <option value="deposit">입금</option>
+                    <option value="refund">환불</option>
+                  </select>
+                  <input aria-label="금액" className="input-sm" inputMode="numeric" placeholder="금액" value={f.amount} onChange={(e) => setForm({ ...form, [p.id]: { ...f, amount: e.target.value.replace(/\D/g, '') } })} />
+                  <input aria-label="메모" className="input-sm" placeholder="메모" value={f.note} onChange={(e) => setForm({ ...form, [p.id]: { ...f, note: e.target.value } })} />
+                  <button className="btn btn-sm" disabled={action.busy || !f.amount} onClick={() => void record(p.id)}>
+                    기록
+                  </button>
+                </div>
+              );
+            },
+          },
+        ]}
+      />
     </div>
   );
 }

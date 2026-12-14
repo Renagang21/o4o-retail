@@ -108,7 +108,6 @@ function Library({ m, canWrite, onOpen }: { m: MembershipView; canWrite: boolean
             </button>
           )
         }
-        filterLabel="콘텐츠 상태"
         filters={
           <div className="form-inline">
             <select aria-label="상태" value={status} onChange={(e) => setStatus(e.target.value as ContentStatus | '')}>

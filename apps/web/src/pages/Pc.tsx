@@ -694,50 +694,32 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
       {job.status === 'needs_review' && !job.reviewedAt && <div className="small">{job.nextAction}</div>}
       <ErrorNote error={action.error} />
       {result?.files && (
-        <table className="table table-stack">
-          <tbody>
-            {result.files.map((f) => (
-              <tr key={f.name}>
-                <td>{f.name}</td>
-                <td className="num small">{Math.ceil(f.size / 1024).toLocaleString()}KB</td>
-                <td className="small muted">{formatDate(f.modifiedAt)}</td>
-                <td className="actions">
-                  {/\.(xlsx|csv|txt)$/i.test(f.name) && (
-                    <button className="btn btn-sm" onClick={() => void onRequest('excel.read', { folder: job.input.folder, file: f.name }, { note: f.name })}>
-                      읽기
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <DataTable
+          caption="PC 폴더 파일"
+          rows={result.files}
+          rowKey={(f) => f.name}
+          columns={[
+            { key: 'name', header: '파일', cell: (f) => f.name },
+            { key: 'size', header: '크기', num: true, className: 'small', cell: (f) => `${Math.ceil(f.size / 1024).toLocaleString()}KB` },
+            { key: 'at', header: '고친 때', className: 'small muted', cell: (f) => formatDate(f.modifiedAt) },
+          ]}
+          menu={(f) => ({
+            name: f.name,
+            actions: [],
+            inline: {
+              label: '읽기',
+              hidden: !/\.(xlsx|csv|txt)$/i.test(f.name),
+              onClick: () => void onRequest('excel.read', { folder: job.input.folder, file: f.name }, { note: f.name }),
+            },
+          })}
+        />
       )}
       {result?.header && (
         <>
           <div className="small muted">
             {result.file} · {result.totalRows}줄{result.truncated ? ` 중 ${result.rows?.length}줄만 읽음` : ''}
           </div>
-          <div className="table-scroll">
-            <table className="table table-cards">
-              <thead>
-                <tr>
-                  {result.header.map((h, i) => (
-                    <th key={i}>{String(h)}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {result.rows?.slice(0, 50).map((r, i) => (
-                  <tr key={i}>
-                    {r.map((c, k) => (
-                      <td key={k}>{String(c ?? '')}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <SheetTable caption={`${result.file ?? 'PC 엑셀'} 미리보기`} header={result.header} rows={result.rows?.slice(0, 50) ?? []} />
           <div className="row-actions">
             {m.kind === 'store' && m.role !== 'staff' && (
               <button
@@ -858,6 +840,19 @@ function RunRow({ m, run, onChange }: { m: MembershipView; run: Run; onChange: (
   );
 }
 
+/** PC 에서 읽은 엑셀 앞부분 미리보기(머리글 줄 그대로 열 이름) */
+function SheetTable({ caption, header, rows }: { caption: string; header: Cell[]; rows: Cell[][] }) {
+  const indexed = rows.map((r, i) => ({ i, r }));
+  return (
+    <DataTable
+      caption={caption}
+      rows={indexed}
+      rowKey={(x) => String(x.i)}
+      columns={header.map((h, k) => ({ key: `c${k}`, header: String(h ?? ''), cell: (x: { r: Cell[] }) => String(x.r[k] ?? '') }))}
+    />
+  );
+}
+
 /** 절차 단계 결과: 파일 목록·표는 읽기 쉽게, 나머지는 항목만 */
 function StepResult({ result }: { result: unknown }) {
   const r = result as { files?: { name: string; size: number }[]; header?: Cell[]; rows?: Cell[][]; totalRows?: number; truncated?: boolean } & Record<string, unknown>;
@@ -871,24 +866,7 @@ function StepResult({ result }: { result: unknown }) {
   if (r.header)
     return (
       <div className="table-scroll">
-        <table className="table table-cards">
-          <thead>
-            <tr>
-              {r.header.map((h, i) => (
-                <th key={i}>{String(h)}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {r.rows?.slice(0, 10).map((row, i) => (
-              <tr key={i}>
-                {row.map((c, k) => (
-                  <td key={k}>{String(c ?? '')}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <SheetTable caption="절차 결과 미리보기" header={r.header} rows={r.rows?.slice(0, 10) ?? []} />
         <div className="small muted">
           {r.totalRows}줄{(r.rows?.length ?? 0) > 10 ? ' 중 10줄만 표시 · 전체는 PC 업무 목록의 결과 보기에서' : ''}
         </div>

@@ -1,7 +1,7 @@
 import { SITE_HTML_RULES, SITE_PAGES_MAX, siteBlocks, siteFields } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, type MembershipView } from '../api';
-import { Badge, Empty, ErrorNote, Section, confirmDialog, formatDate, useAction, useLoad } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, Section, confirmDialog, formatDate, useAction, useLoad } from '../ui';
 
 /*
  * 홈페이지 디자인: 초안 편집(직접·기본 틀·외부 AI) → 저장(서버가 정제) → 미리보기 → 확인 후 게시 → 직전 게시본 되돌리기.
@@ -362,28 +362,30 @@ export function PublicStats({ m }: { m: MembershipView }) {
             <Empty>아직 방문 기록이 없습니다.</Empty>
           ) : (
             <div className="grid-2">
-              <table className="table table-stack">
-                <caption className="small">홈페이지 페이지별</caption>
-                <tbody>
-                  {d.sitePages.map((p) => (
-                    <tr key={p.path}>
-                      <td>{p.path ? `/${p.path}` : '첫 페이지'}</td>
-                      <td className="num">{p.count.toLocaleString('ko-KR')}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <table className="table table-stack">
-                <caption className="small">많이 본 콘텐츠</caption>
-                <tbody>
-                  {d.contents.map((c) => (
-                    <tr key={c.id}>
-                      <td>{c.title}</td>
-                      <td className="num">{c.count.toLocaleString('ko-KR')}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div>
+                <p className="small">홈페이지 페이지별</p>
+                <DataTable
+                  caption="홈페이지 페이지별 방문"
+                  rows={d.sitePages}
+                  rowKey={(p) => p.path}
+                  columns={[
+                    { key: 'path', header: '페이지', cell: (p) => (p.path ? `/${p.path}` : '첫 페이지') },
+                    { key: 'count', header: '방문', num: true, cell: (p) => p.count.toLocaleString('ko-KR') },
+                  ]}
+                />
+              </div>
+              <div>
+                <p className="small">많이 본 콘텐츠</p>
+                <DataTable
+                  caption="많이 본 콘텐츠"
+                  rows={d.contents}
+                  rowKey={(c) => c.id}
+                  columns={[
+                    { key: 'title', header: '콘텐츠', cell: (c) => c.title },
+                    { key: 'count', header: '조회', num: true, cell: (c) => c.count.toLocaleString('ko-KR') },
+                  ]}
+                />
+              </div>
             </div>
           )}
         </>

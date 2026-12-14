@@ -215,7 +215,6 @@ function OrgApprovals() {
         filterActive={!!q.q || q.state !== 'all'}
         emptyMessage="승인 대기 중인 사업체가 없습니다."
         noResultsMessage="조건에 맞는 신청이 없습니다."
-        filterLabel="승인 신청 찾기"
         filters={
           <div className="form-inline">
             <input type="search" aria-label="사업체 이름·사업자번호 검색" placeholder="이름·사업자번호" defaultValue={q.q} onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && setQ({ q: e.currentTarget.value.trim(), page: '1' })} />
@@ -419,7 +418,6 @@ function ProductReview() {
         filterActive={q.state !== 'all'}
         emptyMessage="검수 대기 중인 상품이 없습니다."
         noResultsMessage="이 상태의 상품이 없습니다."
-        filterLabel="검수 업무 상태"
         filters={<TaskFilterSelect value={q.state as TaskFilter} onChange={(v) => setQ({ state: v })} />}
         pagination={page.pagination}
         selection={
@@ -658,7 +656,6 @@ function OrgStatusAdmin() {
         filterActive={!!q.q}
         emptyMessage="해당 상태의 사업체가 없습니다."
         noResultsMessage="찾는 사업체가 없습니다."
-        filterLabel="참여 사업체 찾기"
         pagination={list.data && <Pagination page={list.data.page} total={list.data.total} size={list.data.size} onChange={(p) => setQ({ page: String(p) })} />}
         filters={
           <div className="form-inline">

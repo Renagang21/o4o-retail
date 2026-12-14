@@ -232,7 +232,6 @@ export function Products({ m }: { m: MembershipView }) {
 
       <ListWorkspace
         title="상품 찾기"
-        filterLabel="상품 찾기"
         filters={
           <form
             className="form-inline"

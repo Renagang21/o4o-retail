@@ -60,12 +60,14 @@
 .list-ws-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
 .list-ws-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .list-ws-filters > input, .list-ws-filters > select { flex: 1 1 12rem; min-width: 0; }
+.list-ws-filters > form { flex: 1 1 auto; min-width: 0; }
+.list-ws-filters .form-inline > input:not(.input-sm), .list-ws-filters .form-inline > select { flex: 0 1 18rem; min-width: 0; }
 .list-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-3) 0; text-align: center; }
 .row-menu { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--space-1); }
 .row-menu-dd .dd-btn { min-width: 36px; justify-content: center; padding: 4px 8px; }
 .row-menu-dd .dd-panel { width: min(220px, calc(100vw - 24px)); }
 .dd-item-danger .dd-item-label { color: var(--bad); }
-.table th.row-actions, .table td.row-actions { width: 1%; white-space: nowrap; text-align: right; }
+.table th.row-menu-cell, .table td.row-menu-cell { width: 1%; white-space: nowrap; text-align: right; }
 .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1); }
 .pager > .muted { margin-right: auto; }
 .pager-nums { display: inline-flex; align-items: center; gap: var(--space-1); }
@@ -89,10 +91,10 @@
 
 /* 목록 */
 .plain { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.pick { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+ul.pick { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .list-click { gap: 2px; }
-.row-btn { width: 100%; display: flex; gap: var(--space-2h); align-items: center; background: none; border: 0; padding: var(--space-2) 10px; border-radius: var(--radius-sm); text-align: left; }
-.row-btn:hover { background: var(--accent-soft); }
+.bar-cell { width: 45%; }
+.bar-fill { height: 8px; border-radius: var(--radius-sm); background: var(--accent); }
 .row-pick { display: flex; align-items: center; gap: var(--space-2); }
 .row-pick .input-sm { width: 9rem; }
 .detail { border-top: 1px solid var(--line); padding-top: var(--space-2h); display: flex; flex-direction: column; gap: var(--space-2); }
@@ -222,9 +224,9 @@ a.chip:hover { background: var(--accent-soft-hover); }
   .grid-2, .grid-3, .choice { grid-template-columns: 1fr; }
   .table td, .table th { padding: var(--space-2) 6px; }
   /* 휴대폰: 표는 화면 안에서 옆으로 넘겨 보고 본문이 통째로 밀리지 않게 */
-  .table:not(.table-scroll .table):not(.table-cards):not(.table-stack) { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .table:not(.table-cards):not(.table-stack) td, .table:not(.table-cards):not(.table-stack) th { white-space: nowrap; }
-  .table:not(.table-cards):not(.table-stack) td.wrap, .table:not(.table-cards):not(.table-stack) td:first-child { white-space: normal; min-width: 8em; }
+  .table:not(.table-scroll .table):not(.table-cards) { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .table:not(.table-cards) td, .table:not(.table-cards) th { white-space: nowrap; }
+  .table:not(.table-cards) td.wrap, .table:not(.table-cards) td:first-child { white-space: normal; min-width: 8em; }
 
   /* 카드 보기(.table-cards): 행 하나가 카드 하나. 첫 칸이 제목, 나머지는 "머리글 값" 줄(이름표는 data-label) */
   .table-cards, .table-cards tbody, .table-cards tr, .table-cards td { display: block; width: 100%; }
@@ -249,26 +251,16 @@ a.chip:hover { background: var(--accent-soft-hover); }
   .table-cards .pick-all-text { position: static; width: auto; height: auto; margin: 0 0 0 var(--space-1); clip: auto; overflow: visible; white-space: normal; }
   .table-cards td.actions { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px; padding-top: var(--space-2); text-align: left; }
   .table-cards td.actions::before { content: none; }
+  .table.table-cards td.row-menu-cell { width: 100%; white-space: normal; }
   .table-cards td.actions > * + * { margin-left: 0; }
   .table-cards td:empty { display: none; }
   .table-cards td.num input, .table-cards td.num .input-sm { max-width: 50%; }
 
-  /* 묶음 보기(.table-stack): 머리글 없는 목록 표. 행 하나가 카드 하나, 칸은 이어 붙여 넘치면 다음 줄로 */
-  .table-stack, .table-stack tbody { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; }
-  .table-stack caption { display: block; text-align: left; }
-  .table-stack tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2h); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); padding: var(--space-2) var(--space-2h); }
-  .table-stack td, .table-stack tr:last-child td { border: 0; padding: 0; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-  .table-stack td:first-child { flex: 1 1 100%; font-weight: var(--weight-semibold); }
-  .table-stack td.actions { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; }
-  .table-stack td.actions > * + * { margin-left: 0; }
-  .table-stack td:empty { display: none; }
   /* 첫 칸(제목) 안의 보조 줄은 굵게 하지 않는다 */
-  .table-cards td:first-child .muted, .table-stack td:first-child .muted { font-weight: var(--weight-regular); }
+  .table-cards td:first-child .muted { font-weight: var(--weight-regular); }
 }
 @media (max-width: 639px) {
   .input-qty { width: 60px; }
-  /* 누르는 목록 줄(발주 등): 좁으면 날짜·상태·이름·요약이 다음 줄로 넘어간다 */
-  .row-btn { flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
 }
 
 /* 상세 서랍(IR 6-3): 오른쪽에서 열림, 767px 이하는 전체 화면 */

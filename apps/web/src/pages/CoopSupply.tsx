@@ -156,7 +156,6 @@ export function CoopPicker({
   const filterActive = !!(query.q || query.industry || query.region);
   return (
     <ListWorkspace
-      filterLabel="협동조합 찾기"
       filters={
         <form
           className="form-inline"
@@ -578,42 +577,37 @@ export function SupplierCoopProposals({ m }: { m: MembershipView }) {
                   등록하세요.
                 </Empty>
               )}
-              <table className="table table-cards">
-                <thead>
-                  <tr>
-                    <th>상품</th>
-                    <th className="num">일반 공급가</th>
-                    <th className="num">{eventOn ? "이벤트 공급가" : "조합 공급가"}</th>
-                    {eventOn && (
-                      <>
-                        <th className="num">전체 한도</th>
-                        <th className="num">매장당 한도</th>
-                        <th className="num">1회 한도</th>
-                      </>
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {usable.map((o) => (
-                    <tr key={o.id}>
-                      <td>{o.product.name}</td>
-                      <td className="num">{formatWon(o.supplyPriceWon)}</td>
-                      <td className="num">
-                        <input
-                          className="input-sm num"
-                          type="number"
-                          min={1}
-                          placeholder="빼기"
-                          value={prices[o.id] ?? ""}
-                          onChange={(e) =>
-                            setPrices({ ...prices, [o.id]: e.target.value })
-                          }
-                          aria-label={`${o.product.name} 조합 공급가`}
-                        />
-                      </td>
-                      {eventOn &&
-                        (["totalLimit", "perStoreLimit", "perOrderLimit"] as const).map((k) => (
-                          <td className="num" key={k}>
+              <DataTable
+                caption="제안할 상품 가격"
+                rows={usable}
+                rowKey={(o) => o.id}
+                columns={[
+                  { key: "name", header: "상품", cell: (o) => o.product.name },
+                  { key: "supply", header: "일반 공급가", num: true, cell: (o) => formatWon(o.supplyPriceWon) },
+                  {
+                    key: "price",
+                    header: eventOn ? "이벤트 공급가" : "조합 공급가",
+                    num: true,
+                    cell: (o) => (
+                      <input
+                        className="input-sm num"
+                        type="number"
+                        min={1}
+                        placeholder="빼기"
+                        value={prices[o.id] ?? ""}
+                        onChange={(e) => setPrices({ ...prices, [o.id]: e.target.value })}
+                        aria-label={`${o.product.name} 조합 공급가`}
+                      />
+                    ),
+                  },
+                  ...(eventOn
+                    ? (["totalLimit", "perStoreLimit", "perOrderLimit"] as const).map((k) => {
+                        const name = k === "totalLimit" ? "전체" : k === "perStoreLimit" ? "매장당" : "1회";
+                        return {
+                          key: k,
+                          header: `${name} 한도`,
+                          num: true,
+                          cell: (o: (typeof usable)[number]) => (
                             <input
                               className="input-sm num"
                               type="number"
@@ -632,14 +626,14 @@ export function SupplierCoopProposals({ m }: { m: MembershipView }) {
                                   },
                                 })
                               }
-                              aria-label={`${o.product.name} ${k === "totalLimit" ? "전체" : k === "perStoreLimit" ? "매장당" : "1회"} 한도`}
+                              aria-label={`${o.product.name} ${name} 한도`}
                             />
-                          </td>
-                        ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                          ),
+                        };
+                      })
+                    : []),
+                ]}
+              />
               <h4>3. 공통 공급 조건</h4>
               <TermsInput value={terms} onChange={setTerms} label="공통" />
               <textarea
@@ -731,33 +725,24 @@ export function SupplierCoopProposals({ m }: { m: MembershipView }) {
                 아래 내용으로 조합마다 제안을 등록합니다. 조합마다 따로
                 승인·반려됩니다.
               </p>
-              <table className="table table-cards">
-                <thead>
-                  <tr>
-                    <th>조합</th>
-                    <th>조건</th>
-                    <th>상품·가격</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {body().cooperatives.map((c) => (
-                    <tr key={c.cooperativeOrgId}>
-                      <td>{selected.get(c.cooperativeOrgId)?.name}</td>
-                      <td className="small">
-                        {termsText(c.terms ?? toTerms(terms))}
-                      </td>
-                      <td className="small">
-                        {items
-                          .map(
-                            (i) =>
-                              `${usable.find((o) => o.id === i.offerId)?.product.name} ${formatWon(c.prices?.[i.offerId] ?? i.unitPriceWon)}`,
-                          )
-                          .join(", ")}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <DataTable
+                caption="등록할 제안"
+                rows={body().cooperatives}
+                rowKey={(c) => c.cooperativeOrgId}
+                columns={[
+                  { key: "coop", header: "조합", cell: (c) => selected.get(c.cooperativeOrgId)?.name },
+                  { key: "terms", header: "조건", className: "small", cell: (c) => termsText(c.terms ?? toTerms(terms)) },
+                  {
+                    key: "items",
+                    header: "상품·가격",
+                    className: "small",
+                    cell: (c) =>
+                      items
+                        .map((i) => `${usable.find((o) => o.id === i.offerId)?.product.name} ${formatWon(c.prices?.[i.offerId] ?? i.unitPriceWon)}`)
+                        .join(", "),
+                  },
+                ]}
+              />
               <div className="form-inline">
                 <button
                   className="btn"
@@ -940,7 +925,6 @@ export function CoopProposals({ m }: { m: MembershipView }) {
       filterActive={status !== ""}
       emptyMessage="받은 제안이 없습니다."
       noResultsMessage="해당하는 제안이 없습니다."
-      filterLabel="제안 상태"
       filters={
         <div className="form-inline">
           <select
@@ -1025,7 +1009,6 @@ export function CoopOrders({ m }: { m: MembershipView }) {
       {...listState(data)}
       isEmpty={!data.data?.rows.length}
       emptyMessage="이 기간에 조합 조건으로 들어온 발주가 없습니다."
-      filterLabel="집계 기간·기준"
       filters={
         <div className="form-inline">
           <input type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} aria-label="시작일" />

@@ -367,7 +367,6 @@ export function Orders({ m }: { m: MembershipView }) {
             내려받기(CSV)
           </button>
         }
-        filterLabel="발주 목록 거르기"
         filters={
           <>
             <select aria-label="상태" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>

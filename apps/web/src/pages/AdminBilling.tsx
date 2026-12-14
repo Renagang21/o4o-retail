@@ -332,7 +332,6 @@ export function AdminBilling() {
             내려받기(CSV)
           </button>
         }
-        filterLabel="이용실적 기간"
         filters={
           <>
             <select value={period.days} onChange={(e) => setPeriod({ days: Number(e.target.value), from: '', to: '' })} aria-label="기간">

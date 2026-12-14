@@ -26,7 +26,6 @@ export function ListWorkspace({
   level = 2,
   actions,
   filters,
-  filterLabel,
   selection,
   loading,
   error,
@@ -46,7 +45,6 @@ export function ListWorkspace({
   actions?: ReactNode;
   filters?: ReactNode;
   /** 검색·필터 영역 이름(화면 읽기용) */
-  filterLabel?: string;
   selection?: { count: number; actions: ReactNode; onClear: () => void };
   /** 처음 불러오는 중(자료가 아직 없음) */
   loading?: boolean;
@@ -67,13 +65,23 @@ export function ListWorkspace({
   let body: ReactNode;
   if (error?.error) body = <ListErrorNote {...error} />;
   else if (loading) body = <p className="muted small" role="status">불러오는 중…</p>;
-  else if (isEmpty && filterActive) body = <p className="empty">{noResultsMessage}</p>;
+  // 빈 목록이어도 children 은 그린다(표는 행이 없으면 스스로 그리지 않고, 표 위에 연 글쓰기 양식 등은 남아야 한다)
+  else if (isEmpty && filterActive)
+    body = (
+      <>
+        <p className="empty">{noResultsMessage}</p>
+        {children}
+      </>
+    );
   else if (isEmpty)
     body = (
-      <div className="list-empty">
-        <p className="empty">{emptyMessage ?? '아직 항목이 없습니다.'}</p>
-        {emptyAction}
-      </div>
+      <>
+        <div className="list-empty">
+          <p className="empty">{emptyMessage ?? '아직 항목이 없습니다.'}</p>
+          {emptyAction}
+        </div>
+        {children}
+      </>
     );
   else body = children;
   return (
@@ -86,7 +94,7 @@ export function ListWorkspace({
         </header>
       )}
       {filters && (
-        <div className="list-ws-filters" role="search" aria-label={filterLabel ?? (title ? `${title} 검색·거르기` : '목록 검색·거르기')}>
+        <div className="list-ws-filters" role="search" aria-label={`${typeof title === 'string' ? title : '목록'} 조건`}>
           {filters}
         </div>
       )}

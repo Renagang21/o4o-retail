@@ -1,9 +1,8 @@
 import { type AdminPage, adminOverviewItems, adminScreen, type AdminOverviewKey, inquiryCategoryLabel, inquiryStatusLabel, publicInquiryKindLabel, type InquiryStatus, type PublicInquiryKind } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api } from '../api';
-import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Pagination, Section, formatDate, listState, useAction, useLoad } from '../ui';
 import { inquiryTone, type Inquiry } from './Account';
-import { Pager } from '../parts/AdminTask';
 
 type Overview = Partial<Record<AdminOverviewKey, number>>;
 
@@ -79,7 +78,7 @@ export function AdminInquiries() {
       filterActive={status !== ''}
       emptyMessage="문의가 없습니다."
       noResultsMessage="해당하는 문의가 없습니다."
-      pagination={<Pager page={list.data} onPage={setPage} />}
+      pagination={<Pagination page={list.data?.page ?? 1} total={list.data?.total ?? 0} size={list.data?.size ?? 20} onChange={setPage} />}
     >
       <ErrorNote error={action.error} />
       <DataTable
@@ -186,7 +185,7 @@ export function AdminPublicInquiries() {
       isEmpty={!rows.length}
       filterActive={status !== ''}
       emptyMessage="문의가 없습니다."
-      pagination={<Pager page={list.data} onPage={setPage} />}
+      pagination={<Pagination page={list.data?.page ?? 1} total={list.data?.total ?? 0} size={list.data?.size ?? 20} onChange={setPage} />}
     >
       <ErrorNote error={action.error} />
       <DataTable

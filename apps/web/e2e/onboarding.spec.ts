@@ -80,7 +80,7 @@ test('매장 경영자: 사업체 안내·첫 업무, 사업체 홈 카드 접�
   await page.getByRole('button', { name: '저장' }).click();
   await expect(page.getByRole('dialog')).toContainText('매출 엑셀을 내보냅니다');
   await page.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
-  await expect(page.getByRole('cell', { name: '하루 마감' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '하루 마감' }).first()).toBeVisible();
 
   // 처음 시작하기에 반영
   await page.goto('/my/start');

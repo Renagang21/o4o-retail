@@ -53,7 +53,6 @@ export function OrderAnalysis({ m, side }: { m: MembershipView; side: 'store' | 
     <ListWorkspace
       title={side === 'store' ? '발주 분석' : '판매 분석(받은 발주)'}
       aside="거절·취소 제외 · 보낸 날 기준 · 공급가 × 수량"
-      filterLabel="분석 기간"
       filters={
       <div className="form-inline">
         {PRESETS.map(([d, label]) => (

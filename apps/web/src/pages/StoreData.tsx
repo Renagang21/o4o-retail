@@ -303,30 +303,18 @@ function ImportCard({ m, settings, onDone }: { m: MembershipView; settings: Sett
             보낼 줄 <strong>{parsed.rows.length}</strong>
             {parsed.bad.length > 0 && <span className="text-warn"> · 확인 필요 {parsed.bad.length}줄(보내지 않음): {parsed.bad.slice(0, 5).map((b) => `${b.row}줄 ${b.reason}`).join(', ')}</span>}
           </p>
-          <div className="table-scroll">
-            <table className="table table-cards">
-              <thead>
-                <tr>
-                  {kind === 'sales' && <th>날짜</th>}
-                  <th>바코드·코드</th>
-                  <th>상품명</th>
-                  <th className="num">수량</th>
-                  {kind === 'sales' && settings.collectAmount && <th className="num">금액</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {parsed.rows.slice(0, 8).map((r, i) => (
-                  <tr key={i}>
-                    {kind === 'sales' && <td>{r.day ?? from}</td>}
-                    <td>{r.barcode ?? '—'}</td>
-                    <td>{r.name ?? '—'}</td>
-                    <td className="num">{num(r.qty)}</td>
-                    {kind === 'sales' && settings.collectAmount && <td className="num">{formatWon(r.amountWon)}</td>}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            caption="보낼 줄 미리보기"
+            rows={parsed.rows.slice(0, 8).map((r, i) => ({ i, r }))}
+            rowKey={(x) => String(x.i)}
+            columns={[
+              ...(kind === 'sales' ? [{ key: 'day', header: '날짜', cell: (x: { r: (typeof parsed.rows)[number] }) => x.r.day ?? from }] : []),
+              { key: 'code', header: '바코드·코드', cell: (x) => x.r.barcode ?? '—' },
+              { key: 'name', header: '상품명', cell: (x) => x.r.name ?? '—' },
+              { key: 'qty', header: '수량', num: true, cell: (x) => num(x.r.qty) },
+              ...(kind === 'sales' && settings.collectAmount ? [{ key: 'amount', header: '금액', num: true, cell: (x: { r: (typeof parsed.rows)[number] }) => formatWon(x.r.amountWon) }] : []),
+            ]}
+          />
           <div className="row-actions">
             <button className="btn btn-primary" disabled={action.busy || !parsed.rows.length || cols.qty < 0} onClick={() => void send()}>
               {storeDataKindLabel[kind]} 기록 저장
@@ -379,35 +367,46 @@ function SummaryCard({ m, version }: { m: MembershipView; version: number }) {
             <Empty>이 기간에 가져온 판매 자료가 없습니다.</Empty>
           ) : (
             <div className="grid-2">
-              <table className="table table-stack">
-                <caption className="small">날짜별</caption>
-                <tbody>
-                  {d.daily.map((x) => (
-                    <tr key={x.day}>
-                      <td>{x.day}</td>
-                      <td style={{ width: '45%' }}>
-                        <div aria-hidden style={{ height: 8, borderRadius: 4, background: 'var(--accent)', width: `${Math.max(2, (x.qty / max) * 100)}%` }} />
-                      </td>
-                      <td className="num">{num(x.qty)}</td>
-                      {d.total.amountWon !== null && <td className="num">{formatWon(x.amountWon)}</td>}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <table className="table table-stack">
-                <caption className="small">많이 팔린 상품</caption>
-                <tbody>
-                  {d.top.map((x) => (
-                    <tr key={x.itemKey}>
-                      <td>
-                        {x.name ?? x.barcode ?? '이름 없음'} {x.productId && <Badge tone="ok">상품 연결</Badge>}
-                      </td>
-                      <td className="num">{num(x.qty)}</td>
-                      {d.total.amountWon !== null && <td className="num">{formatWon(x.amountWon)}</td>}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div>
+                <p className="small">날짜별</p>
+                <DataTable
+                  caption="날짜별 판매"
+                  rows={d.daily}
+                  rowKey={(x) => x.day}
+                  columns={[
+                    { key: 'day', header: '날짜', cell: (x) => x.day },
+                    {
+                      key: 'bar',
+                      header: '',
+                      className: 'bar-cell',
+                      cell: (x) => <div aria-hidden className="bar-fill" style={{ width: `${Math.max(2, (x.qty / max) * 100)}%` }} />,
+                    },
+                    { key: 'qty', header: '수량', num: true, cell: (x) => num(x.qty) },
+                    ...(d.total.amountWon !== null ? [{ key: 'amount', header: '금액', num: true, cell: (x: (typeof d.daily)[number]) => formatWon(x.amountWon) }] : []),
+                  ]}
+                />
+              </div>
+              <div>
+                <p className="small">많이 팔린 상품</p>
+                <DataTable
+                  caption="많이 팔린 상품"
+                  rows={d.top}
+                  rowKey={(x) => x.itemKey}
+                  columns={[
+                    {
+                      key: 'name',
+                      header: '상품',
+                      cell: (x) => (
+                        <>
+                          {x.name ?? x.barcode ?? '이름 없음'} {x.productId && <Badge tone="ok">상품 연결</Badge>}
+                        </>
+                      ),
+                    },
+                    { key: 'qty', header: '수량', num: true, cell: (x) => num(x.qty) },
+                    ...(d.total.amountWon !== null ? [{ key: 'amount', header: '금액', num: true, cell: (x: (typeof d.top)[number]) => formatWon(x.amountWon) }] : []),
+                  ]}
+                />
+              </div>
             </div>
           )}
         </>
@@ -486,33 +485,30 @@ function RecommendCard({ m, version }: { m: MembershipView; version: number }) {
       )}
       {d && d.stockDay && d.salesTo && !d.items.length && <Empty>지금 재고로 충분합니다.</Empty>}
       {d && d.items.length > 0 && (
-        <div className="table-scroll">
-          <table className="table table-cards">
-            <thead>
-              <tr>
-                <th>상품</th>
-                <th className="num">재고</th>
-                <th className="num">하루 평균</th>
-                <th className="num">남은 일수</th>
-                <th className="num">추천 수량</th>
-                <th>발주 초안에 담기</th>
-              </tr>
-            </thead>
-            <tbody>
-              {d.items.map((x) => (
-                <tr key={x.itemKey}>
-                  <td>
-                    {x.name ?? x.barcode ?? '이름 없음'}
-                    {x.barcode && <div className="small muted">{x.barcode}</div>}
-                  </td>
-                  <td className="num">{num(x.stock)}</td>
-                  <td className="num">{num(x.avgDaily)}</td>
-                  <td className="num">{x.daysLeft === null ? '—' : `${num(x.daysLeft)}일`}</td>
-                  <td className="num">
-                    <strong>{num(x.suggestQty)}</strong>
-                  </td>
-                  <td>
-                    {x.offers.length > 0 ? (
+        <DataTable
+          caption="발주 추천"
+          rows={d.items}
+          rowKey={(x) => x.itemKey}
+          columns={[
+            {
+              key: 'name',
+              header: '상품',
+              cell: (x) => (
+                <>
+                  {x.name ?? x.barcode ?? '이름 없음'}
+                  {x.barcode && <div className="small muted">{x.barcode}</div>}
+                </>
+              ),
+            },
+            { key: 'stock', header: '재고', num: true, cell: (x) => num(x.stock) },
+            { key: 'avg', header: '하루 평균', num: true, cell: (x) => num(x.avgDaily) },
+            { key: 'left', header: '남은 일수', num: true, cell: (x) => (x.daysLeft === null ? '—' : `${num(x.daysLeft)}일`) },
+            { key: 'suggest', header: '추천 수량', num: true, cell: (x) => <strong>{num(x.suggestQty)}</strong> },
+            {
+              key: 'pick',
+              header: '발주 초안에 담기',
+              cell: (x) =>
+                    x.offers.length > 0 ? (
                       <div className="form-inline">
                         <label>
                           <input
@@ -556,13 +552,10 @@ function RecommendCard({ m, version }: { m: MembershipView; version: number }) {
                       </div>
                     ) : (
                       <span className="small muted">{x.productId ? '공급 상품 없음' : '공통 상품 미연결'}</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    ),
+            },
+          ]}
+        />
       )}
       {picked.length > 0 && (
         <div className="bulk-bar" role="region" aria-label="발주 초안 만들기">

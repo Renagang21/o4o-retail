@@ -44,7 +44,6 @@ export function AdminUsers() {
       filterActive={!!query || withdrawn !== 'exclude'}
       emptyMessage="회원이 없습니다."
       noResultsMessage="찾는 회원이 없습니다."
-      filterLabel="회원 검색"
       filters={
         <form
           className="form-inline"

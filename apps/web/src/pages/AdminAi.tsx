@@ -121,7 +121,6 @@ export function AdminAi({ usageOnly = false }: { usageOnly?: boolean }) {
         {...listState(usage)}
         isEmpty={!usage.data?.rows.length}
         emptyMessage="이 달 사용 기록이 없습니다."
-        filterLabel="조회 월"
         filters={<input aria-label="조회 월" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />}
         pagination={page.pagination}
       >

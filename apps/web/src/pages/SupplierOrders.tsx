@@ -261,7 +261,6 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
             </button>
           </>
         }
-        filterLabel="받은 발주 상태"
         filters={
           <div className="tabs tabs-sm" role="tablist">
             {filters.map((f) => (

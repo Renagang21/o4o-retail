@@ -169,7 +169,6 @@ export function Members({ m }: { m: MembershipView }) {
         filterActive={!!needle || !!filter.status}
         emptyMessage="구성원이 없습니다."
         noResultsMessage="조건에 맞는 구성원이 없습니다."
-        filterLabel="구성원 검색"
         filters={
           <form
             className="form-inline"

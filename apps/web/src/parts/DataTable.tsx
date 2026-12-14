@@ -127,7 +127,7 @@ export function DataTable<T>({
               );
             })}
             {menu && (
-              <th className="row-actions">
+              <th className="row-menu-cell">
                 <span className="sr-only">업무</span>
               </th>
             )}
@@ -151,7 +151,7 @@ export function DataTable<T>({
                     </td>
                   ))}
                   {menu && (
-                    <td className="actions row-actions">
+                    <td className="actions row-menu-cell">
                       <RowMenu {...menu(row)} />
                     </td>
                   )}
