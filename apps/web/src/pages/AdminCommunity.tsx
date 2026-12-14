@@ -1,6 +1,7 @@
 import { articleKindLabel, articleKinds, type ArticleKind } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api } from '../api';
+import { useCan } from './adminNav';
 import { Badge, DataTable, ErrorNote, ListWorkspace, formatDate, listState, useAction, useLoad, usePage, promptDialog } from '../ui';
 
 interface Report {
@@ -23,6 +24,16 @@ interface ForumRequest {
   status: string;
   requesterName: string;
   requesterEmail: string;
+  createdAt: string;
+}
+interface AdminForum {
+  id: string;
+  slug: string;
+  name: string;
+  kind: 'open' | 'private';
+  archived: boolean;
+  postCount: number;
+  lastPostAt: string | null;
   createdAt: string;
 }
 interface Article {
@@ -55,10 +66,12 @@ interface HiddenComment {
 
 const blank = { kind: 'notice' as ArticleKind, title: '', summary: '', body: '', linkUrl: '', published: false };
 
-/** 플랫폼 운영자: 커뮤니티 신고·포럼 개설 요청·운영 글 */
+/** 플랫폼 운영자: 커뮤니티 신고·포럼 개설 요청·포럼 보관·운영 글 */
 export function AdminCommunity() {
   const reports = useLoad(() => api<Report[]>('/api/admin/community/reports'), []);
   const requests = useLoad(() => api<ForumRequest[]>('/api/admin/community/forum-requests'), []);
+  const forums = useLoad(() => api<AdminForum[]>('/api/admin/community/forums'), []);
+  const can = useCan();
   const articles = useLoad(() => api<Article[]>('/api/admin/community/articles'), []);
   const posts = useLoad(() => api<AdminPost[]>('/api/admin/community/posts'), []);
   const hiddenComments = useLoad(() => api<HiddenComment[]>('/api/admin/community/comments'), []);
@@ -73,6 +86,8 @@ export function AdminCommunity() {
   const [formOpen, setFormOpen] = useState(false);
   const reportPage = usePage(reports.data);
   const requestPage = usePage(requests.data);
+  const forumPage = usePage(forums.data);
+  const archiveForum = (f: AdminForum, archived: boolean) => run(() => api(`/api/admin/community/forums/${f.id}/archive`, { method: 'POST', body: { archived } }), forums);
   const articlePage = usePage(articles.data);
   const postPage = usePage(posts.data);
   const commentPage = usePage(hiddenComments.data);
@@ -165,6 +180,47 @@ export function AdminCommunity() {
                   await run(() => api(`/api/admin/community/forum-requests/${r.id}/reject`, { method: 'POST', body: comment ? { comment } : {} }), requests);
                 },
               },
+            ],
+          })}
+        />
+      </ListWorkspace>
+      <ListWorkspace
+        title="포럼"
+        aside={`${forums.data?.filter((f) => !f.archived).length ?? 0}개 운영 중`}
+        {...listState(forums)}
+        isEmpty={!forums.data?.length}
+        emptyMessage="포럼이 없습니다."
+        pagination={forumPage.pagination}
+      >
+        <DataTable
+          caption="포럼"
+          rows={forumPage.rows}
+          rowKey={(f) => f.id}
+          columns={[
+            {
+              key: 'name',
+              header: '포럼',
+              cell: (f) => (
+                <>
+                  {f.name} <span className="muted small">/{f.slug}</span>
+                </>
+              ),
+            },
+            { key: 'kind', header: '종류', cell: (f) => (f.kind === 'private' ? '회원 전용' : '공개') },
+            { key: 'state', header: '상태', cell: (f) => (f.archived ? <Badge>보관</Badge> : <Badge tone="ok">운영 중</Badge>) },
+            { key: 'posts', header: '글', num: true, sort: (f) => f.postCount, cell: (f) => `${f.postCount}개` },
+            { key: 'last', header: '마지막 글', sort: (f) => f.lastPostAt ?? '', className: 'muted small', cell: (f) => (f.lastPostAt ? formatDate(f.lastPostAt) : '—') },
+          ]}
+          menu={(f) => ({
+            name: f.name,
+            actions: [
+              {
+                label: '보관',
+                hidden: f.archived || !can('admin.community.forums'),
+                confirm: `‘${f.name}’ 포럼을 보관합니다. 회원 화면에서 사라지고 글은 그대로 남습니다. 언제든 되살릴 수 있습니다.`,
+                onClick: () => archiveForum(f, true),
+              },
+              { label: '되살리기', hidden: !f.archived || !can('admin.community.forums'), onClick: () => archiveForum(f, false) },
             ],
           })}
         />
