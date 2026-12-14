@@ -58,7 +58,7 @@ jobs:
           ( umask 077; printf '%s\n' "$PC_AGENT_SIGNING_KEY" > "$KEY" )
           node scripts/package.mjs --key "$KEY" --base-url "https://storage.googleapis.com/${GCS_PUBLIC_BUCKET}/agent" > "$RUNNER_TEMP/out.json"
           rm -f "$KEY"
-          cat dist/release.json
+          cat "$RUNNER_TEMP/out.json"
 
       - name: Remove signing key file
         if: always()
