@@ -1,10 +1,31 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { AGENT_VERSION, RELEASE_PUBLIC_KEYS, downloadVerified, isOlder, recordUpdateFailure, releaseMessage, runTask, signatureValid, updateBackoff, updateOutcome, updateState } from '../agent.mjs';
+import {
+  AGENT_VERSION,
+  PENDING_ATTEMPTS,
+  UPDATE_QUIET_MS,
+  confirmRunning,
+  currentUpdateFailure,
+  downloadVerified,
+  installRoot,
+  isOlder,
+  launchPlan,
+  pollOnce,
+  readState,
+  recordUpdateFailure,
+  releaseMessage,
+  runTask,
+  signatureValid,
+  stageVersion,
+  updateBackoff,
+  updateDecision,
+  updateState,
+  writeState,
+} from '../agent.mjs';
 import { makeXlsx } from './xlsx.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'agent-'));
@@ -202,9 +223,8 @@ test('업데이트: 버전 비교, 고정 공개키 서명, sha256 확인', asyn
   const good = { latestVersion: '0.4.0', downloadUrl: 'https://example.com/a.zip', sha256, signature: sig('0.4.0', sha256) };
 
   assert.deepEqual(await downloadVerified(good, fake, keys), body);
-  // 공개키가 없는 판은 업데이트하지 않는다(지금 배포판)
-  assert.equal(RELEASE_PUBLIC_KEYS.length, 0);
-  await assert.rejects(downloadVerified(good, fake), /공개키/);
+  // 공개키가 없으면 업데이트하지 않는다
+  await assert.rejects(downloadVerified(good, fake, []), /공개키/);
   // 서명 없음·다른 키·버전 바꿔치기·sha256 바꿔치기는 거부
   await assert.rejects(downloadVerified({ ...good, signature: undefined }, fake, keys), /서명/);
   await assert.rejects(downloadVerified({ ...good, signature: sig('0.4.0', sha256, other) }, fake, keys), /서명/);
@@ -217,25 +237,113 @@ test('업데이트: 버전 비교, 고정 공개키 서명, sha256 확인', asyn
   await assert.rejects(downloadVerified({ ...good, sha256: undefined }, fake, keys), /sha256/);
 });
 
-test('업데이트 실패 복구: 되돌림 결과를 알리고, 같은 판은 6시간 동안 다시 시도하지 않는다', () => {
-  assert.deepEqual(updateOutcome({ updated: true }, '0.4.0'), { updated: true });
-  assert.throws(() => updateOutcome({ error: 'disk full', rolledBack: true }, '0.4.0'), (e) => e.rolledBack === true && /되돌렸습니다/.test(e.message));
-  assert.throws(() => updateOutcome({ error: 'locked', rolledBack: false, backup: 'C:\\tmp\\b' }, '0.4.0'), (e) => e.rolledBack === false && /새로 받아/.test(e.message));
-  assert.throws(() => updateOutcome({ error: 'ZIP_LAYOUT' }, '0.4.0'), (e) => e.rolledBack === null);
-
-  const at = new Date('2026-12-09T00:00:00Z');
-  try {
-    updateOutcome({ error: 'disk full', rolledBack: true }, '0.4.0');
-  } catch (e) {
-    recordUpdateFailure('0.4.0', e, at);
+async function fakeInstall(versions, state) {
+  const root = await mkdtemp(join(tmpdir(), 'o4o-install-'));
+  for (const v of versions) {
+    await mkdir(join(root, 'versions', v), { recursive: true });
+    await writeFile(join(root, 'versions', v, 'agent.mjs'), '// fake');
+    await writeFile(join(root, 'versions', v, 'package.json'), JSON.stringify({ version: v }));
   }
-  assert.equal(updateState.failed.version, '0.4.0');
-  assert.equal(updateState.failed.rolledBack, true);
+  if (state) await writeState(root, { current: null, previous: null, pending: null, attempts: 0, failed: null, ...state });
+  return root;
+}
+
+test('설치 위치: versions\\<판> 안에서 실행될 때만 자동 업데이트할 수 있는 설치본이다', () => {
+  assert.equal(installRoot(join('/x', 'O4ORetailAgent', 'versions', '0.5.0')), join('/x', 'O4ORetailAgent'));
+  assert.equal(installRoot(join('/x', 'O4ORetailAgent')), null);
+  assert.equal(installRoot(join('/x', 'versions', 'latest')), null);
+});
+
+test('새 판 시작: 3번 안에 확정되지 않으면 이전 판으로 되돌리고 실패를 남긴다', async () => {
+  const root = await fakeInstall(['0.5.0', '0.6.0'], { current: '0.5.0', pending: '0.6.0' });
+  for (let i = 1; i <= PENDING_ATTEMPTS; i++) assert.deepEqual(await launchPlan(root), { version: '0.6.0', trial: true });
+  assert.deepEqual(await launchPlan(root), { version: '0.5.0', trial: false });
+  const s = await readState(root);
+  assert.equal(s.pending, null);
+  assert.equal(s.current, '0.5.0');
+  assert.equal(s.failed.version, '0.6.0');
+  assert.equal(s.failed.rolledBack, true);
+  // 이전 판이 실패를 서버에 알리고, 같은 판은 6시간 동안 다시 받지 않는다
+  assert.equal((await currentUpdateFailure(root)).version, '0.6.0');
+  const at = Date.parse(s.failed.at);
+  assert.equal(await updateBackoff('0.6.0', at + 60_000, root), true);
+  assert.equal(await updateBackoff('0.6.0', at + 7 * 3600_000, root), false);
+  assert.equal(await updateBackoff('0.7.0', at + 60_000, root), false);
+  // 풀어 둔 폴더가 없는 새 판은 띄우지 않는다
+  const broken = await fakeInstall(['0.5.0'], { current: '0.5.0', pending: '0.6.0' });
+  assert.deepEqual(await launchPlan(broken), { version: '0.5.0', trial: false });
+});
+
+test('새 판 확정: 서버와 처음 통신에 성공하면 current 로 올리고 두 판만 남긴다', async () => {
+  const root = await fakeInstall(['0.4.9', '0.5.0', '0.6.0'], { current: '0.5.0', previous: '0.4.9', pending: '0.6.0', attempts: 1 });
+  assert.equal(await confirmRunning(root, '0.5.0'), false);
+  assert.equal(await confirmRunning(root, '0.6.0'), true);
+  const s = await readState(root);
+  assert.deepEqual([s.current, s.previous, s.pending, s.attempts], ['0.6.0', '0.5.0', null, 0]);
+  assert.deepEqual((await readdir(join(root, 'versions'))).sort(), ['0.5.0', '0.6.0']);
+  assert.equal(await confirmRunning(root, '0.6.0'), false);
+});
+
+test('새 판 받아 두기: 판 번호가 맞지 않는 배포판은 지우고 실패한다', async () => {
+  const root = await fakeInstall(['0.5.0', '0.6.0'], { current: '0.5.0' });
+  await stageVersion(root, '0.6.0');
+  assert.equal((await readState(root)).pending, '0.6.0');
+  await writeFile(join(root, 'versions', '0.6.0', 'package.json'), JSON.stringify({ version: '0.6.1' }));
+  await assert.rejects(stageVersion(root, '0.6.0'), /구성/);
+  await assert.rejects(stat(join(root, 'versions', '0.6.0')));
+});
+
+test('업무 중에는 업데이트하지 않는다: 받은 업무·확인 대기·마지막 업무 뒤 3분 안이면 기다린다', async () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const keys = [publicKey.export({ format: 'der', type: 'spki' }).toString('base64')];
+  const sha256 = 'a'.repeat(64);
+  const update = { latestVersion: '9.0.0', downloadUrl: 'https://example.com/a.zip', sha256, signature: sign(null, releaseMessage('9.0.0', sha256), privateKey).toString('base64') };
+  const root = await fakeInstall([AGENT_VERSION], { current: AGENT_VERSION });
+  const now = Date.now();
+  const d = (beat, o = {}) => updateDecision({ update, ...beat }, o.config ?? {}, { root, platform: 'win32', lastJobAt: 0, now, keys, ...o });
+  assert.equal(await d({}), 'apply'); // 자동 업데이트는 기본으로 켜져 있다
+  assert.equal(await d({ job: { id: 'j' } }), 'wait');
+  assert.equal(await d({ hold: true }), 'wait');
+  assert.equal(await d({}, { lastJobAt: now - UPDATE_QUIET_MS + 1000 }), 'wait');
+  assert.equal(await d({}, { lastJobAt: now - UPDATE_QUIET_MS }), 'apply');
+  // 끔·서명 없음·Windows 설치본 아님 → 알리기만
+  assert.equal(await d({}, { config: { autoUpdate: false } }), 'notify');
+  assert.equal(await d({}, { keys: [] }), 'notify');
+  assert.equal(await d({}, { platform: 'linux' }), 'notify');
+  assert.equal(await d({}, { root: null }), 'notify');
+  assert.equal(await d({ update: { ...update, latestVersion: AGENT_VERSION } }), null);
+  // 실패한 같은 판은 6시간 기다린다
+  recordUpdateFailure('9.0.0', new Error('disk full'), new Date(now - 60_000));
+  assert.equal(await d({}), 'wait');
   assert.ok(updateState.failed.message.length <= 300);
-  assert.equal(updateBackoff('0.4.0', at.getTime() + 60_000), true);
-  assert.equal(updateBackoff('0.4.0', at.getTime() + 7 * 3600_000), false);
-  assert.equal(updateBackoff('0.5.0', at.getTime() + 60_000), false);
   updateState.failed = null;
+});
+
+test('heartbeat: 새 판이 통신에 성공하면 확정하고, 실패 기록을 서버에 알린다', async (t) => {
+  const root = await fakeInstall(['0.4.0', AGENT_VERSION], { current: '0.4.0', pending: AGENT_VERSION, attempts: 1, failed: { version: '0.4.5', message: 'x', rolledBack: true, at: new Date().toISOString() } });
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ job: null, pollAfterMs: 5000, update: null }), { status: 200 });
+  });
+  const r = await pollOnce({ server: 'https://example.com', folders: {} }, 'cred', () => {}, root);
+  assert.equal(r.job, null);
+  assert.equal(sent[0].updateError.version, '0.4.5');
+  assert.equal((await readState(root)).current, AGENT_VERSION);
+});
+
+test('Windows PowerShell 5.1 이 한글을 바로 읽도록 스크립트는 UTF-8 BOM 으로 저장한다', async () => {
+  const dir = new URL('../windows/', import.meta.url);
+  const files = (await readdir(dir)).filter((f) => f.endsWith('.ps1'));
+  assert.ok(files.includes('launcher.ps1') && files.includes('install.ps1') && files.includes('update.ps1'));
+  for (const f of files) {
+    const b = await readFile(new URL(f, dir));
+    assert.deepEqual([...b.subarray(0, 3)], [0xef, 0xbb, 0xbf], f);
+  }
+  // 두 번 눌러 설치하는 파일·명령 도우미: cmd 는 한글을 잘못 읽을 수 있어 영문만 쓴다
+  const install = await readFile(new URL('../install.cmd', import.meta.url), 'utf8');
+  assert.match(install, /windows\\install\.ps1/);
+  for (const t of [install, await readFile(new URL('o4o-agent.cmd', dir), 'utf8')]) assert.match(t, /^[\x00-\x7f]*$/);
 });
 
 test('배포판 번호(package.json)와 연결 프로그램이 알리는 번호가 같다', async () => {

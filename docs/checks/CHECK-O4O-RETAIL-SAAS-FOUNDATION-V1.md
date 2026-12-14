@@ -8,6 +8,7 @@
 
 | 날짜 | 범위 | 요약 |
 | --- | --- | --- |
+| 2026-12-14 | PC 연결 프로그램 자동 업데이트(대표자 결정 B안, 개발 1) | 1-21. 연결 프로그램 0.5.0: 판별 폴더+실행기, 새 판 확정/3회 실패 시 되돌림, 자동 업데이트 기본 켬, 업무 중 미룸(서버 `hold`), Node.js 포함 설치판·install.cmd, 배포 workflow `pc-agent-release`(보호 환경 승인·서명·버킷·서비스 갱신), deploy.yml 의 latest.json 유지. 약국 의견 P1~P8 독립 문서. 대표자 키 생성·GitHub 환경 설정·실제 PC 시험 안내서. 마이그레이션·환경변수 없음. **실제 Windows 시험 전** |
 | 2026-12-14 | 최초 이용 환경 설정·매장 PC 자동화 (WO-O4O-RETAIL-ENVIRONMENT-SETUP-AND-PC-AUTOMATION-V1, 개발 1 — 이전 PC-ACTIVE-APPLICATION WO 통합) | 1-20. **PC: 프로그램 등록·실행 없앰, 실행 중인 프로그램에서 일함.** 연결 프로그램 0.4.0(작업표시줄 프로그램 목록·최소화 포함·이름 찾기·여러 창 고르기), `program.run`·프로그램 별칭·등록 검사 제거, 예전 판 창 조작은 업데이트 안내, 절차의 실행 단계는 확인 단계로 바꿈(마이그레이션 0042), PC 업무 결과 30일 보관. **환경 설정: 처음 시작하기 = PC·ChatGPT·카카오톡**(업무 프로그램 매뉴얼 항목 뺌), 회원 카카오톡 알림(운영자 연결 재사용, 새 알림 건수만, 마이그레이션 0043). ChatGPT 도구 55개·OAuth 그대로. **실제 Windows PC·카카오 시험 전** |
 | 2026-12-14 | 관리자 알림 → 처리 화면 바로 연결 (WO-O4O-RETAIL-ADMIN-NOTIFICATION-ACTION-LINK-V1, 개발 1) | **기존 기능 유지, 링크만 정리.** 운영 알림(메일·운영자 카카오톡, `ops-alerts.ts`) 링크: 모두 같은 화면에서 처리하는 알림이면 그 대기 목록, 여러 종류 요약이면 운영 홈 `/operations`(오늘 할 일: 종류별 건수와 각 목록 링크), 정기 작업 실패·지연은 시스템 상태 `/admin/system`(예전: 요약도 첫 업무 화면, 정기 작업은 관리자 홈). 관리자 Google 로그인은 처음 연 관리자 화면(주소·목록 조건)으로 돌아옴(예전: 관리자 홈) — 같은 사이트 관리자 경로만 보내고 서버는 better-auth trustedOrigins(admin.)로 검사, 인증 구조 변경 없음. 첫 적용 업무 '답변 대기 문의': 문의함·도입 문의 상태 조건을 주소에 남김(`inq.status`·`pinq.status`). 처리 결과는 기존 처리 화면·대기 건수(`/api/admin/overview`·`/api/admin/alerts`)에 바로 반영, 읽음·상태 DB 없음. Dots: 관리자 업무 조회 API 는 관리자 Google 세션(12시간)이 있어야 해 외부에서 직접 조회는 안 됨 — 최소 연결 방법은 완료 보고에 적고 만들지 않음. 시험: ops-alerts(링크 규칙)·spaces(관리자 로그인 복귀 주소)·e2e spaces(대표 주소 알림 링크 → admin. 같은 화면 → 로그인 → 같은 화면·조건). 실제 메일·카카오 수신과 관리자 로그인 뒤 실제 처리는 배포 뒤 대표자 확인(4-2). 마이그레이션·환경변수 없음 |
 | 2026-12-14 | 관리자 업무 접근·프로그램 문제 정비(WO-O4O-RETAIL-ADMIN-TASK-ACCESS-AND-WORKFLOW-FIX-V1, 개발 2) | 1-20. 1-19 의 프로그램 문제 4건 수정(채널 목록 화면 주소, ‘직원 호출’ 이름, 직원에게 받음 확인 할 일 숨김, 주문 조회 안내), 공급자 재고 적음 기준을 설정값 하나로 통일. 관리자 처리 뒤 대기 건수 감소 시험 추가. Dots 연결·신규 기능은 조사만. 마이그레이션·환경변수 없음 |
@@ -791,8 +792,21 @@ O4O 약국 표준 목록 계약을 Retail 부품으로 옮겨(약국 코드·의
 - **실제 운영 시험: 하지 않음**(배포 후 확인, 4-2): ① 실제 Windows PC 에 0.4.0 설치·연결, 실행 중 프로그램 목록·선택 ② 실제 프로그램(엑셀·POS) 창 작업 ③ 실제 카카오톡 ‘나에게 보내기’ 알림 ④ 역할별 첫 로그인·처음 시작하기 ⑤ 예전 판 PC 의 업데이트 안내.
 - **병합·배포(2026-12-14)**: #93 병합(68476a8)·배포(run 49270410759) 성공. 배포 전 DB 백업 → 마이그레이션 작업 성공(종료 0, 0042·0043 개별 줄은 Cloud Run 로그). `/health` 200, `/getting-started`·`/pc`·`/my/pc`·`/account` 200. 실제 운영 시험 ①~⑤ 는 **아직 미확인**.
 - **후속**
-  - 연결 프로그램 자동 업데이트 체계: [PC-AGENT-AUTO-UPDATE-PLAN-V1](../operations/PC-AGENT-AUTO-UPDATE-PLAN-V1.md). TODO U1~U8. 서명 키 위치(A/B)는 대표자 결정 대기.
-  - 커뮤니티 비교: [IR-RETAIL-PHARMACY-COMMUNITY-COMPARISON-V1](../investigations/IR-RETAIL-PHARMACY-COMMUNITY-COMPARISON-V1.md). Retail TODO 는 R1(포럼 개설 결과 신청자 알림)·R2(포럼 보관 화면 연결)이고 다음 개발 묶음에 넣는다. 약국 요청 P1~P8 은 의견으로만 정리했다.
+  - 커뮤니티 비교: [IR-RETAIL-PHARMACY-COMMUNITY-COMPARISON-V1](../investigations/IR-RETAIL-PHARMACY-COMMUNITY-COMPARISON-V1.md). Retail TODO 는 R1(포럼 개설 결과 신청자 알림)·R2(포럼 보관 화면 연결)이고 다음 개발 묶음에 넣는다. 약국 의견 P1~P8 은 독립 문서 [PH-IMPROVEMENT-OPINIONS-FROM-RETAIL-V1](../investigations/PH-IMPROVEMENT-OPINIONS-FROM-RETAIL-V1.md)(현재 상태·Retail 개선·필요 이유·고려점·위치·우선순위)로 약국 개발팀장 세션에 넘긴다(약국 코드 수정 없음).
+
+## 1-21. PC 연결 프로그램 자동 업데이트 (대표자 결정 B안, 2026-12-14, 개발 1)
+
+기준: [PC-AGENT-AUTO-UPDATE-PLAN-V1](../operations/PC-AGENT-AUTO-UPDATE-PLAN-V1.md). 서명 비밀키는 GitHub 보호 환경 `pc-agent-release` 비밀값, 정식 배포는 대표자 승인.
+
+- **연결 프로그램 0.5.0**: 판별 폴더(`versions\<판>`) 설치 + 실행기(`launcher.ps1`). 새 판은 따로 풀어 두고 종료(코드 3) → 실행기가 바로 새 판 실행 → 서버와 첫 통신 성공 시 확정, 3번 안에 확정 못 하면 이전 판으로 되돌림·실패 보고·6시간 대기. 자동 업데이트 기본 켬(`auto-update off` 로만 끔). 업무 중 보호: 받은 업무·서버 `hold`(확인 대기·실행 중 업무·진행 중 절차)·마지막 업무 뒤 3분.
+- **설치**: Node.js 22.24.0 을 배포판에 함께 넣음(sha256 고정 `node-runtime.json`). `install.cmd` 두 번 누르기 → 연결 코드 입력. 옛 0.4 설치 정리, 명령 도우미 `o4o-agent.cmd`. PowerShell 스크립트를 UTF-8 BOM 으로 바꿈(한국어 Windows PowerShell 5.1 에서 한글 문자열 깨짐 방지 — 0.4 까지 BOM 없음, 실제 PC 미확인).
+- **배포 자동화**: `.github/workflows/pc-agent-release.yml`(수동·main·환경 승인) 시험 → 배포판 → 서명(공개키로 재확인) → 공개 버킷 `agent/`(같은 판 덮어쓰기 금지)·`latest.json` → 서비스 `PC_AGENT_*` 갱신. `deploy.yml` 은 저장소 변수가 비면 `latest.json` 을 읽어 유지.
+- **서버**: heartbeat 응답에 `hold` 추가(새 판이 있을 때만 계산). **Core 계약 변경 아님**(응답에 칸 추가, 0.4 연결 프로그램은 무시). 마이그레이션·새 환경변수 없음.
+- **화면**: 매장 PC 연결 안내를 설치 파일 → install.cmd → 코드 입력으로 단순화(Node.js 설치 안내 삭제), 연결 점검 해결 방법 문구 갱신.
+- **자동 시험**: 연결 프로그램 22개(판 선택·되돌림·확정·폴더 정리·받아 두기 검사·업무 중 미룸·실패 대기·heartbeat 확정·BOM·cmd 영문), API `pc-update`(hold 켜짐·취소 후 풀림), e2e onboarding·design·core 42개. 배포판 실제 생성(35MB)·잘못된 키 서명 거부 확인.
+- **대표자 할 일**(PLAN 6장): ① 서명 키 만들기 → 공개키 한 줄 전달 ② GitHub 환경 `pc-agent-release`(승인자·main·비밀값) ③ 새 판마다 승인.
+- **남은 개발**: 대표자 공개키를 `RELEASE_PUBLIC_KEYS` 에 넣는 PR(키 받은 뒤). 병합·배포 세션 확인: 배포 서비스 계정의 버킷 쓰기·WIF 조건에 새 환경 허용·공개 버킷 읽기.
+- **실제 운영 시험: 하지 않음** — [PC-AGENT-REAL-PC-TEST-GUIDE-V1](../operations/PC-AGENT-REAL-PC-TEST-GUIDE-V1.md)(대표자 PC 단계별): ① 첫 설치·연결 ② 실행 중 프로그램 검색·선택 ③ 엑셀·POS 창 업무 ④ 옛 판 → 새 판 업데이트(업무 중 미룸 포함) ⑤ 실패 뒤 복구 ⑥ 실제 카카오톡 알림 ⑦ 역할별 첫 로그인. Windows 스크립트(`launcher`·`install`·`update`·`o4o-agent.cmd`)는 이 개발 환경에 Windows 가 없어 실행해 보지 못함.
 
 ## 2. 수용시험 결과 (WO 4장 · ARCH 6장)
 
@@ -953,6 +967,7 @@ O4O 약국 표준 목록 계약을 Retail 부품으로 옮겨(약국 코드·의
 ### 4-2. 구현했으나 실제 운영에서 검증하지 않음
 | 항목 | 남은 확인 | 필요한 외부 준비 |
 | --- | --- | --- |
+| PC 연결 프로그램 자동 업데이트 (1-21, 2026-12-14) | [실제 PC 시험 안내서](../operations/PC-AGENT-REAL-PC-TEST-GUIDE-V1.md) ①~⑦: Node 없는 PC 에 install.cmd 설치·한글 안내·숨김 실행·재부팅 뒤 자동 시작, 새 판 자동 전환(업무·확인 대기 중 미룸), 시작 못 하는 판 → 이전 판 복귀·실패 표시, `o4o-agent.cmd` 폴더 등록, 첫 `pc-agent-release` 실행(승인·서명·버킷·서비스 갱신), deploy 의 latest.json 유지 | 대표자 서명 키·GitHub 환경 `pc-agent-release`, 공개키 PR, 시험 Windows PC, 배포 서비스 계정 버킷 쓰기·WIF 조건 |
 | 최초 이용 환경 설정·PC 자동화 (1-20, 2026-12-14) | **실제 Windows PC**: 등록하지 않은 프로그램 찾기, 최소화된 프로그램 찾기·앞으로, POS 아닌 프로그램(메모장 등)·엑셀에서 요소 보기·입력, 없는 프로그램 → 실행 중 목록, 같은 프로그램 여러 창 고르기, 작업 중 창 닫기·다른 창 앞으로, 저장 절차(0042 로 바뀐 절차 포함), 폴더 파일·엑셀 읽기, 관리자 권한으로 실행한 프로그램(이름이 프로세스 이름으로 나옴)·UWP 앱. 0.3 판 PC 의 창 업무가 업데이트 안내로 막히고 자동 업데이트 뒤 풀리는지. **처음 이용**: 경영자·공급자·직원·일반 회원 첫 로그인에서 필요한 항목만 보이는지, 연결한 항목이 사라지는지, 각 연결 화면 이동, PC·휴대폰. **카카오톡**: 회원 연결 → 새 알림 건수 수신 → 해제, 카카오 로그인 회원과 구분 | 시험 Windows PC, 연결 프로그램 0.4.0 배포(병합·배포 세션), Retail PlayMCP 설정(`PLAYMCP_KAKAO_CLIENT_ID`·`BILLING_ENCRYPTION_KEY`) |
 | 이메일 인증 필수·직역 시험 계정 (2026-12-14) | 운영 메일로 가입 → 인증 메일 도착 → 링크 → 첫 동의 → 회원 화면, 인증 전 로그인 시 메일 재발송, ChatGPT 연결 중 이메일 가입 뒤 동의 화면 복귀, 7일 지난 인증 전 신청 정리(`retention.counts.unverifiedSignups`), `review-env roles` 실행 뒤 네 계정 로그인·경영자/직원 권한 차이(직원은 발주 보내기·구독 화면 불가)·공급자 받은 발주·일반 회원 사업체 없음, 시험 계정 메일 기록 `skipped` | 병합·배포 세션(`ROLE_TEST_EMAILS` 변수·`retail-role-test-password` 비밀), 대표자(비밀번호 값) |
 | ChatGPT 심사 전 보완 R1 (2026-12-12) | 실제 ChatGPT 연결에서 PC 도구가 목록에 없고 Claude 연결에는 있음, 실제 ChatGPT 갱신 토큰 재사용·동시 갱신, 심사자 OAuth 로그인 화면(이메일 칸·영어), 주류 등 제한 상품이 ChatGPT 결과에서 빠짐, 정기 작업 `pc-leases` 기록, **운영 `products:policy-scan` 결과**(기존 제외 품목 수·대표자 보고) | 병합·배포 세션(배포·스캔), 대표자(실제 연결 시험) |
