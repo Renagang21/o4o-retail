@@ -6,6 +6,8 @@ import { campaigns, fundingParticipants, fundings, notifications, publicInquirie
 import { kstToday } from '../src/policy.js';
 import { runDeadlineReminders } from '../src/reminders.js';
 import { runRetention } from '../src/retention.js';
+import { workSummary } from '../src/ai/tools.js';
+import type { OrgScope } from '../src/http/context.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
@@ -135,7 +137,14 @@ describe('받은 발주 여러 건 처리와 재고 기준', () => {
     const set = await sup.owner.request('POST', '/api/org/supplier-settings', { org: sup.org, body: { lowStockThreshold: 50 } });
     expect(set.body).toMatchObject({ lowStockThreshold: 50, customThreshold: 50, lowStock: 2 });
     expect(await state()).toBe('low');
+    // AI 업무 요약도 같은 기준(예전 5개 고정이 아니라 공급자 설정값)
+    const scope = { org: { id: sup.org, name: 'thr', kind: 'supplier' }, role: 'owner', serviceLimited: false, actor: { userId: sup.owner.userId } } as unknown as OrgScope;
+    const sum50 = (await workSummary(t.db, scope)).offers as { lowStockThreshold: number; lowStock: { stock: number }[] };
+    expect(sum50.lowStockThreshold).toBe(50);
+    expect(sum50.lowStock.map((o) => o.stock).sort()).toEqual([30, 8]);
     expect((await sup.owner.request('POST', '/api/org/supplier-settings', { org: sup.org, body: { lowStockThreshold: null } })).body.lowStockThreshold).toBe(10);
+    const sum10 = (await workSummary(t.db, scope)).offers as { lowStockThreshold: number; lowStock: { stock: number }[] };
+    expect(sum10).toMatchObject({ lowStockThreshold: 10, lowStock: [{ stock: 8, stockState: 'low' }] });
     expect((await s.owner.request('POST', '/api/org/supplier-settings', { org: s.org, body: { lowStockThreshold: 5 } })).status).toBe(403);
   });
 });
@@ -198,6 +207,19 @@ describe('처리할 일 신호와 활동 기록', () => {
     expect(act.body[0].detail).toBeUndefined();
     // 다른 사업체 기록은 섞이지 않는다
     expect((await sup.owner.request('GET', '/api/org/activity', { org: sup.org })).body.map((r: { action: string }) => r.action)).not.toContain('order.submit');
+    // 출고된 발주의 받음 표시는 보내는 사람(경영자·관리자) 일: 보기만 하는 직원에게는 띄우지 않는다
+    expect((await sup.owner.request('POST', '/api/org/supplier-orders/bulk', { org: sup.org, body: { action: 'accept', items: [{ orderId: d.body.id }] } })).status).toBe(200);
+    expect((await sup.owner.request('POST', '/api/org/supplier-orders/bulk', { org: sup.org, body: { action: 'ship', carrier: '시험택배', items: [{ orderId: d.body.id }] } })).status).toBe(200);
+    const shippedOwner = await s.owner.request('GET', '/api/org/home', { org: s.org });
+    expect(shippedOwner.body.signals.find((x: { key: string }) => x.key === 'orders.shipped')).toMatchObject({ count: 1 });
+    const clerk = await signUp(t, 'sigclerk');
+    const inv2 = await s.owner.request('POST', '/api/org/invitations', { org: s.org, body: { email: clerk.email, role: 'staff' } });
+    await clerk.request('POST', '/api/invitations/accept', { body: { token: inv2.body.token } });
+    const pendingClerk = (await s.owner.request('GET', '/api/org/members', { org: s.org })).body.members.find((m: { userId: string }) => m.userId === clerk.userId);
+    expect((await s.owner.request('POST', `/api/org/members/${pendingClerk.id}/approve`, { org: s.org })).status).toBe(200);
+    const clerkHome = await clerk.request('GET', '/api/org/home', { org: s.org });
+    expect(clerkHome.status).toBe(200);
+    expect(clerkHome.body.signals.map((x: { key: string }) => x.key)).not.toContain('orders.shipped');
   });
 });
 

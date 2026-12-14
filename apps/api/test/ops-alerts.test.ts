@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { normalizeGtin } from '@o4o-retail/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { operatorKakaoConnections, opsAlertState, platformAdmins } from '../src/db/schema/index.js';
@@ -134,5 +135,48 @@ describe('운영자 알림', () => {
     await t.db.delete(opsAlertState);
     const r = await runOpsAlerts(t.db, deps(new Date('2026-12-13T01:00:00Z')));
     expect(r.kakao).toBe(0);
+  });
+});
+
+/** 다른 시험과 겹치지 않는 바코드 */
+function gtin() {
+  const body = `88${String(Math.floor(Math.random() * 1e10)).padStart(10, '0')}`;
+  for (let d = 0; d < 10; d++) if (normalizeGtin(body + d)) return body + d;
+  throw new Error('unreachable');
+}
+
+describe('처리하면 대기 건수와 알림이 줄어든다', () => {
+  it('사업 참여 승인·회원 문의 답변·상품 검수: 알림 링크는 그 처리 화면, 처리 뒤 건수가 하나 준다', async () => {
+    const overview = async () => (await admin.request('GET', '/api/admin/overview')).body as Record<string, number>;
+    const alertOf = async (k: string) => ((await admin.request('GET', '/api/admin/alerts')).body.alerts as { key: string; path: string }[]).find((a) => a.key === `pending:${k}`);
+    const applicant = await signUp(t, 'flow-applicant');
+    const before = (await overview()) as Record<string, number> & { orgsPending: number; inquiriesOpen: number; productsUnverified: number };
+
+    // 사업 참여 신청 → 승인
+    const org = await applicant.request('POST', '/api/organizations', { body: { kind: 'supplier', name: '흐름 시험 공급' } });
+    expect(org.status).toBe(201);
+    expect((await overview()).orgsPending).toBe(before.orgsPending + 1);
+    expect((await alertOf('orgsPending'))!.path).toBe('/operations/members/approvals');
+    expect((await admin.request('POST', `/api/admin/organizations/${org.body.id}/approve`)).status).toBe(200);
+    expect((await overview()).orgsPending).toBe(before.orgsPending);
+
+    // 회원 문의 → 답변
+    const inq = await applicant.request('POST', '/api/inquiries', { body: { category: 'question', title: '흐름 시험 문의', body: '처리 뒤 건수가 줄어드는지' } });
+    expect(inq.status).toBe(201);
+    expect((await overview()).inquiriesOpen).toBe(before.inquiriesOpen + 1);
+    expect((await alertOf('inquiriesOpen'))!.path).toContain('/operations/support');
+    expect((await admin.request('POST', `/api/admin/inquiries/${inq.body.id}/answer`, { body: { answer: '확인했습니다.' } })).status).toBe(200);
+    expect((await overview()).inquiriesOpen).toBe(before.inquiriesOpen);
+
+    // 공급 상품 등록(검수 대기) → 검수
+    const sub = await applicant.request('POST', '/api/org/supplier-import/submit', {
+      org: org.body.id,
+      body: { requestId: crypto.randomUUID(), rows: [{ name: '흐름 시험 상품', barcode: gtin(), supplierCode: 'FLOW-1', supplyPriceWon: 1000, stock: 5 }] },
+    });
+    expect(sub.status).toBe(200);
+    expect((await overview()).productsUnverified).toBe(before.productsUnverified + 1);
+    expect((await alertOf('productsUnverified'))!.path).toContain('/operations/products');
+    expect((await admin.request('POST', `/api/admin/products/${sub.body.rows[0].productId}/review`, { body: { decision: 'verified' } })).status).toBe(200);
+    expect((await overview()).productsUnverified).toBe(before.productsUnverified);
   });
 });
