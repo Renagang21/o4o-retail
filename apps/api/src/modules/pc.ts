@@ -599,6 +599,22 @@ export const olderVersion = (a: string | null | undefined, b: string) => {
   return false;
 };
 
+/** 이 PC 에 사람 확인을 기다리거나 진행 중인 업무·절차가 있는가(연결 프로그램 업데이트를 미룬다) */
+async function deviceBusy(tx: DbOrTx, deviceId: string) {
+  const [j] = await tx
+    .select({ id: pcJobs.id })
+    .from(pcJobs)
+    .where(and(eq(pcJobs.deviceId, deviceId), inArray(pcJobs.status, ['waiting_for_user', 'queued', 'running'])))
+    .limit(1);
+  if (j) return true;
+  const [r] = await tx
+    .select({ id: pcProcedureRuns.id })
+    .from(pcProcedureRuns)
+    .where(and(eq(pcProcedureRuns.deviceId, deviceId), inArray(pcProcedureRuns.status, ['waiting_for_user', 'running'])))
+    .limit(1);
+  return !!r;
+}
+
 export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcAgentRelease = { latestVersion: null, downloadUrl: null, sha256: null, signature: null }) {
   /** 새 버전이 있으면 연결 프로그램에 알린다(내려받기 주소·sha256 이 함께 있을 때만 자동 업데이트 가능) */
   const updateFor = (agentVersion: string | null | undefined) =>
@@ -747,14 +763,16 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
         .limit(1)
         .for('update', { skipLocked: true });
       const update = updateFor(caps.agentVersion);
-      if (!next) return { job: null, pollAfterMs: 5000, update };
+      // 새 판이 있을 때: 사람 확인을 기다리는 업무·진행 중인 절차가 있으면 연결 프로그램이 업데이트를 미룬다(hold)
+      const hold = update ? await deviceBusy(tx, device.id) : false;
+      if (!next) return { job: null, pollAfterMs: 5000, update, hold };
       const now = new Date();
       const [job] = await tx
         .update(pcJobs)
         .set({ status: 'running', attempts: sql`${pcJobs.attempts} + 1`, leaseUntil: new Date(now.getTime() + PC_LEASE_MS), startedAt: now })
         .where(and(eq(pcJobs.id, next.id), eq(pcJobs.status, 'queued')))
         .returning();
-      return { job: job ? { id: job.id, kind: job.kind, input: job.input, leaseMs: PC_LEASE_MS } : null, pollAfterMs: 1000, update };
+      return { job: job ? { id: job.id, kind: job.kind, input: job.input, leaseMs: PC_LEASE_MS } : null, pollAfterMs: 1000, update, hold };
     });
   });
 

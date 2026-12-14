@@ -1,0 +1,94 @@
+# 매장 PC 연결 프로그램 정식 배포(docs/operations/PC-AGENT-AUTO-UPDATE-PLAN-V1.md, 대표자 결정 B안 2026-12-14).
+# - 손으로만 실행한다(workflow_dispatch). main 브랜치만.
+# - GitHub 보호 환경 'pc-agent-release' 의 승인자(대표자)가 승인해야 진행된다.
+#   서명 비밀키는 그 환경의 비밀값 PC_AGENT_SIGNING_KEY 에만 있다. 환경의 배포 브랜치를 main 으로 막아 두어
+#   다른 브랜치·PR·일반 CI 는 이 비밀값을 읽을 수 없다. 비밀키는 실행 중 임시 파일(권한 600)로만 쓰고 끝나면 지운다.
+# - 하는 일: 시험 → Node.js 포함 배포판 만들기 → 서명(연결 프로그램에 박힌 공개키로 다시 확인) →
+#   공개 버킷 agent/ 에 올리기(같은 판 덮어쓰기 금지) + latest.json → 운영 서비스에 새 판 알림(환경변수만 바꾼다).
+#   다음 운영 배포(deploy.yml)는 latest.json 을 읽어 같은 값을 유지한다.
+name: pc-agent-release
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: pc-agent-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: pc-agent-release
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      GCS_PUBLIC_BUCKET: ${{ vars.GCS_PUBLIC_BUCKET }}
+      SERVICE: o4o-retail
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Check settings
+        run: |
+          for v in PROJECT REGION GCS_PUBLIC_BUCKET; do
+            if [ -z "${!v}" ]; then echo "저장소 변수 $v 가 없습니다"; exit 1; fi
+          done
+
+      - name: Test
+        run: pnpm --filter @o4o-retail/pc-agent test
+
+      - name: Build and sign
+        env:
+          PC_AGENT_SIGNING_KEY: ${{ secrets.PC_AGENT_SIGNING_KEY }}
+        working-directory: apps/pc-agent
+        run: |
+          if [ -z "$PC_AGENT_SIGNING_KEY" ]; then echo "환경 비밀값 PC_AGENT_SIGNING_KEY 가 없습니다(pc-agent-release 환경에서만 실행)"; exit 1; fi
+          KEY="$RUNNER_TEMP/pc-agent-signing.pem"
+          ( umask 077; printf '%s\n' "$PC_AGENT_SIGNING_KEY" > "$KEY" )
+          node scripts/package.mjs --key "$KEY" --base-url "https://storage.googleapis.com/${GCS_PUBLIC_BUCKET}/agent" > "$RUNNER_TEMP/out.json"
+          rm -f "$KEY"
+          cat "$RUNNER_TEMP/out.json"
+
+      - name: Remove signing key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/pc-agent-signing.pem"
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Upload
+        working-directory: apps/pc-agent/dist
+        run: |
+          VERSION=$(node -p "require('./release.json').latestVersion")
+          ZIP="o4o-pc-agent-${VERSION}.zip"
+          DEST="gs://${GCS_PUBLIC_BUCKET}/agent"
+          if gcloud storage objects describe "${DEST}/${ZIP}" > /dev/null 2>&1; then
+            echo "판 ${VERSION} 은 이미 배포했습니다. apps/pc-agent 의 package.json·AGENT_VERSION 을 올리고 다시 실행하세요."; exit 1
+          fi
+          gcloud storage cp --no-clobber "$ZIP" "${ZIP}.sha256" "${ZIP}.sig" "${DEST}/"
+          # 설치 파일 받기 주소가 늘 최신을 가리키게(짧은 캐시)
+          gcloud storage cp --cache-control="no-cache, max-age=60" release.json "${DEST}/latest.json"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Tell the service
+        working-directory: apps/pc-agent/dist
+        run: |
+          VARS=$(node -p "const r=require('./release.json'); ['PC_AGENT_LATEST_VERSION='+r.latestVersion,'PC_AGENT_DOWNLOAD_URL='+r.downloadUrl,'PC_AGENT_DOWNLOAD_SHA256='+r.sha256,'PC_AGENT_DOWNLOAD_SIGNATURE='+r.signature].join(',')")
+          gcloud run services update "$SERVICE" --quiet --project "$PROJECT" --region "$REGION" --update-env-vars "$VARS"
+          echo "### PC 연결 프로그램 v${VERSION} 배포" >> "$GITHUB_STEP_SUMMARY"
+          echo "매장 PC 는 업무가 없을 때 자동으로 새 판으로 바뀝니다." >> "$GITHUB_STEP_SUMMARY"

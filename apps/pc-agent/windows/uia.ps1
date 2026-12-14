@@ -1,4 +1,4 @@
-# UI Automation 공통: 등록 프로그램 창 하나 안의 조작 요소(버튼·메뉴·탭·입력칸 등)만 다룬다.
+﻿# UI Automation 공통: 등록 프로그램 창 하나 안의 조작 요소(버튼·메뉴·탭·입력칸 등)만 다룬다.
 # 표·목록의 내용, 입력칸에 들어 있는 값, 비밀번호 칸 이름은 읽지 않는다.
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes

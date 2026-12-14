@@ -1,0 +1,6 @@
+{
+  "comment": "배포판에 함께 넣는 Windows용 Node.js. 판을 올릴 때는 https://nodejs.org/dist/<판>/SHASUMS256.txt 의 win-x64.zip 값을 그대로 옮긴다.",
+  "version": "22.24.0",
+  "file": "node-v22.24.0-win-x64.zip",
+  "sha256": "4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366"
+}

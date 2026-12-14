@@ -273,15 +273,13 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 - **마이그레이션 0021** `0021_commercial_readiness`: 회원 탈퇴(`auth_user.withdrawn_at`, `withdrawn_accounts`), 환불(`payments.refunded_won`, 결제 상태 `partial_canceled`, `payment_refunds`), 약관 동의·공지 기록의 회원 FK 를 cascade → no action(회원 행을 지워도 동의 증빙이 같이 사라지지 않게). 기존 자료 변경 없음.
 - **보존기간 정리**: 기존 정기 작업 `o4o-retail-storage-purge`(`storage purge-closed`, 04:40)가 매일 보존기간 지난 기록을 **실제로 지운다**(스위치 없음, 2026-12-12). 출력의 `retention.counts` 와 `retention.purged` 감사 기록으로 확인한다([PRIVACY-FACTS-V1](PRIVACY-FACTS-V1.md) 3장). 예전 저장소 변수 `RETENTION_PURGE_ENABLED` 는 쓰지 않으므로 지워도 된다.
 - **요청 제한**: 운영은 기본 켜짐(로그인·가입 30회/10분, 외부 AI 는 6-4, `apps/api/src/http/rate-limit.ts`). 접속자 IP 는 `TRUST_PROXY_HOPS=2` 로 판정한다. 정상 사용자가 잘못 막히는 비상시에는 저장소 변수 `RATE_LIMITS=off` 를 두고 다시 배포하면 꺼진다(문제 해결 뒤 변수를 지우고 재배포). `on`·`off` 외 값은 배포가 멈춘다.
-- **PC 연결 프로그램 배포판**
-  0. **배포판 서명 키(한 번만)**: 서버·저장소 변수가 침해되어도 매장 PC 에 코드를 넣을 수 없게, PC 는 **자기에게 고정된 공개키**로 서명을 확인한 배포판만 받는다.
-     - 대표자(또는 위임받은 사람)가 저장소 밖 안전한 PC 에서 `node apps/pc-agent/scripts/keygen.mjs <비밀키 경로>` → 비밀키 PEM 은 그 PC(와 오프라인 백업)에만 둔다. **Secret Manager·GitHub·채팅에 올리지 않는다.**
-     - 출력된 공개키를 `apps/pc-agent/agent.mjs` 의 `RELEASE_PUBLIC_KEYS` 에 넣는 PR 을 낸다(개발 세션). 공개키가 들어간 판부터 업데이트가 된다. **지금 0.3.0 은 공개키가 비어 있어 업데이트하지 않는다** — 첫 서명 판은 매장에서 설치 파일로 새로 설치한다.
-     - 키 교체: 새 공개키를 추가한 판 배포 → 모든 PC 가 그 판이 된 뒤 옛 키 제거.
-  1. 비밀키가 있는 PC 에서 `pnpm --filter @o4o-retail/pc-agent package -- --key <비밀키 경로>` → `dist/o4o-pc-agent-<버전>.zip`, sha256, 서명(`.sig`) (dist 는 커밋하지 않음).
-  2. zip 을 https 로 내려받을 수 있는 곳에 올린다(예: 공개 버킷 `GCS_PUBLIC_BUCKET` 의 `agent/` 경로, 또는 저장소 Release). 위치는 병합·배포 세션이 정한다.
-  3. 저장소 변수 `PC_AGENT_LATEST_VERSION`·`PC_AGENT_DOWNLOAD_URL`(https)·`PC_AGENT_DOWNLOAD_SHA256`·`PC_AGENT_DOWNLOAD_SIGNATURE` 네 개를 두고 배포. 하나라도 없으면 안내·자동 업데이트를 하지 않는다.
-  4. 이후 매장 PC 화면에 설치 파일 링크와 ‘새 버전’ 표시가 나오고, 연결 프로그램은 heartbeat 응답으로 새 버전을 알게 된다. 업데이트는 ① 고정 공개키로 (버전·sha256) 서명 확인 ② https ③ 받은 파일 sha256 일치일 때만 하고, 자동 업데이트는 PC 에서 `node agent.mjs auto-update on` 을 켠 경우에만 한다. 서명이 맞지 않으면 한 번 알리고 업무는 계속한다.
+- **PC 연결 프로그램 배포판** (2026-12-14 대표자 결정 B안, 자세한 것은 [PC-AGENT-AUTO-UPDATE-PLAN-V1](PC-AGENT-AUTO-UPDATE-PLAN-V1.md))
+  - PC 는 **자기에게 고정된 공개키**(`apps/pc-agent/agent.mjs` 의 `RELEASE_PUBLIC_KEYS`)로 서명을 확인한 배포판만 받는다. 서버·저장소 변수가 침해되어도 매장 PC 에 코드를 넣을 수 없다.
+  - 서명 비밀키는 GitHub 보호 환경 `pc-agent-release` 의 비밀값 `PC_AGENT_SIGNING_KEY` 와 대표자의 오프라인 백업에만 둔다. Secret Manager·저장소·문서·채팅에는 두지 않는다.
+  - 배포: Actions → `pc-agent-release` → Run workflow(main) → 대표자 승인. 시험 → Node.js 포함 zip → 서명(공개키로 재확인) → 공개 버킷 `agent/` 업로드(같은 판 덮어쓰기 금지)·`agent/latest.json` → 운영 서비스 환경변수 `PC_AGENT_*` 갱신까지 한 번에 한다.
+  - `deploy.yml` 은 저장소 변수 `PC_AGENT_*` 가 비어 있으면 `agent/latest.json` 을 읽어 같은 값을 유지한다. 저장소 변수 넷은 **비워 두는 것이 기본**이다(비상시 특정 판으로 고정할 때만 넣는다).
+  - 연결 프로그램은 업무가 조용할 때(받은 업무·확인 대기·진행 중 절차가 없고 마지막 업무 뒤 3분) 새 판을 따로 풀어 두고 다시 시작한다. 새 판이 3번 안에 서버와 통신하지 못하면 이전 판으로 되돌린다.
+  - 0.4.0 이하(공개키 없음)는 자동 업데이트할 수 없다. 첫 서명 판은 매장에서 설치 파일(install.cmd)로 한 번 새로 설치한다.
 - **카카오 알림톡**: `ALIMTALK_PROVIDER=none`(기본) 고정. 대행사·템플릿 승인·휴대전화 수집 동의 전에는 바꾸지 않는다(코드에도 `none` 만 있음).
 - **환불**: 운영자 화면 ‘결제 내역 · 환불’에서 실행(토스 결제 취소 API). 토스 운영 키가 있어야 동작하고, 키가 없으면 ‘설정되지 않음’ 오류.
 
