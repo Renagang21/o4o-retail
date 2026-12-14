@@ -387,15 +387,26 @@ export function signatureValid(update, keys = RELEASE_PUBLIC_KEYS) {
  * 배포판을 내려받아 확인한다: ① 이 프로그램에 고정한 공개키로 (버전·sha256) 서명 확인 ② https ③ 내려받은 파일 sha256 일치.
  * 서버·저장소 설정이 침해되어도 서명 비밀키 없이는 매장 PC 에 코드를 넣을 수 없게 한다.
  */
+const DOWNLOAD_TIMEOUT_MS = 15 * 60 * 1000;
+const DOWNLOAD_ATTEMPTS = 2;
 export async function downloadVerified(update, fetchImpl = fetch, keys = RELEASE_PUBLIC_KEYS) {
   if (!update?.downloadUrl || !update?.sha256) throw new Error('서버에 업데이트 내려받기 정보(주소·sha256)가 없습니다. 설치 파일을 새로 받아 설치하세요.');
   if (!keys.length) throw new Error('이 판에는 배포판 서명 공개키가 없어 업데이트할 수 없습니다. 설치 파일을 새로 받아 설치하세요.');
   if (!signatureValid(update, keys)) throw new Error('배포판 서명이 맞지 않아 업데이트를 멈췄습니다.');
   const url = new URL(update.downloadUrl);
   if (url.protocol !== 'https:') throw new Error('https 주소에서만 내려받습니다.');
-  const res = await fetchImpl(url, { signal: AbortSignal.timeout(120_000) });
-  if (!res.ok) throw new Error(`내려받지 못했습니다 (HTTP ${res.status}).`);
-  const buf = Buffer.from(await res.arrayBuffer());
+  // 느린 매장 회선(35MB)도 받도록 넉넉히 기다리고, 끊김·서버 오류는 한 번 더 받는다. 서명·sha256 오류는 다시 받지 않는다.
+  let buf;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetchImpl(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+      if (!res.ok) throw Object.assign(new Error(`내려받지 못했습니다 (HTTP ${res.status}).`), { retry: res.status >= 500 });
+      buf = Buffer.from(await res.arrayBuffer());
+      break;
+    } catch (e) {
+      if (attempt >= DOWNLOAD_ATTEMPTS || e?.retry === false) throw e;
+    }
+  }
   const digest = createHash('sha256').update(buf).digest('hex');
   if (digest !== update.sha256) throw new Error('내려받은 파일의 sha256 이 맞지 않아 업데이트를 멈췄습니다.');
   return buf;

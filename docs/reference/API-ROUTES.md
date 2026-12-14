@@ -883,6 +883,12 @@
 | --- | --- | --- | --- |
 | GET | `/api/public/participation-policies/:audience` | 공개 | modules/legal.ts |
 
+## /api/public/pc-agent
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/public/pc-agent/:file` | 공개 | modules/pc.ts |
+
 ## /api/public/policies
 
 | 방식 | 주소 | 접근 | 코드 |

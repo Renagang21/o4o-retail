@@ -624,6 +624,26 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
   const { db } = ctx;
   const idParam = z.object({ id: z.uuid() });
 
+  /**
+   * 연결 프로그램 배포 파일: 공개 버킷 agent/ 를 앱 주소로 내려준다(버킷 익명 공개 없이).
+   * 서명·sha256 은 연결 프로그램이 확인한다. _check-*.txt 는 pc-agent-release 점검용.
+   */
+  app.get('/api/public/pc-agent/:file', async (request, reply) => {
+    const parsed = z.object({ file: z.string().regex(/^(o4o-pc-agent-\d+\.\d+\.\d+\.zip|_check-\d+\.txt)$/) }).safeParse(request.params);
+    if (!parsed.success || !ctx.files) throw notFound('파일');
+    const { file } = parsed.data;
+    // 35MB 배포판을 요청마다 메모리에 올리지 않도록 흘려보낸다(여러 매장이 한꺼번에 받아도 서버 메모리가 늘지 않음)
+    const found = await ctx.files.open('public', `agent/${file}`);
+    if (!found) throw notFound('파일');
+    const zip = file.endsWith('.zip');
+    return reply
+      .header('content-type', zip ? 'application/zip' : 'text/plain; charset=utf-8')
+      .header('content-length', String(found.size))
+      .header('cache-control', zip ? 'public, max-age=31536000, immutable' : 'no-store')
+      .header('content-disposition', `attachment; filename="${file}"`)
+      .send(found.stream);
+  });
+
   // 화면
   app.get('/api/org/pc', async (request) => ({
     ...(await pcOverview(db, await requireOrg(ctx, request, 'pc.use'))),
