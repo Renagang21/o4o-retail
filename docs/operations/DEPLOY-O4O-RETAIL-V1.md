@@ -251,7 +251,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 ### 6-1. 메일 (Gmail SMTP)
 
 - **방식**: Gmail 발신 계정으로 `smtp.gmail.com:587`(STARTTLS) 발송. 발송 업체·비용 없음.
-  - **운영 상태(2026-12-08)**: 켜짐. 발신 계정은 대표자 결정으로 기존 관리자 Gmail 계정을 쓰고, **Retail 전용 앱 비밀번호**를 새로 발급했다. 약국 앱 비밀번호는 재사용하지 않는다. 계정 주소는 저장소 변수 `SMTP_USER` 에만 있다.
+  - **운영 상태(2026-12-08)**: 켜짐. 발신 계정은 대표자 결정으로 기존 관리자 Gmail 계정을 쓰고, **Retail 전용 앱 비밀번호**를 새로 발급했다. 약국 앱 비밀번호는 재사용하지 않는다. 계정 주소는 GitHub 비밀값 `SMTP_USER` 에만 둔다(2026-12-15부터. 저장소 변수로 두면 공개 저장소의 배포 로그에 주소가 그대로 찍힌다).
   - 앱 비밀번호 발급 화면이 안 열리면: 2단계 인증 수단만 등록되고 2단계 인증 자체가 꺼져 있는 경우다. 2단계 인증을 켜야 한다.
   - 한도: Gmail 하루 약 500통(일반 계정, Workspace 는 더 많음). 넘으면 다음 날까지 실패 → 대기열이 재시도. 사용량이 늘면 발송 업체로 교체(코드는 `Mailer` 하나만 바꿈).
 - **보내는 메일**
@@ -261,7 +261,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 - **설정 (병합·배포 세션, 대표자 승인 후)**
   1. 대표자가 Retail 전용 발신 계정을 만들고 2단계 인증을 켠 뒤 **앱 비밀번호**를 발급한다. 대표자가 Cloud Console(또는 Cloud Shell)에서 Secret Manager `retail-smtp-pass` 에 직접 넣는다. 병합·배포 세션은 실행 계정(`o4o-retail-run`)에 이 비밀의 Secret Accessor 를 준다. 값은 채팅·로그·저장소에 쓰지 않는다.
      - 순서 주의: 비밀이 있어야 2번을 할 수 있다(변수가 있으면 배포가 이 비밀을 붙이므로, 없으면 배포 실패).
-  2. 저장소 변수 `SMTP_USER` = Retail 전용 발신 주소. 있으면 `deploy.yml` 이 `SMTP_HOST=smtp.gmail.com`·`SMTP_PORT=587`·`SMTP_SECURE=false`·`SMTP_USER` 와 비밀 `SMTP_PASS` 를 서비스·작업에 붙인다. 없으면 메일 기능이 꺼진 채로 배포된다.
+  2. GitHub 비밀값 `SMTP_USER` = Retail 전용 발신 주소(저장소 변수가 아니라 비밀값. 로그에서 가려짐). 있으면 `deploy.yml` 이 `SMTP_HOST=smtp.gmail.com`·`SMTP_PORT=587`·`SMTP_SECURE=false`·`SMTP_USER` 와 비밀 `SMTP_PASS` 를 서비스·작업에 붙인다. 없으면 메일 기능이 꺼진 채로 배포된다.
   3. 배포 후 정기 작업 `o4o-retail-mail`(`dist/scripts/mail-dispatch.js`, 배포 때 정의 갱신)을 Cloud Scheduler 로 **10분마다** 실행(기존 정기 작업과 같은 방식). 비용 월 약 $0.5 이하.
      - 등록됨: 스케줄러 `o4o-retail-mail-10min`, `*/10 * * * *`, Asia/Seoul. 스케줄러 서비스 계정에 run.invoker.
   4. 실제 도착 확인(가입 인증·비밀번호 재설정·초대). 운영자 화면 '메일 발송 기록'에서 실패 확인.
@@ -273,15 +273,13 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 - **마이그레이션 0021** `0021_commercial_readiness`: 회원 탈퇴(`auth_user.withdrawn_at`, `withdrawn_accounts`), 환불(`payments.refunded_won`, 결제 상태 `partial_canceled`, `payment_refunds`), 약관 동의·공지 기록의 회원 FK 를 cascade → no action(회원 행을 지워도 동의 증빙이 같이 사라지지 않게). 기존 자료 변경 없음.
 - **보존기간 정리**: 기존 정기 작업 `o4o-retail-storage-purge`(`storage purge-closed`, 04:40)가 매일 보존기간 지난 기록을 **실제로 지운다**(스위치 없음, 2026-12-12). 출력의 `retention.counts` 와 `retention.purged` 감사 기록으로 확인한다([PRIVACY-FACTS-V1](PRIVACY-FACTS-V1.md) 3장). 예전 저장소 변수 `RETENTION_PURGE_ENABLED` 는 쓰지 않으므로 지워도 된다.
 - **요청 제한**: 운영은 기본 켜짐(로그인·가입 30회/10분, 외부 AI 는 6-4, `apps/api/src/http/rate-limit.ts`). 접속자 IP 는 `TRUST_PROXY_HOPS=2` 로 판정한다. 정상 사용자가 잘못 막히는 비상시에는 저장소 변수 `RATE_LIMITS=off` 를 두고 다시 배포하면 꺼진다(문제 해결 뒤 변수를 지우고 재배포). `on`·`off` 외 값은 배포가 멈춘다.
-- **PC 연결 프로그램 배포판**
-  0. **배포판 서명 키(한 번만)**: 서버·저장소 변수가 침해되어도 매장 PC 에 코드를 넣을 수 없게, PC 는 **자기에게 고정된 공개키**로 서명을 확인한 배포판만 받는다.
-     - 대표자(또는 위임받은 사람)가 저장소 밖 안전한 PC 에서 `node apps/pc-agent/scripts/keygen.mjs <비밀키 경로>` → 비밀키 PEM 은 그 PC(와 오프라인 백업)에만 둔다. **Secret Manager·GitHub·채팅에 올리지 않는다.**
-     - 출력된 공개키를 `apps/pc-agent/agent.mjs` 의 `RELEASE_PUBLIC_KEYS` 에 넣는 PR 을 낸다(개발 세션). 공개키가 들어간 판부터 업데이트가 된다. **지금 0.3.0 은 공개키가 비어 있어 업데이트하지 않는다** — 첫 서명 판은 매장에서 설치 파일로 새로 설치한다.
-     - 키 교체: 새 공개키를 추가한 판 배포 → 모든 PC 가 그 판이 된 뒤 옛 키 제거.
-  1. 비밀키가 있는 PC 에서 `pnpm --filter @o4o-retail/pc-agent package -- --key <비밀키 경로>` → `dist/o4o-pc-agent-<버전>.zip`, sha256, 서명(`.sig`) (dist 는 커밋하지 않음).
-  2. zip 을 https 로 내려받을 수 있는 곳에 올린다(예: 공개 버킷 `GCS_PUBLIC_BUCKET` 의 `agent/` 경로, 또는 저장소 Release). 위치는 병합·배포 세션이 정한다.
-  3. 저장소 변수 `PC_AGENT_LATEST_VERSION`·`PC_AGENT_DOWNLOAD_URL`(https)·`PC_AGENT_DOWNLOAD_SHA256`·`PC_AGENT_DOWNLOAD_SIGNATURE` 네 개를 두고 배포. 하나라도 없으면 안내·자동 업데이트를 하지 않는다.
-  4. 이후 매장 PC 화면에 설치 파일 링크와 ‘새 버전’ 표시가 나오고, 연결 프로그램은 heartbeat 응답으로 새 버전을 알게 된다. 업데이트는 ① 고정 공개키로 (버전·sha256) 서명 확인 ② https ③ 받은 파일 sha256 일치일 때만 하고, 자동 업데이트는 PC 에서 `node agent.mjs auto-update on` 을 켠 경우에만 한다. 서명이 맞지 않으면 한 번 알리고 업무는 계속한다.
+- **PC 연결 프로그램 배포판** (2026-12-14 대표자 결정 B안, 자세한 것은 [PC-AGENT-AUTO-UPDATE-PLAN-V1](PC-AGENT-AUTO-UPDATE-PLAN-V1.md))
+  - PC 는 **자기에게 고정된 공개키**(`apps/pc-agent/agent.mjs` 의 `RELEASE_PUBLIC_KEYS`)로 서명을 확인한 배포판만 받는다. 서버·저장소 변수가 침해되어도 매장 PC 에 코드를 넣을 수 없다.
+  - 서명 비밀키는 GitHub 보호 환경 `pc-agent-release` 의 비밀값 `PC_AGENT_SIGNING_KEY` 와 대표자의 오프라인 백업에만 둔다. Secret Manager·저장소·문서·채팅에는 두지 않는다.
+  - 배포: Actions → `pc-agent-release` → Run workflow(main) → 대표자 승인. 시험 → Node.js 포함 zip → 서명(공개키로 재확인) → 공개 버킷 `agent/` 업로드(같은 판 덮어쓰기 금지)·`agent/latest.json` → 운영 서비스 환경변수 `PC_AGENT_*` 갱신까지 한 번에 한다.
+  - `deploy.yml` 은 저장소 변수 `PC_AGENT_*` 가 비어 있으면 `agent/latest.json` 을 읽어 같은 값을 유지한다. 저장소 변수 넷은 **비워 두는 것이 기본**이다(비상시 특정 판으로 고정할 때만 넣는다).
+  - 연결 프로그램은 업무가 조용할 때(받은 업무·확인 대기·진행 중 절차가 없고 마지막 업무 뒤 3분) 새 판을 따로 풀어 두고 다시 시작한다. 새 판이 3번 안에 서버와 통신하지 못하면 이전 판으로 되돌린다.
+  - 0.4.0 이하(공개키 없음)는 자동 업데이트할 수 없다. 첫 서명 판은 매장에서 설치 파일(install.cmd)로 한 번 새로 설치한다.
 - **카카오 알림톡**: `ALIMTALK_PROVIDER=none`(기본) 고정. 대행사·템플릿 승인·휴대전화 수집 동의 전에는 바꾸지 않는다(코드에도 `none` 만 있음).
 - **환불**: 운영자 화면 ‘결제 내역 · 환불’에서 실행(토스 결제 취소 API). 토스 운영 키가 있어야 동작하고, 키가 없으면 ‘설정되지 않음’ 오류.
 
@@ -398,7 +396,7 @@ gcloud projects get-iam-policy "$PROJECT" --flatten "bindings[].members" \
 | 토스페이먼츠 자동결제 | 구현(카드 등록·정기 청구·웹훅·재조회 검증) | `TOSS_SECRET_KEY`·`BILLING_ENCRYPTION_KEY` → Secret Manager, `TOSS_CLIENT_KEY` → 저장소 변수. 웹훅 주소 `https://o4o-retail.co.kr/api/billing/toss/webhook` | 가맹 계약(**자동결제(빌링) 별도 계약**), 테스트 키 → 운영 키 발급, 개발자센터에 웹훅 등록 |
 | Gemini(내장 AI) | 구현 | `GEMINI_API_KEY` → Secret Manager | Retail 프로젝트에서 **유료 등급** API 키 발급(무료 등급은 입력 자료가 Google 품질 개선에 쓰일 수 있어 업무 자료에 쓰지 않음), 월 사용 한도 결정 |
 | Google 음성(STT/TTS) | 구현(ADC) | Speech·TTS API 켜기, 실행 계정에 Speech Client | 없음(프로젝트 승인에 포함) |
-| 메일(가입 인증·초대·비밀번호 찾기·알림) | 구현(Gmail SMTP, 6-1) | 저장소 변수 `SMTP_USER`, Secret Manager `retail-smtp-pass`, 정기 작업 `o4o-retail-mail` | Retail 전용 발신 계정 생성·앱 비밀번호 발급 후 Secret Manager 에 직접 입력(2026-12-08 결정, 약국 계정 재사용 안 함) |
+| 메일(가입 인증·초대·비밀번호 찾기·알림) | 구현(Gmail SMTP, 6-1) | GitHub 비밀값 `SMTP_USER`, Secret Manager `retail-smtp-pass`, 정기 작업 `o4o-retail-mail` | Retail 전용 발신 계정 생성·앱 비밀번호 발급 후 Secret Manager 에 직접 입력(2026-12-08 결정, 약국 계정 재사용 안 함) |
 | 카카오 알림톡 | **미구현** | 대행사 API 키 | 카카오톡 채널 개설·비즈니스 인증, 대행사 계약, 알림 문구 템플릿 심사 |
 | ChatGPT·Claude 등 외부 AI | 구현(OAuth 2.1 + MCP, 동적 등록) | 주소 `https://o4o-retail.co.kr/mcp`. 별도 키 없음 | 배포 후 각 서비스 커넥터 화면에서 주소 등록·시험. ChatGPT 는 사용자 지정 커넥터를 쓸 수 있는 요금제·설정 필요 |
 | Windows PC 연결 프로그램 | 구현(연결·엑셀 읽기·창 조작·절차) | 서버 주소 `https://o4o-retail.co.kr` | 시험용 Windows PC 준비. 설치 파일·자동 시작은 **미구현**(현재 Node 22 설치 후 실행). 코드 서명 인증서 필요 여부는 배포 방식 결정 때 |

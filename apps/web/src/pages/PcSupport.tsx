@@ -47,11 +47,11 @@ export function deviceHealth(d: CheckDevice, now = Date.now()): Health {
 }
 
 const troubles: { when: string; fix: string }[] = [
-  { when: '‘통신 기록 없음’·‘꺼짐’', fix: 'PC 를 켜고 연결 프로그램을 실행하세요(설치 때 로그인하면 자동으로 켜지게 등록됩니다). 직접 켤 때는 PC 에서 node agent.mjs run.' },
+  { when: '‘통신 기록 없음’·‘꺼짐’', fix: 'PC 를 켜고 Windows 에 로그인하면 연결 프로그램이 자동으로 켜집니다. 그래도 안 되면 설치 파일의 install.cmd 를 다시 실행하세요(연결은 그대로 유지됩니다).' },
   { when: '연결 코드가 맞지 않음(PC_CODE_INVALID)', fix: '연결 코드는 2분 동안 한 번만 씁니다. ‘PC 연결 코드 받기’로 새 코드를 받아 바로 입력하세요.' },
   { when: '연결한 사람의 권한이 없음(PC_ACCESS_ENDED)', fix: 'PC 를 연결한 구성원이 사업체에서 해제되었거나 역할이 바뀌었습니다. 지금 쓰는 사람이 새로 연결하세요.' },
   { when: '회사 망·백신이 막음', fix: 'PC 에서 O4O 주소(https)로 나가는 연결을 허용해야 합니다. 프록시·백신 예외를 확인하세요.' },
-  { when: '업데이트 실패', fix: '목록의 안내대로 설치 파일을 새로 받아 설치하세요. 연결은 그대로 유지됩니다.' },
+  { when: '업데이트 실패', fix: '실패한 새 판은 자동으로 이전 판으로 되돌아가 업무는 계속됩니다. 6시간 뒤 다시 시도하고, 계속 실패하면 설치 파일을 새로 받아 install.cmd 를 실행하세요(연결은 그대로 유지됩니다).' },
   { when: 'PC 를 바꿈', fix: '새 PC 를 연결하고 ‘지정 PC 로’를 누른 뒤, 옛 PC 는 ‘연결 해제’하세요. 저장한 작업 절차는 그대로 씁니다.' },
 ];
 
@@ -87,7 +87,7 @@ export function PcCheck({ devices, jobs, onRecheck, busy }: { devices: CheckDevi
           <p>연결한 PC 가 없습니다. PC 연결은 선택입니다. PC 에 있는 POS·거래처 엑셀을 바로 읽거나 반복 작업을 맡기려면 아래 순서로 연결하세요.</p>
           <ol>
             <li>‘PC 연결 코드 받기’를 누릅니다(2분 동안 한 번만 쓰는 코드).</li>
-            <li>매장 PC(Windows)에 Node.js 22 이상과 O4O 연결 프로그램을 설치하고 코드를 넣습니다.</li>
+            <li>매장 PC(Windows)에서 O4O 연결 프로그램 설치 파일을 받아 압축을 풀고 install.cmd 를 두 번 눌러 코드를 넣습니다(필요한 프로그램이 함께 들어 있습니다).</li>
             <li>연결 프로그램이 켜져 있으면 이 화면에 ‘연결됨’으로 바뀝니다. ‘다시 확인’을 누르세요.</li>
           </ol>
         </div>

@@ -34,6 +34,7 @@ import {
 } from '../db/schema/index.js';
 import { requireActor, requireAdminWork, type Actor, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../http/errors.js';
+import { noticeUser } from '../user-notice.js';
 import { coopFeatureEnabled, coopFeatureOn, memberCoops } from '../http/coop-access.js';
 
 /*
@@ -580,6 +581,17 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
         .returning();
       await audit(tx, { actorUserId: actor.userId, action: `community.forum_request_${decision}`, targetType: 'community_forum_request', targetId: id });
       await finishAdminTask(tx, 'community_forum_request', id);
+      // 신청자에게 결과를 알린다(내 알림 + 메일). 거절 사유는 운영자가 적은 그대로.
+      await noticeUser(tx, {
+        userId: r.requesterId,
+        kind: 'community.forum_request',
+        message:
+          decision === 'approve'
+            ? `‘${r.name}’ 포럼 개설 신청이 승인되었습니다.${r.kind === 'private' ? ' 포럼에서 회원을 초대할 수 있습니다.' : ''}`
+            : `‘${r.name}’ 포럼 개설 신청이 반려되었습니다.${comment ? ` 사유: ${comment}` : ''} 내용을 고쳐 커뮤니티 ‘포럼 개설 요청’에서 다시 신청할 수 있습니다.`,
+        orgName: '커뮤니티',
+        path: '/?go=community',
+      });
       return row;
     });
   });
@@ -592,11 +604,30 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
     await audit(db, { actorUserId: actor.userId, action: 'community.forum_create', targetType: 'community_forum', targetId: row!.id });
     return reply.status(201).send(row);
   });
+  /** 운영 화면 포럼 목록: 보관한 포럼까지(조합 포럼 제외 — 조합 기능 설정이 정한다) */
+  app.get('/api/admin/community/forums', async (request) => {
+    await requireAdminWork(ctx, request, 'content.community');
+    return db
+      .select({
+        id: communityForums.id,
+        slug: communityForums.slug,
+        name: communityForums.name,
+        kind: communityForums.kind,
+        archived: communityForums.archived,
+        createdAt: communityForums.createdAt,
+        postCount: sql<number>`(select count(*)::int from ${communityPosts} p where p.forum_id = ${communityForums.id} and p.status = 'published')`,
+        lastPostAt: sql<string | null>`(select max(p.created_at) from ${communityPosts} p where p.forum_id = ${communityForums.id} and p.status = 'published')`,
+      })
+      .from(communityForums)
+      .where(sql`${communityForums.kind} <> 'coop'`)
+      .orderBy(communityForums.archived, desc(communityForums.createdAt))
+      .limit(500);
+  });
   app.post('/api/admin/community/forums/:id/archive', async (request) => {
     const actor = await requireAdminWork(ctx, request, 'admin.community.forums');
     const id = idParam(request.params);
     const { archived } = z.object({ archived: z.boolean() }).parse(request.body);
-    const [row] = await db.update(communityForums).set({ archived }).where(eq(communityForums.id, id)).returning();
+    const [row] = await db.update(communityForums).set({ archived }).where(and(eq(communityForums.id, id), sql`${communityForums.kind} <> 'coop'`)).returning();
     if (!row) throw notFound('포럼');
     await audit(db, { actorUserId: actor.userId, action: archived ? 'community.forum_archive' : 'community.forum_restore', targetType: 'community_forum', targetId: id });
     return row;

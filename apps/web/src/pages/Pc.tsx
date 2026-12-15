@@ -282,6 +282,9 @@ export function PcWork({ m }: { m: MembershipView }) {
   );
 }
 
+/** 설치 파일(install.cmd)이 기본으로 연결하는 서버. 다른 서버(시험 환경)는 화면에 명령을 보여 준다 */
+const DEFAULT_SERVER = 'https://o4o-retail.co.kr';
+
 function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null | undefined; reload: () => Promise<void> }) {
   const action = useAction();
   const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
@@ -322,7 +325,7 @@ function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null 
                 </div>
                 <ol className="small">
                   <li>
-                    매장 PC(Windows)에 Node.js 22 이상을 설치하고, O4O 연결 프로그램
+                    매장 PC(Windows)에서 O4O 연결 프로그램
                     {ov?.agentDownloadUrl ? (
                       <>
                         {' '}
@@ -333,22 +336,23 @@ function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null 
                     ) : (
                       ' 설치 파일'
                     )}
-                    을 받아 압축을 풉니다.
+                    을 받아 압축을 풉니다. 필요한 프로그램(Node.js)이 들어 있어 따로 설치할 것이 없습니다.
                   </li>
                   <li>
-                    PowerShell 에서 실행(로그인할 때 자동으로 켜지게 등록됩니다):{' '}
-                    <code className="mono">
-                      powershell -ExecutionPolicy Bypass -File windows\install.ps1 -Server {server} -Code {code.code} -Name "카운터 PC"
-                    </code>
-                    <div className="muted">
-                      직접 실행할 때: <code className="mono">node agent.mjs pair --server {server} --code {code.code} --name "카운터 PC"</code>
-                    </div>
+                    압축을 푼 폴더의 <code className="mono">install.cmd</code> 를 두 번 누르고, 위 연결 코드를 넣습니다.
+                    {server !== DEFAULT_SERVER && (
+                      <div className="muted">
+                        이 서버로 연결할 때는 PowerShell 에서:{' '}
+                        <code className="mono">
+                          powershell -ExecutionPolicy Bypass -File windows\install.ps1 -Server {server} -Code {code.code}
+                        </code>
+                      </div>
+                    )}
                   </li>
+                  <li>이 화면에 ‘연결됨’으로 보이면 끝입니다. PC 를 켜면 자동으로 시작하고, 새 판은 업무가 없을 때 자동으로 바뀝니다.</li>
                   <li>
-                    엑셀 자료를 읽을 폴더가 있으면 PC 에서 등록합니다: <code className="mono">node agent.mjs folder add 거래처엑셀 "C:\…\폴더"</code>
-                  </li>
-                  <li>
-                    <code className="mono">node agent.mjs run</code> 으로 켜 두면 이 화면에 ‘연결됨’으로 보입니다.
+                    엑셀 자료를 읽을 폴더가 있으면 PC 에서 등록합니다:{' '}
+                    <code className="mono">%LOCALAPPDATA%\O4ORetailAgent\o4o-agent.cmd folder add 거래처엑셀 "C:\…\폴더"</code>
                   </li>
                 </ol>
                 <p className="small muted">폴더는 PC 에서만 등록합니다(O4O 와 AI 는 폴더 별칭만 쓰고 다른 경로는 보낼 수 없습니다). 업무 프로그램은 등록하지 않습니다. PC 에서 실행 중인 프로그램을 이름으로 찾아 쓰며, O4O 와 AI 는 프로그램을 실행하지 않습니다.</p>

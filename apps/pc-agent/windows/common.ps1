@@ -1,4 +1,4 @@
-# O4O Retail 창 조작 공통 정의. 입력은 환경변수로만 받고, 결과는 JSON 한 줄로 낸다.
+﻿# O4O Retail 창 조작 공통 정의. 입력은 환경변수로만 받고, 결과는 JSON 한 줄로 낸다.
 # 키 입력·마우스는 SendInput 만 쓴다. 프로세스 종료·임의 명령 실행 코드는 없다.
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @"

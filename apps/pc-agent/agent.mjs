@@ -20,19 +20,21 @@
  *   node agent.mjs folder add 거래처엑셀 "C:\\Users\\me\\Documents\\거래처"
  *   node agent.mjs status
  *   node agent.mjs run
- *   node agent.mjs update            서버가 알려 준 새 버전을 내려받아(고정 공개키 서명·sha256 확인) 설치 폴더에 풀기(Windows)
- *   node agent.mjs auto-update on|off  새 버전이 있으면 스스로 업데이트하고 다시 시작(예약 작업이 다시 띄움)
+ *   node agent.mjs update            서버가 알려 준 새 판을 지금 받아 두기(고정 공개키 서명·sha256 확인, Windows 설치본)
+ *   node agent.mjs auto-update on|off  자동 업데이트(기본 켬): 업무가 조용할 때 새 판을 받아 다시 시작, 문제면 이전 판으로
+ *   node agent.mjs launch-plan       실행기가 띄울 판(한 줄 JSON) — launcher.ps1 이 쓴다
  *
- * 설치·자동 시작(Windows): windows/install.ps1 — 사용자 폴더에 복사하고, 로그인할 때 시작하는 예약 작업을 등록한다.
+ * 설치·자동 시작(Windows): 설치.cmd(windows/install.ps1) — Node.js 를 함께 넣은 판을 사용자 폴더에 풀고,
+ * 연결 코드로 연결한 뒤, 로그인할 때 실행기(launcher.ps1)를 띄우는 예약 작업을 등록한다. 따로 설치할 것이 없다.
  */
 import { execFile } from 'node:child_process';
 import { createHash, createPublicKey, verify as verifySignature } from 'node:crypto';
-import { mkdir, readFile, readdir, realpath, stat, writeFile, chmod } from 'node:fs/promises';
+import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile, chmod } from 'node:fs/promises';
 import { homedir, platform as osPlatform, release, arch } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const AGENT_VERSION = '0.4.0';
+export const AGENT_VERSION = '0.5.0';
 const WINDOW_TASKS = ['window.check', 'window.focus', 'window.input', 'window.elements', 'window.invoke'];
 export const TASKS = ['system.info', 'files.list', 'excel.read', 'web.open', ...(process.platform === 'win32' ? WINDOW_TASKS : [])];
 const ALIAS = /^[\p{L}\p{N}_-]{1,40}$/u;
@@ -118,13 +120,13 @@ const ELEMENT_ERRORS = {
 
 const SENSITIVE_TITLE = /로그인|비밀번호|암호|인증|password|passcode|log ?in|sign ?in|otp|verification/i;
 
-function powershell(script, env = {}) {
+function powershell(script, env = {}, timeout = 20000) {
   const file = join(dirname(fileURLToPath(import.meta.url)), 'windows', script);
   return new Promise((ok, fail) =>
     execFile(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file],
-      { timeout: 20000, windowsHide: true, env: { ...process.env, ...env } },
+      { timeout, windowsHide: true, env: { ...process.env, ...env } },
       (e, stdout) => {
         if (e) return fail(new TaskError('PC_WINDOW_SCRIPT', 'Windows 창 조작 도구를 실행하지 못했습니다.'));
         try {
@@ -363,7 +365,10 @@ export function isOlder(a, b) {
  * 키 만들기: `node scripts/keygen.mjs <비밀키 저장 경로(저장소 밖)>` 가 출력하는 공개키를 여기에 넣는다.
  * 키를 바꿀 때는 새 키를 먼저 추가한 판을 배포한 뒤 옛 키를 뺀다.
  */
-export const RELEASE_PUBLIC_KEYS = [];
+export const RELEASE_PUBLIC_KEYS = [
+  // 대표자 키(2026-12-15). 비밀키는 대표자 PC·USB 와 GitHub 환경 pc-agent-release 비밀값에만 있다.
+  'MCowBQYDK2VwAyEAbf3wsgpV9IU+a9kc2hGzUzwPAgQCtTuqRbZMO0RIWT0=',
+];
 
 /** 서명 대상: 버전과 sha256 을 함께 묶어, 옛 판을 새 버전으로 바꿔 내미는 것도 막는다 */
 export const releaseMessage = (version, sha256) => Buffer.from(`o4o-pc-agent:${version}:${sha256}`, 'utf8');
@@ -385,44 +390,120 @@ export function signatureValid(update, keys = RELEASE_PUBLIC_KEYS) {
  * 배포판을 내려받아 확인한다: ① 이 프로그램에 고정한 공개키로 (버전·sha256) 서명 확인 ② https ③ 내려받은 파일 sha256 일치.
  * 서버·저장소 설정이 침해되어도 서명 비밀키 없이는 매장 PC 에 코드를 넣을 수 없게 한다.
  */
+const DOWNLOAD_TIMEOUT_MS = 15 * 60 * 1000;
+const DOWNLOAD_ATTEMPTS = 2;
 export async function downloadVerified(update, fetchImpl = fetch, keys = RELEASE_PUBLIC_KEYS) {
   if (!update?.downloadUrl || !update?.sha256) throw new Error('서버에 업데이트 내려받기 정보(주소·sha256)가 없습니다. 설치 파일을 새로 받아 설치하세요.');
   if (!keys.length) throw new Error('이 판에는 배포판 서명 공개키가 없어 업데이트할 수 없습니다. 설치 파일을 새로 받아 설치하세요.');
   if (!signatureValid(update, keys)) throw new Error('배포판 서명이 맞지 않아 업데이트를 멈췄습니다.');
   const url = new URL(update.downloadUrl);
   if (url.protocol !== 'https:') throw new Error('https 주소에서만 내려받습니다.');
-  const res = await fetchImpl(url, { signal: AbortSignal.timeout(120_000) });
-  if (!res.ok) throw new Error(`내려받지 못했습니다 (HTTP ${res.status}).`);
-  const buf = Buffer.from(await res.arrayBuffer());
+  // 느린 매장 회선(35MB)도 받도록 넉넉히 기다리고, 끊김·서버 오류는 한 번 더 받는다. 서명·sha256 오류는 다시 받지 않는다.
+  let buf;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetchImpl(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+      if (!res.ok) throw Object.assign(new Error(`내려받지 못했습니다 (HTTP ${res.status}).`), { retry: res.status >= 500 });
+      buf = Buffer.from(await res.arrayBuffer());
+      break;
+    } catch (e) {
+      if (attempt >= DOWNLOAD_ATTEMPTS || e?.retry === false) throw e;
+    }
+  }
   const digest = createHash('sha256').update(buf).digest('hex');
   if (digest !== update.sha256) throw new Error('내려받은 파일의 sha256 이 맞지 않아 업데이트를 멈췄습니다.');
   return buf;
 }
 
-/** 마지막 업데이트 실패. 서버에 heartbeat 로 알려 PC 화면에 보인다 */
-export const updateState = { failed: null };
+/*
+ * 설치 구조(0.5.0~): %LOCALAPPDATA%\O4ORetailAgent\
+ *   launcher.ps1                 로그인 때 예약 작업이 띄우는 실행기(끝나면 다시 띄운다)
+ *   state.json                   { current, previous, pending, attempts, failed }
+ *   versions\<판>\               agent.mjs · windows\ · node_modules\ · node\node.exe(함께 배포)
+ * 업데이트는 새 판을 versions\<새 판> 에 따로 풀고(실행 중인 파일을 덮어쓰지 않는다) pending 으로 적은 뒤 종료(코드 3)한다.
+ * 실행기는 바로 새 판을 띄우고, 새 판이 서버와 처음 통신에 성공하면 current 로 확정한다.
+ * 새 판이 3번 안에 확정되지 못하면 이전 판으로 되돌리고 실패를 남긴다(서버·화면에 보인다).
+ */
+export const UPDATE_EXIT_CODE = 3;
+export const PENDING_ATTEMPTS = 3;
 const UPDATE_RETRY_MS = 6 * 60 * 60 * 1000;
+/** 마지막 업무 뒤 이만큼 조용할 때만 업데이트한다(업무 중 끊김 방지) */
+export const UPDATE_QUIET_MS = 3 * 60 * 1000;
+const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
-export function updateBackoff(version, now = Date.now()) {
-  const f = updateState.failed;
+/** 이 프로그램이 versions\<판>\ 안에 있으면 설치 루트, 아니면 null(개발·옛 설치) */
+export function installRoot(agentDir = dirname(fileURLToPath(import.meta.url))) {
+  return basename(dirname(agentDir)) === 'versions' && VERSION_RE.test(basename(agentDir)) ? dirname(dirname(agentDir)) : null;
+}
+
+const statePath = (root) => join(root, 'state.json');
+export async function readState(root) {
+  try {
+    const s = JSON.parse(await readFile(statePath(root), 'utf8'));
+    return { current: s.current ?? null, previous: s.previous ?? null, pending: s.pending ?? null, attempts: Number(s.attempts) || 0, failed: s.failed ?? null };
+  } catch {
+    return { current: null, previous: null, pending: null, attempts: 0, failed: null };
+  }
+}
+export async function writeState(root, s) {
+  const tmp = `${statePath(root)}.tmp`;
+  await writeFile(tmp, JSON.stringify(s, null, 2));
+  await rename(tmp, statePath(root));
+}
+const versionReady = async (root, v) => !!v && VERSION_RE.test(v) && (await stat(join(root, 'versions', v, 'agent.mjs')).then(() => true, () => false));
+
+/**
+ * 실행기가 띄울 판을 고른다. 확정 전 새 판(pending)은 PENDING_ATTEMPTS 번까지 시도하고,
+ * 그래도 확정되지 않으면 이전 판으로 되돌린다(실패 기록). 실행기는 확정된 current 판의 node 로 이것을 부른다.
+ */
+export async function launchPlan(root, now = new Date()) {
+  const s = await readState(root);
+  if (s.pending) {
+    if (s.attempts < PENDING_ATTEMPTS && (await versionReady(root, s.pending))) {
+      s.attempts += 1;
+      await writeState(root, s);
+      return { version: s.pending, trial: true };
+    }
+    s.failed = { version: s.pending, message: `새 판 ${s.pending} 이 시작되지 않아 이전 판으로 되돌렸습니다.`, rolledBack: true, at: now.toISOString() };
+    s.pending = null;
+    s.attempts = 0;
+    await writeState(root, s);
+  }
+  return { version: s.current, trial: false };
+}
+
+/** 새 판이 서버와 처음 통신에 성공하면 확정한다. 확정 뒤에는 current·previous 두 판만 남긴다 */
+export async function confirmRunning(root, version) {
+  const s = await readState(root);
+  if (s.pending !== version) return false;
+  s.previous = s.current;
+  s.current = version;
+  s.pending = null;
+  s.attempts = 0;
+  s.failed = null;
+  await writeState(root, s);
+  const keep = new Set([s.current, s.previous]);
+  for (const d of await readdir(join(root, 'versions')).catch(() => [])) {
+    if (!keep.has(d)) await rm(join(root, 'versions', d), { recursive: true, force: true }).catch(() => undefined);
+  }
+  return true;
+}
+
+/** 마지막 업데이트 실패(내려받기·풀기 실패는 여기, 새 판 시작 실패는 state.json 의 failed). heartbeat 로 서버에 알린다 */
+export const updateState = { failed: null };
+
+export async function currentUpdateFailure(root = installRoot()) {
+  if (updateState.failed) return updateState.failed;
+  return root ? (await readState(root)).failed : null;
+}
+
+export async function updateBackoff(version, now = Date.now(), root = installRoot()) {
+  const f = await currentUpdateFailure(root);
   return !!f && f.version === version && now - Date.parse(f.at) < UPDATE_RETRY_MS;
 }
 
-/** update.ps1 결과를 해석한다: 실패면 되돌림 여부를 담은 오류를 던진다 */
-export function updateOutcome(r, version) {
-  if (r?.updated) return { updated: true };
-  const rolledBack = typeof r?.rolledBack === 'boolean' ? r.rolledBack : null;
-  const why = r?.error ?? '알 수 없는 결과';
-  const tail =
-    rolledBack === true
-      ? ' 이전 판으로 되돌렸습니다. 업무는 그대로 계속됩니다.'
-      : rolledBack === false
-        ? ` 이전 판으로 되돌리지 못했습니다. 설치 파일을 새로 받아 설치하세요.${r?.backup ? ` (백업: ${r.backup})` : ''}`
-        : '';
-  const err = new Error(`새 버전 ${version} 을 설치하지 못했습니다: ${why}.${tail}`);
-  err.rolledBack = rolledBack;
-  throw err;
-}
+/** 업무 중 보호: 받은 업무·서버의 확인 대기(hold)가 없고, 마지막 업무 뒤 UPDATE_QUIET_MS 가 지났을 때만 */
+export const quietEnough = (beat, lastJobAt, now = Date.now()) => !beat.job && !beat.hold && now - lastJobAt >= UPDATE_QUIET_MS;
 
 export function recordUpdateFailure(version, e, now = new Date()) {
   updateState.failed = {
@@ -433,17 +514,37 @@ export function recordUpdateFailure(version, e, now = new Date()) {
   };
 }
 
+/** 풀어 둔 새 판을 확인하고 pending 으로 적는다(실행 중인 판은 건드리지 않는다) */
+export async function stageVersion(root, version) {
+  const dir = join(root, 'versions', version);
+  const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8').catch(() => '{}'));
+  if (pkg.version !== version || !(await versionReady(root, version))) {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    throw new Error(`배포판 ${version} 의 구성이 맞지 않습니다.`);
+  }
+  const s = await readState(root);
+  s.pending = version;
+  s.attempts = 0;
+  await writeState(root, s);
+}
+
 async function applyUpdate(update, log = console.log) {
-  if (process.platform !== 'win32') throw new Error('자동 업데이트는 Windows 설치본에서만 됩니다. 새 파일로 바꿔 설치하세요.');
+  const root = installRoot();
+  if (process.platform !== 'win32' || !root) throw new Error('자동 업데이트는 Windows 설치본에서만 됩니다. 설치 파일을 새로 받아 설치하세요.');
+  const version = update.latestVersion;
+  if (!VERSION_RE.test(version)) throw new Error('판 번호 형식이 맞지 않습니다.');
   const buf = await downloadVerified(update);
-  const zip = join(configDir(), `update-${update.latestVersion}.zip`);
-  await mkdir(configDir(), { recursive: true });
+  const zip = join(root, `update-${version}.zip`);
   await writeFile(zip, buf);
-  const installDir = dirname(fileURLToPath(import.meta.url));
-  const r = await powershell('update.ps1', { O4O_ZIP: zip, O4O_INSTALL_DIR: installDir });
-  updateOutcome(r, update.latestVersion);
+  try {
+    const r = await powershell('update.ps1', { O4O_ZIP: zip, O4O_TARGET: join(root, 'versions', version) }, 120_000);
+    if (!r?.staged) throw new Error(r?.error ? `새 판을 풀지 못했습니다: ${r.error}` : '새 판을 풀지 못했습니다.');
+    await stageVersion(root, version);
+  } finally {
+    await rm(zip, { force: true }).catch(() => undefined);
+  }
   updateState.failed = null;
-  log(`새 버전 ${update.latestVersion} 을 설치했습니다. 다시 시작합니다.`);
+  log(`새 판 ${version} 을 받았습니다. 다시 시작해 새 판으로 바꿉니다(문제가 있으면 지금 판으로 돌아옵니다).`);
 }
 
 async function call(server, credential, path, body) {
@@ -475,28 +576,41 @@ export async function pair({ server, code, name }) {
   return { deviceId };
 }
 
+/** 마지막 업무를 받은 때(업무 중 업데이트 방지). 0 이면 시작 뒤 업무가 없었다 */
+export const activity = { lastJobAt: 0 };
+
+/**
+ * 새 판이 있을 때 할 일: 'apply'(지금 업데이트) · 'wait'(업무 중이거나 실패 뒤 6시간 안 → 나중에) · 'notify'(자동 업데이트 불가 → 한 번 알림) · null(새 판 없음).
+ * 서명이 맞는 배포판만, Windows 설치본에서, 매장 업무가 조용할 때만 자동으로 바꾼다(끄려면 auto-update off).
+ */
+export async function updateDecision(beat, config, { root = installRoot(), platform = process.platform, lastJobAt = activity.lastJobAt, now = Date.now(), keys = RELEASE_PUBLIC_KEYS } = {}) {
+  if (!beat.update || !isOlder(AGENT_VERSION, beat.update.latestVersion)) return null;
+  const auto = signatureValid(beat.update, keys) && config.autoUpdate !== false && platform === 'win32' && !!root;
+  if (!auto) return 'notify';
+  if (!quietEnough(beat, lastJobAt, now) || (await updateBackoff(beat.update.latestVersion, now, root))) return 'wait';
+  return 'apply';
+}
+
 /** 한 번 폴링: 업무가 있으면 실행하고 결과를 보낸다 */
-export async function pollOnce(config, credential, log = () => {}) {
+export async function pollOnce(config, credential, log = () => {}, root = installRoot()) {
   const beat = await call(config.server, credential, '/api/pc-agent/heartbeat', {
     agentVersion: AGENT_VERSION,
     folders: Object.keys(config.folders ?? {}),
     tasks: TASKS,
-    updateError: updateState.failed,
+    updateError: await currentUpdateFailure(root),
   });
-  if (beat.update && isOlder(AGENT_VERSION, beat.update.latestVersion)) {
-    // 서명이 맞는 배포판만 자동 업데이트한다. 맞지 않으면 한 번만 알리고 업무는 계속한다.
-    // 같은 판이 실패했으면 6시간 동안 다시 시도하지 않는다(실패 반복으로 업무가 멈추지 않게)
-    const signed = signatureValid(beat.update);
-    const backoff = updateBackoff(beat.update.latestVersion);
-    if (signed && !backoff && config.autoUpdate && process.platform === 'win32' && !beat.job) return { pollAfterMs: 0, job: null, update: beat.update };
-    if (pollOnce.noted !== beat.update.latestVersion) {
-      pollOnce.noted = beat.update.latestVersion;
-      log(
-        signed
-          ? `새 버전 ${beat.update.latestVersion} 이 있습니다. 'node agent.mjs update' 로 업데이트하세요.`
-          : `새 버전 ${beat.update.latestVersion} 이 있지만 이 프로그램이 확인할 수 있는 서명이 없습니다. 설치 파일을 새로 받아 설치하세요.`,
-      );
-    }
+  // 새 판이 서버와 통신에 성공했다 → 확정(실행기가 다음부터 이 판을 띄운다)
+  if (root && (await confirmRunning(root, AGENT_VERSION))) log(`새 판 ${AGENT_VERSION} 으로 바꿨습니다.`);
+  if (beat.job) activity.lastJobAt = Date.now();
+  const decision = await updateDecision(beat, config, { root });
+  if (decision === 'apply') return { pollAfterMs: 0, job: null, update: beat.update };
+  if (decision === 'notify' && pollOnce.noted !== beat.update.latestVersion) {
+    pollOnce.noted = beat.update.latestVersion;
+    log(
+      signatureValid(beat.update)
+        ? `새 버전 ${beat.update.latestVersion} 이 있습니다. 'node agent.mjs update' 로 업데이트하세요.`
+        : `새 버전 ${beat.update.latestVersion} 이 있지만 이 프로그램이 확인할 수 있는 서명이 없습니다. 설치 파일을 새로 받아 설치하세요.`,
+    );
   }
   if (!beat.job) return { pollAfterMs: beat.pollAfterMs ?? 5000, job: null };
   const { id, kind, input } = beat.job;
@@ -529,10 +643,10 @@ async function runLoop() {
     try {
       const r = await pollOnce(await loadConfig(), credential, log);
       if (r.update) {
-        // 자동 업데이트: 업무가 없을 때만, 성공하면 종료(예약 작업이 새 버전으로 다시 띄운다)
+        // 자동 업데이트: 새 판을 따로 풀어 두고 종료(코드 3) → 실행기가 바로 새 판을 띄운다
         try {
           await applyUpdate(r.update, log);
-          process.exit(0);
+          process.exit(UPDATE_EXIT_CODE);
         } catch (e) {
           recordUpdateFailure(r.update.latestVersion, e);
           log(`자동 업데이트 실패: ${e.message} 6시간 뒤 다시 시도합니다.`);
@@ -578,7 +692,8 @@ async function main(argv) {
     console.log(`폴더 목록: ${Object.keys(config.folders).join(', ') || '없음'}`);
   } else if (cmd === 'status') {
     const config = await loadConfig();
-    console.log(JSON.stringify({ version: AGENT_VERSION, autoUpdate: !!config.autoUpdate, server: config.server, deviceId: config.deviceId, paired: !!(await loadCredential()), folders: config.folders, configDir: configDir() }, null, 2));
+    const root = installRoot();
+    console.log(JSON.stringify({ version: AGENT_VERSION, autoUpdate: config.autoUpdate !== false, installRoot: root, install: root ? await readState(root) : null, server: config.server, deviceId: config.deviceId, paired: !!(await loadCredential()), folders: config.folders, configDir: configDir() }, null, 2));
   } else if (cmd === 'run') {
     await runLoop();
   } else if (cmd === 'auto-update') {
@@ -592,9 +707,17 @@ async function main(argv) {
     if (!config.server || !credential) throw new Error('아직 연결되지 않았습니다. 먼저 pair 를 실행하세요.');
     const beat = await call(config.server, credential, '/api/pc-agent/heartbeat', { agentVersion: AGENT_VERSION, folders: Object.keys(config.folders ?? {}), tasks: TASKS });
     if (!beat.update || !isOlder(AGENT_VERSION, beat.update.latestVersion)) console.log(`최신 버전(${AGENT_VERSION})입니다.`);
-    else await applyUpdate(beat.update);
+    else if (!signatureValid(beat.update)) throw new Error('새 판의 서명을 확인할 수 없습니다. 설치 파일을 새로 받아 설치하세요.');
+    else {
+      await applyUpdate(beat.update);
+      console.log('실행 중인 연결 프로그램이 다시 시작될 때 새 판으로 바뀝니다. 바로 바꾸려면 Windows 에서 로그아웃 후 다시 로그인하세요.');
+    }
+  } else if (cmd === 'launch-plan') {
+    // 실행기(launcher.ps1)가 띄울 판을 묻는다: 한 줄 JSON
+    const root = installRoot();
+    console.log(JSON.stringify(root ? await launchPlan(root) : { version: null, trial: false }));
   } else {
-    console.log('사용법: pair | folder add/remove | status | run | update | auto-update on/off  (agent.mjs 맨 위 설명 참고)');
+    console.log('사용법: pair | folder add/remove | status | run | update | auto-update on/off | launch-plan  (agent.mjs 맨 위 설명 참고)');
   }
 }
 

@@ -599,6 +599,22 @@ export const olderVersion = (a: string | null | undefined, b: string) => {
   return false;
 };
 
+/** 이 PC 에 사람 확인을 기다리거나 진행 중인 업무·절차가 있는가(연결 프로그램 업데이트를 미룬다) */
+async function deviceBusy(tx: DbOrTx, deviceId: string) {
+  const [j] = await tx
+    .select({ id: pcJobs.id })
+    .from(pcJobs)
+    .where(and(eq(pcJobs.deviceId, deviceId), inArray(pcJobs.status, ['waiting_for_user', 'queued', 'running'])))
+    .limit(1);
+  if (j) return true;
+  const [r] = await tx
+    .select({ id: pcProcedureRuns.id })
+    .from(pcProcedureRuns)
+    .where(and(eq(pcProcedureRuns.deviceId, deviceId), inArray(pcProcedureRuns.status, ['waiting_for_user', 'running'])))
+    .limit(1);
+  return !!r;
+}
+
 export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcAgentRelease = { latestVersion: null, downloadUrl: null, sha256: null, signature: null }) {
   /** 새 버전이 있으면 연결 프로그램에 알린다(내려받기 주소·sha256 이 함께 있을 때만 자동 업데이트 가능) */
   const updateFor = (agentVersion: string | null | undefined) =>
@@ -607,6 +623,27 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
       : null;
   const { db } = ctx;
   const idParam = z.object({ id: z.uuid() });
+
+  /**
+   * 연결 프로그램 배포 파일: 공개 버킷 agent/ 를 앱 주소로 내려준다(버킷 익명 공개 없이).
+   * 서명·sha256 은 연결 프로그램이 확인한다. _check-*.txt 는 pc-agent-release 점검용.
+   */
+  app.get('/api/public/pc-agent/:file', async (request, reply) => {
+    const parsed = z.object({ file: z.string().regex(/^(o4o-pc-agent-\d+\.\d+\.\d+\.zip|_check-\d+\.txt)$/) }).safeParse(request.params);
+    if (!parsed.success || !ctx.files) throw notFound('파일');
+    const { file } = parsed.data;
+    // 35MB 배포판을 요청마다 메모리에 올리지 않도록 흘려보낸다(여러 매장이 한꺼번에 받아도 서버 메모리가 늘지 않음).
+    // content-length 를 붙이지 않는다: Cloud Run 은 크기를 미리 밝힌 32MiB 넘는 응답을 500 으로 막고, 나눠 보내기(chunked)는 막지 않는다.
+    // 받은 파일이 온전한지는 연결 프로그램이 서명·SHA-256 으로 확인한다
+    const found = await ctx.files.open('public', `agent/${file}`);
+    if (!found) throw notFound('파일');
+    const zip = file.endsWith('.zip');
+    return reply
+      .header('content-type', zip ? 'application/zip' : 'text/plain; charset=utf-8')
+      .header('cache-control', zip ? 'public, max-age=31536000, immutable' : 'no-store')
+      .header('content-disposition', `attachment; filename="${file}"`)
+      .send(found.stream);
+  });
 
   // 화면
   app.get('/api/org/pc', async (request) => ({
@@ -747,14 +784,16 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
         .limit(1)
         .for('update', { skipLocked: true });
       const update = updateFor(caps.agentVersion);
-      if (!next) return { job: null, pollAfterMs: 5000, update };
+      // 새 판이 있을 때: 사람 확인을 기다리는 업무·진행 중인 절차가 있으면 연결 프로그램이 업데이트를 미룬다(hold)
+      const hold = update ? await deviceBusy(tx, device.id) : false;
+      if (!next) return { job: null, pollAfterMs: 5000, update, hold };
       const now = new Date();
       const [job] = await tx
         .update(pcJobs)
         .set({ status: 'running', attempts: sql`${pcJobs.attempts} + 1`, leaseUntil: new Date(now.getTime() + PC_LEASE_MS), startedAt: now })
         .where(and(eq(pcJobs.id, next.id), eq(pcJobs.status, 'queued')))
         .returning();
-      return { job: job ? { id: job.id, kind: job.kind, input: job.input, leaseMs: PC_LEASE_MS } : null, pollAfterMs: 1000, update };
+      return { job: job ? { id: job.id, kind: job.kind, input: job.input, leaseMs: PC_LEASE_MS } : null, pollAfterMs: 1000, update, hold };
     });
   });
 
