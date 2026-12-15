@@ -410,7 +410,7 @@ gcloud projects get-iam-policy "$PROJECT" --flatten "bindings[].members" \
 - **되돌리기**: 호스트 규칙을 기존 백엔드로 되돌리면 #110 동작(공개 도구 3종)으로 돌아간다.
 - **PlayMCP 심사용 시범 매장**(`dist/scripts/retailtok-seed.js`, retailtok DB 에서만 실행된다)
   - 만드는 것: `O4O 시범매장`(공개 조회에 나옴, 홈페이지 `pub.retailtok.co.kr/pub/h/o4o-demo` 게시, 상품 블록), 진열 상품 8개(판매가), `O4O 시범 공급자`(내부 계정)와 공급 상품, 보낸 발주 1건·발주 초안 1건, 소식 초안 1건, 경영자 계정, 소비자 계정(사업체 없음)과 문의 3건(답변 1건).
-  - 준비: 저장소 변수 `RETAILTOK_DEMO_EMAILS`(경영자 소비자 순, 공백 구분)와 Secret Manager `retailtok-seed-password`(10자 이상, 두 계정 공통, `retailtok-run` 에 읽기 권한). 실제 주소·비밀번호는 저장소·문서에 적지 않는다.
+  - 준비: 저장소 비밀값(Actions secret) `RETAILTOK_DEMO_EMAILS`(경영자 소비자 순, **공백 구분**, 예 `owner@example.com consumer@example.com`. 배포 기록에 찍히지 않게 변수가 아닌 비밀값으로 두고, 개인 주소가 아닌 심사 전용 주소만 쓴다)와 Secret Manager `retailtok-seed-password`(10자 이상, 두 계정 공통, `retailtok-run` 에 읽기 권한). 실제 주소·비밀번호는 저장소·문서에 적지 않는다.
   - `deploy-retailtok` 이 작업 `retailtok-demo-seed` 를 정의한다. 인수 없이 실행하면 미리보기, 정의된 인수 끝에 `--apply` 를 붙이면 만든다. 다시 실행해도 늘지 않는다.
   - 두 계정은 시험용(sandbox) 표시를 하지 않는다(공개 조회에 나와야 하므로). 이름·자료에 '시범'을 드러낸다.
 

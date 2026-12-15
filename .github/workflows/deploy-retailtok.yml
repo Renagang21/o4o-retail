@@ -37,7 +37,8 @@ jobs:
       # 그 밖에 붙일 비밀값(예: GEMINI_API_KEY=retailtok-gemini-api-key:latest)
       OPTIONAL_SECRETS: ${{ vars.RETAILTOK_RUN_OPTIONAL_SECRETS }}
       # PlayMCP 심사용 시범 매장 계정 이메일 두 개(경영자 소비자 순, 공백 구분). 있으면 시범 자료 작업을 정의한다(실행은 손으로)
-      DEMO_EMAILS: ${{ vars.RETAILTOK_DEMO_EMAILS }}
+      # 공개 저장소의 배포 기록에 찍히지 않게 저장소 비밀값(secrets)으로 둔다. 심사 전용 주소만 쓴다
+      DEMO_EMAILS: ${{ secrets.RETAILTOK_DEMO_EMAILS }}
       APP_ORIGIN: https://retailtok.co.kr
       PUBLIC_ORIGIN: https://pub.retailtok.co.kr
       SERVICE: retailtok
