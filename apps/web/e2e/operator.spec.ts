@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { adminDuties, adminDutyLabel, adminScreens, allowedAdminWorks } from '@o4o-retail/shared';
-import { ADMIN, BASE, signIn } from './helpers';
+import { ADMIN, BASE, call, signIn } from './helpers';
 
 /*
  * A5 화면 권한 점검: 담당 업무를 하나만 맡은 운영자가 볼 수 있는 화면을 모두 열어,
@@ -65,4 +65,34 @@ test('머리글 업무환경 전환: 전체 관리자는 /admin ↔ /operations 
   await expect(p2.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(p2.getByRole('navigation', { name: '업무환경 바꾸기(머리글)' })).toHaveCount(0);
   await op.close();
+});
+
+/*
+ * 커뮤니티 포럼 보관(R2): 운영 화면 포럼 목록 ⋯ → 보관(확인) → 회원 목록에서 사라짐 → 되살리기
+ */
+test('운영 커뮤니티: 포럼 보관·되살리기', async ({ browser }) => {
+  const ctx = await browser.newContext({ baseURL: BASE, viewport: { width: 1280, height: 900 } });
+  await signIn(ctx.request, ADMIN.email, ADMIN.password);
+  const slug = `r2-${Date.now().toString(36)}`;
+  await call(ctx.request, 'POST', '/api/admin/community/forums', { body: { slug, name: '보관 시험 포럼', kind: 'open', description: '' } });
+  const page = await ctx.newPage();
+  await page.goto('/operations/content/community');
+  const table = page.getByRole('table', { name: '포럼' });
+  const row = table.getByRole('row').filter({ hasText: '보관 시험 포럼' });
+  await expect(row).toContainText('운영 중');
+  await row.getByRole('button', { name: /보관 시험 포럼 업무/ }).click();
+  await page.getByRole('menuitem', { name: '보관' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '보관' }).click();
+  await expect(row).toContainText('보관');
+  expect((await call<{ slug: string }[]>(ctx.request, 'GET', '/api/community/forums')).some((f) => f.slug === slug)).toBe(false);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await row.getByRole('button', { name: /보관 시험 포럼 업무/ }).click();
+  await page.getByRole('menuitem', { name: '되살리기' }).click();
+  await expect(row).toContainText('운영 중');
+  expect((await call<{ slug: string }[]>(ctx.request, 'GET', '/api/community/forums')).some((f) => f.slug === slug)).toBe(true);
+  await ctx.close();
 });

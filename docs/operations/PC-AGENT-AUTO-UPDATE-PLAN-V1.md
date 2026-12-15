@@ -77,7 +77,7 @@
 | 업무 중 업데이트 금지 | 받은 업무·서버 `hold`(확인 대기·실행 중 업무·진행 중 절차)·마지막 업무 뒤 3분 | updateDecision 시험, API hold 시험 | 4-2 ④ |
 | Node.js 포함 설치판 | `node-runtime.json`(22.24.0, sha256 고정) → zip 안 `node\node.exe` | 로컬 패키징(35MB) | 4-2 ① |
 | 사용자 조작 최소화 | `install.cmd` 두 번 누르기 → 연결 코드 입력. 자동 업데이트 기본 켬. 화면 안내 갱신 | 화면 시험 | 4-2 ① |
-| 대표자 안내 | 6장 | — | — |
+| 대표자 안내 | 6장. 키 도우미 `keykit/make-signing-key.cmd`, 설정 점검 `pc-agent-release` mode=check | keygen --show 시험 | 대표자 실행 |
 
 **설치 스크립트 인코딩**
 - PowerShell 스크립트는 UTF-8 BOM 으로 저장한다.
@@ -136,54 +136,101 @@
 
 ## 6. 대표자 조치 안내 (순서대로)
 
-개인키는 채팅·메일·저장소·문서에 붙이지 않습니다. 개발 담당에게는 **공개키 한 줄만** 알려 주시면 됩니다.
+**전체 순서** (대표자 일은 ①·②·④·⑤, 모두 합쳐 약 30분)
+1. ① 서명 키 만들기
+2. ② GitHub 환경 만들기와 비밀값 붙여 넣기
+3. ③ 개발 세션이 공개키 PR 을 병합한다
+4. ④ 점검 실행(check)
+5. ⑤ 정식 배포(release)
+6. ⑥ 대표자 PC 실제 시험(7장)
 
-### 6-1. 서명 키 만들기 (한 번, 약 10분)
+**지킬 것**
+- 개인키(비밀키)는 채팅·메일·저장소·문서에 붙이지 않습니다.
+- 개발 세션에는 **공개키 한 줄만** 보냅니다.
+- 도우미는 비밀키를 어디에도 자동으로 보내지 않습니다.
 
-1. **작업할 PC**
-   - 대표자가 평소 쓰는 개인 PC(Windows·Mac 모두 가능).
-   - 매장 PC·공용 PC 는 피합니다.
-2. **필요한 것**
-   - Node.js LTS(nodejs.org → LTS 설치).
-   - 저장소 파일: GitHub 저장소 화면 ‘Code → Download ZIP’ 으로 받아 압축을 풉니다(git 은 필요 없음).
-3. **명령**: 압축을 푼 폴더(`o4o-retail-main`)에서 PowerShell 을 엽니다. 탐색기 주소창에 `powershell` 입력 후 Enter.
-   ```
-   node apps/pc-agent/scripts/keygen.mjs "$env:USERPROFILE\o4o-pc-agent-signing.pem"
-   ```
-   (Mac: `node apps/pc-agent/scripts/keygen.mjs ~/o4o-pc-agent-signing.pem`)
-   - 화면에 `공개키(RELEASE_PUBLIC_KEYS 에 추가): ` 뒤로 긴 글자 한 줄이 나옵니다.
-   - 비밀키는 저장소 폴더 밖(사용자 폴더)에 저장됩니다. 저장소 안이면 명령이 거부합니다.
-4. **백업**: `o4o-pc-agent-signing.pem` 을 USB 두 개에 복사합니다(5장).
-5. **공개키 전달**: 화면의 **공개키 한 줄만** 개발 세션에 채팅으로 보냅니다. 공개키는 공개되어도 됩니다.
+### 6-1. ① 서명 키 만들기 — 도우미 사용 (한 번, 약 10분)
 
-### 6-2. GitHub 배포 환경 만들기 (한 번, 약 5분)
+1. **작업할 PC**: 대표자가 평소 쓰는 개인 Windows PC. 매장 PC·공용 PC 는 피합니다.
+2. **저장소 파일 받기**
+   - GitHub 저장소 첫 화면에서 초록색 **Code** 단추 → **Download ZIP** 을 누릅니다.
+   - 받은 zip 을 오른쪽 클릭 → **압축 풀기**.
+   - git·Node.js 설치는 필요 없습니다. 도우미가 필요한 프로그램을 잠시 받아 쓰고 지웁니다.
+3. **도우미 실행**
+   - 압축을 푼 폴더의 `apps\pc-agent\keykit\make-signing-key.cmd` 를 두 번 누릅니다.
+   - ‘Windows의 PC 보호’ 창이 뜨면 ‘추가 정보 → 실행’을 누릅니다.
+4. **도우미 화면 [1/3]: 공개키 보내기**
+   - 공개키(`MCow…` 로 시작하는 한 줄)가 화면에 나오고, 클립보드에 이미 복사되어 있습니다.
+   - 개발 세션 채팅창에 **Ctrl+V** 로 붙여 넣어 보냅니다. 공개키는 공개되어도 됩니다.
+   - 같은 값이 `O4O-signing-key\public-key.txt` 에도 저장됩니다.
+5. **도우미 화면 [2/3]: 비밀키 백업**
+   - 열리는 `O4O-signing-key` 폴더(사용자 폴더 안)를 USB 두 개에 각각 복사합니다.
+   - USB 하나는 다른 장소에 보관합니다.
+   - 클라우드 드라이브·메일·채팅에는 올리지 않습니다.
+6. **도우미 화면 [3/3]: GitHub 비밀값**
+   - 아래 6-2 를 이어서 합니다.
+   - Enter 를 누르면 비밀키 내용이 클립보드에 복사되고 GitHub 설정 화면이 열립니다.
+   - 붙여 넣고 저장한 뒤 다시 Enter 를 누르면 클립보드가 지워집니다.
 
-저장소 관리 권한이 있는 대표자 계정으로 합니다. 개발 세션은 이 설정을 바꿀 수 없습니다.
+도우미를 다시 실행해도 키를 새로 만들지 않습니다. 이미 있는 키의 공개키를 다시 보여 주고, [3/3] 을 다시 할 수 있습니다.
+도우미가 멈추면 화면 사진을 개발 세션에 보내 주세요. 화면에는 비밀키 내용이 나오지 않습니다.
 
-1. GitHub 저장소 → **Settings → Environments → New environment** → 이름 `pc-agent-release` → Configure.
-2. **Required reviewers** 를 체크하고 대표자 계정을 넣습니다. ‘Prevent self-review’ 는 끕니다(대표자가 직접 실행하고 승인할 수 있게).
-3. **Deployment branches and tags** → ‘Selected branches and tags’ → **Add rule** → `main`.
-4. **Environment secrets → Add secret**
-   - Name: `PC_AGENT_SIGNING_KEY`
-   - Value: 메모장으로 `o4o-pc-agent-signing.pem` 을 열어 `-----BEGIN PRIVATE KEY-----` 부터 `-----END PRIVATE KEY-----` 까지 전부 붙여 넣습니다.
-5. 저장한 뒤 메모장은 저장하지 않고 닫습니다.
-6. 대표자 GitHub 계정 2단계 인증이 켜져 있는지 확인합니다(Settings → Password and authentication).
+### 6-2. ② GitHub 배포 환경 만들기 (한 번, 약 5분)
 
-### 6-3. 정식 배포 승인 (새 판마다, 약 1분)
+저장소 관리 권한이 있는 대표자 계정으로 GitHub 공식 화면에서 직접 합니다. 개발 세션은 이 설정을 바꿀 수 없습니다.
 
-1. 개발 세션이 “PC 연결 프로그램 0.x.y 배포 준비 완료”를 알리면, GitHub 저장소 → **Actions → pc-agent-release → Run workflow**(Branch: main) → Run.
-2. 실행 화면의 ‘Review deployments’ → `pc-agent-release` 체크 → **Approve and deploy**.
+| 화면 | 누를 곳·넣을 값 |
+|---|---|
+| 저장소 → **Settings**(위쪽 톱니) → 왼쪽 **Environments** | **New environment** |
+| Add environment | Name: `pc-agent-release` → **Configure environment** |
+| Deployment protection rules | **Required reviewers** 체크 → 대표자 계정 추가. **Prevent self-review** 는 체크하지 않음(대표자가 직접 실행·승인). **Save protection rules** |
+| Deployment branches and tags | 목록에서 **Selected branches and tags** → **Add deployment branch or tag rule** → Ref type: Branch, Name pattern: `main` → **Add rule** |
+| Environment secrets | **Add environment secret** → Name: `PC_AGENT_SIGNING_KEY`, Value: Ctrl+V(도우미가 복사한 비밀키 전체, `-----BEGIN PRIVATE KEY-----` 부터 `-----END PRIVATE KEY-----` 까지) → **Add secret** |
+| 계정 Settings → **Password and authentication** | Two-factor authentication 이 ‘Enabled’ 인지 확인 |
+
+**설정이 맞았는지 화면에서 확인**
+- Environments 목록에 `pc-agent-release` 가 있고, 옆에 ‘1 protection rule’ 같은 표시가 보입니다.
+- 환경 안에 ‘Deployment branches: main’ 과 Secret `PC_AGENT_SIGNING_KEY` 가 보입니다. 값은 다시 볼 수 없는 것이 정상입니다.
+
+### 6-3. ④ 점검 실행 — 설정 완료 확인 (한 번, 약 3분)
+
+개발 세션이 “공개키 PR 병합 완료”를 알린 뒤에 합니다. 배포판을 게시하지 않고 설정만 점검합니다.
+
+1. 저장소 → **Actions** → 왼쪽 **pc-agent-release** → 오른쪽 **Run workflow** → Branch `main`, mode **check** → **Run workflow**.
+2. 실행 화면에 **Review deployments** 가 뜨면 `pc-agent-release` 를 체크 → **Approve and deploy**.
+   - 이 단추가 뜬다는 것 자체가 ‘승인자 설정’이 맞다는 뜻입니다.
+3. 끝나면 실행 화면 아래 **요약 표**를 봅니다. 모든 항목이 ‘통과’면 준비 끝입니다.
+
+| 항목 | 실패하면 |
+|---|---|
+| 환경 승인·main 실행 | — |
+| 저장소 변수 | 병합·배포 세션에 전달 |
+| 서명 키가 공개키와 맞음 | 6-2 비밀값을 다시 붙여 넣기(도우미 다시 실행 → [3/3]) |
+| GCP 인증 | 병합·배포 세션에 전달 |
+| 공개 버킷 쓰기·앱 주소로 받기 | 병합·배포 세션에 전달 |
+| 운영 서비스 조회 | 병합·배포 세션에 전달 |
+
+요약 화면을 개발 세션에 보내 주셔도 됩니다. 비밀값은 표시되지 않습니다.
+
+### 6-4. ⑤ 정식 배포 승인 (새 판마다, 약 1분)
+
+1. 개발 세션이 “PC 연결 프로그램 0.x.y 배포 준비 완료”를 알리면 6-3 과 같이 실행합니다. mode 만 **release** 로 고릅니다.
+2. **Approve and deploy** 를 누릅니다.
 3. 녹색으로 끝나면 끝입니다. 매장 PC 는 업무가 없을 때 스스로 바뀝니다.
 4. 실패하면 화면 그대로 개발 세션에 알려 주세요. 매장에는 영향이 없습니다(쓰던 판 유지).
 
-### 6-4. 개발·배포 세션이 이어서 하는 일
+### 6-5. 개발·배포 세션이 이어서 하는 일
 
-- 개발: 받은 공개키를 `RELEASE_PUBLIC_KEYS` 에 넣은 PR(판 0.5.0 그대로 또는 0.5.1)을 만들고, 병합을 요청한다.
-- 병합·배포 세션이 확인할 것:
-  - 배포 서비스 계정(`GCP_DEPLOY_SA`)이 공개 버킷 `agent/` 에 쓸 수 있는가.
-  - Workload Identity 조건이 `production` 환경만 허용하지 않는가(허용 조건에 `pc-agent-release` 추가 필요 여부).
-  - 공개 버킷 객체가 https 로 읽히는가.
-- 첫 배포 뒤: 실제 Windows PC 시험(7장 안내서)을 하고 CHECK 4-2 에 적는다.
+- **개발**: 받은 공개키를 `RELEASE_PUBLIC_KEYS` 에 넣은 PR(판 0.5.0 유지)을 만들고 병합을 요청한다.
+- **병합·배포 세션**
+  - 배포 서비스 계정의 공개 버킷 `agent/` 쓰기 권한을 확인한다.
+  - Workload Identity 조건이 `pc-agent-release` 환경을 허용하는지 확인한다.
+  - 배포 파일은 앱 주소 `/api/public/pc-agent/<파일>` 로 내려준다(버킷 익명 공개 불필요, 운영 서비스 계정이 공개 버킷을 읽음).
+  - 위 점검(check)이 이 셋을 실제로 확인한다.
+- **첫 release 뒤**
+  - 대표자 PC 실제 시험(7장)을 한다.
+  - 결과를 CHECK 4-2 에 적는다.
+  - **실제 Windows 검증 전에는 운영 검증 완료로 표시하지 않는다.**
 
 ## 7. 실제 PC 시험
 
@@ -210,3 +257,32 @@
   - `install.ps1`
   - `update.ps1`
   - `o4o-agent.cmd`
+
+## 9. 배포 파일 제공 방식 검증 (2026-12-14)
+
+공개 버킷 설정은 바꾸지 않는다(익명 읽기 403 유지). 배포 파일은 O4O 서버가 내려준다: `GET https://o4o-retail.co.kr/api/public/pc-agent/<파일>`.
+
+| 확인 항목 | 결과 | 근거 |
+|---|---|---|
+| 동시 내려받기 서버 부담 | 서버는 파일을 메모리에 올리지 않고 GCS 에서 흘려보낸다(`FileStore.open`, 크기 표시). 매장 PC 는 새 판을 받아도 업무가 없고 3분 조용할 때만 받으므로 한꺼번에 몰리는 경우가 드물다. 몰려도 늘어나는 것은 전송량이고 메모리는 늘지 않는다 | `modules/pc.ts`, 시험 `pc-update.test.ts` |
+| 내려받기 실패·재시도 | 연결 프로그램은 최대 15분 기다리고, 끊김·서버 오류(5xx)는 한 번 더 받는다. 404 등은 다시 받지 않는다. 그래도 실패하면 쓰던 판으로 계속 일하고 6시간 뒤 다시 시도한다(화면에 실패 표시) | `agent.mjs downloadVerified`, 시험 `agent.test.mjs` |
+| 접근 권한 | 로그인 없이 받을 수 있지만, 정해진 이름(`o4o-pc-agent-x.y.z.zip`, 점검용 `_check-<번호>.txt`)만 받는다. 목록 보기·다른 폴더(`latest.json`, 사업체 파일)는 404. 배포판은 원래 공개해도 되는 설치 파일이다 | 시험 `pc-update.test.ts` |
+| 서명·SHA256 | 연결 프로그램에 고정한 공개키로 (판·sha256) 서명을 먼저 확인하고, 받은 파일의 sha256 이 맞을 때만 푼다. 서버·버킷이 침해되어도 서명 비밀키 없이는 매장 PC 에 코드를 넣을 수 없다 | `agent.mjs`, 시험 `agent.test.mjs` |
+| 서버 배포와 PC 프로그램 배포의 독립성 | 서버 배포(`deploy.yml`)는 버킷의 `latest.json` 을 읽어 판 정보를 유지한다. PC 프로그램 배포(`pc-agent-release`)는 파일을 올리고 서비스 환경값만 바꾼다(코드 배포 없음). 서로 기다리지 않는다. 단, 내려받는 주소가 서버에 있으므로 이 주소가 들어간 서버 판(#96)이 먼저 운영에 있어야 한다 | `deploy.yml`, `pc-agent-release.yml` |
+
+클라우드 설정 변경이 필요할 수 있는 곳은 하나다. WIF(GitHub → GCP 인증) 조건이 `production` 환경에만 묶여 있으면 `pc-agent-release` 점검(check)의 'GCP 인증'이 실패한다. 그때는 바꿀 내용(WIF 조건에 `pc-agent-release` 환경 추가)과 영향(이 환경에서도 배포 서비스 계정 사용 가능 — 이 환경은 대표자 승인·main 전용)을 대표자에게 먼저 보고하고 승인 뒤 병합·배포 세션이 바꾼다.
+
+
+### 9-1. 실제 클라우드 설정 (대표자 승인·실행, 2026-12-15)
+
+첫 점검(check)에서 막힌 곳을 대표자 승인 뒤 Cloud Shell 에서 고쳤다.
+- **WIF 공급자 조건**: `assertion.environment == 'production'` → `assertion.environment in ['production', 'pc-agent-release']`.
+  - 저장소 숫자 ID 와 `refs/heads/main` 조건은 그대로다.
+  - `pc-agent-release` 환경도 main 전용이고 대표자 승인이 필요하다.
+- **공개 버킷 권한**: 배포 계정 `o4o-retail-deploy` 에 `roles/storage.objectAdmin` 을 주되, 조건 `pc-agent-files-only` 로 `agent/` 아래 파일에만 준다.
+  - 이 조건으로는 버킷 목록(objects.list) 권한이 생기지 않는다. 그래서 `gcloud storage cp/rm` 은 실패한다.
+  - workflow(점검·정식 배포)와 서버 배포(deploy.yml)의 `latest.json` 읽기는 GCS JSON API 로 파일 하나씩 다룬다(올리기·읽기·지우기).
+  - 같은 판 덮어쓰기 금지는 `ifGenerationMatch=0` 으로 지킨다.
+- 되돌리기
+  - WIF: 조건을 `== 'production'` 으로 다시 update-oidc 한다.
+  - 버킷: 같은 조건으로 `remove-iam-policy-binding` 한다.

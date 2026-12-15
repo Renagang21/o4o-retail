@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { Storage } from '@google-cloud/storage';
 import { AppError } from './http/errors.js';
 
@@ -18,6 +19,8 @@ export interface FileStore {
   put(bucket: BucketKind, key: string, bytes: Buffer, opts: { contentType: string; metadata: Record<string, string> }): Promise<void>;
   /** 없으면 null */
   get(bucket: BucketKind, key: string): Promise<Buffer | null>;
+  /** 큰 파일을 메모리에 올리지 않고 흘려보낸다. 없으면 null */
+  open(bucket: BucketKind, key: string): Promise<{ size: number; stream: Readable } | null>;
   /** 이미 없으면 성공으로 본다 */
   remove(bucket: BucketKind, key: string): Promise<void>;
   /** 이 접두어 아래 키 목록 (점검·정리용) */
@@ -53,6 +56,16 @@ export function createGcsStore(buckets: { private: string; public: string }): Fi
         throw e;
       }
     },
+    async open(bucket, key) {
+      const file = b(bucket).file(key);
+      try {
+        const [meta] = await file.getMetadata();
+        return { size: Number(meta.size ?? 0), stream: file.createReadStream({ validation: false }) };
+      } catch (e) {
+        if (code(e) === 404) return null;
+        throw e;
+      }
+    },
     async remove(bucket, key) {
       try {
         await b(bucket).file(key).delete();
@@ -81,6 +94,10 @@ export function createMemoryStore(): FileStore & { objects: Map<string, { bytes:
     },
     async get(bucket: BucketKind, key: string) {
       return objects.get(`${bucket}/${key}`)?.bytes ?? null;
+    },
+    async open(bucket: BucketKind, key: string) {
+      const o = objects.get(`${bucket}/${key}`);
+      return o ? { size: o.bytes.length, stream: Readable.from([o.bytes]) } : null;
     },
     async remove(bucket: BucketKind, key: string) {
       if (store.failNextRemove) {

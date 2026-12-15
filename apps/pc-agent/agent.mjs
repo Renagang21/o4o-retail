@@ -365,7 +365,10 @@ export function isOlder(a, b) {
  * 키 만들기: `node scripts/keygen.mjs <비밀키 저장 경로(저장소 밖)>` 가 출력하는 공개키를 여기에 넣는다.
  * 키를 바꿀 때는 새 키를 먼저 추가한 판을 배포한 뒤 옛 키를 뺀다.
  */
-export const RELEASE_PUBLIC_KEYS = [];
+export const RELEASE_PUBLIC_KEYS = [
+  // 대표자 키(2026-12-15). 비밀키는 대표자 PC·USB 와 GitHub 환경 pc-agent-release 비밀값에만 있다.
+  'MCowBQYDK2VwAyEAbf3wsgpV9IU+a9kc2hGzUzwPAgQCtTuqRbZMO0RIWT0=',
+];
 
 /** 서명 대상: 버전과 sha256 을 함께 묶어, 옛 판을 새 버전으로 바꿔 내미는 것도 막는다 */
 export const releaseMessage = (version, sha256) => Buffer.from(`o4o-pc-agent:${version}:${sha256}`, 'utf8');
@@ -387,15 +390,26 @@ export function signatureValid(update, keys = RELEASE_PUBLIC_KEYS) {
  * 배포판을 내려받아 확인한다: ① 이 프로그램에 고정한 공개키로 (버전·sha256) 서명 확인 ② https ③ 내려받은 파일 sha256 일치.
  * 서버·저장소 설정이 침해되어도 서명 비밀키 없이는 매장 PC 에 코드를 넣을 수 없게 한다.
  */
+const DOWNLOAD_TIMEOUT_MS = 15 * 60 * 1000;
+const DOWNLOAD_ATTEMPTS = 2;
 export async function downloadVerified(update, fetchImpl = fetch, keys = RELEASE_PUBLIC_KEYS) {
   if (!update?.downloadUrl || !update?.sha256) throw new Error('서버에 업데이트 내려받기 정보(주소·sha256)가 없습니다. 설치 파일을 새로 받아 설치하세요.');
   if (!keys.length) throw new Error('이 판에는 배포판 서명 공개키가 없어 업데이트할 수 없습니다. 설치 파일을 새로 받아 설치하세요.');
   if (!signatureValid(update, keys)) throw new Error('배포판 서명이 맞지 않아 업데이트를 멈췄습니다.');
   const url = new URL(update.downloadUrl);
   if (url.protocol !== 'https:') throw new Error('https 주소에서만 내려받습니다.');
-  const res = await fetchImpl(url, { signal: AbortSignal.timeout(120_000) });
-  if (!res.ok) throw new Error(`내려받지 못했습니다 (HTTP ${res.status}).`);
-  const buf = Buffer.from(await res.arrayBuffer());
+  // 느린 매장 회선(35MB)도 받도록 넉넉히 기다리고, 끊김·서버 오류는 한 번 더 받는다. 서명·sha256 오류는 다시 받지 않는다.
+  let buf;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetchImpl(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+      if (!res.ok) throw Object.assign(new Error(`내려받지 못했습니다 (HTTP ${res.status}).`), { retry: res.status >= 500 });
+      buf = Buffer.from(await res.arrayBuffer());
+      break;
+    } catch (e) {
+      if (attempt >= DOWNLOAD_ATTEMPTS || e?.retry === false) throw e;
+    }
+  }
   const digest = createHash('sha256').update(buf).digest('hex');
   if (digest !== update.sha256) throw new Error('내려받은 파일의 sha256 이 맞지 않아 업데이트를 멈췄습니다.');
   return buf;

@@ -251,7 +251,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 ### 6-1. 메일 (Gmail SMTP)
 
 - **방식**: Gmail 발신 계정으로 `smtp.gmail.com:587`(STARTTLS) 발송. 발송 업체·비용 없음.
-  - **운영 상태(2026-12-08)**: 켜짐. 발신 계정은 대표자 결정으로 기존 관리자 Gmail 계정을 쓰고, **Retail 전용 앱 비밀번호**를 새로 발급했다. 약국 앱 비밀번호는 재사용하지 않는다. 계정 주소는 저장소 변수 `SMTP_USER` 에만 있다.
+  - **운영 상태(2026-12-08)**: 켜짐. 발신 계정은 대표자 결정으로 기존 관리자 Gmail 계정을 쓰고, **Retail 전용 앱 비밀번호**를 새로 발급했다. 약국 앱 비밀번호는 재사용하지 않는다. 계정 주소는 GitHub 비밀값 `SMTP_USER` 에만 둔다(2026-12-15부터. 저장소 변수로 두면 공개 저장소의 배포 로그에 주소가 그대로 찍힌다).
   - 앱 비밀번호 발급 화면이 안 열리면: 2단계 인증 수단만 등록되고 2단계 인증 자체가 꺼져 있는 경우다. 2단계 인증을 켜야 한다.
   - 한도: Gmail 하루 약 500통(일반 계정, Workspace 는 더 많음). 넘으면 다음 날까지 실패 → 대기열이 재시도. 사용량이 늘면 발송 업체로 교체(코드는 `Mailer` 하나만 바꿈).
 - **보내는 메일**
@@ -261,7 +261,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 - **설정 (병합·배포 세션, 대표자 승인 후)**
   1. 대표자가 Retail 전용 발신 계정을 만들고 2단계 인증을 켠 뒤 **앱 비밀번호**를 발급한다. 대표자가 Cloud Console(또는 Cloud Shell)에서 Secret Manager `retail-smtp-pass` 에 직접 넣는다. 병합·배포 세션은 실행 계정(`o4o-retail-run`)에 이 비밀의 Secret Accessor 를 준다. 값은 채팅·로그·저장소에 쓰지 않는다.
      - 순서 주의: 비밀이 있어야 2번을 할 수 있다(변수가 있으면 배포가 이 비밀을 붙이므로, 없으면 배포 실패).
-  2. 저장소 변수 `SMTP_USER` = Retail 전용 발신 주소. 있으면 `deploy.yml` 이 `SMTP_HOST=smtp.gmail.com`·`SMTP_PORT=587`·`SMTP_SECURE=false`·`SMTP_USER` 와 비밀 `SMTP_PASS` 를 서비스·작업에 붙인다. 없으면 메일 기능이 꺼진 채로 배포된다.
+  2. GitHub 비밀값 `SMTP_USER` = Retail 전용 발신 주소(저장소 변수가 아니라 비밀값. 로그에서 가려짐). 있으면 `deploy.yml` 이 `SMTP_HOST=smtp.gmail.com`·`SMTP_PORT=587`·`SMTP_SECURE=false`·`SMTP_USER` 와 비밀 `SMTP_PASS` 를 서비스·작업에 붙인다. 없으면 메일 기능이 꺼진 채로 배포된다.
   3. 배포 후 정기 작업 `o4o-retail-mail`(`dist/scripts/mail-dispatch.js`, 배포 때 정의 갱신)을 Cloud Scheduler 로 **10분마다** 실행(기존 정기 작업과 같은 방식). 비용 월 약 $0.5 이하.
      - 등록됨: 스케줄러 `o4o-retail-mail-10min`, `*/10 * * * *`, Asia/Seoul. 스케줄러 서비스 계정에 run.invoker.
   4. 실제 도착 확인(가입 인증·비밀번호 재설정·초대). 운영자 화면 '메일 발송 기록'에서 실패 확인.
@@ -396,7 +396,7 @@ gcloud projects get-iam-policy "$PROJECT" --flatten "bindings[].members" \
 | 토스페이먼츠 자동결제 | 구현(카드 등록·정기 청구·웹훅·재조회 검증) | `TOSS_SECRET_KEY`·`BILLING_ENCRYPTION_KEY` → Secret Manager, `TOSS_CLIENT_KEY` → 저장소 변수. 웹훅 주소 `https://o4o-retail.co.kr/api/billing/toss/webhook` | 가맹 계약(**자동결제(빌링) 별도 계약**), 테스트 키 → 운영 키 발급, 개발자센터에 웹훅 등록 |
 | Gemini(내장 AI) | 구현 | `GEMINI_API_KEY` → Secret Manager | Retail 프로젝트에서 **유료 등급** API 키 발급(무료 등급은 입력 자료가 Google 품질 개선에 쓰일 수 있어 업무 자료에 쓰지 않음), 월 사용 한도 결정 |
 | Google 음성(STT/TTS) | 구현(ADC) | Speech·TTS API 켜기, 실행 계정에 Speech Client | 없음(프로젝트 승인에 포함) |
-| 메일(가입 인증·초대·비밀번호 찾기·알림) | 구현(Gmail SMTP, 6-1) | 저장소 변수 `SMTP_USER`, Secret Manager `retail-smtp-pass`, 정기 작업 `o4o-retail-mail` | Retail 전용 발신 계정 생성·앱 비밀번호 발급 후 Secret Manager 에 직접 입력(2026-12-08 결정, 약국 계정 재사용 안 함) |
+| 메일(가입 인증·초대·비밀번호 찾기·알림) | 구현(Gmail SMTP, 6-1) | GitHub 비밀값 `SMTP_USER`, Secret Manager `retail-smtp-pass`, 정기 작업 `o4o-retail-mail` | Retail 전용 발신 계정 생성·앱 비밀번호 발급 후 Secret Manager 에 직접 입력(2026-12-08 결정, 약국 계정 재사용 안 함) |
 | 카카오 알림톡 | **미구현** | 대행사 API 키 | 카카오톡 채널 개설·비즈니스 인증, 대행사 계약, 알림 문구 템플릿 심사 |
 | ChatGPT·Claude 등 외부 AI | 구현(OAuth 2.1 + MCP, 동적 등록) | 주소 `https://o4o-retail.co.kr/mcp`. 별도 키 없음 | 배포 후 각 서비스 커넥터 화면에서 주소 등록·시험. ChatGPT 는 사용자 지정 커넥터를 쓸 수 있는 요금제·설정 필요 |
 | Windows PC 연결 프로그램 | 구현(연결·엑셀 읽기·창 조작·절차) | 서버 주소 `https://o4o-retail.co.kr` | 시험용 Windows PC 준비. 설치 파일·자동 시작은 **미구현**(현재 Node 22 설치 후 실행). 코드 서명 인증서 필요 여부는 배포 방식 결정 때 |

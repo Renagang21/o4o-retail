@@ -94,6 +94,9 @@ describe('커뮤니티', () => {
     expect(n2.kind).toBe('community.forum_request');
     expect(n2.message).toContain('반려');
     expect(n2.message).toContain('비슷한 포럼이 이미 있습니다');
+    expect(n2.message).toContain('다시 신청');
+    // 반려된 주소로 고쳐 다시 신청할 수 있다(보완 요청 단계를 따로 두지 않음)
+    expect((await friend.request('POST', '/api/community/forum-requests', { body: { name: '중복 모임 2', slug: 'dup-shops', kind: 'open', description: '주제를 바꿈' } })).status).toBe(201);
     expect((await owner.request('GET', '/api/community/forums')).body.find((f: { slug: string }) => f.slug === 'gangnam-shops')).toMatchObject({ kind: 'private', mine: true });
     expect((await stranger.request('GET', '/api/community/forums/gangnam-shops/posts')).status).toBe(404);
     expect((await stranger.request('GET', '/api/community/forums')).body.some((f: { slug: string }) => f.slug === 'gangnam-shops')).toBe(false);
@@ -109,6 +112,17 @@ describe('커뮤니티', () => {
     expect((await admin.request('GET', '/api/community/forums')).body.some((f: { slug: string }) => f.slug === 'gangnam-shops')).toBe(false);
     expect((await admin.request('GET', `/api/community/posts/${p.body.id}`)).status).toBe(404);
     expect((await admin.request('GET', '/api/admin/community/posts')).body.some((r: { id: string }) => r.id === p.body.id)).toBe(true);
+    // 운영 화면 포럼 목록 → 보관(회원도 못 봄) → 되살리기
+    const listed = (await admin.request('GET', '/api/admin/community/forums')).body.find((f: { slug: string }) => f.slug === 'gangnam-shops');
+    expect(listed).toMatchObject({ kind: 'private', archived: false });
+    expect((await owner.request('GET', '/api/admin/community/forums')).status).toBe(403);
+    expect((await owner.request('POST', `/api/admin/community/forums/${listed.id}/archive`, { body: { archived: true } })).status).toBe(403);
+    expect((await admin.request('POST', `/api/admin/community/forums/${listed.id}/archive`, { body: { archived: true } })).body.archived).toBe(true);
+    expect((await owner.request('GET', '/api/community/forums')).body.some((f: { slug: string }) => f.slug === 'gangnam-shops')).toBe(false);
+    expect((await owner.request('GET', '/api/community/forums/gangnam-shops/posts')).status).toBe(404);
+    expect((await admin.request('GET', '/api/admin/community/forums')).body.find((f: { id: string }) => f.id === listed.id).archived).toBe(true);
+    expect((await admin.request('POST', `/api/admin/community/forums/${listed.id}/archive`, { body: { archived: false } })).body.archived).toBe(false);
+    expect((await owner.request('GET', '/api/community/forums')).body.some((f: { slug: string }) => f.slug === 'gangnam-shops')).toBe(true);
   });
 
   it('조합 전용 포럼: 조합 구성원과 승인된 회원 매장 구성원만, 기능을 끄면 닫힌다', async () => {
@@ -120,6 +134,10 @@ describe('커뮤니티', () => {
     const store = await activeOrg(admin, so, 'store', 'cm 매장');
     const outsider = await signUp(t, 'cm-out');
     expect((await co.request('GET', '/api/community/forums')).body.some((f: { slug: string }) => f.slug === 'coop-cm-coop')).toBe(true);
+    // 조합 포럼은 운영 화면 보관 대상이 아니다(조합 기능 설정이 정한다)
+    expect((await admin.request('GET', '/api/admin/community/forums')).body.some((f: { slug: string }) => f.slug === 'coop-cm-coop')).toBe(false);
+    const coopForum = (await co.request('GET', '/api/community/forums')).body.find((f: { slug: string }) => f.slug === 'coop-cm-coop');
+    expect((await admin.request('POST', `/api/admin/community/forums/${coopForum.id}/archive`, { body: { archived: true } })).status).toBe(404);
     expect((await so.request('GET', '/api/community/forums/coop-cm-coop/posts')).status).toBe(404);
     await so.request('POST', '/api/org/cooperatives', { org: store, body: { cooperativeOrgId: coop, agreedVersion: 1 } });
     // 신청만으로는 못 본다

@@ -3,6 +3,8 @@
  * 받은 값을 브라우저와 같은 규칙(WHATWG URL)으로 풀어 본 결과가
  * 지금 사이트(같은 출처)이거나 허용한 공간 주소일 때만 쓰고, 아니면 기본 경로로 보낸다.
  * 값 자체에 역슬래시·제어문자·공백이 있으면 해석이 갈릴 수 있으므로 풀어 보기 전에 거절한다.
+ * https 화면에서는 다른 출처로 https 만 보낸다.
+ * 서버에서 쓸 때는 origin 을 요청 머리(Host·Origin)가 아니라 설정값(환경변수·site 설정)에서 넘긴다. 지금 서버에는 next 를 받는 곳이 없다.
  */
 
 export interface RedirectContext {
@@ -57,5 +59,7 @@ export function safeRedirectTarget(raw: string | null | undefined, ctx: Redirect
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return fallback;
   if (u.username || u.password) return fallback;
   if (u.origin !== base.origin && !allowed.includes(u.origin)) return fallback;
+  // 지금 화면이 https 면 다른 출처로는 https 로만 보낸다(운영에서 http 공간 주소가 허용 목록에 잘못 들어가도 막힘)
+  if (u.origin !== base.origin && base.protocol === 'https:' && u.protocol !== 'https:') return fallback;
   return u.href;
 }
