@@ -35,7 +35,9 @@ jobs:
       # 토스 클라이언트 키는 공개 값이라 변수로 둔다.
       TOSS_CLIENT_KEY: ${{ vars.TOSS_CLIENT_KEY }}
       # 메일(Gmail SMTP) 계정 주소. 있으면 메일을 켜고 앱 비밀번호는 Secret Manager 의 retail-smtp-pass 를 붙인다.
-      SMTP_USER: ${{ vars.SMTP_USER }}
+      # 발신 메일 주소는 공개 로그에 나오지 않도록 비밀값 SMTP_USER 로 둔다(비밀값은 로그에서 *** 로 가려짐).
+      # 비밀값을 만든 뒤 같은 이름의 저장소 변수는 지운다. 옮기기 전까지는 변수를 그대로 쓴다
+      SMTP_USER: ${{ secrets.SMTP_USER || vars.SMTP_USER }}
       # 보존기간 정리 실제 삭제(대표자가 보존기간을 확정한 뒤 'true'). 없으면 건수만 보고
       # 요청 제한 비상 해제: 저장소 변수 RATE_LIMITS=off (비우면 운영 기본 켜짐)
       RATE_LIMITS: ${{ vars.RATE_LIMITS }}
