@@ -269,11 +269,11 @@ export async function summarizeAiConnections(db: Db, now: Date): Promise<AiConne
       left join ai_connection_usage u on u.user_id = c.user_id and u.client_id = c.client_id
       where ${real}`),
   ]);
-  const kinds = { chatgpt: 0, general: 0 };
+  const kinds = { chatgpt: 0, general: 0, play: 0 };
   for (const r of byClient.rows) kinds[aiChannelOf({ clientId: r.client_id, redirectUris: r.redirect_uris })] += r.n;
   const t = totals.rows[0] ?? { unusable: 0, failing: 0, called: 0 };
   return {
-    connections: { chatgpt: hideSmall(kinds.chatgpt), general: hideSmall(kinds.general) },
+    connections: { chatgpt: hideSmall(kinds.chatgpt), general: hideSmall(kinds.general), play: hideSmall(kinds.play) },
     tokenUnusable: hideSmall(t.unusable),
     failing7d: hideSmall(t.failing),
     called7d: hideSmall(t.called),

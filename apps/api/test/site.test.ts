@@ -184,14 +184,25 @@ describe('홈페이지 초안·게시·되돌리기', () => {
         headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
         payload: { jsonrpc: '2.0', id: 1, method, params } });
       expect(r.statusCode).toBe(200);
-      expect(r.body.length).toBeLessThan(24000);
+      // 카카오 한도(24,000자)는 도구 호출 응답 기준
+      if (method === 'tools/call') expect(r.body.length).toBeLessThan(24000);
       return JSON.parse(r.body);
     };
     const tools = (await rpc('tools/list', {})).result.tools;
-    expect(tools.map((x: { name: string }) => x.name).sort()).toEqual(['find_stores', 'get_store_homepage', 'search_public_products']);
-    for (const tool of tools) expect(tool.annotations).toMatchObject({
-      title: expect.any(String), readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false,
-    });
+    // 공개 도구 3종 + 회원 도구(로그인 뒤 실행). 카카오: 20개 이하, 모든 도구에 표시 정보 5가지, 설명 1024자 이하, 이름에 kakao 없음
+    expect(tools.map((x: { name: string }) => x.name)).toEqual(expect.arrayContaining(['find_stores', 'get_store_homepage', 'search_public_products']));
+    expect(tools.length).toBeLessThanOrEqual(20);
+    for (const tool of tools) {
+      expect(tool.name).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+      expect(tool.name.toLowerCase()).not.toContain('kakao');
+      expect(tool.description.length).toBeLessThanOrEqual(1024);
+      expect(tool.annotations).toMatchObject({
+        title: expect.any(String), readOnlyHint: expect.any(Boolean), destructiveHint: expect.any(Boolean), idempotentHint: expect.any(Boolean), openWorldHint: false,
+      });
+    }
+    for (const name of ['find_stores', 'get_store_homepage', 'search_public_products']) {
+      expect(tools.find((x: { name: string }) => x.name === name).annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, idempotentHint: true });
+    }
     const call = async (name: string, args: object) => {
       const result = (await rpc('tools/call', { name, arguments: args })).result;
       // PlayMCP: 글은 마크다운, 설명에 서비스 이름(영·국문)

@@ -40,13 +40,13 @@ describe('retailtok 서비스', () => {
     expect(serviceGateEnforced(t.db)).toBe(false);
   });
 
-  it('/mcp 는 PlayMCP 공개 도구를 인증 없이 내고 /mcp/play 와 같다. OAuth 보호 자원 안내는 없다', async () => {
+  it('/mcp 는 PlayMCP 도구(공개+회원, 목록은 인증 없이)를 내고 /mcp/play 와 같다. OAuth 보호 자원 안내는 없다', async () => {
     const rpc = (url: string) =>
       t.app.inject({ method: 'POST', url, headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
         payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} } });
     const mcp = await rpc('/mcp');
     expect(mcp.statusCode).toBe(200);
-    expect(JSON.parse(mcp.body).result.tools.map((x: { name: string }) => x.name).sort()).toEqual(['find_stores', 'get_store_homepage', 'search_public_products']);
+    expect(JSON.parse(mcp.body).result.tools.map((x: { name: string }) => x.name)).toEqual(expect.arrayContaining(['find_stores', 'get_store_homepage', 'search_public_products', 'workspace']));
     expect(mcp.body).toBe((await rpc('/mcp/play')).body);
     expect((await t.app.inject({ method: 'GET', url: '/.well-known/oauth-protected-resource/mcp' })).statusCode).not.toBe(200);
   });

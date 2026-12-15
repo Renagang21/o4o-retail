@@ -13,7 +13,7 @@ import type { Permission } from '../http/permissions.js';
  */
 export type McpScope = (typeof MCP_SCOPES)[number];
 
-export type ToolHints = { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint?: boolean; openWorldHint: boolean };
+export type ToolHints = { title?: string; readOnlyHint: boolean; destructiveHint: boolean; idempotentHint?: boolean; openWorldHint: boolean };
 
 export interface ToolCtx {
   db: Db;

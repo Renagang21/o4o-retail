@@ -32,10 +32,23 @@ export function isChatGptCallback(uri: string): boolean {
   return false;
 }
 
+/** 카카오 PlayMCP 의 OAuth 콜백(https://playmcp.kakao.com/api/v1/applied-mcps/{mcpId}/authorize/oauth:callback) */
+export function isPlayCallback(uri: string): boolean {
+  try {
+    const u = new URL(uri);
+    return u.protocol === 'https:' && u.hostname === 'playmcp.kakao.com' && u.pathname.startsWith('/api/v1/applied-mcps/');
+  } catch {
+    return false;
+  }
+}
+
 export function aiChannelOf(client: { clientId?: string | null; redirectUris?: readonly string[] | null } | null | undefined): AiChannel {
   if (!client) return 'general';
   if (client.clientId === CHATGPT_CIMD) return 'chatgpt';
-  return (client.redirectUris ?? []).some(isChatGptCallback) ? 'chatgpt' : 'general';
+  const uris = client.redirectUris ?? [];
+  if (uris.some(isChatGptCallback)) return 'chatgpt';
+  // 콜백이 모두 PlayMCP 일 때만 'play'(이 연결은 PlayMCP 도구 묶음과 resource 없는 토큰을 쓴다)
+  return uris.length && uris.every(isPlayCallback) ? 'play' : 'general';
 }
 
-export const aiChannelLabel: Record<AiChannel, string> = { chatgpt: 'ChatGPT', general: '외부 AI(Claude 등)' };
+export const aiChannelLabel: Record<AiChannel, string> = { chatgpt: 'ChatGPT', general: '외부 AI(Claude 등)', play: '카카오 PlayMCP' };
