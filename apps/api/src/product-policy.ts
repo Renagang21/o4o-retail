@@ -51,7 +51,7 @@ export function aiRestrictedError(channel: AiChannel, label: string, name?: stri
   return new AppError(
     422,
     AI_PRODUCT_RESTRICTED,
-    `${name ? `「${name}」: ` : ''}${label}은(는) ${channel === 'chatgpt' ? 'ChatGPT' : '외부 AI'} 에서 다룰 수 없는 상품입니다.`,
+    `${name ? `「${name}」: ` : ''}${label}은(는) ${channel === 'chatgpt' ? 'ChatGPT' : channel === 'play' ? '카카오 PlayMCP' : '외부 AI'} 에서 다룰 수 없는 상품입니다.`,
     '이 상품은 빼고 진행하세요. 필요하면 사용자가 O4O Retail 웹 화면에서 직접 처리합니다.',
     { rule: label },
   );

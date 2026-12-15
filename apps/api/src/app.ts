@@ -269,9 +269,9 @@ export async function buildApp(
   });
   if (retailtokService) {
     // retailtok 서비스: /mcp 는 PlayMCP 연결(공통 MCP 회원 도구는 개발 1 작업에서 같은 주소에 붙인다). ChatGPT 용 OAuth /mcp 는 o4o-retail 서비스에만
-    playRoutes(app, db, site.publicOrigin, site.apex, limiter, null, '/mcp');
+    playRoutes(app, { db, auth, env, limiter, retailtok: null, apexMcp: true });
   } else {
-    playRoutes(app, db, site.publicOrigin, site.apex, limiter, retailtok);
+    playRoutes(app, { db, auth, env, limiter, retailtok });
     if (retailtok) retailtokRoutes(app, { retailtok, apexOrigin: site.apex });
     mcpRoutes(app, { db, auth, env, limiter, usage: aiUsage });
   }

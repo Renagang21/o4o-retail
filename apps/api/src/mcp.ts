@@ -21,6 +21,7 @@ import { sendWeb, toWebRequest } from './http/web.js';
 import type { McpScope, McpTool, ToolOutput } from './mcp/define.js';
 import { priorRequest, recordRequest, requestFingerprint } from './http/idempotency.js';
 import { mcpTools } from './mcp/tools/index.js';
+import { PLAY_WORKSPACE, playToolOf } from './mcp/play-tools.js';
 import { aiChannelOf } from './mcp/channel.js';
 import { sanitizeForAi } from './mcp/sanitize.js';
 import { aiView } from './mcp/views.js';
@@ -44,7 +45,7 @@ export const instructionsFor = (aiChannel: AiChannel) => {
   let n = 0;
   // 항목 번호는 내보낼 때 차례로 다시 매긴다(연결 종류마다 빠지는 항목이 있어도 번호가 비지 않게)
   // 글의 원본: src/ai/guides/_mcp-instructions.md
-  return mcpInstructions.base.replace('{{PC}}\n', aiChannel === 'chatgpt' ? '' : `${mcpInstructions.pc}\n`).replace(/^\d+(?:-\d+)?\. /gm, () => `${++n}. `);
+  return mcpInstructions.base.replace('{{PC}}\n', aiChannel !== 'general' ? '' : `${mcpInstructions.pc}\n`).replace(/^\d+(?:-\d+)?\. /gm, () => `${++n}. `);
 };
 
 /**
@@ -64,15 +65,31 @@ export const mcpToolPermissions: Record<string, Permission> = Object.fromEntries
 
 /** 도구 응답 크기 한도(JSON 글자 수). 넘으면 잘라 보내지 않고 조건을 좁히라고 알린다 */
 export const MCP_RESULT_MAX_CHARS = 1_000_000;
+/** 카카오 PlayMCP 응답 한도(24,000자 초과는 오류). 여유를 둔다 */
+export const PLAY_RESULT_MAX_CHARS = 20_000;
 
-/** 이 연결 종류에 등록하는 도구(ChatGPT 는 범용 PC 실행 도구 묶음을 뺀다) */
-export const mcpToolsFor = (aiChannel: AiChannel) => mcpTools.filter((t) => !t.excludeFrom?.includes(aiChannel));
+/** 이 연결 종류에 등록하는 도구(ChatGPT 는 범용 PC 실행 도구 묶음을 뺀다. PlayMCP 는 mcp/play-tools.ts 의 묶음만) */
+export const mcpToolsFor = (aiChannel: AiChannel): McpTool[] =>
+  aiChannel === 'play'
+    ? mcpTools.flatMap((t) => playToolOf(t) ?? [])
+    : mcpTools.filter((t) => !t.excludeFrom?.includes(aiChannel));
 
 const allowedTools = (kind: OrgKind, role: MemberRole, aiChannel: AiChannel) =>
   mcpToolsFor(aiChannel)
     .filter((t) => hasPermission(kind, role, t.permission))
     .map((t) => t.name)
     .sort();
+
+/** 그 사용자가 그 AI(클라이언트)에 준 동의(범위·콜백). 연결 해제·클라이언트 차단이면 undefined. 매 호출 확인한다 */
+export async function aiConnectionOf(db: Db, userId: string, clientId: string) {
+  const [row] = await db
+    .select({ scopes: oauthConsent.scopes, redirectUris: oauthClient.redirectUris })
+    .from(oauthConsent)
+    .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
+    .where(and(eq(oauthConsent.clientId, clientId), eq(oauthConsent.userId, userId), or(isNull(oauthClient.disabled), eq(oauthClient.disabled, false))))
+    .limit(1);
+  return row;
+}
 
 export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env: Env; limiter?: Limiter | null; usage?: UsageRecorder | null }) {
   const { db, auth, env, limiter } = deps;
@@ -153,20 +170,7 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
       typeof payload.azp === 'string' ? payload.azp : typeof payload.client_id === 'string' ? payload.client_id : null;
     // 접근 토큰은 서명만 검증하므로(DB 미저장) 연결 해제·클라이언트 차단을 매 호출 DB에서 확인한다.
     // 해제한 그 AI(클라이언트)의 동의만 보므로 같은 사용자의 다른 AI 연결에는 영향이 없다.
-    const [consent] = clientId
-      ? await db
-          .select({ scopes: oauthConsent.scopes, redirectUris: oauthClient.redirectUris })
-          .from(oauthConsent)
-          .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
-          .where(
-            and(
-              eq(oauthConsent.clientId, clientId),
-              eq(oauthConsent.userId, row.id),
-              or(isNull(oauthClient.disabled), eq(oauthClient.disabled, false)),
-            ),
-          )
-          .limit(1)
-      : [];
+    const consent = clientId ? await aiConnectionOf(db, row.id, clientId) : undefined;
     if (!consent) {
       if (await unauthLimited(request, reply)) return reply;
       return reply
@@ -194,7 +198,7 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
     );
     // 연결 종류: 인증된 OAuth 클라이언트의 등록 콜백으로 정한다(mcp/channel.ts). ChatGPT 는 PC 범위를 쓰지 않는다
     const aiChannel = aiChannelOf({ clientId, redirectUris: consent.redirectUris });
-    if (aiChannel === 'chatgpt') granted.delete('pc:use');
+    if (aiChannel !== 'general') granted.delete('pc:use');
     // 실제 도구 호출(tools/call)의 마지막 결과만 남긴다. 목록 조회·초기화는 호출로 세지 않는다
     let outcome: CallOutcome | null = null;
     const server = buildServer(db, { userId: row.id, email: row.email, name: row.name }, granted, `mcp:${clientId}`, siteInfo(env), resourceMetadataUrl, aiChannel, (o) => {
@@ -248,7 +252,7 @@ export const workspaceTool = {
 export function mcpToolCatalog(aiChannel: AiChannel = 'general') {
   return [
     { name: workspaceTool.name, description: workspaceTool.description, annotations: workspaceTool.hints as Record<string, boolean | undefined>, permission: null, consent: workspaceTool.consent, confirm: undefined, output: workspaceTool.output, replay: undefined },
-    ...mcpToolsFor(aiChannel).map((t) => ({ name: t.name, description: t.description, annotations: t.hints as Record<string, boolean | undefined>, permission: t.permission, consent: t.consent, confirm: t.confirm, output: t.output, replay: t.replay })),
+    ...mcpToolsFor(aiChannel).map((t) => ({ name: t.name, description: t.description, annotations: t.hints as unknown as Record<string, boolean | undefined>, permission: t.permission, consent: t.consent, confirm: t.confirm, output: t.output, replay: t.replay })),
   ];
 }
 
@@ -471,11 +475,14 @@ export function buildServer(
     return `${origin}/?org=${encodeURIComponent(id)}${item ? `&item=${encodeURIComponent(item)}` : ''}`;
   };
 
+  const play = aiChannel === 'play';
+  // 카카오 PlayMCP: 응답 24,000자 초과는 오류로 처리된다. 그 안에서 조건을 좁히라고 알린다
+  const maxChars = play ? PLAY_RESULT_MAX_CHARS : MCP_RESULT_MAX_CHARS;
   server.registerTool(
     workspaceTool.name,
     {
-      description: workspaceTool.description,
-      annotations: workspaceTool.hints,
+      description: play ? PLAY_WORKSPACE.description : workspaceTool.description,
+      annotations: play ? { ...workspaceTool.hints, title: PLAY_WORKSPACE.title, idempotentHint: true } : workspaceTool.hints,
       outputSchema: outputSchemaOf(workspaceTool.output),
       _meta: { securitySchemes: securitySchemes(workspaceTool.consent) },
     },
@@ -556,16 +563,16 @@ export function buildServer(
             const prior = await priorRequest<unknown>(db, sc.org.id, rid as string, fp);
             if (prior !== null) {
               replayed = true;
-              res = encodeToolResult(forAi(forChannel(prior), writeOrg));
+              res = encodeToolResult(forAi(forChannel(prior), writeOrg), maxChars);
             } else {
               const out = await t.handle(ctx, rest as never);
               await recordRequest(db, { orgId: sc.org.id, requestId: rid as string, fingerprint: fp, result: out ?? null, userId: actor.userId });
-              res = encodeToolResult(forAi(forChannel(out), writeOrg));
+              res = encodeToolResult(forAi(forChannel(out), writeOrg), maxChars);
             }
           } else {
             const { requestId: _unused, ...rest } = input;
             const limit = typeof t.pageLimit === 'function' ? t.pageLimit(input) : t.pageLimit;
-            res = encodeToolResult(forAi(forChannel(await t.handle(ctx, (t.replay ? rest : input) as never)), writeOrg), MCP_RESULT_MAX_CHARS, limit, t.pageNext);
+            res = encodeToolResult(forAi(forChannel(await t.handle(ctx, (t.replay ? rest : input) as never)), writeOrg), maxChars, limit, t.pageNext);
           }
         } catch (caught) {
           res = toErrorResult(withErrorGuide(t.name, forAiError(caught)), wwwAuthenticate);

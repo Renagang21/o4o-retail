@@ -110,8 +110,8 @@ export interface AiConnectionStatus {
   /** /oauth2/get-consents 의 id 와 같다(화면이 동의 목록과 맞출 때 씀) */
   consentId: string;
   clientName: string;
-  /** 'chatgpt' 또는 'general'(Claude 등 그 밖의 외부 AI). 클라이언트 등록 콜백으로 판정 */
-  channel: 'chatgpt' | 'general';
+  /** 'chatgpt'·'play'(카카오 PlayMCP)·'general'(Claude 등 그 밖의 외부 AI). 클라이언트 등록 콜백으로 판정 */
+  channel: 'chatgpt' | 'general' | 'play';
   scopes: string[];
   /** 연결(동의)한 때 */
   connectedAt: string | null;
@@ -131,7 +131,7 @@ export interface AiConnectionStatus {
 
 /** 운영자 집계(GET /api/admin/connections 의 ai.callStatus). 시험·심사용 사업체 회원 제외, 1~4 는 null(작은 무리 숨김) */
 export interface AiConnectionSummary {
-  connections: { chatgpt: number | null; general: number | null };
+  connections: { chatgpt: number | null; general: number | null; play: number | null };
   /** 쓸 수 있는 갱신 토큰이 없는 연결(expired·revoked·none) */
   tokenUnusable: number | null;
   /** 최근 7일 안 마지막 호출이 실패인 연결 */
