@@ -112,7 +112,8 @@ jobs:
           fi
           if [ -n "$PC_AGENT_LATEST_VERSION" ] && [ -n "$PC_AGENT_DOWNLOAD_URL" ] && [ -n "$PC_AGENT_DOWNLOAD_SHA256" ] && [ -n "$PC_AGENT_DOWNLOAD_SIGNATURE" ]; then
             ENV_VARS="${ENV_VARS},PC_AGENT_LATEST_VERSION=${PC_AGENT_LATEST_VERSION},PC_AGENT_DOWNLOAD_URL=${PC_AGENT_DOWNLOAD_URL},PC_AGENT_DOWNLOAD_SHA256=${PC_AGENT_DOWNLOAD_SHA256},PC_AGENT_DOWNLOAD_SIGNATURE=${PC_AGENT_DOWNLOAD_SIGNATURE}"
-          elif gcloud storage cat "gs://${GCS_PUBLIC_BUCKET}/agent/latest.json" > /tmp/pc-agent-latest.json 2>/dev/null; then
+          elif [ "$(curl -s -o /tmp/pc-agent-latest.json -w '%{http_code}' -H "Authorization: Bearer $(gcloud auth print-access-token)" "https://storage.googleapis.com/storage/v1/b/${GCS_PUBLIC_BUCKET}/o/agent%2Flatest.json?alt=media")" = "200" ]; then
+            # 배포 계정은 공개 버킷 agent/ 안 파일만 읽을 수 있어(IAM 조건, 목록 권한 없음) JSON API 로 그 파일만 읽는다
             # 저장소 변수가 없으면 pc-agent-release 가 올린 최신 판(서명 포함)을 그대로 유지한다
             PC_VARS=$(node -e "const r=JSON.parse(require('fs').readFileSync('/tmp/pc-agent-latest.json','utf8')); if(/^\d+\.\d+\.\d+$/.test(r.latestVersion)&&/^https:\/\//.test(r.downloadUrl)&&/^[0-9a-f]{64}$/.test(r.sha256)&&/^[A-Za-z0-9+\/]{86}==$/.test(r.signature)) console.log(['PC_AGENT_LATEST_VERSION='+r.latestVersion,'PC_AGENT_DOWNLOAD_URL='+r.downloadUrl,'PC_AGENT_DOWNLOAD_SHA256='+r.sha256,'PC_AGENT_DOWNLOAD_SIGNATURE='+r.signature].join(','))")
             if [ -n "$PC_VARS" ]; then ENV_VARS="${ENV_VARS},${PC_VARS}"; fi

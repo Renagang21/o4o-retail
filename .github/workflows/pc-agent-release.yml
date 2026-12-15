@@ -92,11 +92,14 @@ jobs:
         if: inputs.mode == 'check' && steps.gcp.outcome == 'success'
         continue-on-error: true
         run: |
-          OBJ="agent/_check-${GITHUB_RUN_ID}.txt"
+          # 배포 계정은 공개 버킷 agent/ 안 파일만 다룰 수 있다(IAM 조건). 목록 권한이 필요 없게 JSON API 로 파일 하나씩 올리고 지운다
+          TOKEN=$(gcloud auth print-access-token)
+          OBJ="agent%2F_check-${GITHUB_RUN_ID}.txt"
           echo "o4o pc-agent-release check ${GITHUB_RUN_ID}" > "$RUNNER_TEMP/check.txt"
-          gcloud storage cp --cache-control="no-store" "$RUNNER_TEMP/check.txt" "gs://${GCS_PUBLIC_BUCKET}/${OBJ}"
+          curl -sSf -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: text/plain" --data-binary @"$RUNNER_TEMP/check.txt" \
+            "https://storage.googleapis.com/upload/storage/v1/b/${GCS_PUBLIC_BUCKET}/o?uploadType=media&name=${OBJ}" > /dev/null
           ok=0; curl -sf "${APP_ORIGIN}/api/public/pc-agent/_check-${GITHUB_RUN_ID}.txt" > /dev/null || ok=1
-          gcloud storage rm "gs://${GCS_PUBLIC_BUCKET}/${OBJ}"
+          curl -sSf -X DELETE -H "Authorization: Bearer $TOKEN" "https://storage.googleapis.com/storage/v1/b/${GCS_PUBLIC_BUCKET}/o/${OBJ}"
           if [ $ok -ne 0 ]; then echo "버킷에는 올라가지만 앱 주소(/api/public/pc-agent)로 읽히지 않습니다(운영 서비스가 이 판 이상인지, 서비스 계정의 공개 버킷 읽기 확인)"; exit 1; fi
 
       - name: Check service access
@@ -130,13 +133,23 @@ jobs:
         run: |
           VERSION=$(node -p "require('./release.json').latestVersion")
           ZIP="o4o-pc-agent-${VERSION}.zip"
-          DEST="gs://${GCS_PUBLIC_BUCKET}/agent"
-          if gcloud storage objects describe "${DEST}/${ZIP}" > /dev/null 2>&1; then
+          # 배포 계정은 공개 버킷 agent/ 안 파일만 다룰 수 있다(IAM 조건, 목록 권한 없음). JSON API 로 파일 하나씩 다룬다
+          TOKEN=$(gcloud auth print-access-token)
+          API="https://storage.googleapis.com/storage/v1/b/${GCS_PUBLIC_BUCKET}/o"
+          UP="https://storage.googleapis.com/upload/storage/v1/b/${GCS_PUBLIC_BUCKET}/o?uploadType=media"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "${API}/agent%2F${ZIP}")
+          if [ "$code" = "200" ]; then
             echo "판 ${VERSION} 은 이미 배포했습니다. apps/pc-agent 의 package.json·AGENT_VERSION 을 올리고 다시 실행하세요."; exit 1
           fi
-          gcloud storage cp --no-clobber "$ZIP" "${ZIP}.sha256" "${ZIP}.sig" "${DEST}/"
-          # 설치 파일 받기 주소가 늘 최신을 가리키게(짧은 캐시)
-          gcloud storage cp --cache-control="no-cache, max-age=60" release.json "${DEST}/latest.json"
+          if [ "$code" != "404" ]; then echo "공개 버킷 확인 실패(HTTP $code)"; exit 1; fi
+          # 같은 판 덮어쓰기 금지: ifGenerationMatch=0 (이미 있으면 412)
+          for f in "$ZIP" "${ZIP}.sha256" "${ZIP}.sig"; do
+            curl -sSf -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/octet-stream" --data-binary @"$f" \
+              "${UP}&ifGenerationMatch=0&name=agent%2F${f}" > /dev/null
+          done
+          # 최신 판 정보는 덮어쓴다(서버 배포 deploy.yml 이 읽어 판 정보를 유지)
+          curl -sSf -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data-binary @release.json \
+            "${UP}&name=agent%2Flatest.json" > /dev/null
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Tell the service

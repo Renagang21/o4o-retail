@@ -271,3 +271,18 @@
 | 서버 배포와 PC 프로그램 배포의 독립성 | 서버 배포(`deploy.yml`)는 버킷의 `latest.json` 을 읽어 판 정보를 유지한다. PC 프로그램 배포(`pc-agent-release`)는 파일을 올리고 서비스 환경값만 바꾼다(코드 배포 없음). 서로 기다리지 않는다. 단, 내려받는 주소가 서버에 있으므로 이 주소가 들어간 서버 판(#96)이 먼저 운영에 있어야 한다 | `deploy.yml`, `pc-agent-release.yml` |
 
 클라우드 설정 변경이 필요할 수 있는 곳은 하나다. WIF(GitHub → GCP 인증) 조건이 `production` 환경에만 묶여 있으면 `pc-agent-release` 점검(check)의 'GCP 인증'이 실패한다. 그때는 바꿀 내용(WIF 조건에 `pc-agent-release` 환경 추가)과 영향(이 환경에서도 배포 서비스 계정 사용 가능 — 이 환경은 대표자 승인·main 전용)을 대표자에게 먼저 보고하고 승인 뒤 병합·배포 세션이 바꾼다.
+
+
+### 9-1. 실제 클라우드 설정 (대표자 승인·실행, 2026-12-15)
+
+첫 점검(check)에서 막힌 곳을 대표자 승인 뒤 Cloud Shell 에서 고쳤다.
+- **WIF 공급자 조건**: `assertion.environment == 'production'` → `assertion.environment in ['production', 'pc-agent-release']`.
+  - 저장소 숫자 ID 와 `refs/heads/main` 조건은 그대로다.
+  - `pc-agent-release` 환경도 main 전용이고 대표자 승인이 필요하다.
+- **공개 버킷 권한**: 배포 계정 `o4o-retail-deploy` 에 `roles/storage.objectAdmin` 을 주되, 조건 `pc-agent-files-only` 로 `agent/` 아래 파일에만 준다.
+  - 이 조건으로는 버킷 목록(objects.list) 권한이 생기지 않는다. 그래서 `gcloud storage cp/rm` 은 실패한다.
+  - workflow(점검·정식 배포)와 서버 배포(deploy.yml)의 `latest.json` 읽기는 GCS JSON API 로 파일 하나씩 다룬다(올리기·읽기·지우기).
+  - 같은 판 덮어쓰기 금지는 `ifGenerationMatch=0` 으로 지킨다.
+- 되돌리기
+  - WIF: 조건을 `== 'production'` 으로 다시 update-oidc 한다.
+  - 버킷: 같은 조건으로 `remove-iam-policy-binding` 한다.
