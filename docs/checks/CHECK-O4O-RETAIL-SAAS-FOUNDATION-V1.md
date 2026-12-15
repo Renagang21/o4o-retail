@@ -8,6 +8,7 @@
 
 | 날짜 | 범위 | 요약 |
 | --- | --- | --- |
+| 2026-12-15 | 카카오 PlayMCP 연동 조사(개발 1) | **조사만, 코드 변경 없음.** [IR-O4O-RETAIL-KAKAO-PLAYMCP-INTEGRATION-V1](../investigations/IR-O4O-RETAIL-KAKAO-PLAYMCP-INTEGRATION-V1.md). 지금 그대로는 등록 불가: 서버당 도구 20개 이하, annotations 5종, 응답 2만4천 자, `resource` 없는 토큰. 결론은 전용 주소 `/mcp/kakao`(매장 업무 17개, OAuth)·`/mcp/shop`(소비자, 공개 정보만). 기존 `/mcp`·55개·OAuth 계약은 그대로. 개발 TODO K1~K8, 대표자 할 일, 카카오 문의 9건은 1-22 |
 | 2026-12-15 | 마무리 정비(개발 1) | 로그인 뒤 복귀 주소: https 화면에서 다른 출처로 https 만(1-16 후속 TODO 1·2 완료). CHECK 오래된 표기 정리(외부 AI 호출 상태·관리자 오류 수 구현됨, 배포판 서명·위치, 7장 남은 일). 연결 전 안내 기획 [PLAN-CHATGPT-PRE-CONNECTION-GUIDANCE-V1](../operations/PLAN-CHATGPT-PRE-CONNECTION-GUIDANCE-V1.md)(코드·제출물 변경 없음). 마이그레이션·환경변수 없음 |
 | 2026-12-14 | ChatGPT 업무 지식·연결 안내 보완(가입 상태 안내 연속, 개발 1) | **기존 기능 확인 후 문구·MD만 보완.** 이미 있던 것: 사업체 없음·승인 대기는 workspace nextAction 이 먼저, My Home ‘처음 시작하기’는 아직 안 한 환경 설정만 보임, PC 미연결 오류 `PC_NOT_DESIGNATED`, 휴대폰 안내. 보완: (1) `get_pc_connection` 결과에 웹 매장 PC 화면 주소 `screenUrl` 추가(Claude 등, ChatGPT 에는 PC 도구 없음) (2) 지정 PC 응답 없음 안내를 ‘다시 설치하지 말고 PC 전원·연결 프로그램 실행 확인’으로 (3) pc.md: 미연결·응답 없음·연결됨 세 경우를 나눔, 바로가기는 독립된 줄의 Markdown 링크, PC 가 필요 없는 업무에는 연결을 권하지 않음, ChatGPT 는 PC 상태를 알 수 없으니 추측하지 않고 PC 업무 요청 때만 웹 매장 PC 화면(workspace screenUrl + `&item=pc`) 안내 (4) getting-started.md: 가입·승인 대기 안내 먼저, 확인 못 한 연결 상태는 추측하지 않음. ChatGPT 도구 목록·OAuth·제출물·공통 MCP 안내 변경 없음(PC 칸만, ChatGPT 에는 안 감). **두 상태를 나눈다**: ① **플러그인 자체 미연결**(ChatGPT 에 O4O 앱을 추가·사용 설정하지 않음) — ChatGPT 가 O4O 서버를 부르지 않으므로 O4O 는 아무 안내도 보낼 수 없다. 앱 소개·연결 유도 문구는 심사 제출물이라 바꾸지 않고, 연결 전 안내 개선은 **별도 기획 과제**로 남긴다(대표자 지시 2026-12-14). ② **OAuth 인증 필요**(앱은 있으나 로그인 안 함·토큰 만료·회수) — 도구 호출에 O4O 가 401·WWW-Authenticate 로 답하고 ChatGPT 가 기본 로그인(OAuth) 화면을 띄운다(구현됨, 바꾸지 않음). 로그인 뒤에는 workspace 의 가입·승인 상태 안내부터 이어진다. 약국 지시의 neture.co.kr 주소는 Retail 에 해당하지 않아 Retail 웹 매장 PC 화면을 씀. 마이그레이션·환경변수 없음 |
 | 2026-12-14 | 병합·배포 기록: #97·#96·#98 (개발 1) | #97 포럼 개설 결과 알림(6f63f3b, run 49300790766), #96 서명 키 도우미·release check 모드·배포판 앱 주소(46095ae, run 49304158741), #98 운영 포럼 목록·보관·되살리기(e1b06dd, run 49306800213) 모두 성공. #96 운영 확인: `/api/public/pc-agent/o4o-pc-agent-0.0.0.zip`·`latest.json`·`..%2F` 모두 404. #99(ChatGPT 업무 지식 PC·처음 시작하기 문구)·#94 는 심사 담당 결정 전까지 보류(CI 8단계 통과). 마이그레이션·환경변수 없음 |
@@ -849,6 +850,44 @@ O4O 약국 표준 목록 계약을 Retail 부품으로 옮겨(약국 코드·의
   - 배포 로그 정비: deploy 의 ENV_VARS 줄이 공개 저장소 로그에 발신 메일 주소(`SMTP_USER`)를 찍고 있었다 → `secrets.SMTP_USER`(없으면 변수) 로 바꿈. 대표자가 GitHub 비밀값 `SMTP_USER` 를 만들고 변수를 지우면 가려진다.
   - **배포 쪽은 완료. 남은 것: 실제 Windows PC 시험**(아래 안내서). 그 전에는 자동 업데이트를 운영 검증 완료로 보지 않는다. 0.4 를 설치한 PC 는 0.5.0 을 한 번 다시 설치해야 한다(0.4 에는 대표자 공개키가 없음).
 - **실제 운영 시험: 하지 않음** — [PC-AGENT-REAL-PC-TEST-GUIDE-V1](../operations/PC-AGENT-REAL-PC-TEST-GUIDE-V1.md)(대표자 PC 단계별): ① 첫 설치·연결 ② 실행 중 프로그램 검색·선택 ③ 엑셀·POS 창 업무 ④ 옛 판 → 새 판 업데이트(업무 중 미룸 포함) ⑤ 실패 뒤 복구 ⑥ 실제 카카오톡 알림 ⑦ 역할별 첫 로그인. Windows 스크립트(`launcher`·`install`·`update`·`o4o-agent.cmd`)는 이 개발 환경에 Windows 가 없어 실행해 보지 못함.
+
+## 1-22. 카카오 PlayMCP 연동 조사 (IR-O4O-RETAIL-KAKAO-PLAYMCP-INTEGRATION-V1, 2026-12-15, 개발 1)
+
+- **범위**: 조사·등록 가능 여부·코드 대조·개발 TODO. 코드는 바꾸지 않았다. OpenAI 심사와는 따로 진행한다.
+- **결론**
+  - 지금의 `/mcp` 를 그대로 등록할 수는 없다. PlayMCP 기준과 맞지 않는 점은 네 가지다.
+    - 도구 수: 서버당 20개 초과 금지
+    - annotations: title·idempotentHint 를 포함한 다섯 가지 필수
+    - 응답 크기: 2만4천 자 한도
+    - 인증: 공개된 PlayMCP OAuth 흐름에 `resource` 가 없다
+  - 전용 주소 두 개를 PlayMCP 에 따로 등록한다.
+    - `/mcp/kakao`: 매장 업무, OAuth
+    - `/mcp/shop`: 소비자용, 인증 없음, 매장이 노출에 동의한 공개 정보만
+  - 회원별 권한(사업체·역할)과 연결 해제는 지금 구현을 그대로 쓴다.
+  - 카카오톡(카카오툴즈) 일반 소비자 공개는 스스로 신청하는 절차가 없다. 카카오와 협의해야 한다.
+- **개발 TODO(미구현)**
+  - K1 연결 종류 kakao·shop
+  - K2 `/mcp/kakao` 묶음 17개
+  - K3 `resource` 없는 토큰
+  - K4 PlayMCP 클라이언트 등록 명령 + 콜백 허용 목록(환경변수, 배포 세션)
+  - K5 동의 화면 제3자 제공(카카오) 안내
+  - K6 `/mcp/shop`(매장 찾기·매장 정보·상품 검색·취급 여부·구비 요청) + 매장 노출 설정
+  - K7 매장 쪽 구비 요청 받기
+  - K8 문서·응답 속도 측정
+  - 미룬 것: 좌표 검색·재고 표시·단골·협동조합 도구·위젯
+- **외부(대표자)**
+  - PlayMCP 가입(대표 이메일·본인 인증)
+  - 이용약관 확인
+  - 임시 등록, 리디렉트 주소 메일 24시간 안 전달
+  - 본인 계정 시험
+  - 심사 요청·전체 공개는 승인 뒤
+  - 카카오 문의 9건(법인 명의, 구독형 도구 공개 심사, 카카오툴즈 노출, `resource`, 갱신, 제3자 제공 동의, MCP 두 개 등록, 응답 속도 측정, 이용료)
+- **조사용 네트워크**: 이 개발 환경 허용 목록에 아래 다섯 곳을 더했다(공식 문서 열람용).
+  - playmcp.kakao.com
+  - playauth.kakao.com
+  - tech.kakao.com
+  - kko.kakao.com
+  - www.notion.so
 
 ## 2. 수용시험 결과 (WO 4장 · ARCH 6장)
 
