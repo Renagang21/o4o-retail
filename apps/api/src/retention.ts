@@ -18,6 +18,7 @@ import {
   pcProcedureRuns,
   publicInquiries,
   session,
+  storeMessages,
   user,
   userNotices,
   verification,
@@ -51,6 +52,8 @@ export const RETENTION_DAYS = {
   publicInquiries: 365,
   /** 회원 문의·개선 요청: 처리 끝난 뒤 1년 */
   inquiries: 365,
+  /** 고객 문의(모두의 AI 매장 서비스): 답변 뒤(미답변이면 작성 뒤) */
+  storeMessages: 180,
   /** 내장 AI 이용량(토큰 수만) */
   aiUsage: 365,
   /** 업무 감사·보안 기록 */
@@ -86,6 +89,7 @@ export async function runRetention(db: Db, opts: { now?: Date; dryRun?: boolean 
     userNotices: { table: userNotices, where: lt(userNotices.createdAt, ago(D.notices)) },
     publicInquiries: { table: publicInquiries, where: lt(publicInquiries.createdAt, ago(D.publicInquiries)) },
     inquiries: { table: inquiries, where: and(ne(inquiries.status, 'open'), lt(inquiries.createdAt, ago(D.inquiries))) },
+    storeMessages: { table: storeMessages, where: lt(sql`coalesce(${storeMessages.repliedAt}, ${storeMessages.createdAt})`, ago(D.storeMessages)) },
     aiUsage: { table: aiUsageLogs, where: lt(aiUsageLogs.createdAt, ago(D.aiUsage)) },
     auditLogs: { table: auditLogs, where: lt(auditLogs.createdAt, ago(D.auditLogs)) },
   };

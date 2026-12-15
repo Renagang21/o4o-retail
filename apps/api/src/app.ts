@@ -49,6 +49,7 @@ import { billingRoutes } from './modules/billing.js';
 import { orderingRoutes } from './modules/ordering.js';
 import { supportRoutes } from './modules/support.js';
 import { storeChannelRoutes } from './modules/store-channels.js';
+import { storeMessageRoutes } from './modules/store-messages.js';
 import { catalogRoutes } from './modules/catalog.js';
 import { cooperativeRoutes } from './modules/cooperatives.js';
 import { coopRoutes } from './modules/coop.js';
@@ -231,6 +232,7 @@ export async function buildApp(
     },
   });
   storeChannelRoutes(app, ctx);
+  storeMessageRoutes(app, ctx);
   billingRoutes(app, ctx, billing, env.TOSS_CLIENT_KEY ?? null);
   productDataRoutes(app, ctx);
   ledgerRoutes(app, ctx);

@@ -25,6 +25,7 @@ import {
   verification,
   communityForumMembers,
   communityForumRequests,
+  storeMessages,
 } from './db/schema/index.js';
 import { conflict, notFound } from './http/errors.js';
 
@@ -114,6 +115,8 @@ export async function withdrawAccount(
     await tx.delete(userPreferences).where(eq(userPreferences.userId, userId));
     await tx.delete(creatorNotices).where(eq(creatorNotices.userId, userId));
     await tx.delete(userNotices).where(eq(userNotices.userId, userId));
+    // 매장에 보낸 문의·받은 답변
+    await tx.delete(storeMessages).where(eq(storeMessages.userId, userId));
     // 커뮤니티: 쓴 글은 남기되(작성자 이름은 익명화) 회원 전용 포럼 자격과 대기 중 개설 요청은 정리한다
     await tx.delete(communityForumMembers).where(eq(communityForumMembers.userId, userId));
     await tx.update(communityForumRequests).set({ status: 'rejected', reviewComment: '회원 탈퇴' }).where(and(eq(communityForumRequests.requesterId, userId), eq(communityForumRequests.status, 'pending')));

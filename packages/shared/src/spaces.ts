@@ -55,6 +55,7 @@ export const workItemIds = [
   'channels',
   'channel-screen',
   'channel-calls',
+  'customer-messages',
   'channel-site',
   'coops',
   'recruitments',

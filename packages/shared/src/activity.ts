@@ -59,10 +59,12 @@ const targetLabel: Record<string, string> = {
   legal_profile: '사업자 정보',
   consult: '상담 요청',
   consult_request: '상담 요청',
+  store_message: '고객 문의',
   funding_notice: '펀딩 공지',
 };
 const verbLabel: Record<string, string> = {
   login: '로그인',
+  reply: '답변',
   login_denied: '로그인 거절',
   kakao_unlink_api: '카카오 연결 끊기 요청',
   kakao_unlinked: '카카오 연결 끊김',

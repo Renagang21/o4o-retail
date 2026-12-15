@@ -309,6 +309,13 @@
       "when": 1797242278453,
       "tag": "0043_kakao_member_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797342380845,
+      "tag": "0044_store_messages",
+      "breakpoints": true
     }
   ]
 }

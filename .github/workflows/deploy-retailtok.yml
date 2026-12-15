@@ -36,6 +36,8 @@ jobs:
       SMTP_USER: ${{ secrets.RETAILTOK_SMTP_USER }}
       # 그 밖에 붙일 비밀값(예: GEMINI_API_KEY=retailtok-gemini-api-key:latest)
       OPTIONAL_SECRETS: ${{ vars.RETAILTOK_RUN_OPTIONAL_SECRETS }}
+      # PlayMCP 심사용 시범 매장 계정 이메일 두 개(경영자 소비자 순, 공백 구분). 있으면 시범 자료 작업을 정의한다(실행은 손으로)
+      DEMO_EMAILS: ${{ vars.RETAILTOK_DEMO_EMAILS }}
       APP_ORIGIN: https://retailtok.co.kr
       PUBLIC_ORIGIN: https://pub.retailtok.co.kr
       SERVICE: retailtok
@@ -145,6 +147,24 @@ jobs:
             --set-env-vars "$ENV_VARS" --set-secrets "$SECRETS" \
             --command node --args dist/scripts/storage.js,census \
             --tasks 1 --max-retries 0 --task-timeout 900s --memory 512Mi
+
+      - name: Define demo store seed job (not executed)
+        if: env.DEMO_EMAILS != ''
+        run: |
+          # 시범 매장·계정·자료(retailtok DB 에만). 비밀번호는 Secret Manager retailtok-seed-password 에서만 붙는다
+          # 미리보기: gcloud run jobs execute retailtok-demo-seed --region asia-northeast3 --wait
+          # 만들기:   gcloud run jobs execute retailtok-demo-seed --region asia-northeast3 --wait --args <정의된 인수>,--apply
+          read -r D_OWNER D_CONSUMER D_EXTRA <<< "$DEMO_EMAILS"
+          if [ -z "$D_CONSUMER" ] || [ -n "$D_EXTRA" ]; then echo "RETAILTOK_DEMO_EMAILS 에 이메일 두 개(경영자 소비자)가 필요합니다" >&2; exit 1; fi
+          for e in "$D_OWNER" "$D_CONSUMER"; do
+            if ! printf '%s' "$e" | grep -Eq '^[^@[:space:],]+@[^@[:space:],]+\.[^@[:space:],]+$'; then echo "RETAILTOK_DEMO_EMAILS 형식이 맞지 않습니다" >&2; exit 1; fi
+          done
+          gcloud run jobs deploy retailtok-demo-seed --quiet \
+            --project "$PROJECT" --region "$REGION" --image "$IMAGE" \
+            --service-account "$RUN_SA" --set-cloudsql-instances "$SQL" \
+            --set-env-vars "$ENV_VARS" --set-secrets "${SECRETS},RETAILTOK_SEED_PASSWORD=retailtok-seed-password:latest" \
+            --command node --args "dist/scripts/retailtok-seed.js,--owner,${D_OWNER},--consumer,${D_CONSUMER}" \
+            --tasks 1 --max-retries 0 --task-timeout 600s --memory 512Mi
 
       - name: Smoke check (through the load balancer)
         run: |

@@ -3,7 +3,7 @@
 > 이 문서는 `apps/api/src/reference.ts` 가 drizzle 스키마(`apps/api/src/db/schema`)를 읽어 만든다. 손으로 고치지 않는다.
 > 다시 만들기: `pnpm --filter @o4o-retail/api docs:reference`.
 
-테이블 107개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
+테이블 108개. 관계선은 외래 키만 그린다(외래 키 없이 id 만 보관하는 값은 표의 열 목록에서 본다).
 
 ```mermaid
 erDiagram
@@ -111,6 +111,8 @@ erDiagram
   auth_user ||--o{ store_data_imports : "created_by"
   auth_user ||--o{ store_data_settings : "updated_by"
   auth_user ||--o{ store_listings : "created_by"
+  auth_user ||--o{ store_messages : "replied_by"
+  auth_user ||--o{ store_messages : "user_id"
   auth_user ||--o{ store_sites : "published_by"
   auth_user ||--o{ store_sites : "updated_by"
   auth_user ||--o{ subscription_price_consents : "decided_by"
@@ -202,6 +204,7 @@ erDiagram
   organizations ||--o{ store_data_imports : "org_id"
   organizations ||--o{ store_data_settings : "org_id"
   organizations ||--o{ store_listings : "store_org_id"
+  organizations ||--o{ store_messages : "org_id"
   organizations ||--o{ store_sales_daily : "org_id"
   organizations ||--o{ store_sites : "org_id"
   organizations ||--o{ store_stock_snapshots : "org_id"
@@ -1839,6 +1842,21 @@ erDiagram
 | updated_at | timestamp with time zone |  | `sql` |  |
 
 색인: 고유 `store_listings_store_product_uq`, `store_listings_product_idx`
+
+## store_messages
+
+| 열 | 형식 | 비움 | 기본값 | 참조 |
+| --- | --- | --- | --- | --- |
+| id 🔑 | uuid |  | `sql` |  |
+| org_id | uuid |  |  | organizations.id (삭제 시 cascade) |
+| user_id | text |  |  | auth_user.id (삭제 시 cascade) |
+| body | text |  |  |  |
+| reply | text | 예 |  |  |
+| replied_by | text | 예 |  | auth_user.id (삭제 시 set null) |
+| replied_at | timestamp with time zone | 예 |  |  |
+| created_at | timestamp with time zone |  | `sql` |  |
+
+색인: `store_messages_org_idx`, `store_messages_user_idx`
 
 ## store_sales_daily
 

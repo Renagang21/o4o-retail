@@ -53,6 +53,9 @@ export const permissions = {
   'channels.manage': { kinds: ['store'], roles: ['owner', 'manager'] },
   /** 태블릿 직원 호출 처리: 매장 누구나 */
   'consult.handle': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
+  /** 고객 문의(모두의 AI 매장 서비스): 매장 누구나 보고 답한다 */
+  'messages.read': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
+  'messages.write': { kinds: ['store'], roles: ['owner', 'manager', 'staff'] },
   /** 판매 매장 모집: 공급자가 열고, 매장 경영자만 신청한다(약국과 같음) */
   'recruitments.read': { kinds: ['store', 'supplier'], roles: ['owner', 'manager', 'staff'] },
   'recruitments.manage': { kinds: ['supplier'], roles: ['owner', 'manager'] },
