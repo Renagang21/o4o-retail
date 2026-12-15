@@ -66,6 +66,14 @@ describe('safeRedirectTarget: 받지 않는 주소는 기본 경로로', () => {
     expect(safeRedirectTarget('https://store.retail.example/', single)).toBe('/');
   });
 
+  it('https 화면에서는 허용 목록에 있어도 http 공간 주소로 보내지 않는다', () => {
+    const mixed = { ...spaces, allowedOrigins: [...spaces.allowedOrigins, 'http://store.retail.example'] };
+    expect(safeRedirectTarget('http://store.retail.example/x', mixed)).toBe('/');
+    expect(safeRedirectTarget('https://store.retail.example/x', mixed)).toBe('https://store.retail.example/x');
+    // 개발용 http 화면에서는 허용한 http 공간 주소를 받는다
+    expect(safeRedirectTarget('http://localhost:5174/x', { origin: 'http://localhost:5173', allowedOrigins: ['http://localhost:5174'] })).toBe('http://localhost:5174/x');
+  });
+
   it('기본 경로를 따로 줄 수 있다', () => {
     expect(safeRedirectTarget('//other.example', single, '/my')).toBe('/my');
     expect(safeRedirectTarget(null, single, '/my')).toBe('/my');
