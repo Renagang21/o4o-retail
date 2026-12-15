@@ -20,6 +20,14 @@ export function configureServiceGate(db: Db, on: boolean) {
   enforced.set(db, on);
 }
 
+/** 구독 상품이 없는 서비스(retailtok)는 구독 안내·단계를 보이지 않는다 */
+const noSubscription = new WeakSet<Db>();
+export function configureSubscriptionOffered(db: Db, offered: boolean) {
+  if (offered) noSubscription.delete(db);
+  else noSubscription.add(db);
+}
+export const subscriptionOffered = (db: Db) => !noSubscription.has(db);
+
 export function serviceGateEnforced(db: Db) {
   return Boolean(enforced.get(db));
 }

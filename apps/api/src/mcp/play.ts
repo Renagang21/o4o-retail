@@ -69,7 +69,8 @@ function callsMemberTool(body: unknown) {
 /** 저장된 접근 토큰 찾기 값(Better Auth OAuth 제공자 기본: SHA-256, base64url) */
 const storedTokenOf = (token: string) => createHash('sha256').update(token).digest('base64url');
 
-type Deps = { db: Db; auth: Auth; env: Env; limiter: Limiter | null; retailtok: string | null };
+/** apexMcp: retailtok 서비스는 자기 대표 주소의 /mcp 에 같은 도구를 낸다(그 서비스에는 ChatGPT 용 /mcp 가 없다) */
+type Deps = { db: Db; auth: Auth; env: Env; limiter: Limiter | null; retailtok: string | null; apexMcp?: boolean };
 type Caller = { userId: string; email: string; name: string; clientId: string; scopes: string[] };
 
 /**
@@ -85,6 +86,7 @@ type Caller = { userId: string; email: string; name: string; clientId: string; s
 export function playRoutes(app: FastifyInstance, deps: Deps) {
   const site = siteInfo(deps.env);
   register(app, deps, site.apex, '/mcp/play');
+  if (deps.apexMcp) register(app, deps, site.apex, '/mcp');
   if (deps.retailtok) register(app, deps, deps.retailtok, '/mcp', new URL(deps.retailtok).host);
 }
 

@@ -16,6 +16,8 @@ export async function loadSite() {
 }
 
 export const spacesOn = () => !!site?.spaces;
+/** 구독 상품이 있는 서비스인지(retailtok 모두의 AI 매장 서비스는 구독이 없다) */
+export const subscriptionOffered = () => (site?.service ?? 'o4o-retail') === 'o4o-retail';
 /** 공개 페이지(QR·홈페이지·조합 소개) 주소의 시작 */
 export const publicOrigin = () => site?.publicOrigin ?? window.location.origin;
 

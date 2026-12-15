@@ -36,6 +36,11 @@ const schema = z.object({
    */
   RETAILTOK_ORIGIN: z.url().optional(),
   /**
+   * 이 서버가 내는 서비스(대표자 지시 2026-12-15: 저장소·이미지는 하나, Cloud Run 서비스·DB 는 서비스별로 나눈다).
+   * o4o-retail = 구독제 SaaS(기본). retailtok = 모두의 AI용 매장 서비스: 구독 제한·구독 메뉴 없음, /mcp 는 PlayMCP 연결.
+   */
+  APP_SERVICE: z.enum(['o4o-retail', 'retailtok']).default('o4o-retail'),
+  /**
    * 요청이 거쳐 오는 신뢰할 프록시 수. 접속자 IP(로그인 시도 제한)에 쓴다.
    * 0 = 프록시 헤더를 믿지 않음(로컬). Cloud Run 직접 1, 부하분산기 경유 2.
    */
@@ -153,6 +158,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   if (d.RETAILTOK_ORIGIN && new URL(d.RETAILTOK_ORIGIN).origin !== d.RETAILTOK_ORIGIN.replace(/\/$/, '')) {
     throw new Error('환경변수 설정 오류: RETAILTOK_ORIGIN 은 경로 없는 출처(https://호스트)로 적습니다.');
+  }
+  if (d.APP_SERVICE === 'retailtok') {
+    if (d.SUBSCRIPTION_ENFORCEMENT === 'on') throw new Error('환경변수 설정 오류: retailtok 서비스에는 구독 제한(SUBSCRIPTION_ENFORCEMENT=on)이 없습니다.');
+    // retailtok 서비스는 자기 대표 주소(WEB_ORIGINS)에서 바로 /mcp 를 낸다. 호스트 나누기(RETAILTOK_ORIGIN)는 o4o-retail 서비스 전용
+    if (d.RETAILTOK_ORIGIN) throw new Error('환경변수 설정 오류: RETAILTOK_ORIGIN 은 o4o-retail 서비스에서만 씁니다.');
   }
   if (d.NODE_ENV === 'production') {
     const insecure = [d.BETTER_AUTH_URL, ...d.WEB_ORIGINS.split(','), d.PUBLIC_ORIGIN ?? 'https://x', d.RETAILTOK_ORIGIN ?? 'https://x'].some((u) => !u.trim().startsWith('https://'));
