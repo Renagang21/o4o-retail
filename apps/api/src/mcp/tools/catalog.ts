@@ -58,7 +58,7 @@ export const catalogTools = [
     name: 'get_order',
     consent: 'retail:read',
     permission: 'orders.read',
-    description: '발주 상세(상품·수량·고정된 공급가·택배 정보)를 봅니다.',
+    description: '발주 상세(상품·수량·고정된 공급가·진행 상태)를 봅니다. 배송 상세는 O4O 발주 화면에서 봅니다.',
     input: { orderId: z.uuid() },
     hints: READ,
     output: { fields: { id: '발주 ID', status: '상태(draft·submitted·accepted·shipped·delivered 등)', supplierName: '공급자', items: '품목·수량·공급가', totalWon: '합계', updatedAt: '마지막 수정 시각(고칠 때 expectedUpdatedAt 으로)' } },
