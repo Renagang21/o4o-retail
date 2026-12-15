@@ -1,0 +1,163 @@
+# retailtok(모두의 AI용 매장 서비스) 운영 배포 (docs/operations/DEPLOY-O4O-RETAIL-V1.md 6-7).
+# - deploy.yml 과 같은 방식: 손으로만 실행, main 만, 'production' 승인, WIF, 비밀값은 Secret Manager 이름만.
+# - 같은 저장소·같은 이미지·같은 Cloud SQL 인스턴스. 데이터베이스·서비스·실행 계정·비밀값·버킷은 retailtok 전용이다.
+# - 기존 o4o-retail 서비스(deploy.yml)의 자원은 건드리지 않는다. 같은 동시 실행 묶음이라 두 배포가 겹치지 않는다.
+name: deploy-retailtok
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    env:
+      # 기존 서비스와 같은 저장소 변수(프로젝트·지역·SQL 인스턴스·WIF)
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      SQL_INSTANCE: ${{ vars.GCP_SQL_INSTANCE }}
+      # retailtok 전용 버킷(서울, 균일 권한, 공개 접근 차단)
+      GCS_PRIVATE_BUCKET: ${{ vars.RETAILTOK_GCS_PRIVATE_BUCKET }}
+      GCS_PUBLIC_BUCKET: ${{ vars.RETAILTOK_GCS_PUBLIC_BUCKET }}
+      # 관리자 Google 로그인(admin.retailtok.co.kr) 클라이언트 ID(공개 값). 비밀키는 retailtok-google-client-secret
+      GOOGLE_CLIENT_ID: ${{ vars.RETAILTOK_GOOGLE_CLIENT_ID }}
+      # 있으면 켠다: 카카오 로그인(비밀키 retailtok-kakao-client-secret), 메일(앱 비밀번호 retailtok-smtp-pass)
+      KAKAO_CLIENT_ID: ${{ vars.RETAILTOK_KAKAO_CLIENT_ID }}
+      SMTP_USER: ${{ secrets.RETAILTOK_SMTP_USER }}
+      # 그 밖에 붙일 비밀값(예: GEMINI_API_KEY=retailtok-gemini-api-key:latest)
+      OPTIONAL_SECRETS: ${{ vars.RETAILTOK_RUN_OPTIONAL_SECRETS }}
+      APP_ORIGIN: https://retailtok.co.kr
+      PUBLIC_ORIGIN: https://pub.retailtok.co.kr
+      SERVICE: retailtok
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check settings
+        run: |
+          for v in PROJECT REGION SQL_INSTANCE GCS_PRIVATE_BUCKET GCS_PUBLIC_BUCKET GOOGLE_CLIENT_ID; do
+            if [ -z "${!v}" ]; then echo "저장소 변수 $v(RETAILTOK_ 접두어 포함)가 없습니다" >&2; exit 1; fi
+          done
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Build and push image
+        run: |
+          IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/o4o-retail/app:${GITHUB_SHA}"
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          # deploy.yml 이 같은 커밋을 이미 올렸으면 다시 만들지 않는다
+          if ! gcloud artifacts docker images describe "$IMAGE" > /dev/null 2>&1; then
+            docker build -t "$IMAGE" .
+            docker push "$IMAGE"
+          fi
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Common settings
+        run: |
+          RUN_SA="retailtok-run@${PROJECT}.iam.gserviceaccount.com"
+          SQL="${PROJECT}:${REGION}:${SQL_INSTANCE}"
+          # 구독 제한 없음(APP_SERVICE=retailtok 이 끈다). 관리자는 admin. 의 Google 로그인으로만(주소 공간 켬)
+          ENV_VARS="NODE_ENV=production,APP_SERVICE=retailtok,SPACES_ENABLED=true,BETTER_AUTH_URL=${APP_ORIGIN},WEB_ORIGINS=${APP_ORIGIN},PUBLIC_ORIGIN=${PUBLIC_ORIGIN}"
+          ENV_VARS="${ENV_VARS},TRUST_PROXY_HOPS=2,DB_POOL_MAX=5,GOOGLE_CLOUD_PROJECT=${PROJECT}"
+          ENV_VARS="${ENV_VARS},GCS_PRIVATE_BUCKET=${GCS_PRIVATE_BUCKET},GCS_PUBLIC_BUCKET=${GCS_PUBLIC_BUCKET}"
+          ENV_VARS="${ENV_VARS},GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}"
+          SECRETS="DATABASE_URL=retailtok-database-url:latest,BETTER_AUTH_SECRET=retailtok-auth-secret:latest,GOOGLE_CLIENT_SECRET=retailtok-google-client-secret:latest"
+          if [ -n "$OPTIONAL_SECRETS" ]; then SECRETS="${SECRETS},${OPTIONAL_SECRETS}"; fi
+          if [ -n "$SMTP_USER" ]; then
+            ENV_VARS="${ENV_VARS},SMTP_HOST=smtp.gmail.com,SMTP_PORT=587,SMTP_SECURE=false,SMTP_USER=${SMTP_USER}"
+            SECRETS="${SECRETS},SMTP_PASS=retailtok-smtp-pass:latest"
+          fi
+          if [ -n "$KAKAO_CLIENT_ID" ]; then
+            ENV_VARS="${ENV_VARS},KAKAO_CLIENT_ID=${KAKAO_CLIENT_ID}"
+            SECRETS="${SECRETS},KAKAO_CLIENT_SECRET=retailtok-kakao-client-secret:latest"
+          fi
+          {
+            echo "RUN_SA=$RUN_SA"
+            echo "SQL=$SQL"
+            echo "ENV_VARS=$ENV_VARS"
+            echo "SECRETS=$SECRETS"
+          } >> "$GITHUB_ENV"
+
+      # 같은 인스턴스라 백업도 같은 방식(인스턴스 전체). 실패하면 멈춘다
+      - name: Back up database before migrations
+        run: |
+          gcloud sql backups create --quiet \
+            --project "$PROJECT" --instance "$SQL_INSTANCE" \
+            --description "pre-migrate retailtok ${GITHUB_SHA::12} run ${GITHUB_RUN_ID}"
+
+      - name: Run database migrations (Cloud Run Job)
+        run: |
+          gcloud run jobs deploy retailtok-migrate --quiet \
+            --project "$PROJECT" --region "$REGION" --image "$IMAGE" \
+            --service-account "$RUN_SA" --set-cloudsql-instances "$SQL" \
+            --set-secrets "DATABASE_URL=retailtok-database-url:latest" \
+            --command node --args dist/db/migrate.js \
+            --tasks 1 --max-retries 0 --task-timeout 600s --memory 512Mi
+          gcloud run jobs execute retailtok-migrate --project "$PROJECT" --region "$REGION" --wait
+
+      - name: Deploy service
+        run: |
+          gcloud run deploy "$SERVICE" --quiet \
+            --project "$PROJECT" --region "$REGION" --image "$IMAGE" \
+            --service-account "$RUN_SA" \
+            --allow-unauthenticated \
+            --ingress internal-and-cloud-load-balancing \
+            --port 8080 --cpu 1 --memory 512Mi --cpu-boost \
+            --min-instances 0 --max-instances 3 --concurrency 80 --timeout 300 \
+            --set-cloudsql-instances "$SQL" \
+            --set-env-vars "$ENV_VARS" \
+            --set-secrets "$SECRETS"
+
+      - name: Update scheduled jobs
+        run: |
+          # 구독 갱신 작업은 없다(구독 없음)
+          for spec in "retailtok-storage-purge|dist/scripts/storage.js,purge-closed" "retailtok-mail|dist/scripts/mail-dispatch.js"; do
+            NAME="${spec%%|*}"; ARGS="${spec#*|}"
+            gcloud run jobs deploy "$NAME" --quiet \
+              --project "$PROJECT" --region "$REGION" --image "$IMAGE" \
+              --service-account "$RUN_SA" --set-cloudsql-instances "$SQL" \
+              --set-env-vars "$ENV_VARS" --set-secrets "$SECRETS" \
+              --command node --args "$ARGS" \
+              --tasks 1 --max-retries 1 --task-timeout 900s --memory 512Mi
+          done
+
+      - name: Define one-off ops job (not executed)
+        run: |
+          # 운영자 지정·심사용 시범 매장 자료 등 일회용 작업. 정의만 갱신한다.
+          # 예: gcloud run jobs execute retailtok-ops --region asia-northeast3 --wait --args dist/scripts/grant-admin.js,<email>
+          gcloud run jobs deploy retailtok-ops --quiet \
+            --project "$PROJECT" --region "$REGION" --image "$IMAGE" \
+            --service-account "$RUN_SA" --set-cloudsql-instances "$SQL" \
+            --set-env-vars "$ENV_VARS" --set-secrets "$SECRETS" \
+            --command node --args dist/scripts/storage.js,census \
+            --tasks 1 --max-retries 0 --task-timeout 900s --memory 512Mi
+
+      - name: Smoke check (through the load balancer)
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if curl -sf "${APP_ORIGIN}/health/ready" > /dev/null; then break; fi
+            sleep 10
+          done
+          SERVICE_NOW=$(curl -sf "${APP_ORIGIN}/api/site" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).service??'')}catch{console.log('')}})")
+          if [ "$SERVICE_NOW" != "retailtok" ]; then
+            # 부하분산기의 retailtok 호스트 규칙이 아직 기존 서비스(#110 동작)를 가리킨다. 백엔드 전환 뒤 다시 실행한다
+            echo "::notice::retailtok.co.kr 이 아직 retailtok 서비스로 연결되지 않았습니다(지금: ${SERVICE_NOW:-응답 없음}). 서비스 배포는 끝났습니다."
+            exit 0
+          fi
+          curl -sf "${APP_ORIGIN}/health/ready"
+          curl -sf -o /dev/null "${APP_ORIGIN}/"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "${APP_ORIGIN}/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')" = "200"

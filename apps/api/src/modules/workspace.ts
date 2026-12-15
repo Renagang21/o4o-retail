@@ -1,6 +1,6 @@
 import { activityLabel, activityQuery, storePurposesInput, type StorePurpose, type WorkItemId } from '@o4o-retail/shared';
 import { and, desc, eq, inArray, isNotNull, lt, ne, or, sql } from 'drizzle-orm';
-import { USABLE_STATUSES } from '../http/service-gate.js';
+import { subscriptionOffered, USABLE_STATUSES } from '../http/service-gate.js';
 import type { FastifyInstance } from 'fastify';
 import type { Db } from '../db/client.js';
 import {
@@ -217,7 +217,7 @@ export async function onboardingSteps(db: Db, scope: OrgScope): Promise<{ purpos
 
   if (org.kind === 'store') {
     await step('org.profile', profile, profileDone);
-    await step('billing.read', { key: 'billing', label: '구독 시작', hint: '매장은 구독 후 업무 기능을 씁니다.', tab: 'billing', optional: false }, () =>
+    if (subscriptionOffered(db)) await step('billing.read', { key: 'billing', label: '구독 시작', hint: '매장은 구독 후 업무 기능을 씁니다.', tab: 'billing', optional: false }, () =>
       exists(db.select({ s: subscriptions.status }).from(subscriptions).where(and(eq(subscriptions.orgId, org.id), inArray(subscriptions.status, [...USABLE_STATUSES]))).limit(1)),
     );
     await step('listings.write', { key: 'listings', label: '취급상품 등록', hint: "POS·거래처 엑셀이 있으면 '엑셀로 추가'로 한 번에 등록합니다.", tab: 'excel', optional: !(needs('ordering') || needs('promotion') || needs('sales')) }, () =>

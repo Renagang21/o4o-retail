@@ -11,7 +11,7 @@ export function siteInfo(env: Env): SiteInfo {
     env.SPACES_ENABLED === 'true'
       ? (Object.fromEntries(spaceKeys.map((k) => [k, spaceOrigin(apex, k)])) as Record<SpaceKey, string>)
       : null;
-  return { apex, publicOrigin: publicOrigin(env), spaces };
+  return { service: env.APP_SERVICE, apex, publicOrigin: publicOrigin(env), spaces };
 }
 
 /** 화면·인증이 받아들이는 출처 전체(대표 주소 + WEB_ORIGINS 나머지 + 공간 주소) */

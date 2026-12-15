@@ -33,8 +33,10 @@ async function respond(fetchRows: () => Promise<Row[]>) {
  * PlayMCP 연결 주소. 대표 주소에서는 /mcp/play, 모두의 AI용 매장 서비스 주소(retailtok)가 있으면 그 호스트의 /mcp 에도 같은 도구를 낸다.
  * (대표 주소의 /mcp 는 ChatGPT 등 OAuth 연결용이라 호스트 조건으로 나눈다.)
  */
-export function playRoutes(app: FastifyInstance, db: Db, origin: string, apex: string, limiter: Limiter | null, retailtok: string | null = null) {
+export function playRoutes(app: FastifyInstance, db: Db, origin: string, apex: string, limiter: Limiter | null, retailtok: string | null = null, apexMcpPath?: '/mcp') {
   register(app, db, origin, apex, limiter, '/mcp/play');
+  // retailtok 서비스는 자기 대표 주소의 /mcp 에 같은 도구를 낸다
+  if (apexMcpPath) register(app, db, origin, apex, limiter, apexMcpPath);
   if (retailtok) register(app, db, origin, retailtok, limiter, '/mcp', new URL(retailtok).host);
 }
 

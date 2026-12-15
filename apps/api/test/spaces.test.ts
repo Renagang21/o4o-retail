@@ -69,6 +69,7 @@ describe('주소 공간', () => {
   it('주소 체계를 알려 준다', async () => {
     const res = await get(undefined, '/api/site');
     expect(JSON.parse(res.body)).toEqual({
+      service: 'o4o-retail',
       apex: APEX,
       publicOrigin: 'http://pub.retail.test',
       spaces: {

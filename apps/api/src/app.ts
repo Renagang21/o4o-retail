@@ -26,7 +26,7 @@ import { hostRouting } from './http/hosts.js';
 import { sessionCookieHygiene } from './http/session-cookies.js';
 import { originCheck } from './http/origin.js';
 import { appOrigins, retailtokOrigin, siteInfo } from './http/spaces.js';
-import { configureServiceGate } from './http/service-gate.js';
+import { configureServiceGate, configureSubscriptionOffered } from './http/service-gate.js';
 import { ADMIN_ABSOLUTE_SECONDS, ADMIN_AUTH_BASE_PATH, ADMIN_IDLE_SECONDS, createAdminAuth, type GoogleOverride } from './admin-auth.js';
 import { adminRefreshCookies, requireAdminWork } from './http/context.js';
 import { serveWebApp } from './http/static.js';
@@ -83,7 +83,9 @@ export async function buildApp(
   const ctx: RequestContext = { db, auth, files, mailer, adminAuth, ...(opts.now ? { now: opts.now } : {}) };
   const toss = opts.toss ?? (env.TOSS_SECRET_KEY ? createTossClient(env.TOSS_SECRET_KEY) : null);
   // 매장 구독 제한: 비우면 결제를 받을 수 있을 때만 켠다
-  configureServiceGate(db, (env.SUBSCRIPTION_ENFORCEMENT ?? (toss ? 'on' : 'off')) === 'on');
+  const retailtokService = env.APP_SERVICE === 'retailtok';
+  configureServiceGate(db, !retailtokService && (env.SUBSCRIPTION_ENFORCEMENT ?? (toss ? 'on' : 'off')) === 'on');
+  configureSubscriptionOffered(db, !retailtokService);
   const box = env.BILLING_ENCRYPTION_KEY ? createSecretBox(env.BILLING_ENCRYPTION_KEY) : null;
   const billing = createBilling({ db, toss, box, ...(opts.now ? { now: opts.now } : {}) });
 
@@ -263,9 +265,14 @@ export async function buildApp(
     // 빈 연결이 없거나 연결을 기다리는 요청이 있으면 기록을 건너뛴다(업무 요청 우선)
     poolBusy: () => pool.waitingCount > 0 || (pool.totalCount >= env.DB_POOL_MAX && pool.idleCount === 0),
   });
-  playRoutes(app, db, site.publicOrigin, site.apex, limiter, retailtok);
-  if (retailtok) retailtokRoutes(app, { retailtok, apexOrigin: site.apex });
-  mcpRoutes(app, { db, auth, env, limiter, usage: aiUsage });
+  if (retailtokService) {
+    // retailtok 서비스: /mcp 는 PlayMCP 연결(공통 MCP 회원 도구는 개발 1 작업에서 같은 주소에 붙인다). ChatGPT 용 OAuth /mcp 는 o4o-retail 서비스에만
+    playRoutes(app, db, site.publicOrigin, site.apex, limiter, null, '/mcp');
+  } else {
+    playRoutes(app, db, site.publicOrigin, site.apex, limiter, retailtok);
+    if (retailtok) retailtokRoutes(app, { retailtok, apexOrigin: site.apex });
+    mcpRoutes(app, { db, auth, env, limiter, usage: aiUsage });
+  }
 
   return { app, db, auth, adminAuth, billing, files, mailer, aiUsage };
 }
