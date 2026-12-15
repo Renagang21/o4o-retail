@@ -69,6 +69,7 @@ describe('주소 공간', () => {
   it('주소 체계를 알려 준다', async () => {
     const res = await get(undefined, '/api/site');
     expect(JSON.parse(res.body)).toEqual({
+      service: 'o4o-retail',
       apex: APEX,
       publicOrigin: 'http://pub.retail.test',
       spaces: {
@@ -337,7 +338,10 @@ describe('모두의 AI용 매장 서비스 주소(retailtok)', () => {
     expect((await t.app.inject({ method: 'GET', url: '/mcp', headers: rt })).statusCode).toBe(405);
     // 대표 주소: /mcp 는 토큰 요구, /mcp/play 는 계속 동작
     expect((await rpc({ host: host() })).statusCode).toBe(401);
-    expect((await rpc({ host: host() }, '/mcp/play')).statusCode).toBe(200);
+    const apexPlay = await rpc({ host: host() }, '/mcp/play');
+    expect(apexPlay.statusCode).toBe(200);
+    // 같은 핸들러: 도구 목록이 바이트 단위로 같다
+    expect(r.body).toBe(apexPlay.body);
   });
 
   it('retailtok 에서는 소개·안내·상태 확인 말고는 열지 않는다', async () => {

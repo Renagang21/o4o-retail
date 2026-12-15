@@ -1,0 +1,69 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { TossClient } from '../src/billing/toss.js';
+import { loadEnv } from '../src/env.js';
+import { serviceGateEnforced } from '../src/http/service-gate.js';
+import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
+
+/*
+ * retailtok 서비스(APP_SERVICE=retailtok): 같은 이미지가 모두의 AI용 매장 서비스로 뜬다(대표자 지시 2026-12-15).
+ * 구독 제한·구독 안내 없음, /mcp 는 PlayMCP 연결, ChatGPT 용 OAuth /mcp 는 없음.
+ */
+const toss: TossClient = {
+  async issueBillingKey() {
+    throw new Error('not used');
+  },
+  async chargeBillingKey() {
+    throw new Error('not used');
+  },
+  async getPayment() {
+    throw new Error('not used');
+  },
+};
+
+let t: Awaited<ReturnType<typeof createTestApp>>;
+let admin: Client;
+
+beforeAll(async () => {
+  // 토스 키가 있어도 구독 제한은 켜지지 않는다
+  t = await createTestApp({ toss, env: { APP_SERVICE: 'retailtok' } });
+  admin = await signUp(t, 'rt-admin');
+  await makeAdmin(t, admin);
+});
+afterAll(async () => {
+  await t?.app.close();
+});
+
+describe('retailtok 서비스', () => {
+  it('주소 안내에 서비스 이름을 싣고, 구독 제한을 켜지 않는다', async () => {
+    const site = await t.app.inject({ method: 'GET', url: '/api/site' });
+    expect(JSON.parse(site.body)).toMatchObject({ service: 'retailtok', spaces: null });
+    expect(serviceGateEnforced(t.db)).toBe(false);
+  });
+
+  it('/mcp 는 PlayMCP 공개 도구를 인증 없이 내고 /mcp/play 와 같다. OAuth 보호 자원 안내는 없다', async () => {
+    const rpc = (url: string) =>
+      t.app.inject({ method: 'POST', url, headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+        payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} } });
+    const mcp = await rpc('/mcp');
+    expect(mcp.statusCode).toBe(200);
+    expect(JSON.parse(mcp.body).result.tools.map((x: { name: string }) => x.name).sort()).toEqual(['find_stores', 'get_store_homepage', 'search_public_products']);
+    expect(mcp.body).toBe((await rpc('/mcp/play')).body);
+    expect((await t.app.inject({ method: 'GET', url: '/.well-known/oauth-protected-resource/mcp' })).statusCode).not.toBe(200);
+  });
+
+  it('매장 처음 시작하기에 구독 단계가 없다', async () => {
+    const owner = await signUp(t, 'rt-owner');
+    const store = await activeOrg(admin, owner, 'store', 'retailtok 시험 매장');
+    const steps = (await owner.request('GET', '/api/org/onboarding', { org: store })).body.steps as { key: string }[];
+    expect(steps.map((s) => s.key)).toContain('profile');
+    expect(steps.map((s) => s.key)).not.toContain('billing');
+  });
+
+  it('구독 제한 켜기와 호스트 나누기 설정은 받지 않는다', () => {
+    const base = { NODE_ENV: 'test', DATABASE_URL: 'postgres://x', BETTER_AUTH_SECRET: 'x'.repeat(32), BETTER_AUTH_URL: 'http://a.test', WEB_ORIGINS: 'http://a.test', APP_SERVICE: 'retailtok' };
+    expect(loadEnv(base).APP_SERVICE).toBe('retailtok');
+    expect(() => loadEnv({ ...base, SUBSCRIPTION_ENFORCEMENT: 'on' })).toThrow(/구독/);
+    expect(() => loadEnv({ ...base, RETAILTOK_ORIGIN: 'http://rt.test' })).toThrow(/RETAILTOK_ORIGIN/);
+    expect(loadEnv({ ...base, APP_SERVICE: undefined as unknown as string }).APP_SERVICE).toBe('o4o-retail');
+  });
+});

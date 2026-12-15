@@ -375,6 +375,40 @@ gcloud projects get-iam-policy "$PROJECT" --flatten "bindings[].members" \
   4. 확인: `curl -s https://retailtok.co.kr/health` → `{"ok":true}`, `curl -s -X POST https://retailtok.co.kr/mcp -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'` → 도구 3개, `https://retailtok.co.kr/` 소개 화면, `https://retailtok.co.kr/login` 404.
 - 인증 복귀 주소: 지금 등록본은 인증이 없어 Google·카카오 콘솔에 추가할 주소가 없다. 회원 도구를 붙일 때 정한다(ADR-0003 6장).
 
+### 6-7. retailtok 서비스 분리 (2026-12-15, 대표자 지시, 마이그레이션 없음)
+
+- **원칙**: 저장소·이미지·GCP 프로젝트·Cloud SQL 인스턴스는 하나다. Cloud Run 서비스·데이터베이스·실행 계정·비밀값·버킷은 retailtok 전용이다. 인증 코드는 같고 계정 자료·세션은 DB 가 달라 섞이지 않는다. 기존 `deploy.yml`·`o4o-retail` 서비스는 바뀌지 않는다.
+- **앱 설정**: `APP_SERVICE=retailtok` 으로 띄우면 다음과 같이 동작한다.
+  - 구독 제한·구독 메뉴·구독 단계가 없다. `SUBSCRIPTION_ENFORCEMENT=on` 은 거부한다.
+  - `/mcp` 는 PlayMCP 연결(공개 도구, 개발 1의 공통 MCP 가 같은 주소에 붙는다)이다. ChatGPT 용 OAuth `/mcp` 는 없다.
+  - 관리자는 `admin.retailtok.co.kr` 의 Google 로그인으로만 들어간다(주소 공간 켬). 업무 화면은 `store.`·`supplier.` 이고 공개 페이지는 `pub.` 이다.
+- **배포**: `.github/workflows/deploy-retailtok.yml`(수동 실행·main 만·`production` 승인·WIF·같은 이미지 재사용·DB 백업 → 마이그레이션 → 서비스, `concurrency: deploy-production` 공유).
+
+| 자원 | 이름 |
+| --- | --- |
+| Cloud Run 서비스 | `retailtok`(asia-northeast3, ingress internal-and-cloud-load-balancing) |
+| 실행 계정 | `retailtok-run@<프로젝트>.iam.gserviceaccount.com` |
+| 작업 | `retailtok-migrate`, `retailtok-mail`, `retailtok-storage-purge`, `retailtok-ops`(실행 안 함, 운영자 지정·시범 매장 자료) |
+| 데이터베이스·사용자 | 기존 인스턴스에 DB `retailtok`, 사용자 `retailtok`(무작위 비밀번호) |
+| Secret Manager | `retailtok-database-url`(소켓 주소, DB `retailtok`), `retailtok-auth-secret`(`openssl rand -hex 32`, 운영 중 변경 금지), `retailtok-google-client-secret`. 선택: `retailtok-kakao-client-secret`, `retailtok-smtp-pass` |
+| 버킷 | `o4o-retail-prod-retailtok-private`, `o4o-retail-prod-retailtok-public`(서울·균일 권한·공개 접근 차단, 비공개는 소프트 삭제 7일) |
+| 저장소 변수 | `RETAILTOK_GCS_PRIVATE_BUCKET`, `RETAILTOK_GCS_PUBLIC_BUCKET`, `RETAILTOK_GOOGLE_CLIENT_ID`. 선택: `RETAILTOK_KAKAO_CLIENT_ID`, `RETAILTOK_RUN_OPTIONAL_SECRETS`, 비밀 `RETAILTOK_SMTP_USER` |
+| 부하분산기 | 같은 IP·HTTPS 프록시. 서버리스 NEG `retailtok-neg` → 백엔드 `retailtok-backend`. 처음에는 retailtok 호스트 규칙을 기존 백엔드(#110 동작)로 두고, 이 서비스 확인 뒤 호스트 규칙만 새 백엔드로 바꾼다 |
+
+- **권한(IAM)**
+  - `retailtok-run`: `roles/cloudsql.client`(프로젝트), `retailtok-*` 비밀값마다 `roles/secretmanager.secretAccessor`, 두 retailtok 버킷에 `roles/storage.objectAdmin`, (내장 AI·음성을 쓰면 기존 실행 계정과 같은 API 역할).
+  - 배포 계정(`GCP_DEPLOY_SA`): `retailtok-run` 에 `roles/iam.serviceAccountUser`. 나머지(Cloud Run·작업 배포, 이미지 읽기·쓰기, 백업 사용자 지정 역할)는 기존 그대로다.
+  - 기존 `o4o-retail-run` 에는 retailtok 비밀값·버킷 권한을 주지 않는다(서로 못 읽게).
+- **DNS·인증서**: `retailtok.co.kr`, `www`, `pub`, `admin`, `store`, `supplier` 를 A 레코드로 같은 IP 에 연결한다. 새 관리형 인증서(위 6개 도메인)를 HTTPS 프록시에 추가한다. URL 맵에서 `www` 는 대표 주소로 301, 나머지는 `retailtok-backend` 로 보낸다. 협업체·커뮤니티·펀딩·캠페인 공간은 연결하지 않는다.
+- **Google OAuth(관리자)**: 리디렉션 URI `https://admin.retailtok.co.kr/api/admin-auth/callback/google`, 자바스크립트 원본에 `https://admin.retailtok.co.kr`. 새 클라이언트를 만들거나 기존 클라이언트에 추가한다. 추가하면 같은 비밀키를 `retailtok-google-client-secret` 에도 넣는다.
+- **순서**(대표자 승인 후 병합·배포 세션)
+  1. DB·사용자, 비밀값, 버킷, 실행 계정·권한을 만들고 저장소 변수를 넣는다.
+  2. `deploy-retailtok` 을 실행한다. 부하분산기가 아직 기존 서비스를 가리키면 확인 단계는 안내만 하고 성공한다.
+  3. 대표자가 retailtok 에 회원가입한 뒤 `retailtok-ops` 로 운영자를 지정한다(`dist/scripts/grant-admin.js,<email>`). Google 연결은 대표 주소 → 내 계정에서 한다.
+  4. NEG·백엔드를 만들고 인증서가 ACTIVE 가 되면 retailtok 호스트 규칙을 새 백엔드로 바꾼다. 그 뒤 `deploy-retailtok` 을 다시 실행해 확인 단계를 통과시킨다.
+  5. 정기 작업(Cloud Scheduler): `retailtok-mail`(기존 메일 작업과 같은 주기), `retailtok-storage-purge`(04:50 KST).
+- **되돌리기**: 호스트 규칙을 기존 백엔드로 되돌리면 #110 동작(공개 도구 3종)으로 돌아간다.
+
 ## 7. 예상 비용 (서울, A안, 2026-12 공개 가격 기준 추정)
 
 생성 직전에 공식 가격표로 다시 확인한다. 환율은 $1 = ₩1,400 으로 계산했다.
