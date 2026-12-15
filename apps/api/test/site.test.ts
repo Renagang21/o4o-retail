@@ -192,7 +192,13 @@ describe('홈페이지 초안·게시·되돌리기', () => {
     for (const tool of tools) expect(tool.annotations).toMatchObject({
       title: expect.any(String), readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false,
     });
-    const call = async (name: string, args: object) => JSON.parse((await rpc('tools/call', { name, arguments: args })).result.content[0].text).rows;
+    const call = async (name: string, args: object) => {
+      const result = (await rpc('tools/call', { name, arguments: args })).result;
+      // PlayMCP: 글은 마크다운, 설명에 서비스 이름(영·국문)
+      expect(result.content[0].text).toContain('재고');
+      return result.structuredContent.rows;
+    };
+    for (const tool of tools) expect(tool.description).toContain('O4O Retail(오포오 리테일)');
     const args = { slug: s.slug, query: '보리차' };
     expect(await call('search_public_products', args)).toEqual([]);
     const directory = await call('find_stores', { query: 'site-goods' });
