@@ -830,7 +830,11 @@ O4O 약국 표준 목록 계약을 Retail 부품으로 옮겨(약국 코드·의
   - GCP 인증 실패 → 대표자 승인 뒤 WIF 조건에 `pc-agent-release` 를 추가해 통과했다.
   - 공개 버킷 쓰기 실패 → 배포 계정에 `agent/` 전용 조건부 권한을 주었다.
   - 그래도 목록 권한이 없어 `gcloud storage cp` 가 막혔다 → workflow·deploy.yml 을 GCS JSON API(파일 단위)로 바꿈(이 PR).
-  - 자세한 내용은 PLAN 9-1. 병합 뒤 check 를 다시 하고, 통과하면 첫 release 를 한다.
+  - 자세한 내용은 PLAN 9-1. 
+  - #102 병합·배포 뒤 check(run 49444782818) 6항목 모두 통과.
+  - 첫 release(run 49446999783, 0.5.0) 성공: 공개 버킷 `agent/` 에 zip·sha256·sig·latest.json 게시, 서비스 `PC_AGENT_*` 갱신.
+  - 그런데 앱 주소로 zip 받기가 500 이었다. 원인: Cloud Run 은 content-length 로 32MiB 넘는 응답을 막는다(zip 약 35MB, 점검용 작은 파일은 통과).
+    → 공개 배포판 응답에서 content-length 를 빼고 나눠 보내기(chunked)로 고침(PR #103). 병합·배포 뒤 다시 받아 확인한다.
 - **실제 운영 시험: 하지 않음** — [PC-AGENT-REAL-PC-TEST-GUIDE-V1](../operations/PC-AGENT-REAL-PC-TEST-GUIDE-V1.md)(대표자 PC 단계별): ① 첫 설치·연결 ② 실행 중 프로그램 검색·선택 ③ 엑셀·POS 창 업무 ④ 옛 판 → 새 판 업데이트(업무 중 미룸 포함) ⑤ 실패 뒤 복구 ⑥ 실제 카카오톡 알림 ⑦ 역할별 첫 로그인. Windows 스크립트(`launcher`·`install`·`update`·`o4o-agent.cmd`)는 이 개발 환경에 Windows 가 없어 실행해 보지 못함.
 
 ## 2. 수용시험 결과 (WO 4장 · ARCH 6장)
