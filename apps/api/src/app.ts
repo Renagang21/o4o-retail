@@ -12,7 +12,7 @@ import { accountRoutes } from './modules/account.js';
 import { legalRoutes } from './modules/legal.js';
 import { pcRoutes } from './modules/pc.js';
 import { ledgerRoutes } from './modules/ledger.js';
-import { configureMediaSigning, publicRoutes, renderPreview, temporaryErrorPage } from './modules/public-pages.js';
+import { configureMediaSigning, publicRoutes, renderPreview, retailtokRoutes, temporaryErrorPage } from './modules/public-pages.js';
 import { siteRoutes } from './modules/site.js';
 import { storeDataRoutes } from './modules/store-data.js';
 import { productDataRoutes } from './modules/product-data.js';
@@ -25,7 +25,7 @@ import { createAuth, mcpResource, webOrigin } from './auth.js';
 import { hostRouting } from './http/hosts.js';
 import { sessionCookieHygiene } from './http/session-cookies.js';
 import { originCheck } from './http/origin.js';
-import { appOrigins, siteInfo } from './http/spaces.js';
+import { appOrigins, retailtokOrigin, siteInfo } from './http/spaces.js';
 import { configureServiceGate } from './http/service-gate.js';
 import { ADMIN_ABSOLUTE_SECONDS, ADMIN_AUTH_BASE_PATH, ADMIN_IDLE_SECONDS, createAdminAuth, type GoogleOverride } from './admin-auth.js';
 import { adminRefreshCookies, requireAdminWork } from './http/context.js';
@@ -78,6 +78,7 @@ export async function buildApp(
   const files =
     opts.files !== undefined ? opts.files : env.GCS_PRIVATE_BUCKET && env.GCS_PUBLIC_BUCKET ? createGcsStore({ private: env.GCS_PRIVATE_BUCKET, public: env.GCS_PUBLIC_BUCKET }) : null;
   const site = siteInfo(env);
+  const retailtok = retailtokOrigin(env);
   const adminAuth = site.spaces ? createAdminAuth(db, env, site.spaces.admin, opts.adminGoogle) : null;
   const ctx: RequestContext = { db, auth, files, mailer, adminAuth, ...(opts.now ? { now: opts.now } : {}) };
   const toss = opts.toss ?? (env.TOSS_SECRET_KEY ? createTossClient(env.TOSS_SECRET_KEY) : null);
@@ -110,7 +111,7 @@ export async function buildApp(
   if (limiter) registerRateLimits(app, limiter, temporaryErrorPage);
   // 요청 중 쌓인 알림 메일을 응답 뒤 한 번 보낸다(못 보낸 것은 정기 작업 o4o-retail-mail 이 보낸다)
   if (mailer) app.addHook('onResponse', async () => kickDispatch(db, mailer, (err) => app.log.error({ err }, 'mail dispatch failed')));
-  hostRouting(app, site);
+  hostRouting(app, site, retailtok);
   // 주소 공간: 대표 주소 전용 옛 로그인 쿠키가 공용 쿠키와 다른 계정을 가리키지 않게 정리한다
   if (site.spaces) sessionCookieHygiene(app);
   originCheck(app, appOrigins(env));
@@ -262,7 +263,8 @@ export async function buildApp(
     // 빈 연결이 없거나 연결을 기다리는 요청이 있으면 기록을 건너뛴다(업무 요청 우선)
     poolBusy: () => pool.waitingCount > 0 || (pool.totalCount >= env.DB_POOL_MAX && pool.idleCount === 0),
   });
-  playRoutes(app, db, site.publicOrigin, site.apex, limiter);
+  playRoutes(app, db, site.publicOrigin, site.apex, limiter, retailtok);
+  if (retailtok) retailtokRoutes(app, { retailtok, apexOrigin: site.apex });
   mcpRoutes(app, { db, auth, env, limiter, usage: aiUsage });
 
   return { app, db, auth, adminAuth, billing, files, mailer, aiUsage };

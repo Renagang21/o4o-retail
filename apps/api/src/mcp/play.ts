@@ -29,10 +29,19 @@ async function respond(fetchRows: () => Promise<Row[]>) {
   return { isError: true, content: [{ type: 'text' as const, text: '조회하지 못했습니다. 잠시 후 다시 시도하세요.' }] };
 }
 
-export function playRoutes(app: FastifyInstance, db: Db, origin: string, apex: string, limiter: Limiter | null) {
-  const url = '/mcp/play';
-  app.post(url, { bodyLimit: 32768 }, async (request, reply) => {
-    if (request.headers.origin && request.headers.origin !== apex) return reply.code(403).send();
+/**
+ * PlayMCP 연결 주소. 대표 주소에서는 /mcp/play, 모두의 AI용 매장 서비스 주소(retailtok)가 있으면 그 호스트의 /mcp 에도 같은 도구를 낸다.
+ * (대표 주소의 /mcp 는 ChatGPT 등 OAuth 연결용이라 호스트 조건으로 나눈다.)
+ */
+export function playRoutes(app: FastifyInstance, db: Db, origin: string, apex: string, limiter: Limiter | null, retailtok: string | null = null) {
+  register(app, db, origin, apex, limiter, '/mcp/play');
+  if (retailtok) register(app, db, origin, retailtok, limiter, '/mcp', new URL(retailtok).host);
+}
+
+function register(app: FastifyInstance, db: Db, origin: string, base: string, limiter: Limiter | null, url: string, host?: string) {
+  const constraints = host ? { constraints: { host } } : {};
+  app.post(url, { bodyLimit: 32768, ...constraints }, async (request, reply) => {
+    if (request.headers.origin && request.headers.origin !== base) return reply.code(403).send();
     const limited = await limiter?.hit('mcp-unauth', 'play:' + request.ip, request.log);
     if (limited) return sendLimited(reply, limited);
     const server = new McpServer({ name: 'O4ORetail', version: '1.0.0' });
@@ -51,10 +60,10 @@ export function playRoutes(app: FastifyInstance, db: Db, origin: string, apex: s
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     try {
       await server.connect(transport);
-      return await sendWeb(reply, transport.handleRequest(toWebRequest(request, apex), { parsedBody: request.body }));
+      return await sendWeb(reply, transport.handleRequest(toWebRequest(request, base), { parsedBody: request.body }));
     } finally {
       await server.close();
     }
   });
-  app.route({ method: ['GET', 'DELETE'], url, handler: (_, reply) => reply.code(405).header('allow', 'POST').send() });
+  app.route({ method: ['GET', 'DELETE'], url, ...constraints, handler: (_, reply) => reply.code(405).header('allow', 'POST').send() });
 }

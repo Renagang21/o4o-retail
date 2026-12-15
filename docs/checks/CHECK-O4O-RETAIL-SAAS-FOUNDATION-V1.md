@@ -8,6 +8,7 @@
 
 | 날짜 | 범위 | 요약 |
 | --- | --- | --- |
+| 2026-12-15 | 모두의 AI용 매장 서비스 도메인 retailtok.co.kr(개발 2) | 대표자 결정: 신규 서비스 대표 도메인 `retailtok.co.kr`, PlayMCP 최초 심사 주소 `https://retailtok.co.kr/mcp`, 기존 `o4o-retail.co.kr` 유지. retailtok 에는 기존 SaaS 업무 화면·구독제가 없다. 같은 서버·부하분산기에서 호스트로 나눈다: retailtok 은 `/mcp`(대표 주소 `/mcp/play` 와 같은 공개 도구)·소개 첫 화면·처리방침/약관 이동·상태 확인만, 나머지 404. 환경변수 `RETAILTOK_ORIGIN`(deploy.yml 고정값). 대표 주소 `/mcp`·55개·OAuth 변경 없음. DNS·인증서·URL 맵은 병합·배포(DEPLOY 6-6). 회원 도구 OAuth 발급자·카카오 인증 복귀 주소는 회원 도구를 붙일 때 결정(ADR-0003 6장). 마이그레이션 없음 |
 | 2026-12-15 | 카카오 PlayMCP 연동 조사(개발 1) | **조사만, 코드 변경 없음.** [IR-O4O-RETAIL-KAKAO-PLAYMCP-INTEGRATION-V1](../investigations/IR-O4O-RETAIL-KAKAO-PLAYMCP-INTEGRATION-V1.md). 지금 그대로는 등록 불가: 서버당 도구 20개 이하, annotations 5종, 응답 2만4천 자, `resource` 없는 토큰. 결론은 전용 주소 `/mcp/kakao`(매장 업무 17개, OAuth)·`/mcp/shop`(소비자, 공개 정보만). 기존 `/mcp`·55개·OAuth 계약은 그대로. 개발 TODO K1~K8, 대표자 할 일, 카카오 문의 9건은 1-22 |
 | 2026-12-15 | 마무리 정비(개발 1) | 로그인 뒤 복귀 주소: https 화면에서 다른 출처로 https 만(1-16 후속 TODO 1·2 완료). CHECK 오래된 표기 정리(외부 AI 호출 상태·관리자 오류 수 구현됨, 배포판 서명·위치, 7장 남은 일). 연결 전 안내 기획 [PLAN-CHATGPT-PRE-CONNECTION-GUIDANCE-V1](../operations/PLAN-CHATGPT-PRE-CONNECTION-GUIDANCE-V1.md)(코드·제출물 변경 없음). 마이그레이션·환경변수 없음 |
 | 2026-12-14 | ChatGPT 업무 지식·연결 안내 보완(가입 상태 안내 연속, 개발 1) | **기존 기능 확인 후 문구·MD만 보완.** 이미 있던 것: 사업체 없음·승인 대기는 workspace nextAction 이 먼저, My Home ‘처음 시작하기’는 아직 안 한 환경 설정만 보임, PC 미연결 오류 `PC_NOT_DESIGNATED`, 휴대폰 안내. 보완: (1) `get_pc_connection` 결과에 웹 매장 PC 화면 주소 `screenUrl` 추가(Claude 등, ChatGPT 에는 PC 도구 없음) (2) 지정 PC 응답 없음 안내를 ‘다시 설치하지 말고 PC 전원·연결 프로그램 실행 확인’으로 (3) pc.md: 미연결·응답 없음·연결됨 세 경우를 나눔, 바로가기는 독립된 줄의 Markdown 링크, PC 가 필요 없는 업무에는 연결을 권하지 않음, ChatGPT 는 PC 상태를 알 수 없으니 추측하지 않고 PC 업무 요청 때만 웹 매장 PC 화면(workspace screenUrl + `&item=pc`) 안내 (4) getting-started.md: 가입·승인 대기 안내 먼저, 확인 못 한 연결 상태는 추측하지 않음. ChatGPT 도구 목록·OAuth·제출물·공통 MCP 안내 변경 없음(PC 칸만, ChatGPT 에는 안 감). **두 상태를 나눈다**: ① **플러그인 자체 미연결**(ChatGPT 에 O4O 앱을 추가·사용 설정하지 않음) — ChatGPT 가 O4O 서버를 부르지 않으므로 O4O 는 아무 안내도 보낼 수 없다. 앱 소개·연결 유도 문구는 심사 제출물이라 바꾸지 않고, 연결 전 안내 개선은 **별도 기획 과제**로 남긴다(대표자 지시 2026-12-14). ② **OAuth 인증 필요**(앱은 있으나 로그인 안 함·토큰 만료·회수) — 도구 호출에 O4O 가 401·WWW-Authenticate 로 답하고 ChatGPT 가 기본 로그인(OAuth) 화면을 띄운다(구현됨, 바꾸지 않음). 로그인 뒤에는 workspace 의 가입·승인 상태 안내부터 이어진다. 약국 지시의 neture.co.kr 주소는 Retail 에 해당하지 않아 Retail 웹 매장 PC 화면을 씀. 마이그레이션·환경변수 없음 |
@@ -1370,6 +1371,8 @@ STAGE 4 에 미리 적어 둘 후보: 웹 메뉴의 사업체 종류·역할 목
   - 회원 역할별로 MCP 를 나누지 않는다.
   - PlayMCP 등록은 **`/mcp/play` 하나**로 한다. 공개 도구는 지금처럼 인증 없이 쓰고, 회원 도구는 나중에 같은 주소에 OAuth와 지연 인증으로 붙인다.
   - 1-22 의 `/mcp/kakao`·`/mcp/shop` 두 주소 안은 이 결정으로 대체한다.
+- **등록 주소 변경(대표자 결정 2026-12-15)**: 신규 서비스 대표 도메인 `retailtok.co.kr` 로 심사를 신청한다. 등록 주소는 **`https://retailtok.co.kr/mcp`**(같은 도구, 호스트로 나눔). 대표 주소 `/mcp/play` 는 시험·되돌리기용으로 남긴다.
+  - 아직 하지 않음(운영 검증): 도메인 등록·DNS·인증서·URL 맵(병합·배포, DEPLOY 6-6), retailtok 주소로 콘솔 '정보 불러오기'·비공개 시험.
 
 | K | 내용 | 상태 |
 | --- | --- | --- |

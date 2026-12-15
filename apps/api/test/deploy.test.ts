@@ -30,6 +30,8 @@ describe('환경변수', () => {
     expect(loadEnv(prod).NODE_ENV).toBe('production');
     expect(() => loadEnv({ ...prod, WEB_ORIGINS: 'http://app.test' })).toThrow(/https/);
     expect(() => loadEnv({ ...prod, PUBLIC_ORIGIN: 'http://pub.test' })).toThrow(/https/);
+    expect(() => loadEnv({ ...prod, RETAILTOK_ORIGIN: 'http://rt.test' })).toThrow(/https/);
+    expect(() => loadEnv({ ...prod, RETAILTOK_ORIGIN: 'https://rt.test/mcp' })).toThrow(/RETAILTOK_ORIGIN/);
   });
 });
 

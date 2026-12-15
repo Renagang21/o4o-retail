@@ -364,6 +364,17 @@ gcloud projects get-iam-policy "$PROJECT" --flatten "bindings[].members" \
   - 시험용 계정에는 어떤 메일도 보내지 않는다(업무 알림·법적 고지·약관 공지·비밀번호 찾기·초대, 메일 기록에는 `skipped`). 시험 쪽(sandbox) 자료만 보고, 운영 집계에서 빠진다.
   - 주의: 심사 자료 정리(`cleanup`)는 시험·심사용 사업체를 모두 지우므로 시험 매장·공급자도 지워진다. 다시 `roles` 를 실행하면 만든다.
 
+### 6-6. 모두의 AI용 매장 서비스 도메인 retailtok.co.kr (2026-12-15, 마이그레이션 없음)
+
+- 대표자 결정: 신규 서비스 대표 도메인 `retailtok.co.kr`, PlayMCP 최초 심사 주소 `https://retailtok.co.kr/mcp`. 기존 `o4o-retail.co.kr` 은 그대로([ADR-0003 6장](../adr/ADR-0003-domain-and-origin-layout.md)).
+- **환경변수**: `deploy.yml` 이 `RETAILTOK_ORIGIN=https://retailtok.co.kr` 를 고정으로 넘긴다(저장소 변수 아님). 아래 준비 전에 배포해도 그 호스트로 오는 요청이 없어 영향이 없다.
+- **같은 부하분산기에 붙인다**(새 Cloud Run 서비스·IP·DB 없음, 추가 비용은 인증서 도메인 수와 무관해 사실상 없음).
+  1. 도메인 등록(대표자) 후 DNS: `retailtok.co.kr` A → 부하분산기 고정 IP, `www.retailtok.co.kr` A → 같은 IP.
+  2. 관리형 인증서: 기존 인증서는 도메인을 바꿀 수 없으므로 retailtok 두 도메인용 인증서를 새로 만들어 HTTPS 프록시에 **추가**한다(기존 인증서는 그대로 둠). ACTIVE 까지 수십 분~수 시간.
+  3. URL 맵: `retailtok.co.kr` → 같은 백엔드, `www.retailtok.co.kr` → `https://retailtok.co.kr` 301.
+  4. 확인: `curl -s https://retailtok.co.kr/health` → `{"ok":true}`, `curl -s -X POST https://retailtok.co.kr/mcp -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'` → 도구 3개, `https://retailtok.co.kr/` 소개 화면, `https://retailtok.co.kr/login` 404.
+- 인증 복귀 주소: 지금 등록본은 인증이 없어 Google·카카오 콘솔에 추가할 주소가 없다. 회원 도구를 붙일 때 정한다(ADR-0003 6장).
+
 ## 7. 예상 비용 (서울, A안, 2026-12 공개 가격 기준 추정)
 
 생성 직전에 공식 가격표로 다시 확인한다. 환율은 $1 = ₩1,400 으로 계산했다.

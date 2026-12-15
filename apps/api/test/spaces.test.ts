@@ -31,6 +31,7 @@ beforeAll(async () => {
       WEB_ORIGINS: APEX,
       BETTER_AUTH_URL: APEX,
       PUBLIC_ORIGIN: 'http://pub.retail.test',
+      RETAILTOK_ORIGIN: 'http://retailtok.test',
       SPACES_ENABLED: 'true',
       GOOGLE_CLIENT_ID: 'test-google-client-id',
       GOOGLE_CLIENT_SECRET: 'test-google-client-secret',
@@ -318,5 +319,38 @@ describe('대표 주소 전용 옛 로그인 쿠키(BUG-O4O-RETAIL-STORE-ENTRY-A
     const res = await t.app.inject({ method: 'GET', url: '/api/site', headers: { host: host('admin'), cookie: 'o4o-admin.session_token=a; o4o-admin.session_token=b' } });
     const sc = res.headers['set-cookie'];
     expect(sc === undefined || ([] as string[]).concat(sc as string | string[]).every((c) => !c.startsWith('o4o-admin'))).toBe(true);
+  });
+});
+
+describe('모두의 AI용 매장 서비스 주소(retailtok)', () => {
+  const rt = { host: 'retailtok.test' };
+  const rpc = (h: Record<string, string>, url = '/mcp') =>
+    t.app.inject({ method: 'POST', url, headers: { ...h, accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+      payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} } });
+
+  it('retailtok 의 /mcp 는 PlayMCP 공개 도구 3종을 인증 없이 낸다. 대표 주소 /mcp 는 그대로 OAuth 연결이다', async () => {
+    const r = await rpc(rt);
+    expect(r.statusCode).toBe(200);
+    expect(JSON.parse(r.body).result.tools.map((x: { name: string }) => x.name).sort()).toEqual(['find_stores', 'get_store_homepage', 'search_public_products']);
+    expect((await rpc({ ...rt, origin: 'http://retailtok.test' })).statusCode).toBe(200);
+    expect((await rpc({ ...rt, origin: 'http://evil.test' })).statusCode).toBe(403);
+    expect((await t.app.inject({ method: 'GET', url: '/mcp', headers: rt })).statusCode).toBe(405);
+    // 대표 주소: /mcp 는 토큰 요구, /mcp/play 는 계속 동작
+    expect((await rpc({ host: host() })).statusCode).toBe(401);
+    expect((await rpc({ host: host() }, '/mcp/play')).statusCode).toBe(200);
+  });
+
+  it('retailtok 에서는 소개·안내·상태 확인 말고는 열지 않는다', async () => {
+    const home = await t.app.inject({ method: 'GET', url: '/', headers: rt });
+    expect(home.statusCode).toBe(200);
+    expect(home.body).toContain('http://retailtok.test/mcp');
+    expect(home.headers['content-security-policy']).toContain("default-src 'none'");
+    const privacy = await t.app.inject({ method: 'GET', url: '/privacy', headers: rt });
+    expect([privacy.statusCode, privacy.headers.location]).toEqual([301, `${APEX}/privacy`]);
+    expect((await t.app.inject({ method: 'GET', url: '/health', headers: rt })).statusCode).toBe(200);
+    for (const url of ['/api/site', '/api/auth/get-session', '/.well-known/oauth-authorization-server', '/mcp/play', '/login', '/pub/m/x']) {
+      expect((await t.app.inject({ method: 'GET', url, headers: rt })).statusCode, url).toBe(404);
+    }
+    expect((await t.app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: rt, payload: {} })).statusCode).toBe(404);
   });
 });

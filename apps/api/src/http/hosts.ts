@@ -12,6 +12,8 @@ import { spaceOfHost } from './spaces.js';
  *   · 운영 API(/api/admin/*)·관리자 로그인(/api/admin-auth/*)은 admin. 에서만, admin. 에서는 그 밖의 업무 API 가 404.
  *   · 회원가입은 대표 주소에서만 받는다.
  *   · 외부 AI(OAuth·/mcp)·결제 웹훅·카카오 연결 해제 웹훅은 대표 주소에서만 받는다.
+ * - 모두의 AI용 매장 서비스 호스트(retailtok.co.kr)는 PlayMCP 연결(/mcp)·소개 첫 화면·개인정보·약관 안내·상태 확인만 낸다.
+ *   회원 로그인·업무 API·공개 페이지는 이 호스트에서 열지 않는다(쿠키·인증은 대표 주소 하나만).
  * - 대표·공간·공개 주소가 아닌 호스트(Cloud Run 기본 주소 등)는 상태 확인만 받는다.
  * 호스트는 Host 헤더만 본다(X-Forwarded-Host 는 접속자가 꾸밀 수 있다).
  */
@@ -24,7 +26,11 @@ const SIGN_UP = /^\/api\/auth\/sign-up(\/|$)/;
 /** 대표 주소 전용: 외부 AI 연결·결제 웹훅·PC 연결 프로그램 */
 const APEX_ONLY = /^\/(mcp|\.well-known|api\/auth\/oauth2|api\/billing\/toss\/webhook|api\/kakao\/unlink)(\/|$)/;
 
-export function hostRouting(app: FastifyInstance, site: SiteInfo) {
+/** retailtok 호스트에서 받는 경로 */
+const RETAILTOK_PATHS = /^\/(|mcp|privacy|terms|health(\/ready)?)$/;
+
+export function hostRouting(app: FastifyInstance, site: SiteInfo, retailtok: string | null = null) {
+  const retailtokHost = retailtok ? new URL(retailtok).host.toLowerCase() : null;
   const pubHost = new URL(site.publicOrigin).host.toLowerCase();
   const apexHost = new URL(site.apex).host.toLowerCase();
   const separatePublic = pubHost !== apexHost;
@@ -33,6 +39,7 @@ export function hostRouting(app: FastifyInstance, site: SiteInfo) {
   app.addHook('onRequest', async (request, reply) => {
     const host = (request.headers.host ?? '').toLowerCase();
     const path = request.url.split('?')[0]!;
+    if (retailtokHost && host === retailtokHost) return RETAILTOK_PATHS.test(path) ? undefined : notFound(reply);
     if (BOTH.test(path)) return;
     if (separatePublic && host === pubHost) {
       if (PUBLIC_HTML.test(path) || path === '/robots.txt' || /^\/sitemap[a-z0-9-]*\.xml$/.test(path)) return;
