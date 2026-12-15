@@ -41,6 +41,8 @@ const EXPECTED: Record<string, string> = {
   'channels.read': 'S/oms',
   'channels.manage': 'S/om',
   'consult.handle': 'S/oms',
+  'messages.read': 'S/oms',
+  'messages.write': 'S/oms',
   'recruitments.read': 'SP/oms',
   'recruitments.manage': 'P/om',
   'recruitments.apply': 'S/o',

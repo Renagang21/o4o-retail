@@ -1,11 +1,12 @@
 import { activityLabel, activityQuery, storePurposesInput, type StorePurpose, type WorkItemId } from '@o4o-retail/shared';
-import { and, desc, eq, inArray, isNotNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { subscriptionOffered, USABLE_STATUSES } from '../http/service-gate.js';
 import type { FastifyInstance } from 'fastify';
 import type { Db } from '../db/client.js';
 import {
   auditLogs,
   consultRequests,
+  storeMessages,
   contentAssets,
   cooperativeMemberships,
   cooperativeNotices,
@@ -110,6 +111,9 @@ export async function homeSignals(db: Db, scope: OrgScope): Promise<HomeSignal[]
     const today = kstToday();
     const staleDays = st?.enabled && st.last ? Math.floor((Date.parse(today) - Date.parse(st.last)) / 86_400_000) : 0;
     if (staleDays > 3) out.push({ key: 'sales.stale', label: `판매 자료가 ${staleDays}일째 들어오지 않음`, count: staleDays, tab: 'sales' });
+  }
+  if (can('messages.read')) {
+    push('messages.open', '답하지 않은 고객 문의', await count(db.select({ n }).from(storeMessages).where(and(eq(storeMessages.orgId, org.id), isNull(storeMessages.repliedAt)))), 'customer-messages');
   }
   if (can('consult.handle')) {
     push('consult.open', '처리하지 않은 직원 호출', await count(db.select({ n }).from(consultRequests).where(and(eq(consultRequests.orgId, org.id), eq(consultRequests.status, 'open')))), 'channel-calls');

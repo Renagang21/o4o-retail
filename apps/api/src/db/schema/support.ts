@@ -77,3 +77,32 @@ export const publicInquiries = pgTable(
     check('public_inquiries_status_ck', sql`${t.status} in ('open', 'answered', 'closed')`),
   ],
 );
+
+/**
+ * 소비자 → 매장 문의(모두의 AI 매장 서비스·PlayMCP). 묻고 답하는 한 쌍이 한 행이다.
+ * 매장에는 소비자를 '고객'으로만 보이고 연락처는 받지 않는다(답변은 이 대화로만). 회원 탈퇴 때 지운다.
+ * 보관: 답변(미답변이면 작성) 뒤 180일(retention.ts).
+ */
+export const storeMessages = pgTable(
+  'store_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    body: text('body').notNull(),
+    reply: text('reply'),
+    repliedBy: text('replied_by').references(() => user.id, { onDelete: 'set null' }),
+    repliedAt: timestamp('replied_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('store_messages_org_idx').on(t.orgId, t.createdAt),
+    index('store_messages_user_idx').on(t.userId, t.createdAt),
+    check('store_messages_body_ck', sql`char_length(${t.body}) between 1 and 1000`),
+    check('store_messages_reply_ck', sql`${t.reply} is null or char_length(${t.reply}) between 1 and 1000`),
+  ],
+);
