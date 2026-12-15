@@ -365,7 +365,10 @@ export function isOlder(a, b) {
  * 키 만들기: `node scripts/keygen.mjs <비밀키 저장 경로(저장소 밖)>` 가 출력하는 공개키를 여기에 넣는다.
  * 키를 바꿀 때는 새 키를 먼저 추가한 판을 배포한 뒤 옛 키를 뺀다.
  */
-export const RELEASE_PUBLIC_KEYS = [];
+export const RELEASE_PUBLIC_KEYS = [
+  // 대표자 키(2026-12-15). 비밀키는 대표자 PC·USB 와 GitHub 환경 pc-agent-release 비밀값에만 있다.
+  'MCowBQYDK2VwAyEAbf3wsgpV9IU+a9kc2hGzUzwPAgQCtTuqRbZMO0RIWT0=',
+];
 
 /** 서명 대상: 버전과 sha256 을 함께 묶어, 옛 판을 새 버전으로 바꿔 내미는 것도 막는다 */
 export const releaseMessage = (version, sha256) => Buffer.from(`o4o-pc-agent:${version}:${sha256}`, 'utf8');
