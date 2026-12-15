@@ -263,7 +263,7 @@ export async function buildApp(
     // 빈 연결이 없거나 연결을 기다리는 요청이 있으면 기록을 건너뛴다(업무 요청 우선)
     poolBusy: () => pool.waitingCount > 0 || (pool.totalCount >= env.DB_POOL_MAX && pool.idleCount === 0),
   });
-  playRoutes(app, db, site.publicOrigin, site.apex, limiter, retailtok);
+  playRoutes(app, { db, auth, env, limiter, retailtok });
   if (retailtok) retailtokRoutes(app, { retailtok, apexOrigin: site.apex });
   mcpRoutes(app, { db, auth, env, limiter, usage: aiUsage });
 

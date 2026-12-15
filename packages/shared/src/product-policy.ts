@@ -45,13 +45,12 @@ export const PLATFORM_EXCLUDED_RULES: readonly ProductPolicyRule[] = [
   },
 ];
 
-/** 외부 AI 채널 */
-export const aiChannels = ['chatgpt', 'general'] as const;
+/** 외부 AI 채널. play: 카카오 PlayMCP(공개 심사 채널, ChatGPT 와 같은 상품 제한) */
+export const aiChannels = ['chatgpt', 'general', 'play'] as const;
 export type AiChannel = (typeof aiChannels)[number];
 
-/** 외부 AI 채널별 추가 제한(플랫폼 제외에 더해). general(Claude·내장 AI 등)은 추가 제한 없음 */
-export const AI_CHANNEL_RULES: Record<AiChannel, readonly ProductPolicyRule[]> = {
-  chatgpt: [
+/** 공개 심사를 받는 외부 AI 채널(ChatGPT·PlayMCP)의 추가 제한 */
+const PUBLIC_AI_CHANNEL_RULES: readonly ProductPolicyRule[] = [
     {
       id: 'alcohol',
       label: '주류',
@@ -79,8 +78,13 @@ export const AI_CHANNEL_RULES: Record<AiChannel, readonly ProductPolicyRule[]> =
       terms: ['대마', 'cbd', 'thc', '칸나비', 'cannabis', 'marijuana', '마리화나', '물담배'],
       except: ['종자유', '헴프씨드', 'hempseed', '햄프씨드'],
     },
-  ],
+];
+
+/** 외부 AI 채널별 추가 제한(플랫폼 제외에 더해). general(Claude·내장 AI 등)은 추가 제한 없음 */
+export const AI_CHANNEL_RULES: Record<AiChannel, readonly ProductPolicyRule[]> = {
+  chatgpt: PUBLIC_AI_CHANNEL_RULES,
   general: [],
+  play: PUBLIC_AI_CHANNEL_RULES,
 };
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, '');

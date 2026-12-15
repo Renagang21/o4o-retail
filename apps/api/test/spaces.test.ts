@@ -328,10 +328,12 @@ describe('모두의 AI용 매장 서비스 주소(retailtok)', () => {
     t.app.inject({ method: 'POST', url, headers: { ...h, accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
       payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} } });
 
-  it('retailtok 의 /mcp 는 PlayMCP 공개 도구 3종을 인증 없이 낸다. 대표 주소 /mcp 는 그대로 OAuth 연결이다', async () => {
+  it('retailtok 의 /mcp 는 PlayMCP 도구를 낸다(목록은 인증 없이). 대표 주소 /mcp 는 그대로 OAuth 연결이다', async () => {
     const r = await rpc(rt);
     expect(r.statusCode).toBe(200);
-    expect(JSON.parse(r.body).result.tools.map((x: { name: string }) => x.name).sort()).toEqual(['find_stores', 'get_store_homepage', 'search_public_products']);
+    const names = (b: string) => JSON.parse(b).result.tools.map((x: { name: string }) => x.name).sort();
+    expect(names(r.body)).toEqual(expect.arrayContaining(['find_stores', 'get_store_homepage', 'search_public_products', 'workspace']));
+    expect(names(r.body)).toEqual(names((await rpc({ host: host() }, '/mcp/play')).body));
     expect((await rpc({ ...rt, origin: 'http://retailtok.test' })).statusCode).toBe(200);
     expect((await rpc({ ...rt, origin: 'http://evil.test' })).statusCode).toBe(403);
     expect((await t.app.inject({ method: 'GET', url: '/mcp', headers: rt })).statusCode).toBe(405);

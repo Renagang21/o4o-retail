@@ -125,7 +125,7 @@ export function AdminConnections() {
           <dd>
             {c.ai.callStatus ? (
               <>
-                ChatGPT {few(c.ai.callStatus.connections.chatgpt)} · 그 밖의 AI {few(c.ai.callStatus.connections.general)} · 7일 안 이용 {few(c.ai.callStatus.called7d)} · 7일 안 마지막 이용 실패{' '}
+                ChatGPT {few(c.ai.callStatus.connections.chatgpt)} · 카카오 PlayMCP {few(c.ai.callStatus.connections.play)} · 그 밖의 AI {few(c.ai.callStatus.connections.general)} · 7일 안 이용 {few(c.ai.callStatus.called7d)} · 7일 안 마지막 이용 실패{' '}
                 {few(c.ai.callStatus.failing7d)} · 다시 연결 필요(토큰 없음·만료) {few(c.ai.callStatus.tokenUnusable)}
                 <div className="small muted">시험·심사용 사업체 회원 제외. 사람을 알아보지 않게 1~{c.ai.callStatus.minGroup - 1}건은 정확한 수를 보이지 않습니다.</div>
               </>
