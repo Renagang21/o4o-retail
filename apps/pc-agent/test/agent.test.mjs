@@ -359,6 +359,11 @@ test('Windows PowerShell 5.1 이 한글을 바로 읽도록 스크립트는 UTF-
   const keykit = new URL('../keykit/', import.meta.url);
   for (const t of [install, await readFile(new URL('o4o-agent.cmd', dir), 'utf8'), await readFile(new URL('make-signing-key.cmd', keykit), 'utf8')]) assert.match(t, /^[\x00-\x7f]*$/);
   assert.deepEqual([...(await readFile(new URL('make-signing-key.ps1', keykit))).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
+  // PowerShell 5.1 은 외부 프로그램 인자 속 큰따옴표를 지워 node -p/-e 식이 깨진다(대표자 PC 에서 'split(.)' 오류) — node 버전은 --version 으로 읽는다
+  const keykitPs1 = await readFile(new URL('make-signing-key.ps1', keykit), 'utf8');
+  assert.doesNotMatch(keykitPs1, /\$node\s+-(p|e)\s/);
+  assert.match(keykitPs1, /--version/);
+  assert.match(keykitPs1, /저장소 전체 zip/);
 });
 
 test('배포판 번호(package.json)와 연결 프로그램이 알리는 번호가 같다', async () => {

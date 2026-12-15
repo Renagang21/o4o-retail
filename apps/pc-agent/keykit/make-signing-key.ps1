@@ -19,9 +19,15 @@ try {
   Write-Host '비밀키는 이 PC 에만 만들어지고 자동으로 어디에도 보내지 않습니다.'
   Write-Host ''
 
-  # 1) Node.js 준비
+  # 0) 저장소 전체를 푼 폴더의 apps\pc-agent\keykit 에서 실행해야 한다(keygen.mjs·node-runtime.json 필요)
+  $keygen = Join-Path $agentDir 'scripts\keygen.mjs'
+  if (-not (Test-Path $keygen) -or -not (Test-Path (Join-Path $agentDir 'node-runtime.json'))) {
+    throw "저장소 전체 zip 을 푼 폴더의 apps\pc-agent\keykit 안에서 실행해 주세요(지금 위치: $here)."
+  }
+
+  # 1) Node.js 준비(22 이상이면 이 PC 의 것을 쓴다). 버전은 'v22.x.y' 글자에서 읽는다(PowerShell 5.1 인자 따옴표 문제 피함)
   $node = (Get-Command node -ErrorAction SilentlyContinue).Source
-  if ($node) { try { if ([int](& $node -p 'process.versions.node.split(".")[0]') -lt 22) { $node = $null } } catch { $node = $null } }
+  if ($node) { try { if ([int](((& $node --version) -replace '^v', '').Split('.')[0]) -lt 22) { $node = $null } } catch { $node = $null } }
   if (-not $node) {
     $rt = Get-Content (Join-Path $agentDir 'node-runtime.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $tmp = Join-Path $env:TEMP ('o4o-keykit-' + [guid]::NewGuid())
@@ -36,7 +42,6 @@ try {
   }
 
   # 2) 키 만들기(이미 있으면 그대로 두고 공개키만 다시 보여 준다)
-  $keygen = Join-Path $agentDir 'scripts\keygen.mjs'
   if (Test-Path $keyPath) {
     Write-Host "이미 만든 키가 있습니다: $keyPath (새로 만들지 않습니다)"
     $out = & $node $keygen --show $keyPath
