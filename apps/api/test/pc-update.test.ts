@@ -29,7 +29,7 @@ describe('PC 연결 프로그램 업데이트 알림', () => {
     expect(ok.statusCode).toBe(200);
     expect(ok.headers['content-type']).toBe('application/zip');
     expect(ok.body).toBe('PK-zip');
-    expect(ok.headers['content-length']).toBe('6');
+    expect(ok.headers['content-length']).toBeUndefined(); // Cloud Run 32MiB 제한을 피해 나눠 보냄
     expect((await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/o4o-pc-agent-9.9.9.zip' })).statusCode).toBe(404);
     expect((await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/latest.json' })).statusCode).toBe(404);
     expect((await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/..%2Forgs%2Fx' })).statusCode).toBe(404);
