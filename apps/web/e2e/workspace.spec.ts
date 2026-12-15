@@ -43,7 +43,7 @@ test('매장: 6개 업무 영역과 오른쪽 매장 관리, 홈 바로 가기, 
 
   // 콘텐츠·공개 채널의 안쪽 탭은 항목 줄로 올라왔다
   await areas.getByRole('tab', { name: '매장 운영·활용' }).click();
-  await expect(page.getByRole('tablist', { name: '매장 운영·활용 세부 업무' }).getByRole('tab')).toHaveText(['QR', 'TV·태블릿 화면', '직원 호출', '홈페이지'], { useInnerText: true });
+  await expect(page.getByRole('tablist', { name: '매장 운영·활용 세부 업무' }).getByRole('tab')).toHaveText(['QR', 'TV·태블릿 화면', '직원 호출', '고객 문의', '홈페이지'], { useInnerText: true });
   await areas.getByRole('tab', { name: '매장 콘텐츠' }).click();
   await expect(page.getByRole('tablist', { name: '매장 콘텐츠 세부 업무' }).getByRole('tab')).toHaveText(['우리 자료함', '공급자 자료 가져오기'], { useInnerText: true });
 
