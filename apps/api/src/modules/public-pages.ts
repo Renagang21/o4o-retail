@@ -308,6 +308,32 @@ async function siteProducts(db: Db, orgId: string) {
     .limit(300);
 }
 
+/** PlayMCP에는 검색을 허용한 공개 홈페이지 제목과 링크만 반환한다. */
+export async function publicDirectory(db: Db, origin: string, filter: { query: string } | { slug: string }) {
+  const sites = await db.select({ slug: storeSites.slug, title: storeSites.title, orgId: storeSites.orgId })
+    .from(storeSites).innerJoin(organizations, eq(organizations.id, storeSites.orgId))
+    .where(and(eq(storeSites.enabled, true), eq(organizations.status, 'active'), eq(organizations.sandbox, false),
+      'slug' in filter ? eq(storeSites.slug, filter.slug) : sql`strpos(lower(${storeSites.title}), lower(${filter.query})) > 0`))
+    .orderBy(storeSites.slug).limit(12);
+  const result = [];
+  for (const site of sites) {
+    if (await storeServiceLimited(db, site.orgId)) continue;
+    result.push({ slug: site.slug, title: site.title.slice(0, 150), url: siteUrl(origin, site.slug, '') });
+  }
+  return result;
+}
+
+export async function publicProductSearch(db: Db, origin: string, slug: string, query: string) {
+  const [site] = await db.select({ orgId: storeSites.orgId, published: storeSites.published })
+    .from(storeSites).innerJoin(organizations, eq(organizations.id, storeSites.orgId))
+    .where(and(eq(storeSites.slug, slug), eq(storeSites.enabled, true), eq(organizations.status, 'active'), eq(organizations.sandbox, false)));
+  const page = site?.published?.pages.find(p => /\{\{\s*block:products\s*\}\}/.test(p.html));
+  if (!site || !page || await storeServiceLimited(db, site.orgId)) return [];
+  const items = await siteProducts(db, site.orgId);
+  return items.filter(p => p.name.toLowerCase().includes(query.toLowerCase())).slice(0, 12)
+    .map(p => ({ name: p.name.slice(0, 160), url: siteUrl(origin, slug, page.path) }));
+}
+
 async function siteNews(db: Db, orgId: string) {
   return db
     .select({ title: contentItems.title, summary: contentItems.summary, publicKey: contentItems.publicKey })
