@@ -179,6 +179,27 @@ describe('홈페이지 초안·게시·되돌리기', () => {
     await admin.request('POST', `/api/admin/products/${productId}/review`, { body: { decision: 'verified' } });
     expect((await s.owner.request('POST', '/api/org/listings', { org: s.org, body: { productId, priceWon: 1500 } })).status).toBe(201);
 
+    const rpc = async (method: string, params: object) => {
+      const r = await t.app.inject({ method: 'POST', url: '/mcp/play',
+        headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+        payload: { jsonrpc: '2.0', id: 1, method, params } });
+      expect(r.statusCode).toBe(200);
+      expect(r.body.length).toBeLessThan(24000);
+      return JSON.parse(r.body);
+    };
+    const tools = (await rpc('tools/list', {})).result.tools;
+    expect(tools.map((x: { name: string }) => x.name).sort()).toEqual(['find_stores', 'get_store_homepage', 'search_public_products']);
+    for (const tool of tools) expect(tool.annotations).toMatchObject({
+      title: expect.any(String), readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false,
+    });
+    const call = async (name: string, args: object) => JSON.parse((await rpc('tools/call', { name, arguments: args })).result.content[0].text).rows;
+    const args = { slug: s.slug, query: '보리차' };
+    expect(await call('search_public_products', args)).toEqual([]);
+    const directory = await call('find_stores', { query: 'site-goods' });
+    expect(directory).toContainEqual({ slug: s.slug, title: 'site-goods 상회 홈페이지', url: expect.stringContaining(s.slug) });
+    expect(await call('get_store_homepage', { slug: s.slug })).toEqual(directory.filter((x: { slug: string }) => x.slug === s.slug));
+    expect(await call('get_store_homepage', { slug: 'not-present-store' })).toEqual([]);
+
     const templates = await s.owner.request('GET', '/api/org/site/templates', { org: s.org });
     const basic = templates.body.items.find((x: { id: string }) => x.id === 'basic');
     expect(basic.doc.pages[0].html).toContain('{{block:products}}');
@@ -193,6 +214,7 @@ describe('홈페이지 초안·게시·되돌리기', () => {
     expect(d.body.removed).toEqual([]);
     expect(d.body.cssRemoved).toEqual([]);
     await s.owner.request('POST', '/api/org/site/publish', { org: s.org, body: { confirmed: true, expectedVersion: d.body.version } });
+    expect(await call('search_public_products', args)).toEqual([{ name: '가상 보리차 & 현미', url: expect.stringContaining(s.slug) }]);
     const home = await pub(`/pub/h/${s.slug}`);
     expect(home.text).toContain('가상 보리차 &amp; 현미');
     expect(home.text).toContain('1,500원');
