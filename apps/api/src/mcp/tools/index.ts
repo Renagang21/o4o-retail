@@ -4,6 +4,7 @@ import { catalogTools } from './catalog.js';
 import { contentTools } from './content.js';
 import { cooperationTools } from './cooperation.js';
 import { ledgerTools } from './ledger.js';
+import { messageTools } from './messages.js';
 import { pcTools } from './pc.js';
 import { productDataTools } from './product-data.js';
 import { supportTools } from './support.js';
@@ -23,4 +24,5 @@ export const mcpTools: McpTool[] = [
   ...pcTools,
   ...supportTools,
   ...workdayTools,
+  ...messageTools,
 ];

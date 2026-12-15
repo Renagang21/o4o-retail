@@ -12,8 +12,10 @@ import type { Env } from '../env.js';
 import { sendLimited, type Limiter } from '../http/rate-limit.js';
 import { siteInfo } from '../http/spaces.js';
 import { sendWeb, toWebRequest } from '../http/web.js';
-import { aiConnectionOf, buildServer } from '../mcp.js';
+import { aiConnectionOf, buildServer, PLAY_RESULT_MAX_CHARS, toolResultOf } from '../mcp.js';
 import { publicDirectory, publicProductSearch } from '../modules/public-pages.js';
+import { listMyStoreMessages, MESSAGE_MAX_CHARS, sendStoreMessage } from '../modules/store-messages.js';
+import { AppError } from '../http/errors.js';
 import { aiChannelOf } from './channel.js';
 import { PLAY_SERVICE } from './play-tools.js';
 
@@ -55,6 +57,30 @@ function addPublicTools(server: McpServer, db: Db, origin: string) {
     title: '매장 상품 찾기', annotations: hints('매장 상품 찾기'), description: `Searches product names that one ${PLAY_SERVICE} store shows on its public homepage. Returns product names and the homepage page link. It does not confirm stock; ask the store.`,
     inputSchema: { slug, query },
   }, ({ slug, query }) => respond(() => publicProductSearch(db, origin, slug, query)));
+}
+
+/**
+ * 소비자 도구(로그인한 회원 누구나, 사업체 없음). 매장 쪽 문의 도구는 mcp/tools/messages.ts.
+ * 동의 범위: 보내기 retail:write, 보기 retail:read. 토큰 없이 부르면 위에서 401 로 막힌다.
+ */
+function addConsumerTools(server: McpServer, db: Db, caller: Caller | null) {
+  const need = (scope: string) => {
+    if (!caller) throw new AppError(401, 'UNAUTHORIZED', '로그인이 필요합니다.');
+    if (!caller.scopes.includes(scope)) throw new AppError(403, 'SCOPE_REQUIRED', `이 연결에는 ${scope} 권한이 없습니다.`, `PlayMCP 연결을 해제한 뒤 ${scope} 범위를 포함해 다시 연결하세요.`);
+    return caller;
+  };
+  server.registerTool('send_store_message', {
+    title: '매장에 문의하기',
+    annotations: { title: '매장에 문의하기', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    description: `Sends a question from the signed-in member to one ${PLAY_SERVICE} store (slug from find_stores), for example about stock or opening hours. The store replies in O4O Retail; check it later with list_my_store_messages. Do not include phone, account, card or ID numbers. Up to 10 questions an hour.`,
+    inputSchema: { storeSlug: slug, body: z.string().trim().min(1).max(MESSAGE_MAX_CHARS).describe('문의 내용(1000자 이내, 긴 숫자 번호 금지)') },
+  }, ({ storeSlug, body }) => toolResultOf(() => sendStoreMessage(db, need('retail:write').userId, { storeSlug, body }), PLAY_RESULT_MAX_CHARS));
+  server.registerTool('list_my_store_messages', {
+    title: '내 문의 보기',
+    annotations: { title: '내 문의 보기', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: `Lists the signed-in member's questions to ${PLAY_SERVICE} stores and the stores' replies (latest 50).`,
+    inputSchema: {},
+  }, () => toolResultOf(() => listMyStoreMessages(db, need('retail:read').userId), PLAY_RESULT_MAX_CHARS));
 }
 
 /** 회원 도구 호출이 들어 있나(JSON-RPC 한 건 또는 묶음) */
@@ -174,6 +200,7 @@ function register(app: FastifyInstance, deps: Deps, base: string, url: string, h
     const actor = caller ? { userId: caller.userId, email: caller.email, name: caller.name } : { userId: '', email: '', name: '' };
     const server = buildServer(db, actor, new Set(caller?.scopes ?? []), caller ? `mcp:${caller.clientId}` : 'mcp:play', site, resourceMetadataUrl, 'play');
     addPublicTools(server, db, site.publicOrigin);
+    addConsumerTools(server, db, caller);
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     try {
       await server.connect(transport);

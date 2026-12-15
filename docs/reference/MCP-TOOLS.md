@@ -4,12 +4,12 @@
 > 모든 사용자에게 같은 도구 목록이 보이고, 실제 사용 가능 여부는 호출 때마다 서버가 사업체 종류·역할·구독·동의 범위로 확인합니다. 협업체가 늘어도 이 목록은 바뀌지 않습니다.
 > 연결 종류마다 도구 묶음이 다릅니다(`apps/api/src/mcp/channel.ts`). 이 문서는 일반 연결(Claude 등) 전체 목록이고, ChatGPT 연결(등록 콜백이 chatgpt.com)은 'ChatGPT' 칸이 '제외'인 도구가 목록에도 없고 호출도 되지 않습니다. ChatGPT 제출 자료는 `CHATGPT-SUBMISSION-TOOLS.md`.
 
-도구 60개(ChatGPT 연결 55개) — 읽기 전용 41 · 작성·수정 16 · 위험(사람 확인 후 실행) 3. 지우기만 하는 도구는 없습니다(`save_product_guide` 에 빈 본문을 보내면 그 언어 안내가 지워지므로 덮어쓰기로 표시).
+도구 62개(ChatGPT 연결 55개) — 읽기 전용 42 · 작성·수정 17 · 위험(사람 확인 후 실행) 3. 지우기만 하는 도구는 없습니다(`save_product_guide` 에 빈 본문을 보내면 그 언어 안내가 지워지므로 덮어쓰기로 표시).
 
 | 업무 영역 | 도구 수 |
 | --- | --- |
 | 공통 | 14 |
-| 매장 | 27 |
+| 매장 | 29 |
 | 공급자 | 10 |
 | 협업체 | 4 |
 | PC 업무 자동화 | 5 |
@@ -57,6 +57,7 @@
 | `get_trade_stats` | 읽기 전용 | 포함 | 읽기 | `ledger:read` | `ledger.read` | store | owner·manager | 확정한 거래장으로 계산한 매입 분석: 기간(from·to) 동안 거래처별·월별 순매입(반품은 음수), 금액을 모르는 기록 수. 모두 코드로 계산한 값입니다. |
 | `list_consult_requests` | 읽기 전용 | 포함 | 읽기 | `retail:read` | `consult.handle` | store | owner·manager·staff | 매장: 태블릿 화면에서 손님이 누른 직원 호출(처리 대기·처리됨). status: open\|done. |
 | `list_cooperative_notices` | 읽기 전용 | 포함 | 읽기 | `retail:read` | `coop_notices.read` | store | owner·manager·staff | 매장: 참여 중인 협업체(협동조합·상인회·세미프랜차이즈 등)의 공지를 봅니다. 승인된 회원인 협업체의 공지만 나옵니다. |
+| `list_customer_messages` | 읽기 전용 | 제외 | 읽기 | `retail:read` | `messages.read` | store | owner·manager·staff | 매장이 받은 고객 문의와 답변을 최근 50건까지 봅니다. open: true 면 아직 답하지 않은 것만. 고객 이름·연락처는 없습니다. |
 | `list_listings` | 읽기 전용 | 포함 | 읽기 | `retail:read` | `listings.read` | store | owner·manager·staff | 매장 취급상품과 매장 판매가를 봅니다. q(상품명·브랜드 일부)나 barcode 로 찾고, 한 번에 200건씩 offset 으로 넘겨 봅니다. |
 | `list_my_cooperatives` | 읽기 전용 | 포함 | 읽기 | `retail:read` | `orders.read` | store | owner·manager·staff | 매장: 우리 매장이 참여(신청)한 협업체 목록과 상태, 그리고 지금 쓸 수 있는 협업체 공급 조건(상시 조합가·기간 안의 이벤트 공급)을 봅니다. 여러 협업체에 가입했으면 모두 나옵니다. |
 | `list_orders` | 읽기 전용 | 포함 | 읽기 | `retail:read` | `orders.read` | store | owner·manager·staff | 매장 발주 목록(상태·공급자·합계)을 봅니다. 상태·기간(보낸 날, 초안은 만든 날, YYYY-MM-DD)으로 거르고, 더 보려면 마지막 행의 createdAt 을 before 로 넘기세요. |
@@ -65,6 +66,7 @@
 | `list_trade_documents` | 읽기 전용 | 포함 | 읽기 | `ledger:read` | `ledger.read` | store | owner·manager | 매장 거래장 목록(최근 500건). 상태·기간(거래일)으로 거를 수 있습니다. 합계는 lineTotal(모든 줄 금액을 알 때만)입니다. |
 | `match_products` | 읽기 전용 | 포함 | 읽기 | `retail:read` | `listings.read` | store | owner·manager·staff | 매장 상품 목록(바코드·상품명)을 공통 상품 DB와 대조합니다. 바코드는 정확히(체크숫자 검사), 상품명은 대소문자·공백 무시 정확 일치 후보만 돌려줍니다. 가격·재고는 보내지 마세요. |
 | `prepare_trade_document` | 작성·수정 | 포함 | 쓰기 · 덮어쓰기·되돌리기 어려움 | `ledger:write` | `ledger.write` | store | owner·manager | 거래명세서·납품서 사진을 읽은 결과로 매장 거래장 초안을 만들거나(documentId 없이) 고칩니다(documentId + expectedVersion). 형식 retail-trade-document-v1. - 품명·규격(packageText)·단위는 원문 그대로 적고, 묶음을 낱개로 바꾸는 등 환산하지 마세요. - 금액·수량은 문자열 숫자("12000", "1.5"). 할인 등 줄 금액 조정은 amountAdjustment(음수 가능)와 adjustmentReason. - statedLineTotal 은 명세서의 품목 합계(공급가액 합계)입니다. 세금 포함 청구액을 넣지 마세요. - 읽지 못하거나 확실하지 않은 값은 null 로 두고 경로를 unresolved 에 적으세요. 예: "issuedOn", "rows.r3.quantity". - 이 도구는 확정·발주·결제·재고 변경을 하지 않습니다. 사진은 사용자가 화면에서 붙입니다. - 요청마다 새 requestId(UUID). 같은 requestId 재전송은 같은 결과를 돌려줍니다. 결과의 inspection.issues 를 사용자에게 알려 주세요. |
+| `reply_customer_message` | 작성·수정 | 제외 | 쓰기 · 덮어쓰기·되돌리기 어려움 | `retail:write` | `messages.write` | store | owner·manager·staff | 고객 문의에 답합니다(문의마다 한 번, 고칠 수 없음). messageId 는 list_customer_messages 로 확인하고, 보낼 답변을 사용자에게 확인받은 뒤 부르세요. 전화·계좌번호 같은 긴 숫자는 넣을 수 없습니다. |
 | `save_product_guide` | 작성·수정 | 포함 | 쓰기 · 덮어쓰기·되돌리기 어려움 | `retail:write` | `channels.manage` | store | owner·manager | 매장 취급상품의 한 언어 안내(ko·en·zh·ja·vi, 3000자까지 일반 글)를 저장합니다. QR 상품 페이지에서 손님이 언어를 골라 봅니다. 번역은 get_product_guide 의 한국어 안내를 바탕으로 하고, 사용자가 확인한 뒤 저장하세요. 빈 body 는 그 언어 안내를 지웁니다. 효능·효과를 지어내지 마세요. |
 | `save_site_draft` | 작성·수정 | 포함 | 쓰기 · 덮어쓰기·되돌리기 어려움 | `content:write` | `channels.manage` | store | owner·manager | 매장 홈페이지 디자인 초안을 저장합니다(게시하지 않음). 페이지 HTML 조각 여러 개와 CSS 하나. 홈페이지 페이지는 HTML 조각입니다(<html>·<head>·<body>·<main> 없이). 머리(상호·메뉴)와 아래 사업자 정보는 O4O 가 자동으로 붙입니다. - 쓸 수 있는 태그: h1~h6, p, br, hr, strong, b, em, i, u, s, small, sup, sub, mark, ul, ol, li, dl, dt, dd, blockquote, a, img, figure, figcaption, table, caption, thead, tbody, tfoot, tr, th, td, div, section, article, aside, header, footer, nav, address, time, span. - class·id 속성을 쓸 수 있고, 꾸밈은 CSS 칸에 씁니다. CSS 는 홈페이지 본문 영역 안에만 적용됩니다(body·html 선택자는 본문 영역을 뜻함). - 스크립트·폼·iframe·외부 글꼴·외부 이미지·url() 은 저장할 때 지워집니다. @import·@font-face 도 지워집니다. - 이미지는 이 매장 자료함에 올린 이미지(/pub/m/{id})만 쓸 수 있습니다. - 매장 정보는 직접 쓰지 말고 자리표시를 쓰세요: {{store.name}} {{store.address}} {{store.phone}} {{store.hours}} {{site.title}} {{site.intro}} - 목록 묶음: {{block:products}} {{block:news}} {{block:visit}} (글 위치에만, 속성 안에는 못 씀) - 다른 페이지 링크: href="{{link:페이지주소}}" (첫 페이지는 {{link:}}) - 효능·효과를 단정하거나 검증되지 않은 건강 주장을 쓰지 마세요. 게시 전에 매장이 미리보기로 확인합니다. - 첫 페이지는 path 를 빈 값("")으로 둡니다. 페이지는 30개, CSS 는 100000자 이하. - 먼저 get_site_kit 을 부르고, 그 draftVersion 을 expectedVersion 으로 꼭 넘기세요(그사이 다른 곳에서 저장했으면 덮어쓰지 않고 DRAFT_CONFLICT). - 결과의 removed·cssRemoved 에 지워진 것이 있으면 사용자에게 알리세요. - 게시는 이 도구로 할 수 없습니다. 사용자에게 화면의 '홈페이지'에서 미리보기로 확인한 뒤 게시하도록 안내하세요. |
 | `search_supply_offers` | 읽기 전용 | 포함 | 읽기 | `retail:read` | `orders.read` | store | owner·manager·staff | 매장: 공급자들이 파는 공급 상품(공급가·재고 상태·이미 취급 중인지)을 찾습니다. 발주 초안을 만들 상품과 공급자를 고를 때 씁니다. |
