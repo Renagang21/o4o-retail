@@ -836,6 +836,7 @@ O4O 약국 표준 목록 계약을 Retail 부품으로 옮겨(약국 코드·의
   - 그런데 앱 주소로 zip 받기가 500 이었다. 원인: Cloud Run 은 content-length 로 32MiB 넘는 응답을 막는다(zip 약 35MB, 점검용 작은 파일은 통과).
     → 공개 배포판 응답에서 content-length 를 빼고 나눠 보내기(chunked)로 고침(PR #103).
   - #103 병합(8cbf4e5)·배포(run 49449678794) 뒤 확인: 앱 주소로 zip 200·34,944,486 바이트·파일 657개, SHA-256 이 release 값과 같고, 서명이 연결 프로그램 공개키로 검증됨. 서버 배포가 latest.json 을 읽어 `PC_AGENT_*`(0.5.0)를 유지함(deploy 로그).
+  - 배포 로그 정비: deploy 의 ENV_VARS 줄이 공개 저장소 로그에 발신 메일 주소(`SMTP_USER`)를 찍고 있었다 → `secrets.SMTP_USER`(없으면 변수) 로 바꿈. 대표자가 GitHub 비밀값 `SMTP_USER` 를 만들고 변수를 지우면 가려진다.
   - **배포 쪽은 완료. 남은 것: 실제 Windows PC 시험**(아래 안내서). 그 전에는 자동 업데이트를 운영 검증 완료로 보지 않는다. 0.4 를 설치한 PC 는 0.5.0 을 한 번 다시 설치해야 한다(0.4 에는 대표자 공개키가 없음).
 - **실제 운영 시험: 하지 않음** — [PC-AGENT-REAL-PC-TEST-GUIDE-V1](../operations/PC-AGENT-REAL-PC-TEST-GUIDE-V1.md)(대표자 PC 단계별): ① 첫 설치·연결 ② 실행 중 프로그램 검색·선택 ③ 엑셀·POS 창 업무 ④ 옛 판 → 새 판 업데이트(업무 중 미룸 포함) ⑤ 실패 뒤 복구 ⑥ 실제 카카오톡 알림 ⑦ 역할별 첫 로그인. Windows 스크립트(`launcher`·`install`·`update`·`o4o-agent.cmd`)는 이 개발 환경에 Windows 가 없어 실행해 보지 못함.
 
