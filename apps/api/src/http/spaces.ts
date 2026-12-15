@@ -1,6 +1,9 @@
 import { spaceKeys, spaceOrigin, type SiteInfo, type SpaceKey } from '@o4o-retail/shared';
 import { publicOrigin, webOrigin, type Env } from '../env.js';
 
+/** 모두의 AI용 매장 서비스 출처(retailtok.co.kr). 설정하지 않으면 null */
+export const retailtokOrigin = (env: Env) => env.RETAILTOK_ORIGIN?.replace(/\/$/, '') ?? null;
+
 /** 대표 주소·공간 주소·공개 주소. SPACES_ENABLED 가 꺼져 있으면 spaces 는 null(한 주소 체계) */
 export function siteInfo(env: Env): SiteInfo {
   const apex = webOrigin(env).replace(/\/$/, '');

@@ -31,6 +31,11 @@ const schema = z.object({
    */
   PUBLIC_ORIGIN: z.url().optional(),
   /**
+   * 모두의 AI용 매장 서비스(카카오 PlayMCP) 대표 출처, 예: https://retailtok.co.kr (ADR-0003 6장).
+   * 이 호스트에서는 PlayMCP 연결(/mcp)·소개 첫 화면만 낸다. 비우면 꺼지고 /mcp/play 만 쓴다.
+   */
+  RETAILTOK_ORIGIN: z.url().optional(),
+  /**
    * 요청이 거쳐 오는 신뢰할 프록시 수. 접속자 IP(로그인 시도 제한)에 쓴다.
    * 0 = 프록시 헤더를 믿지 않음(로컬). Cloud Run 직접 1, 부하분산기 경유 2.
    */
@@ -146,9 +151,12 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (d.PUBLIC_ORIGIN && new URL(d.PUBLIC_ORIGIN).origin !== d.PUBLIC_ORIGIN.replace(/\/$/, '')) {
     throw new Error('환경변수 설정 오류: PUBLIC_ORIGIN 은 경로 없는 출처(https://호스트)로 적습니다.');
   }
+  if (d.RETAILTOK_ORIGIN && new URL(d.RETAILTOK_ORIGIN).origin !== d.RETAILTOK_ORIGIN.replace(/\/$/, '')) {
+    throw new Error('환경변수 설정 오류: RETAILTOK_ORIGIN 은 경로 없는 출처(https://호스트)로 적습니다.');
+  }
   if (d.NODE_ENV === 'production') {
-    const insecure = [d.BETTER_AUTH_URL, ...d.WEB_ORIGINS.split(','), d.PUBLIC_ORIGIN ?? 'https://x'].some((u) => !u.trim().startsWith('https://'));
-    if (insecure) throw new Error('환경변수 설정 오류: 운영(production)에서는 BETTER_AUTH_URL·WEB_ORIGINS·PUBLIC_ORIGIN 을 https 로 둡니다.');
+    const insecure = [d.BETTER_AUTH_URL, ...d.WEB_ORIGINS.split(','), d.PUBLIC_ORIGIN ?? 'https://x', d.RETAILTOK_ORIGIN ?? 'https://x'].some((u) => !u.trim().startsWith('https://'));
+    if (insecure) throw new Error('환경변수 설정 오류: 운영(production)에서는 BETTER_AUTH_URL·WEB_ORIGINS·PUBLIC_ORIGIN·RETAILTOK_ORIGIN 을 https 로 둡니다.');
   }
   if (d.SPACES_ENABLED === 'true' && !(d.GOOGLE_CLIENT_ID && d.GOOGLE_CLIENT_SECRET)) {
     throw new Error('환경변수 설정 오류: SPACES_ENABLED 를 켜려면 관리자 Google 로그인(GOOGLE_CLIENT_ID·GOOGLE_CLIENT_SECRET)이 필요합니다.');

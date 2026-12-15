@@ -57,3 +57,23 @@
 - 출처는 앱 하나와 공개 하나, 두 개만 둔다. 인증 쿠키·CORS 설정이 단순하다.
 - 공개 HTML 과 로그인 앱의 출처가 분리된다.
 - 배포 전까지 개발·시험 환경은 지금처럼 한 출처로 동작한다(`PUBLIC_ORIGIN` 비움).
+
+## 6. 모두의 AI용 매장 서비스 도메인 (대표자 결정 2026-12-15)
+
+- 모두의 AI용 신규 매장 서비스의 대표 도메인은 **retailtok.co.kr** 이다. 기존 구독제 SaaS(`o4o-retail.co.kr`)는 그대로 유지한다.
+- 카카오 PlayMCP 최초 심사는 이 도메인의 주소 **`https://retailtok.co.kr/mcp`** 로 신청한다.
+- retailtok 서비스에는 기존 o4o-retail 의 SaaS 업무 화면과 구독제가 없다(대표자 결정 2026-12-15). 이 호스트에서는 구독·결제·업무 화면을 열지 않는다.
+- 같은 서버·같은 부하분산기를 쓰고 호스트로 나눈다(새 Cloud Run 서비스·DB 없음). 환경변수 `RETAILTOK_ORIGIN`(운영 `https://retailtok.co.kr`, 비우면 꺼짐).
+
+| 주소 | 내는 것 |
+| --- | --- |
+| `https://retailtok.co.kr/mcp` | PlayMCP 연결(대표 주소 `/mcp/play` 와 같은 공개 도구, 인증 없음) |
+| `https://retailtok.co.kr/` | 서비스 소개 첫 화면(연결 주소·운영자 안내) |
+| `/privacy`·`/terms` | 대표 주소 `o4o-retail.co.kr` 의 처리방침·약관으로 301 |
+| `/health` | 상태 확인 |
+| 그 밖 | 404. 회원 로그인·업무 API·공개 페이지·OAuth 는 이 호스트에서 열지 않는다 |
+
+- 대표 주소의 `/mcp`(ChatGPT 등 OAuth 연결, 55개 도구)는 바뀌지 않는다. 대표 주소 `/mcp/play` 도 그대로 둔다(시험·되돌리기).
+- 로그인 쿠키는 지금처럼 `o4o-retail.co.kr` 에만 있다. 등록 가능 도메인이 달라 쿠키를 나눠 쓸 수 없으므로 retailtok 에는 로그인 화면을 두지 않는다.
+- **회원 도구를 붙일 때(심사 기간, 공통 MCP 와 함께) 정할 것**: OAuth 발급자·`/.well-known` 을 retailtok 에 둘지, 대표 주소 발급자를 그대로 쓰고 보호 자원만 retailtok 로 둘지. 카카오 콘솔 인증 복귀 주소는 이때 확정한다. 지금 등록본은 인증이 없어 복귀 주소가 필요 없다.
+- DNS·인증서·부하분산기 호스트 규칙은 [DEPLOY 6-6](../operations/DEPLOY-O4O-RETAIL-V1.md) 대로 병합·배포 세션이 한다.

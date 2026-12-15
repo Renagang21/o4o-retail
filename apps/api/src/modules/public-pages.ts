@@ -888,3 +888,27 @@ function searchRoutes(app: FastifyInstance, db: Db, opts: { publicOrigin: string
     return reply.header('content-type', 'application/xml; charset=utf-8').header('cache-control', 'public, max-age=3600').send(body);
   });
 }
+
+/* ───────────── 모두의 AI용 매장 서비스 첫 화면 (retailtok 호스트) ───────────── */
+
+/**
+ * 카카오 PlayMCP 등록 대표 주소의 첫 화면. 서비스 소개·AI 연결 주소·운영자 안내만 둔다(로그인·업무 화면 없음).
+ * 개인정보처리방침·이용약관은 대표 주소(O4O Retail) 화면으로 보낸다.
+ */
+export function retailtokRoutes(app: FastifyInstance, opts: { retailtok: string; apexOrigin: string }) {
+  const constraints = { host: new URL(opts.retailtok).host };
+  const mcpUrl = `${opts.retailtok}/mcp`;
+  app.get('/', { constraints }, async (_request, reply) =>
+    page(reply, 'public', {
+      title: 'retailtok — 모두의 AI 매장 찾기',
+      index: true,
+      head: jsonLd({ '@type': 'WebSite', name: 'retailtok', url: `${opts.retailtok}/`, publisher: { '@type': 'Organization', name: 'O4O Retail', url: `${opts.apexOrigin}/` } }),
+      html: `<h1>retailtok</h1>
+<p class="summary">AI 대화에서 동네 매장의 홈페이지와 공개 상품을 찾아 주는 O4O Retail(오포오 리테일) 서비스입니다.</p>
+<div class="card"><b>AI 연결 주소 (MCP)</b><span>${esc(mcpUrl)}</span></div>
+<p>매장 이름으로 찾기, 매장 홈페이지 확인, 매장이 홈페이지에 올린 상품 찾기를 할 수 있습니다. 재고·품절은 매장에 직접 확인하세요.</p>
+<footer>운영: <a href="${esc(opts.apexOrigin)}/">O4O Retail</a> · <a href="/privacy">개인정보처리방침</a> · <a href="/terms">이용약관</a></footer>`,
+    }),
+  );
+  for (const p of ['/privacy', '/terms']) app.get(p, { constraints }, async (_request, reply) => reply.redirect(`${opts.apexOrigin}${p}`, 301));
+}
