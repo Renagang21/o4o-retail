@@ -79,7 +79,10 @@ describe('PlayMCP 지연 인증·토큰', () => {
     const list = await play(null, 'tools/list');
     expect(list.status).toBe(200);
     const names = list.body.result.tools.map((x: { name: string }) => x.name);
-    expect(names).toEqual(expect.arrayContaining(['workspace', 'list_listings', 'create_order_draft', 'prepare_trade_document', 'find_stores']));
+    expect(names).toEqual(expect.arrayContaining(['workspace', 'list_listings', 'create_order_draft', 'prepare_trade_document', 'find_stores',
+      'send_store_message', 'list_my_store_messages', 'list_customer_messages', 'reply_customer_message']));
+    // 합의한 전체: 공개 3 + 소비자 문의 2 + workspace + 매장 11 = 17 (카카오 한도 20)
+    expect(names.length).toBe(17);
     // ChatGPT 와 달리 PC 도구·협업 도구는 PlayMCP 묶음에 없다
     expect(names).not.toContain('request_pc_task');
     expect(names).not.toContain('apply_recruitment');
@@ -118,5 +121,40 @@ describe('PlayMCP 지연 인증·토큰', () => {
 
     const jwt = await mcpClient(t).connect(owner, SCOPE);
     expect(result(await play(jwt.accessToken, 'tools/call', { name: 'workspace', arguments: {} })).isError).toBeFalsy();
+  });
+});
+
+describe('PlayMCP 문의 도구(소비자 ↔ 매장)', () => {
+  it('소비자가 매장에 묻고, 매장이 PlayMCP 로 확인·답하면 소비자가 답을 본다', async () => {
+    const slugName = 'play-demo-store';
+    expect((await owner.request('POST', '/api/org/site', { org: storeId, body: { slug: slugName, title: '시범 매장 홈페이지', enabled: true } })).status).toBe(200);
+    const consumer = await signUp(t, 'play-consumer');
+    const c = await connectWithoutResource(consumer, PLAY_CALLBACK);
+    const o = await connectWithoutResource(owner, PLAY_CALLBACK, true);
+    const call = async (token: string, name: string, args: object) => result(await play(token, 'tools/call', { name, arguments: args }));
+
+    // 로그인 없이는 401
+    expect((await play(null, 'tools/call', { name: 'send_store_message', arguments: { storeSlug: slugName, body: '내일 문 여나요?' } })).status).toBe(401);
+    const sent = await call(c.accessToken, 'send_store_message', { storeSlug: slugName, body: '내일 문 여나요?' });
+    expect(sent.isError).toBeFalsy();
+    // 긴 숫자(계좌·전화 꼴)는 거절
+    const bad = await call(c.accessToken, 'send_store_message', { storeSlug: slugName, body: '010-1234-5678 로 연락 주세요' });
+    expect(bad.isError).toBe(true);
+    expect(bad.structuredContent!.error.code).toBe('SENSITIVE_NUMBER');
+
+    const open = await call(o.accessToken, 'list_customer_messages', { orgId: storeId, open: true });
+    const items = open.structuredContent!.items as { id: string; body: string }[];
+    expect(items.map((x) => x.body)).toContain('내일 문 여나요?');
+    // 고객 식별 정보는 넘기지 않는다
+    expect(JSON.stringify(open.structuredContent)).not.toContain(consumer.email);
+    const msg = items.find((x) => x.body === '내일 문 여나요?')!;
+    expect((await call(o.accessToken, 'reply_customer_message', { orgId: storeId, messageId: msg.id, reply: '네, 10시에 엽니다.' })).isError).toBeFalsy();
+    const again = await call(o.accessToken, 'reply_customer_message', { orgId: storeId, messageId: msg.id, reply: '다시' });
+    expect(again.structuredContent!.error.code).toBe('INVALID_STATE');
+
+    const mine = await call(c.accessToken, 'list_my_store_messages', {});
+    expect(mine.structuredContent!.items).toContainEqual(expect.objectContaining({ body: '내일 문 여나요?', reply: '네, 10시에 엽니다.', store: { name: '시범 매장', slug: slugName } }));
+    // 사업체가 없는 소비자는 매장 도구를 쓸 수 없다
+    expect((await call(c.accessToken, 'list_customer_messages', { orgId: storeId })).isError).toBe(true);
   });
 });

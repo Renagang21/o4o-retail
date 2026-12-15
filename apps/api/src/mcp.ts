@@ -349,6 +349,15 @@ export function outcomeOf(result: unknown): CallOutcome {
   return { ok: false, code, kind: errorKindOf(status) };
 }
 
+/** 사업체 범위가 없는 도구(예: PlayMCP 소비자 도구)의 결과: 성공은 encodeToolResult, 오류는 다른 도구와 같은 모양 */
+export async function toolResultOf(run: () => Promise<unknown>, max = MCP_RESULT_MAX_CHARS): Promise<ToolResult> {
+  try {
+    return encodeToolResult(sanitizeForAi(await run()), max);
+  } catch (caught) {
+    return toErrorResult(caught);
+  }
+}
+
 /** 오류는 {code, message, nextAction} 로 돌려준다 */
 function toErrorResult(caught: unknown, wwwAuthenticate?: (scope: string) => string): ToolResult {
   const result = toErrorResultBody(caught, wwwAuthenticate);

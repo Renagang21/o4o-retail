@@ -1373,7 +1373,7 @@ STAGE 4 에 미리 적어 둘 후보: 웹 메뉴의 사업체 종류·역할 목
   - 회원 역할별로 MCP 를 나누지 않는다.
   - PlayMCP 등록은 **`/mcp/play` 하나**로 한다. 공개 도구는 지금처럼 인증 없이 쓰고, 회원 도구는 나중에 같은 주소에 OAuth와 지연 인증으로 붙인다.
   - 1-22 의 `/mcp/kakao`·`/mcp/shop` 두 주소 안은 이 결정으로 대체한다.
-- **PlayMCP 전체 도구(개발 1, 2026-12-15)**: 한 주소에 공개 3 + 회원 11 (문의 4개가 붙으면 17, 한도 20). 회원 역할로 MCP 를 나누지 않는다.
+- **PlayMCP 전체 도구(개발 1, 2026-12-15)**: 한 주소에 **17개**(공개 3 + 소비자 문의 2 + workspace + 매장 11, 한도 20). #112 로 13개, 문의 도구 PR 로 17개. 회원 역할로 MCP 를 나누지 않는다.
   - 회원 도구는 `/mcp` 와 같은 도구 정의·등록(buildServer)을 쓴다. 동의 범위·사업체 권한(resolveOrgScope)·쓰기 감사도 같다. PlayMCP 판은 설명·표시 이름만 다르다(`mcp/play-tools.ts`).
   - 기존 ChatGPT `/mcp` 55개 도구와 OAuth 계약은 바꾸지 않았다(기존 시험 그대로 통과).
   - 도구 목록이 바뀌었으므로 카카오 콘솔 '정보 불러오기'는 이 PR 배포 뒤에 한다.
@@ -1397,6 +1397,6 @@ STAGE 4 에 미리 적어 둘 후보: 웹 메뉴의 사업체 종류·역할 목
 | 지연 인증 | 토큰 없이 도구 목록·공개 도구, 회원 도구 호출은 401(WWW-Authenticate). 만료·틀린 토큰은 401 | **PlayMCP 전체 도구 PR** |
 | K4 | 비밀값 있는 클라이언트(client_secret_post) 동적 등록 → 코드 흐름 시험 통과. 운영 등록은 아래 '등록 절차' | 절차 정리, 실행은 등록 때 |
 | K2 회원 도구 | workspace, get_today_tasks, search_products, list_listings, add_listings, update_listing_price, list_orders, create_order_draft, prepare_trade_document(AI OCR: AI 가 사진을 읽어 값 전달), save_content_draft. 설명은 영문 요약+서비스 영·국문 이름+원래 입력 규칙(1024자 이하), 표시 정보 5가지, 응답 20,000자 한도 | **PlayMCP 전체 도구 PR** |
-| K6·K7 문의 | 소비자 send_store_message·list_my_store_messages, 매장 list_customer_messages·reply_customer_message. 표·업무 함수·화면은 개발 2(요청함), MCP 도구는 개발 1 | 개발 2 기능 대기 |
+| K6·K7 문의 | 소비자 send_store_message·list_my_store_messages(로그인 회원, 사업체 없음), 매장 list_customer_messages·reply_customer_message(messages.read/write). 표·업무 함수·화면은 개발 2(#113), MCP 도구는 개발 1. 매장 문의 도구는 Claude 등 일반 연결에도 들어가고 ChatGPT 제출본에서는 뺀다 | **문의 도구 PR**(전체 17개) |
 | K5 | 제3자(카카오) 제공 안내 문구 | 동의 화면과 함께(개발 2) |
 | K8 | 문서·응답 속도 측정 | 등록 시험 때 측정 |

@@ -5,7 +5,7 @@ import type { McpTool } from './define.js';
  * - 공개 조회 3종은 mcp/play.ts 가 등록한다(로그인 없이). 여기 도구는 OAuth 로그인 뒤에만 실행된다(지연 인증).
  * - 도구 실행·권한 확인은 /mcp 와 같은 정의(mcp/tools/*)와 같은 등록(buildServer)을 쓴다. 바꾸는 것은 PlayMCP 기준의
  *   설명(영어 요약 + 서비스 영·국문 이름을 앞에 붙이고, 입력 규칙이 담긴 원래 설명은 뒤에 둔다. 1024자 이내)과 표시 이름(title)뿐이다.
- * - 도구 수 한도 20개(카카오). 공개 3 + workspace + 아래 = 그 안에서 유지한다(시험이 확인).
+ * - 도구 수 한도 20개(카카오). 공개 3 + 소비자 문의 2(mcp/play.ts) + workspace + 아래 = 그 안에서 유지한다(시험이 확인).
  */
 export const PLAY_SERVICE = 'O4O Retail(오포오 리테일)';
 
@@ -46,6 +46,14 @@ export const PLAY_MEMBER_TOOLS: Record<string, { title: string; description: str
   prepare_trade_document: {
     title: '거래명세서 사진 정리',
     description: `Prepares a supplier invoice (trade document) for one ${PLAY_SERVICE} store from a photo: the AI reads the photo and passes the items here. Nothing is saved to stock until the user confirms it on the screen.`,
+  },
+  list_customer_messages: {
+    title: '고객 문의 보기',
+    description: `Lists customer questions sent to one ${PLAY_SERVICE} store and the replies (latest 50). Set open to see only unanswered ones. Customer names and contacts are not shown.`,
+  },
+  reply_customer_message: {
+    title: '고객 문의에 답하기',
+    description: `Replies once to a customer question sent to one ${PLAY_SERVICE} store. Confirm the reply text with the user before sending; it cannot be edited later.`,
   },
   save_content_draft: {
     title: '매장 글 초안 저장',
