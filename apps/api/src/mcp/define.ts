@@ -1,4 +1,4 @@
-import type { AiChannel } from '@o4o-retail/shared';
+import type { AiChannel, SiteInfo } from '@o4o-retail/shared';
 import type { ZodRawShape, z } from 'zod';
 import type { MCP_SCOPES } from '../auth.js';
 import type { Db } from '../db/client.js';
@@ -67,7 +67,24 @@ export interface McpTool<S extends ZodRawShape = ZodRawShape> {
    * 서비스 기능을 줄이는 것이 아니라 그 외부 AI 채널의 도구 묶음에서 빼는 것이다(Claude 등 다른 연결은 그대로).
    */
   excludeFrom?: readonly AiChannel[];
+  /**
+   * 공통 묶음에서만: orgId 대신 개인 대상(예: 포럼)으로도 쓴다. orgId 를 비우고 이 입력을 주면 사업체 없이 본인 것으로 처리한다.
+   * 새 도구를 만들지 않고 같은 업무(글 초안)의 대상을 넓히는 용도. legacy 묶음은 orgId 필수 그대로.
+   */
+  personal?: {
+    input: ZodRawShape;
+    /** 이 입력 칸이 있으면 개인 대상 처리 */
+    key: string;
+    handle: (ctx: PersonalCtx, input: Record<string, unknown>) => Promise<unknown>;
+  };
   handle: (ctx: ToolCtx, input: z.infer<z.ZodObject<S>>) => Promise<unknown>;
+}
+
+/** 사업체 없이 로그인 회원 본인 것으로 처리할 때의 실행 정보 */
+export interface PersonalCtx {
+  db: Db;
+  actor: Actor;
+  site: SiteInfo;
 }
 
 /** 입력 타입 추론을 살리려고 도구마다 이 함수로 감싼다 */

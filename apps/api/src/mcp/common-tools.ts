@@ -10,7 +10,7 @@ import { SERVICE_NAME as PLAY_SERVICE, type McpTool } from './define.js';
  */
 export const COMMON_WORKSPACE = {
   title: '내 매장 확인',
-  description: `Shows the signed-in ${PLAY_SERVICE} member's stores, roles and which tools each store can use. Call this first; other member tools need the orgId it returns.`,
+  description: `Shows the signed-in ${PLAY_SERVICE} member's stores, roles and which tools each store can use, and the community forums the member can write in. Call this first; store tools need the orgId it returns.`,
 };
 
 export const COMMON_ORG_TOOLS: Record<string, { title: string; description: string; ko?: string }> = {
@@ -20,7 +20,7 @@ export const COMMON_ORG_TOOLS: Record<string, { title: string; description: stri
   },
   search_products: {
     title: '공통 상품 찾기',
-    description: `Searches the ${PLAY_SERVICE} shared product catalog by barcode (exact), product name (partial) or category. Use it before adding a product to the store.`,
+    description: `Searches the ${PLAY_SERVICE} shared product catalog by barcode (exact), product name (partial) or category. Use it before adding a product to the store. If the user shares a photo, read the barcode or product name from it first and pass that text (사진이면 먼저 바코드·상품명을 읽어 넘깁니다).`,
   },
   list_listings: {
     title: '판매 상품 보기',
@@ -40,7 +40,7 @@ export const COMMON_ORG_TOOLS: Record<string, { title: string; description: stri
   },
   create_order_draft: {
     title: '발주 초안 만들기',
-    description: `Creates a purchase order draft to a supplier for one ${PLAY_SERVICE} store. It is not sent: the user reviews and sends it on the O4O Retail screen. Payment is made directly between the store and the supplier.`,
+    description: `Creates a purchase order draft to a supplier for one ${PLAY_SERVICE} store. It is not sent: the user reviews and sends it on the O4O Retail screen. Payment is made directly between the store and the supplier. If the user shares a photo, read the barcode or product name from it first and pass that text (사진이면 먼저 바코드·상품명을 읽어 넘깁니다).`,
     ko: '발주 초안을 만듭니다. items 의 productId 는 list_listings(매장 취급상품) 또는 search_products 로 찾습니다. supplierOrgId 는 list_orders 에 나온 공급자를 넣을 수 있고, 비우면 화면에서 공급자를 고릅니다. 공급자에게 보내는 것은 사용자가 화면에서 합니다. 주문마다 새 requestId(UUID)를 쓰세요.',
   },
   prepare_trade_document: {
@@ -49,15 +49,15 @@ export const COMMON_ORG_TOOLS: Record<string, { title: string; description: stri
   },
   list_customer_messages: {
     title: '고객 문의 보기',
-    description: `Lists customer questions sent to one ${PLAY_SERVICE} store and the replies (latest 50). Set open to see only unanswered ones. Customer names and contacts are not shown.`,
+    description: `Lists customer questions and item requests (kind=stock_request) sent to one ${PLAY_SERVICE} store with the messages exchanged (latest 50). Set open to see only the ones waiting for the store's reply, kind to filter. Customer names and contacts are not shown.`,
   },
   reply_customer_message: {
     title: '고객 문의에 답하기',
-    description: `Replies once to a customer question sent to one ${PLAY_SERVICE} store. Confirm the reply text with the user before sending; it cannot be edited later.`,
+    description: `Replies to a customer question or item request sent to one ${PLAY_SERVICE} store. The store can reply more than once in the same conversation; a sent reply cannot be edited. Confirm the reply text with the user before sending.`,
   },
   save_content_draft: {
     title: '매장 글 초안 저장',
-    description: `Saves a draft post (product introduction, notice or event) for one ${PLAY_SERVICE} store. It is not published until the user publishes it on the screen.`,
+    description: `Saves a draft post for one ${PLAY_SERVICE} store, supplier or cooperative (orgId), or — for any member — a draft post in a community forum (forumSlug from workspace, no orgId). Drafts are private; the user publishes them on the screen.`,
   },
 };
 

@@ -23,6 +23,7 @@ import { priorRequest, recordRequest, requestFingerprint } from './http/idempote
 import { mcpTools } from './mcp/tools/index.js';
 import { COMMON_WORKSPACE, commonToolOf } from './mcp/common-tools.js';
 import { accountTools } from './mcp/tools/account.js';
+import { listForums } from './modules/community.js';
 import { toMarkdown } from './mcp/markdown.js';
 import { aiChannelOf } from './mcp/channel.js';
 import { sanitizeForAi } from './mcp/sanitize.js';
@@ -273,6 +274,12 @@ export const workspaceTool = {
   } as ToolOutput,
 };
 
+/** 공통 묶음 workspace 결과. legacy(ChatGPT 심사본) 정의는 바꾸지 않는다 */
+const commonWorkspaceOutput: ToolOutput = {
+  fields: { ...(workspaceTool.output as { fields: Record<string, string> }).fields, forums: '글 초안을 쓸 수 있는 포럼(slug·name·kind). save_content_draft 의 forumSlug' },
+};
+const workspaceOutputOf = (common: boolean) => (common ? commonWorkspaceOutput : workspaceTool.output);
+
 /**
  * 문서·시험용 도구 목록. 등록 순서(workspace 다음 mcpTools)와 같다.
  * aiChannel 을 주면 그 연결 종류에 실제로 등록되는 도구만(ChatGPT 제출 문서·ZIP 은 'chatgpt'), 없으면 전체(Claude 등 일반 연결).
@@ -284,7 +291,7 @@ export function mcpToolCatalog(aiChannel: AiChannel = 'general', toolset: McpToo
       name: workspaceTool.name,
       description: common ? COMMON_WORKSPACE.description : workspaceTool.description,
       annotations: (common ? { ...workspaceTool.hints, title: COMMON_WORKSPACE.title, idempotentHint: true } : workspaceTool.hints) as unknown as Record<string, boolean | undefined>,
-      permission: null, consent: workspaceTool.consent as McpScope | null, confirm: undefined, output: workspaceTool.output, replay: undefined,
+      permission: null, consent: workspaceTool.consent as McpScope | null, confirm: undefined, output: workspaceOutputOf(common), replay: undefined,
     },
     ...mcpToolsFor(aiChannel, toolset).map((t) => ({ name: t.name, description: t.description, annotations: t.hints as unknown as Record<string, boolean | undefined>, permission: t.permission as Permission | null, consent: t.consent as McpScope | null, confirm: t.confirm, output: t.output, replay: t.replay })),
     ...accountToolsFor(toolset).map((t) => ({ name: t.name, description: t.description, annotations: t.hints as unknown as Record<string, boolean | undefined>, permission: null, consent: t.consent, confirm: undefined, output: t.output, replay: undefined })),
@@ -567,7 +574,7 @@ export function buildServer(
     {
       description: common ? COMMON_WORKSPACE.description : workspaceTool.description,
       annotations: common ? { ...workspaceTool.hints, title: COMMON_WORKSPACE.title, idempotentHint: true } : workspaceTool.hints,
-      outputSchema: outputSchemaOf(workspaceTool.output),
+      outputSchema: outputSchemaOf(workspaceOutputOf(common)),
       _meta: { securitySchemes: securitySchemes(workspaceTool.consent) },
     },
     async () => {
@@ -599,6 +606,8 @@ export function buildServer(
           user: { name: actor.name },
           memberships,
           defaultOrgs,
+          // 공통 묶음: 사업체 없이도 글 초안을 쓸 수 있는 포럼(save_content_draft 의 forumSlug)
+          ...(common ? { forums: (await listForums(db, actor.userId)).slice(0, 30).map((f) => ({ slug: f.slug, name: f.name, kind: f.kind })) } : {}),
           note: 'tools 는 그 사업체에서 이 사용자 역할로 쓸 수 있는 도구입니다. 다른 도구를 부르면 권한 오류가 납니다. 사업체마다 orgId 를 바꿔 같은 도구를 씁니다. 업무에 맞는 종류의 사업체가 하나면(defaultOrgs) 묻지 말고 그 orgId 를 쓰고, 대화에서 한 번 고른 사업체는 다시 묻지 마세요. screenUrl 은 그 사업체의 웹 업무 화면입니다.',
           ...(usable.length === 0
             ? {
@@ -619,21 +628,38 @@ export function buildServer(
    * 공통 등록: 동의 범위 → 사업체 범위·역할(도구가 선언한 권한)·구독 → (재전송이면 처음 결과) → 업무 → 응답 크기 → 쓰기 감사.
    * 읽기 전용이 아닌 도구가 성공하면 외부 AI 경로(mcp:클라이언트)로 감사 기록을 남긴다.
    */
-  const register = (t: McpTool) =>
+  const register = (t: McpTool, personal = common ? t.personal : undefined) =>
     server.registerTool(
       t.name,
       {
         description: t.description,
-        inputSchema: { orgId, ...t.input, ...(t.replay ? { requestId } : {}) },
+        inputSchema: personal
+          ? { orgId: orgId.optional().describe(`workspace 에서 확인한 사업체 ID. 사업체 없이 ${personal.key} 로 쓸 때는 비움`), ...t.input, ...personal.input, ...(t.replay ? { requestId } : {}) }
+          : { orgId, ...t.input, ...(t.replay ? { requestId } : {}) },
         outputSchema: outputSchemaOf(t.output),
         annotations: t.hints,
         _meta: { securitySchemes: securitySchemes(t.consent) },
       },
-      (async ({ orgId: id, ...input }: { orgId: string } & Record<string, unknown>) => {
+      (async ({ orgId: id, ...input }: { orgId?: string } & Record<string, unknown>) => {
         let res: ToolResult;
         let replayed = false;
         try {
           requireConsent(t.consent);
+          if (personal && !id) {
+            if (input[personal.key] === undefined) {
+              throw new AppError(400, 'INVALID_TOOL_INPUT', `orgId 또는 ${personal.key} 가 필요합니다.`, `사업체 일이면 workspace 의 orgId 를, 사업체 없이 쓰는 일이면 ${personal.key} 를 넣어 다시 요청하세요.`);
+            }
+            if (!actor.userId) throw new AppError(401, 'UNAUTHORIZED', '로그인이 필요한 도구입니다.');
+            const { requestId: _r, ...rest } = input;
+            res = encodeToolResult(sanitizeForAi(await personal.handle({ db, actor, site }, rest)), maxChars);
+            res = finish(res);
+            if (!t.hints.readOnlyHint && !res.isError) {
+              await audit(db, { actorUserId: actor.userId, orgId: null, action: 'mcp.write', targetType: 'mcp_tool', targetId: t.name, detail: { channel } }).catch(() => undefined);
+            }
+            return res;
+          }
+          if (!id) throw new AppError(400, 'INVALID_TOOL_INPUT', 'orgId 가 필요합니다.', 'workspace 에서 사업체 orgId 를 확인해 넣으세요.');
+          if (personal) for (const k of Object.keys(personal.input)) delete input[k];
           const sc = await scope(id, t.permission);
           const ctx = { db, actor, channel, aiChannel, publicOrigin, scope: sc, screenUrl: screenUrlOf(sc.org.kind, sc.org.id) };
           const writeOrg = t.hints.readOnlyHint ? undefined : { name: sc.org.name, kind: sc.org.kind };
@@ -705,7 +731,7 @@ export function buildServer(
   for (const t of [...mcpToolsFor(aiChannel, toolset), ...accountToolsFor(toolset)]) {
     if (seen.has(t.name)) throw new Error(`외부 AI 도구 이름이 겹칩니다: ${t.name}`);
     seen.add(t.name);
-    if ('permission' in t) register(t);
+    if ('permission' in t) register(t, common ? t.personal : undefined);
     else registerAccount(t);
   }
   return server;

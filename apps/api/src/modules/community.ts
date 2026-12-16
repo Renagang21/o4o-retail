@@ -180,41 +180,47 @@ export async function ensureCoopForum(db: DbOrTx, coopOrgId: string, name: strin
     .onConflictDoNothing();
 }
 
+/** 회원이 읽을(쓸) 수 있는 포럼: 공개·내가 만든·가입한 비공개·소속 협업체 포럼(보관 제외). 웹 목록과 외부 AI(공통 MCP workspace)가 같이 쓴다 */
+export async function listForums(db: Db, userId: string) {
+  const actor = { userId };
+  const coopIds = [...(await coopIdsOf(db, actor.userId))];
+  const rows = await db
+    .select({
+      id: communityForums.id,
+      slug: communityForums.slug,
+      name: communityForums.name,
+      description: communityForums.description,
+      kind: communityForums.kind,
+      cooperativeOrgId: communityForums.cooperativeOrgId,
+      ownerUserId: communityForums.ownerUserId,
+      postCount: sql<number>`(select count(*)::int from ${communityPosts} p where p.forum_id = ${communityForums.id} and p.status = 'published')`,
+      lastPostAt: sql<string | null>`(select max(p.created_at) from ${communityPosts} p where p.forum_id = ${communityForums.id} and p.status = 'published')`,
+    })
+    .from(communityForums)
+    .where(
+      and(
+        eq(communityForums.archived, false),
+        or(
+          eq(communityForums.kind, 'open'),
+          eq(communityForums.ownerUserId, actor.userId),
+          sql`exists (select 1 from ${communityForumMembers} fm where fm.forum_id = ${communityForums.id} and fm.user_id = ${actor.userId})`,
+          coopIds.length
+            ? and(inArray(communityForums.cooperativeOrgId, coopIds), coopFeatureOn(communityForums.cooperativeOrgId, 'community'))
+            : sql`false`,
+        ),
+      ),
+    )
+    .orderBy(sql`case ${communityForums.kind} when 'open' then 0 when 'coop' then 1 else 2 end`, communityForums.name);
+  return rows.map(({ ownerUserId, ...r }) => ({ ...r, mine: ownerUserId === actor.userId }));
+}
+
 export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
   const { db } = ctx;
 
   // ── 포럼 ──
   app.get('/api/community/forums', async (request) => {
     const actor = await requireActor(ctx, request);
-    const coopIds = [...(await coopIdsOf(db, actor.userId))];
-    const rows = await db
-      .select({
-        id: communityForums.id,
-        slug: communityForums.slug,
-        name: communityForums.name,
-        description: communityForums.description,
-        kind: communityForums.kind,
-        cooperativeOrgId: communityForums.cooperativeOrgId,
-        ownerUserId: communityForums.ownerUserId,
-        postCount: sql<number>`(select count(*)::int from ${communityPosts} p where p.forum_id = ${communityForums.id} and p.status = 'published')`,
-        lastPostAt: sql<string | null>`(select max(p.created_at) from ${communityPosts} p where p.forum_id = ${communityForums.id} and p.status = 'published')`,
-      })
-      .from(communityForums)
-      .where(
-        and(
-          eq(communityForums.archived, false),
-          or(
-            eq(communityForums.kind, 'open'),
-            eq(communityForums.ownerUserId, actor.userId),
-            sql`exists (select 1 from ${communityForumMembers} fm where fm.forum_id = ${communityForums.id} and fm.user_id = ${actor.userId})`,
-            coopIds.length
-              ? and(inArray(communityForums.cooperativeOrgId, coopIds), coopFeatureOn(communityForums.cooperativeOrgId, 'community'))
-              : sql`false`,
-          ),
-        ),
-      )
-      .orderBy(sql`case ${communityForums.kind} when 'open' then 0 when 'coop' then 1 else 2 end`, communityForums.name);
-    return rows.map(({ ownerUserId, ...r }) => ({ ...r, mine: ownerUserId === actor.userId }));
+    return listForums(db, actor.userId);
   });
 
   /** 내 커뮤니티 활동(My Home): 내가 쓴 글·댓글(작성자 삭제 제외, 최근 30개씩). 운영 숨김은 상태로 보인다 */

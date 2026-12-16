@@ -1393,8 +1393,12 @@ STAGE 4 에 미리 적어 둘 후보: 웹 메뉴의 사업체 종류·역할 목
 - **retailtok 서비스 OAuth 안내 주소(개발 1, 2026-12-16)**: 별도 서비스(APP_SERVICE=retailtok, DEPLOY 6-7)로 전환한 뒤 운영 확인에서 401 이 가리키는 `https://retailtok.co.kr/.well-known/oauth-protected-resource/mcp` 와 인증 서버 안내가 404 였다(ChatGPT `/mcp` 등록 함수에만 묶여 있었음). 안내 주소 등록을 `oauthMetadataRoutes` 로 떼어 retailtok 서비스에서도 낸다. ChatGPT 전용 도메인 확인(`openai-apps-challenge`)은 o4o-retail 서비스에만. PlayMCP 의 입력 오류 안내에서 ChatGPT 문구를 뺐다(ChatGPT 문구는 그대로).
   - 아직 하지 않음(운영 검증): retailtok 카카오 로그인(대표자 설정 `RETAILTOK_KAKAO_CLIENT_ID`·`retailtok-kakao-client-secret`), 시범 매장 자료, 실제 PlayMCP 로그인·호출.
 - **공통 MCP 17개(개발 1, 2026-12-16, WO-O4O-RETAIL-COMMON-MCP-FINALIZATION-V1)**: PlayMCP 와 ChatGPT 가 같은 17개 도구 정의·업무 함수·권한·오류·업무 지식을 쓴다. 공개 3·소비자 문의 2 를 `mcp/tools/account.ts` 로 옮겨 `buildServer` 한 곳에서 등록(`play.ts` 는 인증·지연 인증만). 공통 묶음 결과 글은 마크다운(구조화 결과는 JSON), 공개 상품 찾기에도 채널 상품 제한 적용, 고객 문의 알림을 외부 AI 최근 알림에 포함, 묶음 밖 도구를 가리키는 안내 줄은 공통 묶음에서 뺌. ChatGPT `/mcp` 는 `MCP_TOOLSET`(비움=legacy 55개, common=17개)로 고르며 **기본값 legacy — 운영 전환은 대표자 승인 뒤**. 분류·심사 영향·결과 보고는 WO 문서 2·5·7장.
-  - 미구현: 일반 회원(포럼 운영자·강사) 글 초안 — 개발 2 요청 R-1.
+  - 개발 2 기능 연결(2026-12-16, #117 뒤, 도구 수 17 그대로): send_store_message 에 kind(stock_request 구비 요청)·productName·threadId(이어 쓰기), list_my_store_messages 는 대화(entries·storeReplied), list_customer_messages 에 kind 거르기, reply_customer_message 는 여러 번 답하기. save_content_draft 는 공통 묶음에서 orgId 대신 forumSlug 로 일반 회원(포럼 운영자·강사 포함) 포럼 글 초안도 저장(workspace 가 쓸 수 있는 포럼 목록을 알림, legacy 묶음은 orgId 필수 그대로). 포럼 목록 조회를 `community.listForums` 로 떼어 웹 목록과 같이 씀.
+  - ChatGPT 도구 계약 고정(2026-12-16): 심사 중 ChatGPT(legacy) 55개 tools/list·instructions 가 고정본(`apps/api/test/fixtures/chatgpt-tools.snapshot.json`)과 같아야 시험이 통과(`test/chatgpt-contract.test.ts`). workspace 의 forums 결과 정의는 공통 묶음에만 붙음. 고정본은 대표자 승인 뒤 재제출 때만 다시 만든다.
   - 실제 운영 미검증: 회원 도구 운영 전수·국내 응답 시간·카카오 콘솔 임시 등록·비공개 대화(가비아 해결 후), ChatGPT 17개 전환(승인 후).
+  - 운영 확인(2026-12-16, 병합·배포 세션): #116 배포 뒤 retailtok.co.kr 의 보호 리소스·인가 서버·openid 안내 200(주소가 retailtok.co.kr), openai-apps-challenge 404, tools/list 17. o4o-retail.co.kr 안내 주소는 배포 전과 같음.
+  - 운영 확인(2026-12-16, #118 배포 뒤): 병합 전·후 코드의 ChatGPT 55·일반 62 도구 목록·설명·스키마·안내문 동일(MCP_TOOLSET 미설정). retailtok.co.kr/mcp 와 o4o-retail.co.kr/mcp/play 17개 정의 동일, 결과 글 마크다운(입력 오류도 마크다운).
+  - 사진 흐름(대표자 결정 1A, 외부 AI 가 사진을 읽음): search_products·search_public_products·create_order_draft 설명에 '사진이면 먼저 바코드·상품명을 읽어 넘긴다'를 넣음.
 
 | K | 내용 | 상태 |
 | --- | --- | --- |
