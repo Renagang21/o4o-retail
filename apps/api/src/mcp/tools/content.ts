@@ -3,6 +3,7 @@ import {
   CONTENT_HTML_RULES,
   contentOrigins,
   contentStatuses,
+  postTypes,
   productGuideInput,
   saveContentInput,
   siteDraftInput,
@@ -15,6 +16,7 @@ import { z } from 'zod';
 import { getContent, getSharedContent, listContents, listSharedContents, saveContent } from '../../modules/content.js';
 import { saveSiteDraft, siteKit } from '../../modules/site.js';
 import { saveProductGuide } from '../../modules/store-channels.js';
+import { saveForumPostDraft } from '../../modules/community.js';
 import { OVERWRITE, READ, tool } from '../define.js';
 
 /** 콘텐츠 자료함·매장 홈페이지·QR 상품 안내 */
@@ -82,6 +84,21 @@ ${CONTENT_HTML_RULES}
     },
     hints: OVERWRITE(true),
     output: { fields: { id: '콘텐츠 ID', status: '상태(draft)', version: '새 버전', removed: '정제로 빠진 요소', replayed: '재전송 결과인지', screenUrl: '마무리할 화면 주소', nextAction: '다음에 할 일' } },
+    personal: {
+      key: 'forumSlug',
+      input: {
+        forumSlug: z.string().optional().describe('사업체 없이 내 포럼 글 초안으로 저장할 때 포럼 slug(workspace 의 forums). 이때 orgId 는 비움'),
+        postType: z.enum(postTypes).optional().describe('포럼 글 종류(discussion 기본·question·share)'),
+      },
+      // 포럼 글: 본인만 보는 초안. contentId 는 이 도구가 돌려준 포럼 초안 id 로 고칠 때. 게시는 화면에서
+      handle: ({ db, actor, site }, i) =>
+        saveForumPostDraft(
+          db,
+          actor.userId,
+          { forumSlug: String(i.forumSlug), title: String(i.title), body: String(i.body), type: i.postType as never, postId: i.contentId as string | undefined, expectedVersion: i.expectedVersion as number | undefined },
+          site,
+        ).then((d) => ({ ...d, nextAction: `사용자에게 포럼 화면에서 초안을 확인한 뒤 직접 게시하도록 안내하세요: ${d.screenUrl}` })),
+    },
     handle: async ({ db, scope, channel, screenUrl }, input) => {
       const saved = await saveContent(db, scope, saveContentInput.parse(input), channel);
       const url = screenUrl(scope.org.kind === 'supplier' ? 'supplier-contents' : scope.org.kind === 'cooperative' ? 'coop-materials' : 'contents');

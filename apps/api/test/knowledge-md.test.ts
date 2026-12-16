@@ -52,7 +52,7 @@ describe('업무 지식 Markdown 원본', () => {
     const tools = new Set(mcpToolsFor('general').map((t) => t.name).concat('workspace', ...accountTools.map((t) => t.name)));
     for (const [topic, list] of Object.entries(guideTools)) for (const t of list) expect(tools.has(t), `${topic}: ${t}`).toBe(true);
     // 도구가 아닌 snake_case 낱말(상태 값)
-    const notTools = new Set(['needs_review']);
+    const notTools = new Set(['needs_review', 'stock_request']);
     const codes = knownCodes();
     for (const d of docs) {
       const text = [...d.sections.values()].flat().join('\n');

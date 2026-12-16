@@ -181,6 +181,40 @@ describe('ChatGPT 연결(MCP_TOOLSET=common) — PlayMCP 와 같은 도구·권�
     expect((await call('staff', 'list_customer_messages', { orgId: storeId })).ok).toBe(staffTools.includes('list_customer_messages'));
   });
 
+  it('구비 요청·이어 쓰기·여러 번 답하기·종류 거르기(R4·R5)', async () => {
+    const req = await call('consumer', 'send_store_message', { storeSlug: 'common-mcp-store', kind: 'stock_request', productName: '현미 녹차', body: '현미 녹차도 들여 주실 수 있나요?' });
+    expect(req.ok && req.data).toMatchObject({ kind: 'stock_request' });
+    // 구비 요청인데 상품명이 없으면 입력 오류
+    expect((await call('consumer', 'send_store_message', { storeSlug: 'common-mcp-store', kind: 'stock_request', body: '들여 주세요' })).ok).toBe(false);
+    const only = await call('owner', 'list_customer_messages', { orgId: storeId, kind: 'stock_request' });
+    const items = only.data.items as { id: string; kind: string }[];
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((x) => x.kind === 'stock_request')).toBe(true);
+    const id = items[0]!.id;
+    expect((await call('owner', 'reply_customer_message', { orgId: storeId, messageId: id, reply: '다음 주에 들어옵니다.' })).ok).toBe(true);
+    expect((await call('owner', 'reply_customer_message', { orgId: storeId, messageId: id, reply: '입고되면 알려 드릴게요.' })).ok).toBe(true);
+    // 내 문의에 이어 쓰기(threadId). 남의 문의에는 쓸 수 없다
+    expect((await call('consumer', 'send_store_message', { threadId: id, body: '감사합니다. 두 개 부탁드려요.' })).ok).toBe(true);
+    expect((await call('owner', 'send_store_message', { threadId: id, body: '남의 문의' })).ok).toBe(false);
+    const mine = await call('consumer', 'list_my_store_messages');
+    const thread = (mine.data.items as { id: string; entries: { author: string }[] }[]).find((x) => x.id === id)!;
+    expect(thread.entries.map((e) => e.author)).toEqual(['customer', 'store', 'store', 'customer']);
+  });
+
+  it('일반 회원(사업체 없음)도 포럼 글 초안을 같은 도구로 쓴다(R9). orgId·forumSlug 둘 다 없으면 입력 오류', async () => {
+    const asked = await consumer.request('POST', '/api/community/forum-requests', { body: { name: '공통 시험 모임', slug: 'common-mcp-forum', kind: 'open', description: '시험' } });
+    expect((await admin.request('POST', `/api/admin/community/forum-requests/${asked.body.id}/approve`, { body: {} })).status).toBe(200);
+    const ws = await call('consumer', 'workspace');
+    expect(ws.data.forums).toContainEqual(expect.objectContaining({ slug: 'common-mcp-forum' }));
+    const draft = await call('consumer', 'save_content_draft', { forumSlug: 'common-mcp-forum', requestId: randomUUID(), title: '이번 주 모임 안내', body: '토요일 오후에 모입니다.' });
+    expect(draft.ok && draft.data).toMatchObject({ status: 'draft', forum: { slug: 'common-mcp-forum' } });
+    expect(draft.data.screenUrl).toContain('common-mcp-forum');
+    const edited = await call('consumer', 'save_content_draft', { forumSlug: 'common-mcp-forum', requestId: randomUUID(), contentId: draft.data.id, expectedVersion: draft.data.version, title: '이번 주 모임 안내(수정)', body: '토요일 오후 3시.' });
+    expect(edited.ok && edited.data.version).toBe(draft.data.version + 1);
+    const none = await call('consumer', 'save_content_draft', { requestId: randomUUID(), title: '대상 없음', body: '본문' });
+    expect(none.code).toBe('INVALID_TOOL_INPUT');
+  });
+
   it('시나리오 7: 권한 없는 일은 거절한다(다른 매장·다른 종류 사업체·소비자의 매장 도구)', async () => {
     expect((await call('owner', 'list_listings', { orgId: otherStoreId })).ok).toBe(false);
     expect((await call('consumer', 'list_customer_messages', { orgId: storeId })).ok).toBe(false);

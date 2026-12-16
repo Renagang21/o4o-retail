@@ -2,7 +2,7 @@ import { aiRestrictedRule } from '@o4o-retail/shared';
 import { z } from 'zod';
 import { AppError } from '../../http/errors.js';
 import { publicDirectory, publicProductSearch } from '../../modules/public-pages.js';
-import { listMyStoreMessages, MESSAGE_MAX_CHARS, sendStoreMessage } from '../../modules/store-messages.js';
+import { listMyStoreMessages, MESSAGE_MAX_CHARS, sendStoreMessage, storeMessageKinds } from '../../modules/store-messages.js';
 import { accountTool, CREATE, READ, SERVICE_NAME } from '../define.js';
 
 /*
@@ -55,22 +55,28 @@ export const accountTools = [
   accountTool({
     name: 'send_store_message',
     consent: 'retail:write',
-    description: `Sends a question from the signed-in member to one ${SERVICE_NAME} store (slug from find_stores), for example about stock, an item the member wants the store to carry, or opening hours. The store replies in O4O Retail; check it later with list_my_store_messages. Confirm the text with the user first. Do not include phone, account, card or ID numbers. Up to 10 questions an hour.`,
-    input: { storeSlug: slug, body: z.string().trim().min(1).max(MESSAGE_MAX_CHARS).describe('문의 내용(1000자 이내, 긴 숫자 번호 금지)') },
+    description: `Sends a question from the signed-in member to one ${SERVICE_NAME} store (slug from find_stores), for example about stock or opening hours. To ask the store to carry or bring in an item, use kind=stock_request with productName. To continue an earlier question, pass its id from list_my_store_messages as threadId (no storeSlug). Confirm the text with the user first. Do not include phone, account, card or ID numbers. Up to 10 messages an hour.`,
+    input: {
+      storeSlug: slug.optional().describe('새 문의를 보낼 매장(find_stores 의 slug). 이어 쓰기면 비움'),
+      threadId: z.uuid().optional().describe('이어 쓸 내 문의 id(list_my_store_messages). 새 문의면 비움'),
+      body: z.string().trim().min(1).max(MESSAGE_MAX_CHARS).describe('문의 내용(1000자 이내, 긴 숫자 번호 금지)'),
+      kind: z.enum(storeMessageKinds).optional().describe('question(기본) 또는 stock_request(상품을 들여 달라는 요청)'),
+      productName: z.string().trim().min(1).max(100).optional().describe('구비 요청할 상품명(stock_request 일 때 필요)'),
+    },
     hints: { ...CREATE(false), title: '매장에 문의하기' },
-    output: { fields: { id: '보낸 문의 ID', nextAction: '다음에 할 일' } },
-    handle: async ({ db, actor }, { storeSlug, body }) => ({
-      ...(await sendStoreMessage(db, needUser(actor), { storeSlug, body })),
-      nextAction: '매장이 답하면 list_my_store_messages 로 확인할 수 있다고 사용자에게 알려 주세요.',
+    output: { fields: { id: '문의 ID', storeName: '매장', kind: '종류', status: '상태', followUp: '이어 쓴 글인지', nextAction: '다음에 할 일' } },
+    handle: async ({ db, actor }, input) => ({
+      ...(await sendStoreMessage(db, needUser(actor), input)),
+      nextAction: '매장이 답하면 list_my_store_messages 로 확인할 수 있다고 사용자에게 알려 주세요. 더 물을 것은 같은 문의에 threadId 로 이어 쓰세요.',
     }),
   }),
   accountTool({
     name: 'list_my_store_messages',
     consent: 'retail:read',
-    description: `Lists the signed-in member's questions to ${SERVICE_NAME} stores and the stores' replies (latest 50).`,
+    description: `Lists the signed-in member's questions and item requests to ${SERVICE_NAME} stores (latest 50 conversations, newest activity first) with the messages exchanged (entries), status and whether the store replied last (storeReplied).`,
     input: {},
     hints: publicHints('내 문의 보기'),
-    output: { list: '내 문의(store·body·reply·createdAt·repliedAt)' },
+    output: { list: '내 문의(id·종류·상품명·상태·매장·storeReplied·주고받은 글 entries·마지막 답변)' },
     handle: async ({ db, actor }) => listMyStoreMessages(db, needUser(actor)),
   }),
 ];

@@ -10,7 +10,7 @@ import { SERVICE_NAME as PLAY_SERVICE, type McpTool } from './define.js';
  */
 export const COMMON_WORKSPACE = {
   title: '내 매장 확인',
-  description: `Shows the signed-in ${PLAY_SERVICE} member's stores, roles and which tools each store can use. Call this first; other member tools need the orgId it returns.`,
+  description: `Shows the signed-in ${PLAY_SERVICE} member's stores, roles and which tools each store can use, and the community forums the member can write in. Call this first; store tools need the orgId it returns.`,
 };
 
 export const COMMON_ORG_TOOLS: Record<string, { title: string; description: string; ko?: string }> = {
@@ -49,15 +49,15 @@ export const COMMON_ORG_TOOLS: Record<string, { title: string; description: stri
   },
   list_customer_messages: {
     title: '고객 문의 보기',
-    description: `Lists customer questions sent to one ${PLAY_SERVICE} store and the replies (latest 50). Set open to see only unanswered ones. Customer names and contacts are not shown.`,
+    description: `Lists customer questions and item requests (kind=stock_request) sent to one ${PLAY_SERVICE} store with the messages exchanged (latest 50). Set open to see only the ones waiting for the store's reply, kind to filter. Customer names and contacts are not shown.`,
   },
   reply_customer_message: {
     title: '고객 문의에 답하기',
-    description: `Replies once to a customer question sent to one ${PLAY_SERVICE} store. Confirm the reply text with the user before sending; it cannot be edited later.`,
+    description: `Replies to a customer question or item request sent to one ${PLAY_SERVICE} store. The store can reply more than once in the same conversation; a sent reply cannot be edited. Confirm the reply text with the user before sending.`,
   },
   save_content_draft: {
     title: '매장 글 초안 저장',
-    description: `Saves a draft post (product introduction, notice or event) for one ${PLAY_SERVICE} store. It is not published until the user publishes it on the screen.`,
+    description: `Saves a draft post for one ${PLAY_SERVICE} store, supplier or cooperative (orgId), or — for any member — a draft post in a community forum (forumSlug from workspace, no orgId). Drafts are private; the user publishes them on the screen.`,
   },
 };
 
