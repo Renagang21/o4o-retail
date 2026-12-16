@@ -11,13 +11,14 @@ import { AccountInfo, AccountSettings, InquiriesSection, MyNotices } from './Acc
 import { AiConnections } from './AiConnections';
 import { GettingStartedPage, StartSummaryCard } from './GettingStarted';
 import { InviteAccept } from './InviteAccept';
+import { MyStoreMessages } from './MyStoreMessages';
 import { NewOrgForm } from './NewOrgForm';
 import { needsPolicyGate, PolicyChangeBanner, PolicyGate } from './Policies';
 import { permissions, spaceLabel } from '@o4o-retail/shared';
 
 /*
  * My Home(대표 주소 /my): 회원 개인 중심 공간(약국 O4O My Home 구성 참고, Retail 기능으로 채움).
- * 홈(모아보기) · 알림 · 서비스 이용·신청 · 커뮤니티 활동 · 내 정보 · AI 연결 · 계정 설정 · 문의·개선 요청.
+ * 홈(모아보기) · 알림 · 내 문의(매장 문의 대화) · 서비스 이용·신청 · 커뮤니티 활동 · 내 정보 · AI 연결 · 계정 설정 · 문의·개선 요청.
  * 사업체 업무는 각 업무 공간에서 하고, 여기서는 들어가는 길과 내 상태만 보인다. 관리자 링크는 없다.
  */
 
@@ -25,6 +26,7 @@ export const MY_VIEWS = [
   { path: '/my', label: '홈' },
   { path: '/my/start', label: '처음 시작하기' },
   { path: '/my/notifications', label: '알림' },
+  { path: '/my/messages', label: '내 문의' },
   { path: '/my/services', label: '서비스 이용·신청' },
   { path: '/my/activity', label: '커뮤니티 활동' },
   { path: '/my/profile', label: '내 정보' },
@@ -86,6 +88,8 @@ function MyView({ path, me, reload }: { path: MyPath; me: Me; reload: () => Prom
       return <GettingStartedPage me={me} />;
     case '/my/notifications':
       return <MyNotices onRead={reload} />;
+    case '/my/messages':
+      return <MyStoreMessages />;
     case '/my/services':
       return <Services me={me} reload={reload} />;
     case '/my/activity':

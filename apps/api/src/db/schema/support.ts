@@ -79,9 +79,11 @@ export const publicInquiries = pgTable(
 );
 
 /**
- * 소비자 → 매장 문의(모두의 AI 매장 서비스·PlayMCP). 묻고 답하는 한 쌍이 한 행이다.
- * 매장에는 소비자를 '고객'으로만 보이고 연락처는 받지 않는다(답변은 이 대화로만). 회원 탈퇴 때 지운다.
- * 보관: 답변(미답변이면 작성) 뒤 180일(retention.ts).
+ * 소비자 ↔ 매장 문의 대화방(모두의 AI 매장 서비스·PlayMCP). 한 행이 대화방 하나, 글은 store_message_entries.
+ * - 종류: 일반 문의(question) · 상품 구비 요청(stock_request, 상품명).
+ * - 매장에는 소비자를 '고객'으로만 보이고 연락처는 받지 않는다(답변은 이 대화로만). 회원 탈퇴 때 지운다.
+ * - last_author 가 customer 이고 열려 있으면 매장이 답할 차례. 매장이 '처리 완료'로 닫고, 고객이 다시 쓰면 열린다.
+ * - 보관: 마지막 글 뒤 180일(retention.ts).
  */
 export const storeMessages = pgTable(
   'store_messages',
@@ -93,16 +95,43 @@ export const storeMessages = pgTable(
     userId: text('user_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
+    /** 첫 글(목록 제목으로 쓴다). 전체 글은 store_message_entries */
     body: text('body').notNull(),
-    reply: text('reply'),
-    repliedBy: text('replied_by').references(() => user.id, { onDelete: 'set null' }),
-    repliedAt: timestamp('replied_at', { withTimezone: true }),
+    kind: text('kind').notNull().default('question'),
+    productName: text('product_name'),
+    status: text('status').notNull().default('open'),
+    lastAuthor: text('last_author').notNull().default('customer'),
+    lastAt: timestamp('last_at', { withTimezone: true }).notNull().defaultNow(),
     createdAt: createdAt(),
   },
   (t) => [
-    index('store_messages_org_idx').on(t.orgId, t.createdAt),
-    index('store_messages_user_idx').on(t.userId, t.createdAt),
+    index('store_messages_org_idx').on(t.orgId, t.lastAt),
+    index('store_messages_user_idx').on(t.userId, t.lastAt),
     check('store_messages_body_ck', sql`char_length(${t.body}) between 1 and 1000`),
-    check('store_messages_reply_ck', sql`${t.reply} is null or char_length(${t.reply}) between 1 and 1000`),
+    check('store_messages_kind_ck', sql`${t.kind} in ('question', 'stock_request')`),
+    check('store_messages_product_ck', sql`${t.productName} is null or char_length(${t.productName}) between 1 and 100`),
+    check('store_messages_status_ck', sql`${t.status} in ('open', 'closed')`),
+    check('store_messages_last_author_ck', sql`${t.lastAuthor} in ('customer', 'store')`),
+  ],
+);
+
+/** 문의 대화방의 글(고객·매장). 매장 글은 쓴 구성원을 남기되 고객에게는 '매장'으로만 보인다 */
+export const storeMessageEntries = pgTable(
+  'store_message_entries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    messageId: uuid('message_id')
+      .notNull()
+      .references(() => storeMessages.id, { onDelete: 'cascade' }),
+    author: text('author').notNull(),
+    authorUserId: text('author_user_id').references(() => user.id, { onDelete: 'set null' }),
+    body: text('body').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('store_message_entries_message_idx').on(t.messageId, t.createdAt),
+    index('store_message_entries_author_idx').on(t.authorUserId, t.createdAt),
+    check('store_message_entries_author_ck', sql`${t.author} in ('customer', 'store')`),
+    check('store_message_entries_body_ck', sql`char_length(${t.body}) between 1 and 1000`),
   ],
 );

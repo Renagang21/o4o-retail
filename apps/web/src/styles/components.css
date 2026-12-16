@@ -100,6 +100,9 @@ ul.pick { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 .detail { border-top: 1px solid var(--line); padding-top: var(--space-2h); display: flex; flex-direction: column; gap: var(--space-2); }
 .notice-list > li { padding: 10px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
 .notice-list > li:last-child { border-bottom: 0; }
+/* 문의 대화(고객 문의·내 문의): 글 목록. 휴대폰 카드 보기에서도 왼쪽 맞춤으로 이름표 아래에 쌓는다 */
+.msg-thread { list-style: none; margin: 0; padding: 0; text-align: left; clear: both; }
+.msg-thread > li { padding: var(--space-2) 0; }
 .notice-head { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
 .steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.6; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px var(--space-3); margin: 0 0 var(--space-2h); }

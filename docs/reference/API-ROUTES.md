@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 381개
+전체 384개
 
 ## /
 
@@ -383,6 +383,8 @@
 | POST | `/api/me/preferences` | 로그인 | modules/me.ts |
 | GET | `/api/me/review-requests` | 로그인 | modules/admin-tasks.ts |
 | POST | `/api/me/review-requests/:kind/:id/resubmit` | 로그인 | modules/admin-tasks.ts |
+| GET | `/api/me/store-messages` | 로그인 | modules/store-messages.ts |
+| POST | `/api/me/store-messages` | 로그인 | modules/store-messages.ts |
 | POST | `/api/me/withdraw` | 로그인 | modules/account.ts |
 
 ## /api/org/activity
@@ -782,6 +784,7 @@
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | GET | `/api/org/store-messages` | 사업체 권한 `messages.read` | modules/store-messages.ts |
+| POST | `/api/org/store-messages/:id/close` | 사업체 권한 `messages.write` | modules/store-messages.ts |
 | POST | `/api/org/store-messages/:id/reply` | 사업체 권한 `messages.write` | modules/store-messages.ts |
 
 ## /api/org/supplier-import
