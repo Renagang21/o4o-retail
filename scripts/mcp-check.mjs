@@ -1,11 +1,15 @@
 #!/usr/bin/env node
 // 원격 MCP 주소를 카카오 PlayMCP 기준(서버 개발가이드 2026.10.06·심사 정책)으로 점검하고 응답 시간을 잰다.
-//   node scripts/mcp-check.mjs https://retailtok.co.kr/mcp [--runs 30] [--query 시범] [--json]
+//   node scripts/mcp-check.mjs https://retailtok.co.kr/mcp [--runs 100] [--query 시범] [--call '이름={"인수":"값"}' …] [--json]
 // - 회원 도구까지 재려면 PlayMCP·시험 연결로 받은 접근 토큰을 환경변수 MCP_CHECK_TOKEN 에 넣는다.
+//   --call 로 조회·작성 도구를 더 잰다(토큰 필요). 작성 도구는 심사·시험용 사업체에만 쓴다. 같은 requestId 는 다시 만들지 않으므로
+//   인수의 "requestId":"*" 는 호출마다 새 값으로 바꾼다.
 //   토큰은 출력·기록에 남기지 않는다. 저장소·문서에 적지 않는다.
 // - 점검: MCP 판, 도구 수(20 이하), 도구 이름(영문·숫자·_·-, kakao 금지), 설명(1,024자 이하·서비스 영·국문 이름),
 //   표시 5종, 토큰 없는 회원 도구 401(WWW-Authenticate), 공개 도구 결과(글·24,000자 이하), 응답 시간(평균 100ms·p99 3초).
-// - 응답 시간은 이 컴퓨터에서 잰 값이라 네트워크 왕복이 들어간다. 국내 측정은 국내 망에서 한다.
+// - 응답 시간은 이 컴퓨터에서 잰 값이라 네트워크 왕복이 들어간다. 서버가 응답에 싣는 Server-Timing(app)으로
+//   서버 처리와 네트워크(전체 − 서버)를 나눈다. up(인스턴스가 뜬 뒤 지난 시간)이 짧으면 처음 시작한 인스턴스다.
+// - 도구마다 첫 호출(연결 맺기 포함)을 따로 적고, 평균·p95·p99 는 이어진 호출로 낸다.
 // 바깥 의존성 없이 Node 22 fetch 만 쓴다.
 
 const PROTOCOLS = ['2025-03-26', '2025-06-18', '2025-11-25'];
@@ -37,21 +41,25 @@ async function post(url, method, params, token, id = 1) {
     signal: AbortSignal.timeout(15_000),
   });
   const body = await bodyOf(res);
-  return { status: res.status, headers: res.headers, body, ms: performance.now() - started };
+  const ms = performance.now() - started;
+  const timing = res.headers.get('server-timing') ?? '';
+  const server = Number(/app;dur=([\d.]+)/.exec(timing)?.[1]);
+  const up = Number(/up;dur=(\d+)/.exec(timing)?.[1]);
+  return { status: res.status, headers: res.headers, body, ms, server: Number.isFinite(server) ? server : null, up: Number.isFinite(up) ? up : null };
 }
 
 const stats = (xs) => {
   const s = [...xs].sort((a, b) => a - b);
-  const avg = s.reduce((a, b) => a + b, 0) / s.length;
-  const p99 = s[Math.min(s.length - 1, Math.ceil(s.length * 0.99) - 1)];
-  return { avg: Math.round(avg), p99: Math.round(p99), max: Math.round(s[s.length - 1]) };
+  const at = (p) => s[Math.min(s.length - 1, Math.ceil(s.length * p) - 1)];
+  const r = (n) => Math.round(n * 10) / 10;
+  return { avg: r(s.reduce((a, b) => a + b, 0) / s.length), p95: r(at(0.95)), p99: r(at(0.99)), max: r(s[s.length - 1]) };
 };
 
 /**
  * 점검 결과: { checks: [{ name, ok, detail }], latency: { name: {avg,p99,max} } }.
  * token 이 없으면 회원 도구 호출 시간은 재지 않는다.
  */
-export async function checkMcp(url, { runs = 30, query = '시범', token, publicTool = 'find_stores', memberTool = 'workspace' } = {}) {
+export async function checkMcp(url, { runs = 30, query = '시범', token, publicTool = 'find_stores', memberTool = 'workspace', calls = [] } = {}) {
   const checks = [];
   const add = (name, ok, detail = '') => checks.push({ name, ok: Boolean(ok), detail });
 
@@ -92,16 +100,39 @@ export async function checkMcp(url, { runs = 30, query = '시범', token, public
     add(`토큰으로 회원 도구(${memberTool}) 호출`, r.status === 200 && !r.body?.result?.isError, `HTTP ${r.status}`);
   }
 
+  // 응답 시간: 전체(total)·서버 처리(server)·네트워크(network = total − server). 첫 호출은 따로(first)
   const latency = {};
   const time = async (name, method, params, tk) => {
+    const fresh = () => JSON.parse(JSON.stringify(params), (k, v) => (k === 'requestId' && v === '*' ? crypto.randomUUID() : v));
+    const first = await post(url, method, fresh(), tk, 2);
     const xs = [];
-    for (let i = 0; i < runs; i++) xs.push((await post(url, method, params, tk, i + 2)).ms);
-    latency[name] = stats(xs);
+    for (let i = 0; i < runs; i++) xs.push(await post(url, method, fresh(), tk, i + 3));
+    const failed = [first, ...xs].filter((x) => x.status !== 200 || x.body?.error || x.body?.result?.isError).length;
+    const withServer = xs.filter((x) => x.server !== null);
+    latency[name] = {
+      runs,
+      failed,
+      first: { total: Math.round(first.ms), server: first.server, up: first.up },
+      total: stats(xs.map((x) => x.ms)),
+      ...(withServer.length ? { server: stats(withServer.map((x) => x.server)), network: stats(withServer.map((x) => x.ms - x.server)) } : {}),
+    };
   };
   await time('tools/list', 'tools/list', {});
   if (pub) await time(publicTool, 'tools/call', { name: publicTool, arguments: pubArgs });
   if (token) await time(memberTool, 'tools/call', { name: memberTool, arguments: {} }, token);
-  for (const [name, s] of Object.entries(latency)) add(`응답 시간 ${name}: 평균 ${AVG_MS}ms·p99 ${P99_MS}ms 이내`, s.avg <= AVG_MS && s.p99 <= P99_MS, `평균 ${s.avg}ms, p99 ${s.p99}ms, 최대 ${s.max}ms (${runs}회)`);
+  for (const c of token ? calls : []) await time(c.name, 'tools/call', { name: c.name, arguments: c.args }, token);
+  for (const [name, s] of Object.entries(latency)) {
+    const parts = [`전체 평균 ${s.total.avg}ms·p95 ${s.total.p95}ms·p99 ${s.total.p99}ms`];
+    if (s.server) parts.push(`서버 평균 ${s.server.avg}ms·p99 ${s.server.p99}ms`, `네트워크 평균 ${s.network.avg}ms`);
+    parts.push(`첫 호출 ${s.first.total}ms${s.first.up !== null ? `(인스턴스 ${Math.round(s.first.up / 1000)}초 째)` : ''}`, `${runs}회`);
+    if (s.failed) parts.push(`실패 ${s.failed}회`);
+    add(`응답 시간 ${name}: 평균 ${AVG_MS}ms·p99 ${P99_MS}ms 이내`, !s.failed && s.total.avg <= AVG_MS && s.total.p99 <= P99_MS, parts.join(', '));
+  }
+  // 서버 처리만 보면 기준 안인지(네트워크는 이용자 위치에 따라 다르다)
+  const serverOnly = Object.entries(latency).filter(([, s]) => s.server);
+  if (serverOnly.length) {
+    add(`서버 처리 시간: 평균 ${AVG_MS}ms·p99 ${P99_MS}ms 이내`, serverOnly.every(([, s]) => s.server.avg <= AVG_MS && s.server.p99 <= P99_MS), serverOnly.map(([n, s]) => `${n} ${s.server.avg}/${s.server.p99}ms`).join(', '));
+  }
 
   return { url, tools: tools.length, checks, latency };
 }
@@ -114,10 +145,14 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     return i >= 0 ? args[i + 1] : undefined;
   };
   if (!url) {
-    console.error('사용법: node scripts/mcp-check.mjs <MCP 주소> [--runs 30] [--query 시범] [--json]  (회원 도구: 환경변수 MCP_CHECK_TOKEN)');
+    console.error('사용법: node scripts/mcp-check.mjs <MCP 주소> [--runs 30] [--query 시범] [--call \'이름={"인수":"값"}\' …] [--json]  (회원 도구: 환경변수 MCP_CHECK_TOKEN)');
     process.exit(2);
   }
-  const result = await checkMcp(url, { runs: Number(opt('--runs') ?? 30), query: opt('--query') ?? '시범', token: process.env.MCP_CHECK_TOKEN || undefined });
+  const calls = args.flatMap((a, i) => (a === '--call' ? [args[i + 1]] : [])).map((v) => {
+    const at = v.indexOf('=');
+    return at < 0 ? { name: v, args: {} } : { name: v.slice(0, at), args: JSON.parse(v.slice(at + 1)) };
+  });
+  const result = await checkMcp(url, { runs: Number(opt('--runs') ?? 30), query: opt('--query') ?? '시범', token: process.env.MCP_CHECK_TOKEN || undefined, calls });
   if (args.includes('--json')) console.log(JSON.stringify(result, null, 2));
   else {
     console.log(`${result.url} — 도구 ${result.tools}개`);
