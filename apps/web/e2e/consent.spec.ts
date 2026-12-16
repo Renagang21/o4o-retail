@@ -42,6 +42,8 @@ test('동의 화면: 연결 계정·범위 설명·다른 계정으로 로그인
   await expect(scopes).toHaveCount(3);
   for (const text of await scopes.allTextContents()) expect(text).not.toMatch(/^(retail:|offline_access)/);
   await expect(page.getByRole('button', { name: '허용' })).toBeEnabled();
+  // 카카오 제3자 제공 고지는 PlayMCP 연결에만 보인다
+  await expect(page.getByRole('note', { name: '개인정보 제3자 제공 안내' })).toHaveCount(0);
 
   if (process.env.E2E_CAPTURE_DIR) {
     for (const [w, h, n] of [[1280, 900, 'pc'], [390, 844, 'phone']] as const) {
@@ -126,4 +128,39 @@ test('AI 연결 중 이메일 가입 → 동의 화면으로 복귀 → 허용�
   const url = new URL((await back).url());
   expect(url.searchParams.get('code')).toBeTruthy();
   expect(url.searchParams.get('state')).toBe('r2-12');
+});
+
+/** R6: PlayMCP(카카오) 콜백으로 들어온 동의 화면에는 개인정보 제3자 제공 고지가 보이고, 허용 버튼이 그대로 동의다 */
+test('동의 화면: PlayMCP 연결이면 카카오 제3자 제공 고지를 보인다', async ({ page }) => {
+  const me = await signUp(page.request, 'consent-kakao');
+  await signIn(page.request, me.email, PASSWORD);
+  const redirect = 'https://playmcp.kakao.com/api/v1/applied-mcps/e2e-mcp/authorize/oauth:callback';
+  const reg = await page.request.post('/api/auth/oauth2/register', {
+    headers: { origin: BASE },
+    data: { redirect_uris: [redirect], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], client_name: 'PlayMCP' },
+  });
+  expect(reg.status(), await reg.text()).toBe(201);
+  const q = new URLSearchParams({
+    response_type: 'code',
+    client_id: (await reg.json()).client_id as string,
+    redirect_uri: redirect,
+    scope: 'retail:read retail:write offline_access',
+    state: 'st',
+    code_challenge: createHash('sha256').update(randomBytes(32).toString('base64url')).digest('base64url'),
+    code_challenge_method: 'S256',
+  });
+  await page.goto(`/api/auth/oauth2/authorize?${q}`);
+  await expect(page).toHaveURL(/\/consent\?/);
+  const note = page.getByRole('note', { name: '개인정보 제3자 제공 안내' });
+  await expect(note).toContainText('주식회사 카카오(PlayMCP)');
+  await expect(note).toContainText('이메일·전화번호·회원 ID 는 보내지 않습니다');
+  await expect(note).toContainText('My Home → AI 연결');
+  // 잘 알려진 AI 주소로 보아 강한 경고는 없다
+  await expect(page.locator('.consent-target.is-unknown')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '허용' })).toBeEnabled();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    if (process.env.E2E_CAPTURE_DIR) await page.screenshot({ path: `${process.env.E2E_CAPTURE_DIR}/consent-playmcp-${width}.png`, fullPage: true });
+  }
 });

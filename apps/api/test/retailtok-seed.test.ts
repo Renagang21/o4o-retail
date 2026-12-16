@@ -52,7 +52,11 @@ describe('retailtok 시범 매장', () => {
   it('소비자는 사업체가 없고 자기 문의와 답변을 본다', async () => {
     const mine = await listMyStoreMessages(t.db, seeded.accounts.consumer.userId);
     expect(mine).toHaveLength(3);
-    expect(mine.filter((m) => m.reply)).toHaveLength(1);
+    expect(mine.filter((m) => m.reply)).toHaveLength(2);
+    const stock = mine.find((m) => m.kind === 'stock_request')!;
+    expect(stock).toMatchObject({ productName: '건전지 AAA', status: 'open', storeReplied: false });
+    expect(stock.entries.map((e) => e.author)).toEqual(['customer', 'store', 'customer']);
+    expect(mine.find((m) => m.status === 'closed')?.storeReplied).toBe(true);
     const get = await login(accounts.consumer);
     const me = await get('/api/me');
     expect(me.status).toBe(200);

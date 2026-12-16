@@ -89,7 +89,7 @@ export async function runRetention(db: Db, opts: { now?: Date; dryRun?: boolean 
     userNotices: { table: userNotices, where: lt(userNotices.createdAt, ago(D.notices)) },
     publicInquiries: { table: publicInquiries, where: lt(publicInquiries.createdAt, ago(D.publicInquiries)) },
     inquiries: { table: inquiries, where: and(ne(inquiries.status, 'open'), lt(inquiries.createdAt, ago(D.inquiries))) },
-    storeMessages: { table: storeMessages, where: lt(sql`coalesce(${storeMessages.repliedAt}, ${storeMessages.createdAt})`, ago(D.storeMessages)) },
+    storeMessages: { table: storeMessages, where: lt(storeMessages.lastAt, ago(D.storeMessages)) },
     aiUsage: { table: aiUsageLogs, where: lt(aiUsageLogs.createdAt, ago(D.aiUsage)) },
     auditLogs: { table: auditLogs, where: lt(auditLogs.createdAt, ago(D.auditLogs)) },
   };

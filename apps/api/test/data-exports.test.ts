@@ -47,7 +47,7 @@ const NOT_EXPORTED: Record<string, string> = {
   screens: 'TV 화면 구성(설정)',
   qr_codes: 'QR 연결(설정)',
   consult_requests: '태블릿 직원 호출(일시)',
-  store_messages: '고객 문의(소비자 개인 대화, 답변 뒤 180일 정리)',
+  store_messages: '고객 문의(소비자 개인 대화, 마지막 글 뒤 180일 정리)',
   product_guides: '상품 안내 문구(공개 화면)',
   inquiries: '문의함(운영자와 주고받은 기록)',
   products: '공통 상품(사업체 소유 아님)',

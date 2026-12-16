@@ -381,7 +381,7 @@ gcloud projects get-iam-policy "$PROJECT" --flatten "bindings[].members" \
 - **앱 설정**: `APP_SERVICE=retailtok` 으로 띄우면 다음과 같이 동작한다.
   - 구독 제한·구독 메뉴·구독 단계가 없다. `SUBSCRIPTION_ENFORCEMENT=on` 은 거부한다.
   - `/mcp` 는 PlayMCP 연결(공개·회원 도구 17개)이다. OAuth 안내 주소(`/.well-known/oauth-protected-resource/mcp`·`oauth-authorization-server`·`openid-configuration`)와 `/api/auth/oauth2/*` 는 이 서비스 주소(`https://retailtok.co.kr`)로 낸다. ChatGPT 용 `/mcp`·도메인 확인은 없다.
-  - 관리자는 `admin.retailtok.co.kr` 의 Google 로그인으로만 들어간다(주소 공간 켬). 업무 화면은 `store.`·`supplier.` 이고 공개 페이지는 `pub.` 이다.
+  - 관리자는 `admin.retailtok.co.kr` 의 Google 로그인으로만 들어간다. 업무 화면·공개 페이지·회원 기능은 모두 대표 주소 `retailtok.co.kr` 이다(`SPACES_ENABLED=admin`, `PUBLIC_ORIGIN=https://retailtok.co.kr`, 대표자 결정 2026-12-16).
 - **배포**: `.github/workflows/deploy-retailtok.yml`(수동 실행·main 만·`production` 승인·WIF·같은 이미지 재사용·DB 백업 → 마이그레이션 → 서비스, `concurrency: deploy-production` 공유).
 
 | 자원 | 이름 |
@@ -399,17 +399,18 @@ gcloud projects get-iam-policy "$PROJECT" --flatten "bindings[].members" \
   - `retailtok-run`: `roles/cloudsql.client`(프로젝트), `retailtok-*` 비밀값마다 `roles/secretmanager.secretAccessor`, 두 retailtok 버킷에 `roles/storage.objectAdmin`, (내장 AI·음성을 쓰면 기존 실행 계정과 같은 API 역할).
   - 배포 계정(`GCP_DEPLOY_SA`): `retailtok-run` 에 `roles/iam.serviceAccountUser`. 나머지(Cloud Run·작업 배포, 이미지 읽기·쓰기, 백업 사용자 지정 역할)는 기존 그대로다.
   - 기존 `o4o-retail-run` 에는 retailtok 비밀값·버킷 권한을 주지 않는다(서로 못 읽게).
-- **DNS·인증서**: `retailtok.co.kr`, `www`, `pub`, `admin`, `store`, `supplier` 를 A 레코드로 같은 IP 에 연결한다. 새 관리형 인증서(위 6개 도메인)를 HTTPS 프록시에 추가한다. URL 맵에서 `www` 는 대표 주소로 301, 나머지는 `retailtok-backend` 로 보낸다. 협업체·커뮤니티·펀딩·캠페인 공간은 연결하지 않는다.
+- **DNS·인증서**: `retailtok.co.kr`, `www`, `admin` 세 개만 A 레코드로 같은 IP 에 연결한다(2026-12-16 하위 주소 축소: `pub`·`store`·`supplier` 는 쓰지 않는다). 관리형 인증서 `retailtok-cert`(apex·www)는 있으므로 `admin.retailtok.co.kr` 만 인증서에 더한다. URL 맵에서 `www` 는 대표 주소로 301, `admin` 은 `retailtok-backend` 로 보낸다.
 - **Google OAuth(관리자)**: 리디렉션 URI `https://admin.retailtok.co.kr/api/admin-auth/callback/google`, 자바스크립트 원본에 `https://admin.retailtok.co.kr`. 새 클라이언트를 만들거나 기존 클라이언트에 추가한다. 추가하면 같은 비밀키를 `retailtok-google-client-secret` 에도 넣는다.
 - **순서**(대표자 승인 후 병합·배포 세션)
   1. DB·사용자, 비밀값, 버킷, 실행 계정·권한을 만들고 저장소 변수를 넣는다.
   2. `deploy-retailtok` 을 실행한다. 부하분산기가 아직 기존 서비스를 가리키면 확인 단계는 안내만 하고 성공한다.
   3. 대표자가 retailtok 에 회원가입한 뒤 `retailtok-ops` 로 운영자를 지정한다(`dist/scripts/grant-admin.js,<email>`). Google 연결은 대표 주소 → 내 계정에서 한다.
+     - 이어서 약관 첫 판을 게시한다(retailtok DB 에는 게시된 약관이 없다): `retailtok-ops` 를 `--args dist/scripts/retailtok-policies.js,--by,<운영자 이메일>` 로 먼저 미리보기, 이어 `,--apply` 를 붙여 실행. 이용약관·개인정보처리방침 제1판(원문 `apps/api/src/legal/retailtok-policies.ts`)을 게시하고, 이미 있으면 건드리지 않는다. 게시 전 `[게시 전 …]` 자리(수탁업체·국외 이전·보호책임자)는 대표자가 확인한다(docs/legal-review/RETAILTOK-POLICIES-V1.md).
   4. NEG·백엔드를 만들고 인증서가 ACTIVE 가 되면 retailtok 호스트 규칙을 새 백엔드로 바꾼다. 그 뒤 `deploy-retailtok` 을 다시 실행해 확인 단계를 통과시킨다.
   5. 정기 작업(Cloud Scheduler): `retailtok-mail`(기존 메일 작업과 같은 주기), `retailtok-storage-purge`(04:50 KST).
 - **되돌리기**: 호스트 규칙을 기존 백엔드로 되돌리면 #110 동작(공개 도구 3종)으로 돌아간다.
 - **PlayMCP 심사용 시범 매장**(`dist/scripts/retailtok-seed.js`, retailtok DB 에서만 실행된다)
-  - 만드는 것: `O4O 시범매장`(공개 조회에 나옴, 홈페이지 `pub.retailtok.co.kr/pub/h/o4o-demo` 게시, 상품 블록), 진열 상품 8개(판매가), `O4O 시범 공급자`(내부 계정)와 공급 상품, 보낸 발주 1건·발주 초안 1건, 소식 초안 1건, 경영자 계정, 소비자 계정(사업체 없음)과 문의 3건(답변 1건).
+  - 만드는 것: `O4O 시범매장`(공개 조회에 나옴, 홈페이지 `retailtok.co.kr/pub/h/o4o-demo` 게시, 상품 블록), 진열 상품 8개(판매가), `O4O 시범 공급자`(내부 계정)와 공급 상품, 보낸 발주 1건·발주 초안 1건, 소식 초안 1건, 경영자 계정, 소비자 계정(사업체 없음)과 문의 3건(답변 1건).
   - 준비: 저장소 비밀값(Actions secret) `RETAILTOK_DEMO_EMAILS`(경영자 소비자 순, **공백 구분**, 예 `owner@example.com consumer@example.com`. 배포 기록에 찍히지 않게 변수가 아닌 비밀값으로 두고, 개인 주소가 아닌 심사 전용 주소만 쓴다)와 Secret Manager `retailtok-seed-password`(10자 이상, 두 계정 공통, `retailtok-run` 에 읽기 권한). 실제 주소·비밀번호는 저장소·문서에 적지 않는다.
   - `deploy-retailtok` 이 작업 `retailtok-demo-seed` 를 정의한다. 인수 없이 실행하면 미리보기, 정의된 인수 끝에 `--apply` 를 붙이면 만든다. 다시 실행해도 늘지 않는다.
   - 두 계정은 시험용(sandbox) 표시를 하지 않는다(공개 조회에 나와야 하므로). 이름·자료에 '시범'을 드러낸다.

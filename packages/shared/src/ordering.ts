@@ -278,14 +278,15 @@ export const requiredNoticeKinds: readonly NotificationKind[] = [
 /** 메일 수신 설정 */
 export const mailSettingsInput = z.object({ notifyEmail: z.boolean() });
 
-/** 내 알림(사업체 범위 밖, 본인에게): 구성원 승인·해제·역할 변경 */
-export const userNoticeKinds = ['member.approved', 'member.revoked', 'member.role', 'community.forum_request'] as const;
+/** 내 알림(사업체 범위 밖, 본인에게): 구성원 승인·해제·역할 변경, 매장이 내 문의에 답함 */
+export const userNoticeKinds = ['member.approved', 'member.revoked', 'member.role', 'community.forum_request', 'store_message.replied'] as const;
 export type UserNoticeKind = (typeof userNoticeKinds)[number];
 export const userNoticeKindLabel: Record<UserNoticeKind, string> = {
   'member.approved': '구성원 승인',
   'member.revoked': '구성원 권한 해제',
   'member.role': '역할 변경',
   'community.forum_request': '포럼 개설 신청',
+  'store_message.replied': '매장 답변',
 };
 
 /** My Home 개인 설정(서버 저장). 공간 키: `org:<사업체 id>` · `space:<공동 공간>` */

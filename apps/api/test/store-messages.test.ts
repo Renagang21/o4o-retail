@@ -57,7 +57,8 @@ describe('고객 문의', () => {
     const read = await scopeOf(s.owner, s.org, 'messages.read');
     const open = await listStoreMessages(t.db, read, { open: true });
     expect(open.map((r) => r.body)).toEqual(['주말에도 여나요?', '보리차 있나요?']);
-    expect(Object.keys(open[0]!).sort()).toEqual(['body', 'createdAt', 'id', 'repliedAt', 'reply']);
+    expect(Object.keys(open[0]!).sort()).toEqual(['awaitingReply', 'body', 'createdAt', 'entries', 'id', 'kind', 'lastAt', 'productName', 'repliedAt', 'reply', 'status']);
+    expect(JSON.stringify(open)).not.toContain(consumer.userId);
 
     const web = await s.owner.request('GET', '/api/org/store-messages?open=1', { org: s.org });
     expect(web.body.items).toHaveLength(2);
@@ -69,19 +70,55 @@ describe('고객 문의', () => {
     const r = await s.owner.request('POST', `/api/org/store-messages/${id}/reply`, { org: s.org, body: { reply: '네, 있습니다.' } });
     expect(r.status).toBe(200);
     expect(r.body.reply).toBe('네, 있습니다.');
-    expect((await s.owner.request('POST', `/api/org/store-messages/${id}/reply`, { org: s.org, body: { reply: '다시' } })).status).toBe(409);
     expect((await listStoreMessages(t.db, read, { open: true })).map((x) => x.body)).toEqual(['주말에도 여나요?']);
 
-    const mine = await listMyStoreMessages(t.db, consumer.userId);
-    expect(mine.find((x) => x.id === id)).toMatchObject({ body: '보리차 있나요?', reply: '네, 있습니다.', store: { slug: s.slug, name: 'msg-a 시범상회' } });
+    // 고객: 내 알림(매장 답변)과 내 문의 목록
+    const notices = await consumer.request('GET', '/api/me/notices');
+    expect(notices.body.items[0]).toMatchObject({ kind: 'store_message.replied' });
+    expect(notices.body.items[0].message).toContain('msg-a 시범상회 매장이 문의에 답했습니다: 네, 있습니다.');
+    const mine = (await consumer.request('GET', '/api/me/store-messages')).body.items as Awaited<ReturnType<typeof listMyStoreMessages>>;
+    expect(mine.find((x) => x.id === id)).toMatchObject({ body: '보리차 있나요?', reply: '네, 있습니다.', storeReplied: true, store: { slug: s.slug, name: 'msg-a 시범상회' } });
+
+    // 같은 문의에 이어 쓰기 → 다시 매장이 답할 차례, 매장은 한 번 더 답하고 처리 완료로 닫는다
+    const follow = await consumer.request('POST', '/api/me/store-messages', { body: { threadId: id, body: '몇 개 남았나요?' } });
+    expect(follow.body).toMatchObject({ id, followUp: true, status: 'open' });
+    expect(JSON.stringify((await s.owner.request('GET', '/api/org/notifications', { org: s.org })).body)).toContain('고객이 문의에 이어 썼습니다');
+    expect((await listStoreMessages(t.db, read, { open: true })).map((x) => x.body)).toEqual(['보리차 있나요?', '주말에도 여나요?']);
+    expect((await s.owner.request('POST', `/api/org/store-messages/${id}/reply`, { org: s.org, body: { reply: '세 개 남았습니다.' } })).status).toBe(200);
+    expect((await s.owner.request('POST', `/api/org/store-messages/${id}/close`, { org: s.org })).body).toEqual({ id, status: 'closed' });
+    const thread = (await listStoreMessages(t.db, read)).find((x) => x.id === id)!;
+    expect(thread).toMatchObject({ status: 'closed', awaitingReply: false, reply: '세 개 남았습니다.' });
+    expect(thread.entries.map((e) => `${e.author}:${e.body}`)).toEqual(['customer:보리차 있나요?', 'store:네, 있습니다.', 'customer:몇 개 남았나요?', 'store:세 개 남았습니다.']);
+    // 닫힌 문의에 다시 쓰면 열린다
+    await sendStoreMessage(t.db, consumer.userId, { threadId: id, body: '내일 갈게요.' });
+    expect((await listStoreMessages(t.db, read, { open: true })).some((x) => x.id === id)).toBe(true);
+    // 남의 문의에는 이어 쓸 수 없다
+    const stranger = await signUp(t, 'msg-stranger');
+    await expect(sendStoreMessage(t.db, stranger.userId, { threadId: id, body: '끼어들기' })).rejects.toMatchObject({ code: 'MESSAGE_NOT_FOUND' });
 
     // 다른 매장은 이 문의에 답할 수 없다
     const other = await store('msg-b');
     await expect(replyStoreMessage(t.db, await scopeOf(other.owner, other.org, 'messages.write'), id, { reply: 'x' })).rejects.toMatchObject({ code: 'MESSAGE_NOT_FOUND' });
+    expect((await other.owner.request('POST', `/api/org/store-messages/${id}/close`, { org: other.org })).status).toBe(404);
     // 공급자에게는 권한이 없다
     const sup = await signUp(t, 'msg-sup');
     const supOrg = await activeOrg(admin, sup, 'supplier', '시범 공급');
     expect((await sup.request('GET', '/api/org/store-messages', { org: supOrg })).status).toBe(403);
+  });
+
+  it('상품 구비 요청: 상품명이 필요하고, 종류로 거를 수 있다', async () => {
+    const s = await store('msg-stock');
+    const u = await signUp(t, 'msg-stocker');
+    await expect(sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, body: '들여 주세요', kind: 'stock_request' })).rejects.toThrow();
+    await expect(sendStoreMessage(t.db, u.userId, { body: '어디에?' })).rejects.toThrow();
+    const r = await sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, body: '다음 주까지 두 상자 필요해요', kind: 'stock_request', productName: '보리차 1L' });
+    expect(r).toMatchObject({ kind: 'stock_request', productName: '보리차 1L', followUp: false });
+    await sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, body: '몇 시까지 여나요?' });
+    const read = await scopeOf(s.owner, s.org, 'messages.read');
+    expect((await listStoreMessages(t.db, read, { kind: 'stock_request' })).map((x) => x.productName)).toEqual(['보리차 1L']);
+    const web = await s.owner.request('GET', '/api/org/store-messages?kind=question', { org: s.org });
+    expect(web.body.items.map((x: { body: string }) => x.body)).toEqual(['몇 시까지 여나요?']);
+    expect(JSON.stringify((await s.owner.request('GET', '/api/org/notifications', { org: s.org })).body)).toContain('상품 구비 요청이 왔습니다(보리차 1L)');
   });
 
   it('홈페이지가 꺼진 매장·없는 매장·긴 숫자는 받지 않고, 한도를 넘으면 막는다', async () => {
@@ -93,9 +130,12 @@ describe('고객 문의', () => {
     await expect(sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, body: '010 1234 5678 로 전화 주세요' })).rejects.toMatchObject({ code: 'SENSITIVE_NUMBER' });
     for (let i = 0; i < MESSAGE_HOURLY_MAX; i++) await sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, body: `문의 ${i}` });
     await expect(sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, body: '하나 더' })).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+    // 이어 쓰기도 같은 한도에 든다
+    const [first] = await listMyStoreMessages(t.db, u.userId);
+    await expect(sendStoreMessage(t.db, u.userId, { threadId: first!.id, body: '하나 더' })).rejects.toMatchObject({ code: 'RATE_LIMITED' });
   });
 
-  it('탈퇴하면 문의가 지워지고, 답변 뒤 180일이 지나면 정리된다', async () => {
+  it('탈퇴하면 문의가 지워지고, 마지막 글 뒤 180일이 지나면 정리된다', async () => {
     const s = await store('msg-keep');
     const u = await signUp(t, 'msg-leaver');
     await sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, body: '탈퇴 전 문의' });
@@ -105,7 +145,7 @@ describe('고객 문의', () => {
     const v = await signUp(t, 'msg-old');
     const { id } = await sendStoreMessage(t.db, v.userId, { storeSlug: s.slug, body: '오래된 문의' });
     await replyStoreMessage(t.db, await scopeOf(s.owner, s.org, 'messages.write'), id, { reply: '답' });
-    await t.db.update(storeMessages).set({ repliedAt: new Date(Date.now() - 181 * 86400_000), createdAt: new Date(Date.now() - 200 * 86400_000) }).where(eq(storeMessages.id, id));
+    await t.db.update(storeMessages).set({ lastAt: new Date(Date.now() - 181 * 86400_000), createdAt: new Date(Date.now() - 200 * 86400_000) }).where(eq(storeMessages.id, id));
     const r = await runRetention(t.db);
     expect(r.counts.storeMessages).toBeGreaterThanOrEqual(1);
     expect(await t.db.select().from(storeMessages).where(eq(storeMessages.id, id))).toHaveLength(0);

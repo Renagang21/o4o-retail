@@ -78,8 +78,10 @@ export const communityPosts = pgTable(
     title: text('title').notNull(),
     body: text('body').notNull(),
     type: text('type').notNull().default('discussion'),
-    /** published · hidden(운영 숨김) · deleted(작성자 삭제) */
+    /** draft(작성자만 보는 초안, AI 가 저장) · published · hidden(운영 숨김) · deleted(작성자 삭제) */
     status: text('status').notNull().default('published'),
+    /** 고칠 때마다 1씩 오른다(초안을 AI·화면이 함께 고칠 때 덮어쓰기 방지) */
+    version: integer('version').notNull().default(1),
     pinned: boolean('pinned').notNull().default(false),
     likeCount: integer('like_count').notNull().default(0),
     commentCount: integer('comment_count').notNull().default(0),
@@ -90,7 +92,7 @@ export const communityPosts = pgTable(
   (t) => [
     index('community_posts_forum_idx').on(t.forumId, t.status, t.pinned, t.createdAt),
     index('community_posts_author_idx').on(t.authorId),
-    check('community_posts_status_ck', sql`${t.status} in ('published','hidden','deleted')`),
+    check('community_posts_status_ck', sql`${t.status} in ('draft','published','hidden','deleted')`),
   ],
 );
 

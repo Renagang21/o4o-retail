@@ -107,6 +107,29 @@ const spaces = await buildApp(spacesEnv, {
   },
 });
 await spaces.app.listen({ port: spacesPort, host: '127.0.0.1' });
+/*
+ * 관리자만 하위 주소로 두는 체계(retailtok, SPACES_ENABLED=admin) 시험용 세 번째 서버: 대표 주소 http://rt.test:{port+2}.
+ * 업무 화면·공개 페이지는 대표 주소, 운영 관리만 admin.rt.test.
+ */
+const rtPort = port + 2;
+const rtApex = `http://rt.test:${rtPort}`;
+const rt = await buildApp(
+  loadEnv({
+    NODE_ENV: 'test',
+    PORT: String(rtPort),
+    DATABASE_URL: dbUrl,
+    BETTER_AUTH_SECRET: env.BETTER_AUTH_SECRET,
+    BETTER_AUTH_URL: rtApex,
+    WEB_ORIGINS: rtApex,
+    APP_SERVICE: 'retailtok',
+    SPACES_ENABLED: 'admin',
+    GOOGLE_CLIENT_ID: 'e2e-google-client-id',
+    GOOGLE_CLIENT_SECRET: 'e2e-google-client-secret',
+    WEB_DIST_DIR: env.WEB_DIST_DIR!,
+  }),
+  { files: createMemoryStore(), gemini: null, voice: null, mailer, adminGoogle: { verifyIdToken: async () => false, getUserInfo: async () => null } },
+);
+await rt.app.listen({ port: rtPort, host: '127.0.0.1' });
 // 시험 운영자 계정에 Google 연결(가짜 계정 번호)
 await db.insert(account).values({ id: randomUUID(), accountId: 'e2e-google-admin', providerId: 'google', userId: adminId, createdAt: new Date(), updatedAt: new Date() });
 console.log(`e2e server ready ${origin}`);

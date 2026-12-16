@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TossClient } from '../src/billing/toss.js';
 import { loadEnv } from '../src/env.js';
 import { serviceGateEnforced } from '../src/http/service-gate.js';
+import { verifyEmailMail } from '../src/mail/templates.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /*
@@ -61,6 +62,13 @@ describe('retailtok 서비스', () => {
     expect(unauth.headers['www-authenticate']).toContain('/.well-known/oauth-protected-resource/mcp');
     // ChatGPT 전용 안내(도메인 확인)는 이 서비스에 없다
     expect((await t.app.inject({ method: 'GET', url: '/.well-known/openai-apps-challenge' })).statusCode).toBe(404);
+  });
+
+  it('메일 제목·본문에 서비스 이름 retailtok 을 쓴다', () => {
+    const m = verifyEmailMail('a@example.test', '시험', 'https://retailtok.co.kr/x');
+    expect(m.subject).toBe('[retailtok] 이메일 주소를 확인해 주세요');
+    expect(m.html).toContain('retailtok 가입을 환영합니다');
+    expect(m.html).not.toContain('O4O Retail');
   });
 
   it('매장 처음 시작하기에 구독 단계가 없다', async () => {

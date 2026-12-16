@@ -1,4 +1,4 @@
-import { safeNext } from '../site';
+import { safeNext, serviceName } from '../site';
 import { MIN_SIGNUP_AGE, signupPolicyKinds, type PolicyKind } from '@o4o-retail/shared';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, authClient } from '../api';
@@ -119,7 +119,7 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
         </div>
         {oauth && mode !== 'forgot' && (
           <div className="note note-info" role="note">
-            <strong>AI 연결을 위해 로그인하세요.</strong> <span lang="en">Sign in with your O4O Retail account to connect it to your AI assistant. After signing in you will see what the AI may access and can allow or deny it.</span>
+            <strong>AI 연결을 위해 로그인하세요.</strong> <span lang="en">Sign in with your {serviceName()} account to connect it to your AI assistant. After signing in you will see what the AI may access and can allow or deny it.</span>
           </div>
         )}
         {socialError && mode !== 'forgot' && (
