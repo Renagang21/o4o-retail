@@ -25,7 +25,7 @@
 | 공급자 상품 일괄 등록(새 이름·기존 제외 상품 연결 모두 줄 오류) | `modules/product-data.ts` planSupplierRows |
 | 발주 초안·발주 제출 | `modules/ordering.ts` |
 | 거래장 확정 때 상품 요청(제외 품목 줄은 거래장에 남기고 상품 요청만 하지 않음) | `modules/ledger.ts` |
-| 협업체 모집 상품·펀딩·캠페인 상품 연결, 모집 승인 때 취급상품 자동 생성 | `modules/cooperation.ts` |
+| 협업체 모집 상품·상품 런칭·캠페인 상품 연결, 모집 승인 때 취급상품 자동 생성 | `modules/cooperation.ts` |
 
 외부 AI 채널 제한(ChatGPT): 결과에서 빼고(`mcp/ai-guard.ts` filterRestricted, 상품 결과 도구 8개), 입력 상품 ID·이름·공급 상품을 거부한다(assertAiInputAllowed, `AI_PRODUCT_RESTRICTED`).
 

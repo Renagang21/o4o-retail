@@ -3,7 +3,7 @@ import { z } from 'zod';
 /*
  * 공급자·매장·크리에이터 협력 (약국 O4O 계승, IR 6장 이후).
  * - 판매 매장 모집: 공급자가 공급 상품의 취급 매장을 모집 → 매장 경영자가 신청 → 공급자가 승인·반려·종료.
- * - 유통참여형 펀딩: 결제·주문이 아닌 '참여 의사' 등록. 입금·환불은 운영자가 오프라인 확인 후 기록하고,
+ * - 매장 참여형 상품 런칭: 결제·주문이 아닌 '참여 의사' 등록. 입금·환불은 운영자가 오프라인 확인 후 기록하고,
  *   성공·실패도 운영자가 기록한다(자동 판정 없음). 공동구매는 약국에서 폐지되어 만들지 않는다.
  * - 크리에이터 캠페인: 공급자가 홍보 캠페인을 열고, 크리에이터(프로필을 만든 누구나)가 지원·납품한다.
  *   보상은 글로만 적고 O4O 는 돈을 중개하지 않는다. 연락처는 받지 않는다.
@@ -40,13 +40,13 @@ export const decideApplicationInput = z.discriminatedUnion('decision', [
 ]);
 export type DecideApplicationInput = z.infer<typeof decideApplicationInput>;
 
-// ── 유통참여형 펀딩 ──────────────────────────────
+// ── 매장 참여형 상품 런칭 ──────────────────────────────
 
 /** draft → submitted(운영자 검토) → recruiting → development(목표 달성 기록) | closed(미달·중단) */
 export const fundingStatuses = ['draft', 'submitted', 'recruiting', 'development', 'closed'] as const;
 export type FundingStatus = (typeof fundingStatuses)[number];
 export const FUNDING_NOTICE =
-  '펀딩 참여는 결제가 아니라 참여 의사 등록입니다. 참여금은 안내된 계좌로 직접 입금하며, 입금·환불은 운영자가 확인해 기록합니다. 목표 달성 여부도 운영자가 확인해 알립니다.';
+  '상품 런칭 참여는 결제가 아니라 참여 의사 등록입니다. 참여금은 안내된 계좌로 직접 입금하며, 입금·환불은 운영자가 확인해 기록합니다. 목표 달성 여부도 운영자가 확인해 알립니다.';
 
 export const saveFundingInput = z
   .object({
@@ -79,7 +79,7 @@ export const reviewFundingInput = z.discriminatedUnion('decision', [
   z.object({ decision: z.literal('stop'), note: text(500).min(2) }),
 ]);
 
-/** 펀딩 입금 계좌 (공급자 지정 → 운영자 검토). 계좌번호는 숫자·하이픈만 */
+/** 상품 런칭 입금 계좌 (공급자 지정 → 운영자 검토). 계좌번호는 숫자·하이픈만 */
 export const fundingAccountInput = z.object({
   bankName: text(40).min(2),
   accountNumber: z.string().trim().regex(/^[0-9][0-9-]{5,28}[0-9]$/, '계좌번호는 숫자와 하이픈만 씁니다'),

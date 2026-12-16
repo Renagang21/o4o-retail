@@ -34,7 +34,7 @@ const targetLabel: Record<string, string> = {
   supply_proposal: '공급 조건 제안',
   coop_notice: '조합 공지',
   recruitment: '판매 매장 모집',
-  funding: '펀딩',
+  funding: '상품 런칭',
   campaign: '캠페인',
   content: '콘텐츠',
   content_asset: '콘텐츠 파일',
@@ -60,7 +60,7 @@ const targetLabel: Record<string, string> = {
   consult: '상담 요청',
   consult_request: '상담 요청',
   store_message: '고객 문의',
-  funding_notice: '펀딩 공지',
+  funding_notice: '상품 런칭 공지',
 };
 const verbLabel: Record<string, string> = {
   login: '로그인',

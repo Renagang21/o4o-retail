@@ -39,7 +39,7 @@ interface Participant {
   entries: { id: string; kind: 'deposit' | 'refund'; amountWon: number; note: string; createdAt: string }[];
 }
 
-/** 운영자: 펀딩 검토·결과 기록, 오프라인 입금·환불 기록 */
+/** 운영자: 상품 런칭 검토·결과 기록, 오프라인 입금·환불 기록 */
 export function AdminFundings() {
   const list = useLoad(() => api<AdminFunding[]>('/api/admin/fundings'), []);
   const action = useAction();
@@ -85,22 +85,22 @@ export function AdminFundings() {
   const waiting = list.data?.filter((f) => f.status === 'submitted' || f.pendingAccount).length ?? 0;
   return (
     <ListWorkspace
-      title="유통참여형 펀딩"
+      title="매장 참여형 상품 런칭"
       aside={`${waiting}건 검토 대기 · 결과는 자동으로 판정하지 않습니다. 입금·환불은 계좌에서 확인한 뒤 기록하세요.`}
       {...listState(list)}
       isEmpty={!list.data?.length}
-      emptyMessage="펀딩이 없습니다."
+      emptyMessage="상품 런칭이 없습니다."
       pagination={page.pagination}
     >
       <ErrorNote error={action.error} />
       <DataTable
-        caption="유통참여형 펀딩"
+        caption="매장 참여형 상품 런칭"
         rows={page.rows}
         rowKey={(f) => f.id}
         columns={[
           {
             key: 'title',
-            header: '펀딩',
+            header: '상품 런칭',
             sort: (f) => f.title,
             cell: (f) => (
               <>

@@ -56,7 +56,7 @@ const NOT_EXPORTED: Record<string, string> = {
   community_forums: '커뮤니티 게시판(회원 공용)',
   cooperative_profiles: '협업체 안내(공개 화면)',
   cooperative_profile_versions: '협업체 안내 고친 이력',
-  funding_notice_acks: '펀딩 안내 확인 표시',
+  funding_notice_acks: '상품 런칭 안내 확인 표시',
 };
 
 const orgTables = () =>

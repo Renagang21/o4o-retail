@@ -39,7 +39,7 @@ function initial(menu: Menu): { area: string; item: string | null } {
 
 /**
  * 사업체 업무 화면: 사업체 머리(이름·다른 사업체 선택·알림) → 위쪽 업무 영역 → 영역의 세부 항목 → 기존 업무 화면.
- * 사업체 관리(정보·구성원·구독 등)는 오른쪽 보조 메뉴. 펀딩·캠페인 업무는 그 공간으로 이동한다(중복 화면 없음).
+ * 사업체 관리(정보·구성원·구독 등)는 오른쪽 보조 메뉴. 상품 런칭·캠페인 업무는 그 공간으로 이동한다(중복 화면 없음).
  */
 export function OrgWorkspace({ m, space, picker }: { m: MembershipView; space: Space; picker?: ReactNode }) {
   if (space === 'funding' || space === 'campaign') return <SpaceWork m={m} items={spaceItems(m, space)} picker={picker} />;
@@ -84,7 +84,7 @@ function AreaWork({ m, space, picker }: { m: MembershipView; space: Space; picke
   const menu = menuFor(m);
   const [pos, setPos] = useState(() => initial(menu));
   const inline = menu.items.filter((i) => !elsewhere(i, space));
-  // 한 주소 체계에서는 펀딩·캠페인 업무도 이 화면이라, 그 업무를 열면 탭도 펀딩·캠페인
+  // 한 주소 체계에서는 상품 런칭·캠페인 업무도 이 화면이라, 그 업무를 열면 탭도 상품 런칭·캠페인
   const openItem = menu.items.find((i) => i.id === pos.item);
   useTabBrand(openItem?.space ?? kindSpace[m.kind]);
 
@@ -212,7 +212,7 @@ function OrgHome({ m, menu, space, open, inline }: { m: MembershipView; menu: Me
   );
 }
 
-/** 펀딩·캠페인 공간의 사업체 업무: 그 공간의 항목만 */
+/** 상품 런칭·캠페인 공간의 사업체 업무: 그 공간의 항목만 */
 function SpaceWork({ m, items, picker }: { m: MembershipView; items: MenuItem[]; picker?: ReactNode }) {
   const [id, setId] = useState(() => items[0]?.id);
   const current = items.find((i) => i.id === id) ?? items[0];

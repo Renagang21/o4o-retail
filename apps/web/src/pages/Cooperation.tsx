@@ -5,8 +5,8 @@ import { serviceName } from '../site';
 import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, formatWon, listState, promptDialog, useAction, useLoad, usePage } from '../ui';
 
 /*
- * 협력 업무 화면: 판매 매장 모집 · 유통참여형 펀딩 · 크리에이터 캠페인.
- * 돈이 오가지 않는다. 펀딩 입금·환불은 운영자가 기록하고, 캠페인 보상은 글로만 적는다.
+ * 협력 업무 화면: 판매 매장 모집 · 매장 참여형 상품 런칭 · 크리에이터 캠페인.
+ * 돈이 오가지 않는다. 상품 런칭 입금·환불은 운영자가 기록하고, 캠페인 보상은 글로만 적는다.
  */
 
 interface Offer {
@@ -392,7 +392,7 @@ export function SupplierRecruitments({ m }: { m: MembershipView }) {
   );
 }
 
-// ── 펀딩 ─────────────────────────────────────────
+// ── 상품 런칭 ─────────────────────────────────────────
 
 const fundingLabel: Record<string, [string, 'neutral' | 'ok' | 'warn' | 'bad']> = {
   draft: ['작성 중', 'neutral'],
@@ -446,10 +446,10 @@ export function StoreFundings({ m }: { m: MembershipView }) {
       await list.reload();
     });
   return (
-    <Section title="유통참여형 펀딩">
+    <Section title="상품 런칭 참여">
       <div className="note note-info">{FUNDING_NOTICE}</div>
       <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      {list.data && !list.data.length && <Empty>지금 진행 중인 펀딩이 없습니다.</Empty>}
+      {list.data && !list.data.length && <Empty>지금 진행 중인 상품 런칭이 없습니다.</Empty>}
       <div className="stack">
         {list.data?.map((f) => {
           const active = f.mine.find((x) => !x.withdrawnAt);
@@ -686,14 +686,14 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
   ];
   return (
     <ListWorkspace
-      title="유통참여형 펀딩"
+      title="상품 런칭 등록"
       {...listState(list)}
       isEmpty={!list.data?.length}
-      emptyMessage="아직 펀딩이 없습니다."
+      emptyMessage="아직 상품 런칭이 없습니다."
       pagination={page.pagination}
       actions={
         <button className="btn btn-primary btn-sm" onClick={() => setEditing({ id: null, form: emptyFunding() })}>
-          새 펀딩
+          새 상품 런칭
         </button>
       }
     >
@@ -701,7 +701,7 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
       <ErrorNote error={action.error} />
       {editing && (
         <div className="review">
-          <h3>{editing.id ? '펀딩 고치기' : '새 펀딩'}</h3>
+          <h3>{editing.id ? '상품 런칭 고치기' : '새 상품 런칭'}</h3>
           <div className="form">
             <label>
               관련 공급 상품 <small>선택</small>
@@ -752,13 +752,13 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
         />
       )}
       <DataTable
-        caption="유통참여형 펀딩"
+        caption="상품 런칭 등록"
         rows={page.rows}
         rowKey={(f) => f.id}
         columns={[
           {
             key: 'title',
-            header: '펀딩',
+            header: '상품 런칭',
             sort: (f) => f.title,
             cell: (f) => (
               <>

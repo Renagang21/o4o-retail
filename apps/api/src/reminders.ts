@@ -6,7 +6,7 @@ import { kstToday } from './policy.js';
 
 /**
  * 마감 하루 전 알림(하루 한 번 정기 작업). 같은 대상에는 한 번만 보낸다(reminder_sends).
- * - 펀딩: 모집 중이고 마감일이 내일(한국 날짜)이면 공급자와 참여 매장에
+ * - 상품 런칭: 모집 중이고 마감일이 내일(한국 날짜)이면 공급자와 참여 매장에
  * - 크리에이터 캠페인: 모집 중이고 모집 마감이 24시간 안이면 공급자에
  * - 캠페인 결과물: 선정·수정 요청 상태이고 제출 기한이 24시간 안이면 크리에이터에게(개인 소식)
  * 판매 매장 모집은 마감일이 없어 대상이 아니다.
@@ -30,13 +30,13 @@ export async function runDeadlineReminders(db: Db, now = new Date()) {
     .where(and(eq(fundings.status, 'recruiting'), eq(fundings.endsOn, tomorrow)));
   for (const f of ending) {
     const sent = await once('funding.ends', f.id, async (tx) => {
-      await notify(tx, { orgId: f.supplierOrgId, kind: 'deadline.soon', audience: 'managers', message: `펀딩 「${f.title}」 모집이 내일(${tomorrow}) 마감됩니다.`, targetType: 'funding', targetId: f.id });
+      await notify(tx, { orgId: f.supplierOrgId, kind: 'deadline.soon', audience: 'managers', message: `상품 런칭 「${f.title}」 모집이 내일(${tomorrow}) 마감됩니다.`, targetType: 'funding', targetId: f.id });
       const stores = await tx
         .select({ storeOrgId: fundingParticipants.storeOrgId })
         .from(fundingParticipants)
         .where(and(eq(fundingParticipants.fundingId, f.id), isNull(fundingParticipants.withdrawnAt)));
       for (const s of stores) {
-        await notify(tx, { orgId: s.storeOrgId, kind: 'deadline.soon', audience: 'managers', message: `참여한 펀딩 「${f.title}」 모집이 내일(${tomorrow}) 마감됩니다.`, targetType: 'funding', targetId: f.id });
+        await notify(tx, { orgId: s.storeOrgId, kind: 'deadline.soon', audience: 'managers', message: `참여한 상품 런칭 「${f.title}」 모집이 내일(${tomorrow}) 마감됩니다.`, targetType: 'funding', targetId: f.id });
       }
     });
     if (sent) fundingsSent++;

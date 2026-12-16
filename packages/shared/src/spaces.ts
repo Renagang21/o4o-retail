@@ -5,7 +5,7 @@ import type { OrgKind } from './index.js';
  * - 대표 주소(apex): 서비스 소개·가입·로그인·내 홈(/mypage)·계정·외부 AI 연결(OAuth·MCP)
  * - admin.: 플랫폼 운영(Google 전용 로그인, 12시간 세션)
  * - store. · supplier. · coop.: 사업체 종류별 업무
- * - community.: 커뮤니티, funding.: 유통참여형 펀딩, campaign.: 크리에이터 캠페인
+ * - community.: 커뮤니티, funding.: 매장 참여형 상품 런칭, campaign.: 크리에이터 캠페인
  * 공개 콘텐츠(pub.)는 별도 출처라 여기에 넣지 않는다.
  */
 /** 화면·메일에 쓰는 서비스 이름. 같은 서비스를 이름만 달리 낸다(대표자 결정 2026-12-16) */
@@ -20,7 +20,7 @@ export const spaceLabel: Record<SpaceKey, string> = {
   supplier: '공급자',
   coop: '협업체',
   community: '커뮤니티',
-  funding: '펀딩',
+  funding: '상품 런칭',
   campaign: '크리에이터 캠페인',
 };
 

@@ -217,6 +217,14 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 ```
 
 - `o4o-retail-ops` 는 `deploy` 가 정의만 갱신하는 일회용 작업이다(기본 명령 `storage census`, 실행할 때 `--args` 로 바꾼다).
+- **명칭 통일 약관 개정(상품 런칭, 2026-12-16)**: 배포 뒤 서비스마다 한 번, 게시 중인 약관·방침의 '펀딩'을 '상품 런칭'으로 바꾼 일반 개정판(시행 7일 뒤, 개별 통지·메일 대기열)을 게시한다. 다시 동의는 받지 않는다(시행일까지 거절하지 않으면 동의로 본다). 미리보기 → 게시 순서:
+  ```bash
+  gcloud run jobs execute o4o-retail-ops --args dist/scripts/policy-rename-launch.js,--by,<운영자 이메일> --region asia-northeast3 --wait
+  gcloud run jobs execute o4o-retail-ops --args dist/scripts/policy-rename-launch.js,--by,<운영자 이메일>,--apply --region asia-northeast3 --wait
+  gcloud run jobs execute retailtok-ops --args dist/scripts/policy-rename-launch.js,--by,<운영자 이메일> --region asia-northeast3 --wait
+  gcloud run jobs execute retailtok-ops --args dist/scripts/policy-rename-launch.js,--by,<운영자 이메일>,--apply --region asia-northeast3 --wait
+  ```
+  2026-12-16 기준 대상: o4o-retail 이용약관·개인정보처리방침·참여약관, retailtok 이용약관·개인정보처리방침. 이미 시행 예정 판이 있으면 그 종류는 건너뛴다(`scheduled-exists`).
 
 ### 5-1. 자료 이전·확인
 - **DB**: 운영 DB 는 새로 시작한다. 옮길 기존 운영 자료는 없다. 스키마는 마이그레이션 Job 이 만든다.

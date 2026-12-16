@@ -24,7 +24,7 @@ export const adminDutyLabel: Record<AdminDuty, string> = {
 export const adminDutyHint: Record<AdminDuty, string> = {
   members: '사업 참여 승인·반려·보완 요청, 정지·재개, 회원·사업체 보기',
   products: '상품 검수, 상품 AI 자료, 정보 정정 요청',
-  cooperation: '펀딩 결정·입금 계좌·입금 기록, 캠페인·크리에이터',
+  cooperation: '상품 런칭 결정·입금 계좌·입금 기록, 캠페인·크리에이터',
   content: '커뮤니티 신고·포럼 요청·운영 글·글 관리, QR 막기',
   support: '회원 문의, 도입·제휴 문의, 메일·알림 발송 기록',
   usage: '구독·결제 내역·이용실적·지원사업·이용계약 현황(보기만)',
@@ -62,8 +62,8 @@ export const adminWorks = {
   'products.info': op('products', '상품 AI 자료 검토'),
 
   // 사업 운영
-  'cooperation.fundings': op('cooperation', '펀딩 검토·입금 기록'),
-  'cooperation.funding_accounts': op('cooperation', '펀딩 입금 계좌 검토'),
+  'cooperation.fundings': op('cooperation', '상품 런칭 검토·입금 기록'),
+  'cooperation.funding_accounts': op('cooperation', '상품 런칭 입금 계좌 검토'),
   'cooperation.campaigns': op('cooperation', '캠페인·크리에이터 숨김'),
 
   // 콘텐츠 운영
@@ -150,7 +150,7 @@ export const adminScreens: readonly AdminScreen[] = [
   screen('products.review', 'operations', '/operations/products/review', adminDutyLabel.products, '상품 검수', ['products.review']),
   screen('products.info', 'operations', '/operations/products/info', adminDutyLabel.products, '상품 AI 자료', ['products.info']),
   screen('products.corrections', 'operations', '/operations/products/corrections', adminDutyLabel.products, '정보 정정 요청', ['products.corrections']),
-  screen('cooperation.fundings', 'operations', '/operations/cooperation/fundings', adminDutyLabel.cooperation, '펀딩', ['cooperation.fundings', 'cooperation.funding_accounts']),
+  screen('cooperation.fundings', 'operations', '/operations/cooperation/fundings', adminDutyLabel.cooperation, '상품 런칭', ['cooperation.fundings', 'cooperation.funding_accounts']),
   screen('cooperation.campaigns', 'operations', '/operations/cooperation/campaigns', adminDutyLabel.cooperation, '캠페인·크리에이터', ['cooperation.campaigns']),
   screen('content.community', 'operations', '/operations/content/community', adminDutyLabel.content, '커뮤니티', ['content.community']),
   screen('content.qr', 'operations', '/operations/content/qr', adminDutyLabel.content, 'QR 막기', ['content.qr']),
@@ -212,8 +212,8 @@ export const adminOverviewItems = {
   orgsPending: { work: 'members.orgs.review', screen: 'members.approvals', label: '승인 대기 사업체' },
   productsUnverified: { work: 'products.review', screen: 'products.review', label: '검수 대기 상품' },
   productInfoPending: { work: 'products.info', screen: 'products.info', label: '상품 AI 자료 검토 대기' },
-  fundingsSubmitted: { work: 'cooperation.fundings', screen: 'cooperation.fundings', label: '펀딩 승인 대기' },
-  fundingAccountsPending: { work: 'cooperation.funding_accounts', screen: 'cooperation.fundings', label: '펀딩 계좌 확인 대기' },
+  fundingsSubmitted: { work: 'cooperation.fundings', screen: 'cooperation.fundings', label: '상품 런칭 승인 대기' },
+  fundingAccountsPending: { work: 'cooperation.funding_accounts', screen: 'cooperation.fundings', label: '상품 런칭 계좌 확인 대기' },
   inquiriesOpen: { work: 'support.inquiries', screen: 'support.inquiries', label: '답변 대기 문의' },
   withdrawalsOpen: { work: 'admin.users.withdraw', screen: 'admin.users', label: '탈퇴 요청' },
   publicInquiriesOpen: { work: 'support.inquiries', screen: 'support.inquiries', label: '공개 문의(협업체·홈페이지)' },
@@ -231,7 +231,7 @@ export type AdminOverviewKey = keyof typeof adminOverviewItems;
  * - 상태: 대기(표시 없음) → 확인 중(담당자) → 보류(사유) → 완료(실제 처리: 승인·반려·보완 요청 등).
  *   확인 중·보류는 `admin_task_marks` 에 두고, 실제 처리가 끝나면 표시를 지운다(처리 이력은 감사 기록).
  * - 보완 요청(changes): 신청한 사업체에 사유를 알리고 '보완 요청 중' 으로 둔다. 신청자가 '보완했습니다'를 보내면 다시 대기.
- *   펀딩은 원래 '돌려보내기'(초안으로)가 보완 요청이라 여기서 따로 두지 않는다.
+ *   상품 런칭은 원래 '돌려보내기'(초안으로)가 보완 요청이라 여기서 따로 두지 않는다.
  * - key 는 감사 기록 target_type 과 같다(처리 이력을 그대로 찾는다). history 는 다른 대상으로 남는 기록을 함께 찾는 방법.
  */
 export interface AdminTaskKind {
@@ -248,8 +248,8 @@ export const adminTaskKinds = {
   product: { label: '상품 검수', work: 'products.review', screen: 'products.review', changes: true },
   product_info_submission: { label: '상품 AI 자료', work: 'products.info', screen: 'products.info' },
   product_correction: { label: '정보 정정 요청', work: 'products.corrections', screen: 'products.corrections', history: { targetType: 'product', detailKey: 'correctionId' } },
-  funding: { label: '펀딩 검토', work: 'cooperation.fundings', screen: 'cooperation.fundings' },
-  funding_account: { label: '펀딩 입금 계좌', work: 'cooperation.funding_accounts', screen: 'cooperation.fundings' },
+  funding: { label: '상품 런칭 검토', work: 'cooperation.fundings', screen: 'cooperation.fundings' },
+  funding_account: { label: '상품 런칭 입금 계좌', work: 'cooperation.funding_accounts', screen: 'cooperation.fundings' },
   community_forum_request: { label: '포럼 개설 요청', work: 'content.community', screen: 'content.community' },
   community_report: { label: '커뮤니티 신고', work: 'content.community', screen: 'content.community', history: { targetType: 'community_post', detailKey: 'reportId' } },
   inquiry: { label: '회원 문의', work: 'support.inquiries', screen: 'support.inquiries' },

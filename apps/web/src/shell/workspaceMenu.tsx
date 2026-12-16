@@ -35,7 +35,7 @@ export interface MenuItem {
   label: string;
   /** 이 항목을 보는 권한(권한 표 packages/shared/src/permissions.ts). 사업체 종류는 아래 MENUS 에 넣은 메뉴로 정한다 */
   perm: Permission;
-  /** 다른 공간에서 하는 업무: 그 공간으로 이동한다(펀딩·크리에이터 캠페인, 중복 화면 없음) */
+  /** 다른 공간에서 하는 업무: 그 공간으로 이동한다(상품 런칭·크리에이터 캠페인, 중복 화면 없음) */
   space?: Extract<SpaceKey, 'funding' | 'campaign'>;
   /** 협업체가 이 제공 기능을 끄면 숨긴다(이미 쓴 글·자료는 남는다. 대표자 결정 2026-12-11, 8-1) */
   coopFeature?: CoopFeatureKey;
@@ -58,7 +58,7 @@ const ITEMS: MenuItem[] = [
   { id: 'channel-site', label: '홈페이지', perm: 'channels.read', render: (m) => <Channels m={m} section="site" /> },
   { id: 'coops', label: '협업체', perm: 'coop_notices.read', render: (m) => <StoreCooperatives m={m} /> },
   { id: 'recruitments', label: '공급자 모집', perm: 'recruitments.read', render: (m) => <StoreRecruitments m={m} /> },
-  { id: 'fundings', label: '펀딩', perm: 'fundings.read', space: 'funding', render: (m) => <StoreFundings m={m} /> },
+  { id: 'fundings', label: '상품 런칭 참여', perm: 'fundings.read', space: 'funding', render: (m) => <StoreFundings m={m} /> },
   { id: 'billing', label: '구독·결제', perm: 'billing.read', render: (m) => <Billing m={m} /> },
   // 공급자
   { id: 'supplier-orders', label: '받은 발주', perm: 'supplier_orders.read', render: (m) => <SupplierOrders m={m} /> },
@@ -67,7 +67,7 @@ const ITEMS: MenuItem[] = [
   { id: 'supplier-contents', label: '콘텐츠', perm: 'content.read', render: (m) => <Contents m={m} /> },
   { id: 'supply-proposals', label: '협업체 공급 제안', perm: 'supply_proposals.read', render: (m) => <SupplierCoopProposals m={m} /> },
   { id: 'supplier-recruitments', label: '판매 매장 모집', perm: 'recruitments.read', render: (m) => <SupplierRecruitments m={m} /> },
-  { id: 'supplier-fundings', label: '펀딩', perm: 'fundings.read', space: 'funding', render: (m) => <SupplierFundings m={m} /> },
+  { id: 'supplier-fundings', label: '상품 런칭 등록', perm: 'fundings.read', space: 'funding', render: (m) => <SupplierFundings m={m} /> },
   { id: 'campaigns', label: '크리에이터 캠페인', perm: 'campaigns.manage', space: 'campaign', render: (m) => <SupplierCampaigns m={m} /> },
   // 협업체
   { id: 'coop-proposals', label: '공급 제안', perm: 'coop_proposals.read', render: (m) => <CoopProposals m={m} /> },
@@ -156,7 +156,7 @@ export function areaOf(menu: Menu, itemId: string): string | null {
   return menu.areas.find((a) => a.list.some((i) => i.id === itemId))?.id ?? null;
 }
 
-/** 펀딩·캠페인 공간에서 보이는 항목: 그 공간의 업무만 */
+/** 상품 런칭·캠페인 공간에서 보이는 항목: 그 공간의 업무만 */
 export function spaceItems(m: Pick<MembershipView, 'kind' | 'role' | 'coopFeatures'>, space: 'funding' | 'campaign') {
   return menuFor(m).items.filter((i) => i.space === space);
 }

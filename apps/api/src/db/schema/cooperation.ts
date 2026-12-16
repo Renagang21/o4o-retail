@@ -15,8 +15,8 @@ import { user } from './auth.js';
 import { organizations, products } from './business.js';
 
 /*
- * 협력 업무: 판매 매장 모집 · 유통참여형 펀딩 · 크리에이터 캠페인.
- * 돈이 오가는 기능은 없다. 펀딩 입금·환불은 운영자가 오프라인 확인 후 기록만 한다.
+ * 협력 업무: 판매 매장 모집 · 매장 참여형 상품 런칭 · 크리에이터 캠페인.
+ * 돈이 오가는 기능은 없다. 상품 런칭 입금·환불은 운영자가 오프라인 확인 후 기록만 한다.
  */
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -85,7 +85,7 @@ export const recruitmentApplications = pgTable(
   ],
 );
 
-// ── 펀딩 ─────────────────────────────────────────
+// ── 상품 런칭 ─────────────────────────────────────────
 
 export const fundingStatus = pgEnum('funding_status', fundingStatuses);
 export const fundingEntryKind = pgEnum('funding_entry_kind', fundingEntryKinds);
@@ -266,12 +266,12 @@ export const campaignMessages = pgTable(
   (t) => [index('campaign_messages_participation_idx').on(t.participationId, t.createdAt), check('campaign_messages_role_ck', sql`${t.senderRole} in ('supplier', 'creator')`)],
 );
 
-// ── 펀딩 입금 계좌 ───────────────────────────────
+// ── 상품 런칭 입금 계좌 ───────────────────────────────
 
 export const fundingAccountStatus = pgEnum('funding_account_status', ['pending', 'approved', 'rejected']);
 
 /**
- * 펀딩별 입금 계좌. 공급자가 지정하고 운영자가 계좌·자금 수취 주체를 검토한다.
+ * 상품 런칭별 입금 계좌. 공급자가 지정하고 운영자가 계좌·자금 수취 주체를 검토한다.
  * 고치지 않고 새 판을 덧붙인다(변경 이력). 승인된 판 가운데 가장 최근 것이 안내 계좌다.
  */
 export const fundingAccounts = pgTable(
@@ -300,7 +300,7 @@ export const fundingAccounts = pgTable(
   },
   (t) => [
     index('funding_accounts_funding_idx').on(t.fundingId, t.createdAt),
-    // 검토 대기 판은 펀딩마다 하나
+    // 검토 대기 판은 상품 런칭마다 하나
     uniqueIndex('funding_accounts_pending_uq').on(t.fundingId).where(sql`${t.status} = 'pending'`),
   ],
 );

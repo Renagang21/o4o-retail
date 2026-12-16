@@ -144,7 +144,7 @@ test('로그인 후 대표 홈은 같은 소개 틀이고, 상단에 서비스 �
   // 사업체가 없어도 함께 쓰는 공간(커뮤니티·크리에이터 캠페인)은 들어간다
   await expect(page.locator('.my-entry').getByRole('link', { name: /커뮤니티/ })).toHaveAttribute('href', `${at('community')}/`);
   await expect(page.locator('.my-entry').getByRole('link', { name: /크리에이터 캠페인/ })).toBeVisible();
-  await expect(page.locator('.my-entry').getByRole('link', { name: /펀딩/ })).toHaveCount(0);
+  await expect(page.locator('.my-entry').getByRole('link', { name: /상품 런칭/ })).toHaveCount(0);
   await page.getByRole('button', { name: /서비스/ }).click();
   await expect(page.getByRole('menu', { name: '서비스 전환' }).getByText('참여 중인 사업체가 없습니다')).toBeVisible();
   await page.getByRole('button', { name: /home-a/ }).click();
@@ -181,7 +181,7 @@ test('My Home: 8개 메뉴, 복수 사업체 진입, 즐겨찾기는 서버에 �
   await expect(space.getByRole('link', { name: /홈 시험 매장/ })).toHaveAttribute('href', `${at('store')}/?org=${s1}`);
   await expect(space.getByRole('link', { name: /홈 시험 공급/ })).toHaveAttribute('href', `${at('supplier')}/?org=${s2}`);
   await expect(space.getByText('승인 대기', { exact: true })).toBeVisible();
-  await expect(space.getByRole('link', { name: /펀딩/ })).toBeVisible();
+  await expect(space.getByRole('link', { name: /상품 런칭/ })).toBeVisible();
 
   await space.getByRole('button', { name: '홈 시험 매장 즐겨찾기' }).click();
   await expect(space.getByRole('heading', { name: '즐겨찾기' })).toBeVisible();
@@ -309,7 +309,7 @@ test('휴대폰: My Home 의 모든 메뉴와 대표 홈이 가로로 넘치지 
   await phone.close();
 });
 
-test('매장이 하나면 다른 매장 선택이 없고, 둘이면 이름 옆에서 바꾼다. 펀딩은 펀딩 공간으로 이동한다', async ({ page }) => {
+test('매장이 하나면 다른 매장 선택이 없고, 둘이면 이름 옆에서 바꾼다. 상품 런칭은 상품 런칭 공간으로 이동한다', async ({ page }) => {
   await signUpAt(page, 'pick');
   await page.goto(`${at('store')}/`);
   const a = JSON.parse((await post(page, '/api/organizations', { kind: 'store', name: '선택시험 1호점' })).body).id as string;
@@ -318,9 +318,9 @@ test('매장이 하나면 다른 매장 선택이 없고, 둘이면 이름 옆�
   await expect(page.getByRole('heading', { name: '선택시험 1호점' })).toBeVisible();
   await expect(page.getByRole('button', { name: '다른 매장 ▾' })).toHaveCount(0);
   await expect(page.locator('.side')).toHaveCount(0);
-  // 펀딩: 매장 업무 화면에 따로 두지 않고 펀딩 공간으로
+  // 상품 런칭: 매장 업무 화면에 따로 두지 않고 상품 런칭 공간으로
   await page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab', { name: '사업 협력' }).click();
-  await expect(page.getByRole('link', { name: '펀딩 →' })).toHaveAttribute('href', `${at('funding')}/?org=${a}`);
+  await expect(page.getByRole('link', { name: '상품 런칭 참여 →' })).toHaveAttribute('href', `${at('funding')}/?org=${a}`);
 
   const b = JSON.parse((await post(page, '/api/organizations', { kind: 'store', name: '선택시험 2호점' })).body).id as string;
   await approve(b);
@@ -330,7 +330,7 @@ test('매장이 하나면 다른 매장 선택이 없고, 둘이면 이름 옆�
   await expect(page.getByRole('heading', { name: '선택시험 2호점' })).toBeVisible();
   await expect(page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab', { name: '매장 홈' })).toHaveAttribute('aria-selected', 'true');
   expect(new URL(page.url()).searchParams.get('org')).toBe(b);
-  // 펀딩 공간에서는 그 사업체의 펀딩 업무만
+  // 상품 런칭 공간에서는 그 사업체의 상품 런칭 업무만
   await page.goto(`${at('funding')}/?org=${b}`);
   await expect(page.getByRole('heading', { name: '선택시험 2호점' })).toBeVisible();
   await expect(page.getByRole('tablist', { name: '업무 영역' })).toHaveCount(0);
