@@ -258,6 +258,9 @@ test('retailtok 운영 관리: 구독·이용료 화면과 PG 점검·환불정�
   await expect(menu.getByRole('button', { name: '이용료·환불' })).toHaveCount(0);
   await page.goto(`${at('admin')}/operations`);
   await expect(page.locator('.side-nav').first().getByRole('button').first()).toBeVisible();
+  // 오늘 할 일: 구독 항목(결제 실패)은 없고, 협업체 펀딩 항목은 남는다
+  await expect(page.getByText('펀딩 승인 대기')).toBeVisible();
+  await expect(page.getByText('결제 실패(갱신 미납) 사업체')).toHaveCount(0);
   await expect(page.locator('.side-nav').first().getByRole('button', { name: '구독·결제·이용실적' })).toHaveCount(0);
   await page.goto(`${at('admin')}/admin/system`);
   await expect(page.getByText('메일 발송').first()).toBeVisible();
