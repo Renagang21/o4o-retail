@@ -54,11 +54,46 @@ function walk(dir: string, root: string, out: Map<string, StaticFile>) {
   }
 }
 
-export function serveWebApp(app: FastifyInstance, dir: string) {
+/** 서비스별 브랜드: 로고·파비콘 폴더와 첫 화면 머리글 (자산은 scripts/brand/generate.py 가 만든다) */
+const BRANDS: Record<string, { dir: string; name: string; description: string; tagline: string }> = {
+  retailtok: {
+    dir: '/brand/retailtok/v1',
+    name: 'retailtok',
+    description: 'retailtok — 모두의 AI 에서 매장과 대화하는 오프라인 매장 서비스',
+    tagline: '모두의 AI 매장 서비스',
+  },
+};
+
+/**
+ * index.html 을 서비스 브랜드로 바꾼다. 웹 빌드는 하나(O4O Retail)이고 retailtok 은 서버가 시작할 때
+ * 아이콘 주소·제목·공유 정보를 바꿔 낸다. 화면 안의 로고는 웹이 /api/site 의 service 로 고른다.
+ */
+export function brandIndexHtml(html: string, service: string, origin: string): string {
+  const b = BRANDS[service];
+  if (!b) return html;
+  return html
+    .replaceAll('/brand/v1/', `${b.dir}/`)
+    .replaceAll('https://o4o-retail.co.kr/', `${origin.replace(/\/$/, '')}/`)
+    .replace(/<title>[^<]*<\/title>/, `<title>${b.name}</title>`)
+    .replace(/(<meta name="description" content=")[^"]*"/, `$1${b.description}"`)
+    .replace(/(<meta property="og:site_name" content=")[^"]*"/, `$1${b.name}"`)
+    .replace(/(<meta property="og:title" content=")[^"]*"/, `$1${b.name}"`)
+    .replace(/(<meta property="og:description" content=")[^"]*"/, `$1${b.tagline}"`)
+    .replaceAll('O4O Retail 화면은', `${b.name} 화면은`);
+}
+
+export function serveWebApp(app: FastifyInstance, dir: string, brand: { service: string; origin: string } = { service: 'o4o-retail', origin: '' }) {
   const files = new Map<string, StaticFile>();
   walk(dir, dir, files);
   const index = files.get('/index.html');
   if (!index) throw new Error(`WEB_DIST_DIR 에 index.html 이 없습니다: ${dir}`);
+  const b = BRANDS[brand.service];
+  if (b) {
+    index.body = Buffer.from(brandIndexHtml(index.body.toString('utf8'), brand.service, brand.origin));
+    // 브라우저가 주소 없이 찾는 /favicon.ico 도 그 서비스의 것
+    const icon = files.get(`${b.dir}/favicon.ico`);
+    if (icon) files.set('/favicon.ico', icon);
+  }
 
   app.setNotFoundHandler((request, reply) => {
     let path: string;

@@ -1,6 +1,6 @@
 import { permissions, spaceLabel } from '@o4o-retail/shared';
 import { api, kindLabel, orgStatusLabel, roleLabel, type Me, type MembershipView } from '../api';
-import { orgHref, spaceHref, spacesOn } from '../site';
+import { orgHref, spaceHref, splitSpaces } from '../site';
 
 /*
  * My Home 과 상단 서비스 전환이 함께 쓰는 '갈 수 있는 업무 공간' 목록.
@@ -30,10 +30,22 @@ export const sharedHelp: Record<SharedSpace, string> = {
   campaign: '크리에이터 캠페인 지원·납품. 개인도 프로필만 만들면 참여합니다.',
 };
 
-/** 공동 공간 주소(한 주소 방식에서는 같은 주소의 진입 값) */
-export function sharedHref(s: SharedSpace) {
-  if (spacesOn()) return spaceHref(s, '/');
-  return s === 'community' ? '/?go=community' : s === 'campaign' ? '/?go=creator' : '/';
+/** 펀딩 업무 항목(workspaceMenu 의 space: 'funding' 항목과 같은 id, e2e 가 확인한다) */
+const fundingItem: Partial<Record<MembershipView['kind'], string>> = { store: 'fundings', supplier: 'supplier-fundings' };
+
+/**
+ * 공동 공간 주소. 공간 주소가 나뉜 체계(SaaS)는 그 공간의 주소,
+ * 대표 주소 하나에서 업무를 하는 체계(retailtok·개발용 한 주소)는 대표 주소의 진입 값:
+ * 커뮤니티 ?go=community, 크리에이터 캠페인 ?go=creator, 펀딩은 펀딩에 참여하는 첫 사업체의 펀딩 업무.
+ */
+export function sharedHref(s: SharedSpace, orgs: MembershipView[] = []) {
+  if (splitSpaces()) return spaceHref(s, '/');
+  if (s === 'community') return '/?go=community';
+  if (s === 'campaign') return '/?go=creator';
+  // 일할 수 있는 사업체 먼저, 같으면 매장 먼저
+  const rank = (o: MembershipView) => (o.memberStatus === 'active' && o.orgStatus === 'active' ? 0 : 2) + (o.kind === 'store' ? 0 : 1);
+  const m = orgs.filter((o) => fundingItem[o.kind]).sort((x, y) => rank(x) - rank(y))[0];
+  return m ? `/?org=${encodeURIComponent(m.orgId)}&item=${fundingItem[m.kind]}` : '/';
 }
 
 export const liveMemberships = (me: Me) => me.memberships.filter((m) => m.memberStatus !== 'revoked');
@@ -58,7 +70,7 @@ export function placesOf(me: Me): Place[] {
   const canFund = orgs.some((m) => (permissions['fundings.read'].kinds as readonly string[]).includes(m.kind));
   for (const s of SHARED_SPACES) {
     if (s === 'funding' && !canFund) continue;
-    places.push({ key: `space:${s}`, label: spaceLabel[s], meta: sharedHelp[s], href: sharedHref(s), group: '함께 쓰는 공간' });
+    places.push({ key: `space:${s}`, label: spaceLabel[s], meta: sharedHelp[s], href: sharedHref(s, orgs), group: '함께 쓰는 공간' });
   }
   return places;
 }

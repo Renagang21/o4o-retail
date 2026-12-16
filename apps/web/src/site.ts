@@ -18,9 +18,12 @@ export async function loadSite() {
 export const spacesOn = () => !!site?.spaces;
 /** 운영 관리만 admin. 으로 나누고 업무 공간은 대표 주소인 체계(retailtok) */
 export const adminOnly = () => !!site?.spaces && site.spaces.store === site.apex;
+/** 업무 공간마다 주소가 따로 있는지(SaaS 서브도메인 체계). 한 주소·관리자만 분리(retailtok)는 대표 주소 하나에서 진입 값(?go=·?org=)으로 고른다 */
+export const splitSpaces = () => spacesOn() && !adminOnly();
 /** 구독 상품이 있는 서비스인지(retailtok 모두의 AI 매장 서비스는 구독이 없다) */
 /** 서비스 이름(O4O Retail·retailtok) */
-export const serviceName = (): string => serviceNames[site?.service ?? 'o4o-retail'];
+export const serviceKey = () => site?.service ?? 'o4o-retail';
+export const serviceName = (): string => serviceNames[serviceKey()];
 export const subscriptionOffered = () => (site?.service ?? 'o4o-retail') === 'o4o-retail';
 /** 공개 페이지(QR·홈페이지·조합 소개) 주소의 시작 */
 export const publicOrigin = () => site?.publicOrigin ?? window.location.origin;

@@ -5,7 +5,7 @@ import { api, kindLabel, roleLabel, type Me } from '../api';
 import { Link, WorkFooter } from '../public/PublicSite';
 import { PlaceLink, TopBar } from '../shell/TopBar';
 import { liveMemberships, loadPrefs, membershipStatus, placesOf, recordVisit, setPinned, sharedHelp, sharedHref, SHARED_SPACES, type HomePrefs, type Place } from '../shell/places';
-import { orgHref, serviceName, spaceHref, spacesOn } from '../site';
+import { orgHref, serviceName, spaceHref, splitSpaces } from '../site';
 import { Badge, ConfirmHost, Empty, ErrorNote, Section, formatDate, useLoad } from '../ui';
 import { AccountInfo, AccountSettings, InquiriesSection, MyNotices } from './Account';
 import { AiConnections } from './AiConnections';
@@ -258,7 +258,7 @@ function Services({ me, reload }: { me: Me; reload: () => Promise<void> }) {
       <Section title="함께 쓰는 서비스">
         <div className="place-grid">
           {SHARED_SPACES.filter((s) => s !== 'funding' || canFund).map((s) => (
-            <a key={s} className="place-card place-link" href={sharedHref(s)} onClick={() => recordVisit(`space:${s}`)}>
+            <a key={s} className="place-card place-link" href={sharedHref(s, orgs)} onClick={() => recordVisit(`space:${s}`)}>
               <span className="dd-item-label">{spaceLabel[s]}</span>
               <span className="dd-item-meta">{sharedHelp[s]}</span>
             </a>
@@ -296,7 +296,7 @@ interface MyActivity {
 /** 커뮤니티의 그 글로 바로 간다 */
 const postHref = (id: string, forum: string) => {
   const q = `post=${encodeURIComponent(id)}&forum=${encodeURIComponent(forum)}`;
-  return spacesOn() ? spaceHref('community', `/?${q}`) : `/?go=community&${q}`;
+  return splitSpaces() ? spaceHref('community', `/?${q}`) : `/?go=community&${q}`;
 };
 
 function Activity() {

@@ -1,7 +1,7 @@
 import { adminDutyHint, adminDutyLabel, adminDuties, adminRoleLabel, type AdminDuty, type AdminRole } from '@o4o-retail/shared';
 import { useContext, useState, type FormEvent } from 'react';
 import { api } from '../api';
-import { apexHref } from '../site';
+import { apexHref, serviceName } from '../site';
 import { Badge, DataTable, ErrorNote, Field, ListWorkspace, Section, confirmDialog, formatDate, listState, useAction, useLoad } from '../ui';
 import { AdminAccessContext } from './adminNav';
 
@@ -187,7 +187,7 @@ export function AdminStaff() {
       <Section title="초대하기">
         <form className="stack-sm" onSubmit={(e) => void submitInvite(e)}>
           <div className="form grid-2">
-            <Field label="이메일" hint="받는 사람은 이 이메일의 O4O Retail 계정으로 로그인해 수락합니다(Google 연결 필요).">
+            <Field label="이메일" hint={`받는 사람은 이 이메일의 ${serviceName()} 계정으로 로그인해 수락합니다(Google 연결 필요).`}>
               <input type="email" required value={invite.email} maxLength={200} onChange={(e) => setInvite({ ...invite, email: e.target.value.trim() })} />
             </Field>
             <Field label="역할">

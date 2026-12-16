@@ -1,4 +1,4 @@
-import { serviceName } from './site';
+import { serviceKey, serviceName } from './site';
 /**
  * O4O Retail 공식 로고 (WO-O4O-RETAIL-BRAND-ASSET-APPLICATION-V1).
  *
@@ -7,15 +7,16 @@ import { serviceName } from './site';
  * 판 번호를 올리면 주소가 바뀌어 브라우저에 남은 옛 그림을 쓰지 않는다(index.html 의 아이콘 주소도 같이 올린다).
  */
 export const BRAND_VERSION = 'v1';
-const at = (file: string) => `/brand/${BRAND_VERSION}/${file}`;
-export const LOGO_SRC = at('logo-192.png');
-const LOGO_SRCSET = `${at('logo-96.png')} 1x, ${at('logo-192.png')} 2x, ${at('logo-384.png')} 4x`;
+/** 서비스별 로고 폴더(retailtok 은 brand/retailtok/<판>/, 서버의 index.html 아이콘 주소와 같은 곳) */
+const at = (file: string) => (serviceKey() === 'retailtok' ? `/brand/retailtok/${BRAND_VERSION}/${file}` : `/brand/${BRAND_VERSION}/${file}`);
+export const logoSrc = () => at('logo-192.png');
+const logoSrcSet = () => `${at('logo-96.png')} 1x, ${at('logo-192.png')} 2x, ${at('logo-384.png')} 4x`;
 
 /** 로그인·가입·동의·운영 관리 첫 화면의 큰 로고 */
 export function BrandLogo({ caption }: { caption?: string }) {
   return (
     <div className="brand-logo">
-      <img src={LOGO_SRC} srcSet={`${at('logo-192.png')} 1x, ${at('logo-384.png')} 2x`} alt={serviceName()} className="brand-logo-img" width={96} height={96} />
+      <img src={logoSrc()} srcSet={`${at('logo-192.png')} 1x, ${at('logo-384.png')} 2x`} alt={serviceName()} className="brand-logo-img" width={96} height={96} />
       {caption && <div className="brand-logo-caption">{caption}</div>}
     </div>
   );
@@ -25,10 +26,8 @@ export function BrandLogo({ caption }: { caption?: string }) {
 export function BrandMark() {
   return (
     <>
-      <img src={at('logo-96.png')} srcSet={LOGO_SRCSET} alt="" className="brand-mark" width={36} height={36} />
-      <span className="brand-word">
-        O4O <span>Retail</span>
-      </span>
+      <img src={at('logo-96.png')} srcSet={logoSrcSet()} alt="" className="brand-mark" width={36} height={36} />
+      <span className="brand-word">{serviceKey() === 'retailtok' ? 'retailtok' : <>O4O <span>Retail</span></>}</span>
     </>
   );
 }

@@ -4,7 +4,7 @@ import { BrandLogo, BrandMark } from '../brand';
 import { SocialButton } from './SocialLogin';
 import { api, ApiFailure, authClient, UNAUTHENTICATED_EVENT } from '../api';
 import { WorkFooter } from '../public/PublicSite';
-import { apexHref, spacesOn } from '../site';
+import { apexHref, serviceName, spacesOn } from '../site';
 import { ConfirmHost } from '../ui';
 import { AdminScreenView } from './AdminPage';
 import { AdminAccessContext, canSeeScreen, canonicalPath, homePath, isAdminHref, screenAt, useAdminPath, visibleScreens } from './adminNav';
@@ -22,8 +22,8 @@ const ERRORS: Record<string, string> = {
   NOT_PLATFORM_ADMIN: '관리자·운영자로 지정된 계정이 아닙니다. 초대를 받았다면 대표 주소 My Home 에서 먼저 수락하세요.',
   ADMIN_SESSION_EXPIRED: '로그인한 지 24시간이 지나 다시 로그인해야 합니다.',
   SESSION_ENDED: '로그인이 끝났습니다(12시간 동안 쓰지 않았거나 다른 곳에서 로그아웃했습니다). 다시 로그인하세요.',
-  signup_disabled: 'Google 계정이 O4O Retail 회원 계정에 연결되어 있지 않습니다. 대표 주소 My Home 의 ‘내 정보’에서 Google 을 먼저 연결하세요.',
-  account_not_linked: 'Google 계정이 O4O Retail 회원 계정에 연결되어 있지 않습니다. 대표 주소 My Home 의 ‘내 정보’에서 Google 을 먼저 연결하세요.',
+  signup_disabled: 'Google 계정이 회원 계정에 연결되어 있지 않습니다. 대표 주소 My Home 의 ‘내 정보’에서 Google 을 먼저 연결하세요.',
+  account_not_linked: 'Google 계정이 회원 계정에 연결되어 있지 않습니다. 대표 주소 My Home 의 ‘내 정보’에서 Google 을 먼저 연결하세요.',
 };
 
 /**
@@ -169,7 +169,7 @@ function AdminShell({ session, onSignOut }: { session: AdminSession; onSignOut: 
   const heading = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
   useEffect(() => {
-    document.title = `${screen?.label ?? '운영 관리'} · O4O Retail 운영 관리`;
+    document.title = `${screen?.label ?? '운영 관리'} · ${serviceName()} 운영 관리`;
     // 화면을 옮기면 제목으로 포커스(키보드·화면 읽기 사용자도 위치를 안다). 처음 들어올 때는 옮기지 않는다
     if (first.current) first.current = false;
     else heading.current?.focus({ preventScroll: true });
