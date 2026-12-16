@@ -9,6 +9,7 @@ import { opsAlertMail } from '../mail/templates.js';
 import { adminOverview, overviewWork } from './support.js';
 import { KakaoGatewayError, memoText, type GrantBox, type KakaoGateway } from '../ops-kakao.js';
 import { kstDate, kstHour } from '../time.js';
+import { serviceName } from '../service-name.js';
 
 /*
  * 운영자 알림(대표자 결정 2026-12-09: 관리자 대시보드 · 이메일 · 운영자 카카오톡).
@@ -123,7 +124,7 @@ async function deliver(db: Db, deps: OpsAlertDeps, now: Date, title: string, ite
     const heading = mine.length === items.length ? title : `${title.replace(/ \d+건$/, '')} ${mine.reduce((n, i) => n + (i.count ?? 1), 0)}건`;
     if (deps.mailer && (await sendDirect(db, deps.mailer, 'ops.alert', opsAlertMail(a.email, heading, mine.map((i) => i.message), url), { userId: a.id }))) emails++;
     if (deps.kakao && deps.box) {
-      const text = memoText(`[O4O Retail 운영] ${heading}: ${mine.map((i) => i.message).join(', ')}`, url);
+      const text = memoText(`[${serviceName()} 운영] ${heading}: ${mine.map((i) => i.message).join(', ')}`, url);
       const r = await sendOperatorKakao(db, deps, a.id, text, now);
       if (r === 'sent') kakao++;
       else if (r === 'failed') kakaoFailed++;
@@ -194,7 +195,7 @@ export async function runMemberKakao(db: Db, deps: Pick<OpsAlertDeps, 'kakao' | 
   ).rows;
   for (const r of rows) {
     if (r.n > 0) {
-      const res = await sendOperatorKakao(db, deps, r.user_id, memoText(`[O4O Retail] 새 알림 ${r.n}건이 있습니다.`, `${deps.appOrigin}/my`), now);
+      const res = await sendOperatorKakao(db, deps, r.user_id, memoText(`[${serviceName()}] 새 알림 ${r.n}건이 있습니다.`, `${deps.appOrigin}/my`), now);
       if (res === 'failed') {
         out.kakaoFailed++;
         continue;

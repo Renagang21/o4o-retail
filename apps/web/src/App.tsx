@@ -14,7 +14,7 @@ import type { RoleKey } from './public/content';
 import { AiGuidePage, HomePage, PartnersPage, PolicyPage, PricingPage, RoleStartPage, SupportPage, WorkFooter } from './public/PublicSite';
 import { recordVisit } from './shell/places';
 import { Dropdown, TopBar, signOutToHome } from './shell/TopBar';
-import { apexHref, currentSpace, loginHref, orgHref, safeNext, spaceHref, spacesOn } from './site';
+import { apexHref, currentSpace, loginHref, orgHref, safeNext, spaceHref, spacesOn, subscriptionOffered } from './site';
 import { Badge, ConfirmHost, ErrorNote, useLoad } from './ui';
 
 const ORG_KEY = 'o4o-retail.activeOrg';
@@ -108,7 +108,8 @@ function MainApp({ space }: { space: ReturnType<typeof currentSpace> }) {
   if (path === '/ai') return <AiGuidePage signedIn={signedIn} />;
   const policy = (Object.keys(policyPath) as PolicyKind[]).find((k) => policyPath[k] === path);
   if (policy) return <PolicyPage key={policy} kind={policy} signedIn={signedIn} />;
-  if (path === '/pricing') return <PricingPage signedIn={signedIn} />;
+  // 구독이 없는 서비스(retailtok)에는 이용요금 화면이 없다
+  if (path === '/pricing') return subscriptionOffered() ? <PricingPage signedIn={signedIn} /> : <Redirect to="/about" />;
   if (path === '/support') return <SupportPage signedIn={signedIn} />;
   if (path === '/partners') return <PartnersPage signedIn={signedIn} />;
   const start = path.match(/^\/start\/([a-z]+)$/)?.[1] as RoleKey | undefined;

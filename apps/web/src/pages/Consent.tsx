@@ -2,6 +2,7 @@ import { mcpScopeLabels, oauthBaseScopeLabels } from '@o4o-retail/shared';
 import { authClient } from '../api';
 import { BrandLogo } from '../brand';
 import { ErrorNote, useAction, useLoad } from '../ui';
+import { serviceName } from '../site';
 
 /** 외부 AI가 요청할 수 있는 범위의 설명. 원본은 shared(mcpScopeLabels, 서버 MCP_SCOPES 와 같은 파일) */
 export const scopeLabel: Record<string, string> = { ...mcpScopeLabels, ...oauthBaseScopeLabels };
@@ -70,7 +71,7 @@ export function ConsentPage({ account }: { account?: { name: string; email: stri
         </p>
         {account && (
           <div className="consent-account">
-            <span className="muted">연결할 O4O Retail 계정</span>
+            <span className="muted">연결할 {serviceName()} 계정</span>
             <strong>{account.name}</strong>
             <span>{account.email}</span>
             <button type="button" className="btn btn-sm" disabled={action.busy} onClick={switchAccount}>

@@ -18,7 +18,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ApiFailure, api, policyApi, type Me, type PolicyBrief } from '../api';
 import { DataTable, useLoad } from '../ui';
 import { ChatGptConnect } from '../parts/ChatGptConnect';
-import { apexHref } from '../site';
+import { apexHref, serviceName, subscriptionOffered } from '../site';
 import { PlaceLink, UserMenus } from '../shell/TopBar';
 import { placesOf, sharedHref } from '../shell/places';
 import { roles, workAreas, type RoleKey } from './content';
@@ -86,12 +86,12 @@ export function PublicLayout({ signedIn, children }: { signedIn: boolean; childr
     ['/partners', '협업체 사업'],
     ['/start/creator', '크리에이터'],
     ['/ai', 'AI 활용'],
-    ['/pricing', '이용요금'],
+    ...(subscriptionOffered() ? ([['/pricing', '이용요금']] as const) : []),
   ];
   return (
     <div className="pub">
       <header className="pub-head">
-        <Link href="/about" className="brand pub-brand" aria-label="O4O Retail">
+        <Link href="/about" className="brand pub-brand" aria-label={serviceName()}>
           <BrandMark />
         </Link>
         <button className="pub-menu-btn" aria-expanded={open} aria-label="메뉴" onClick={() => setOpen(!open)}>
@@ -183,7 +183,7 @@ export function PublicFooter() {
         </Link>
         <Link href={policyPath.refund}>해지·환불 정책</Link>
         <Link href={policyPath.participation}>사업 참여 약관</Link>
-        <Link href="/pricing">이용요금</Link>
+        {subscriptionOffered() && <Link href="/pricing">이용요금</Link>}
         <Link href="/support">고객센터</Link>
         <Link href="/about">서비스 소개</Link>
       </nav>
@@ -216,9 +216,12 @@ export function PublicFooter() {
       </div>
       {profile.error ? <LoadRetry what="사업자 정보" load={profile} /> : null}
       <p className="pub-foot-note">
-        O4O Retail 이 받는 결제는 매장 이용료(월 구독)뿐입니다. B2B 발주 대금·펀딩 입금·캠페인 보상은 매장·공급자 등 당사자 사이에서 직접 주고받으며, O4O Retail 은 이를 받거나 정산하지 않습니다.
+        {subscriptionOffered()
+          ? `${serviceName()} 이 받는 결제는 매장 이용료(월 구독)뿐입니다. `
+          : `${serviceName()} 은 이용료를 받지 않습니다. `}
+        B2B 발주 대금·펀딩 입금·캠페인 보상은 매장·공급자 등 당사자 사이에서 직접 주고받으며, {serviceName()} 은 이를 받거나 정산하지 않습니다.
       </p>
-      <p className="pub-foot-copy">COPYRIGHT © {data.companyName ?? 'O4O Retail'} ALL RIGHTS RESERVED.</p>
+      <p className="pub-foot-copy">COPYRIGHT © {data.companyName ?? serviceName()} ALL RIGHTS RESERVED.</p>
     </footer>
   );
 }
@@ -448,7 +451,7 @@ export function AiGuidePage({ signedIn }: { signedIn: boolean }) {
         </div>
       </section>
       <section className="pub-section pub-band">
-        <p>콘텐츠·이미지·영상·홈페이지 제작은 이용자가 쓰는 외부 AI 에서 하고, O4O Retail 은 그 결과를 안전하게 정리해 등록·공개합니다.</p>
+        <p>콘텐츠·이미지·영상·홈페이지 제작은 이용자가 쓰는 외부 AI 에서 하고, {serviceName()} 은 그 결과를 안전하게 정리해 등록·공개합니다.</p>
         <a className="btn btn-primary" href={signedIn ? '/my/ai' : '/signup?next=%2Fmy%2Fai'}>
           {signedIn ? 'AI 연결 화면으로' : '회원가입하고 연결 준비하기'}
         </a>
@@ -623,11 +626,17 @@ export function SupportPage({ signedIn }: { signedIn: boolean }) {
       <section className="pub-section">
         <h2>자주 묻는 결제 질문</h2>
         <ul className="pub-list">
-          <li>
-            이용료와 결제일은 <Link href="/pricing">이용요금</Link>에서, 해지·환불 기준은 <Link href={policyPath.refund}>해지·환불 정책</Link>에서 볼 수 있습니다.
-          </li>
-          <li>카드 변경·해지 예약은 매장 경영자가 작업공간 ‘구독·결제’ 메뉴에서 직접 합니다.</li>
-          <li>B2B 발주 대금은 O4O Retail 이 받지 않으므로 해당 공급자에게 문의해 주세요.</li>
+          {subscriptionOffered() ? (
+            <>
+              <li>
+                이용료와 결제일은 <Link href="/pricing">이용요금</Link>에서, 해지·환불 기준은 <Link href={policyPath.refund}>해지·환불 정책</Link>에서 볼 수 있습니다.
+              </li>
+              <li>카드 변경·해지 예약은 매장 경영자가 작업공간 ‘구독·결제’ 메뉴에서 직접 합니다.</li>
+            </>
+          ) : (
+            <li>{serviceName()} 은 이용료를 받지 않습니다.</li>
+          )}
+          <li>B2B 발주 대금은 {serviceName()} 이 받지 않으므로 해당 공급자에게 문의해 주세요.</li>
         </ul>
       </section>
     </PublicLayout>

@@ -1,5 +1,6 @@
 import { FONT_STACK, TOKENS as T } from '../design/tokens.js';
 import type { MailMessage } from './mailer.js';
+import { serviceName } from '../service-name.js';
 
 /*
  * 메일 문안. 본문의 사용자 입력(이름·사업체명·알림 문구)은 HTML 로 이스케이프한다.
@@ -15,11 +16,11 @@ const oneLine = (s: string) => s.replace(/[\r\n]+/g, ' ').trim().slice(0, 150);
 function layout(title: string, paragraphs: string[], action?: { label: string; url: string }, footer?: string) {
   const html = `<!doctype html><html lang="ko"><body style="margin:0;padding:24px;background:${T.bg};font-family:${FONT_STACK.replace(/'/g, '')};color:${T.text}">
 <div style="max-width:560px;margin:0 auto;background:${T.surface};border:1px solid ${T.line};border-radius:10px;padding:24px">
-<div style="font-weight:700;font-size:18px;margin-bottom:16px">O4O <span style="color:${T.accent}">Retail</span></div>
+<div style="font-weight:700;font-size:18px;margin-bottom:16px;color:${T.accent}">${esc(serviceName())}</div>
 <h1 style="font-size:18px;margin:0 0 12px">${esc(title)}</h1>
 ${paragraphs.map((p) => `<p style="line-height:1.6;margin:0 0 12px">${esc(p)}</p>`).join('\n')}
 ${action ? `<p style="margin:20px 0"><a href="${esc(action.url)}" style="display:inline-block;background:${T.accent};color:${T['accent-ink']};text-decoration:none;padding:10px 18px;border-radius:6px">${esc(action.label)}</a></p><p style="font-size:12px;color:${T.muted};word-break:break-all">버튼이 열리지 않으면 이 주소를 복사해 여세요: ${esc(action.url)}</p>` : ''}
-<p style="font-size:12px;color:${T.muted};margin-top:24px">${esc(footer ?? '이 메일은 발신 전용입니다. 문의는 O4O Retail 의 내 계정 · 문의 화면을 이용해 주세요.')}</p>
+<p style="font-size:12px;color:${T.muted};margin-top:24px">${esc(footer ?? `이 메일은 발신 전용입니다. 문의는 ${serviceName()} 의 내 계정 · 문의 화면을 이용해 주세요.`)}</p>
 </div></body></html>`;
   const text = [title, '', ...paragraphs, ...(action ? ['', `${action.label}: ${action.url}`] : []), '', footer ?? '이 메일은 발신 전용입니다.'].join('\n');
   return { html, text };
@@ -28,10 +29,10 @@ ${action ? `<p style="margin:20px 0"><a href="${esc(action.url)}" style="display
 export function verifyEmailMail(to: string, name: string, url: string): MailMessage {
   return {
     to,
-    subject: '[O4O Retail] 이메일 주소를 확인해 주세요',
+    subject: `[${serviceName()}] 이메일 주소를 확인해 주세요`,
     ...layout(
       '이메일 주소 확인',
-      [`${name} 님, O4O Retail 가입을 환영합니다.`, '아래 버튼을 눌러 이 이메일 주소가 본인 것임을 확인해 주세요. 링크는 1시간 동안 쓸 수 있습니다.'],
+      [`${name} 님, ${serviceName()} 가입을 환영합니다.`, '아래 버튼을 눌러 이 이메일 주소가 본인 것임을 확인해 주세요. 링크는 1시간 동안 쓸 수 있습니다.'],
       { label: '이메일 확인하기', url },
       '본인이 가입하지 않았다면 이 메일을 무시하세요.',
     ),
@@ -41,7 +42,7 @@ export function verifyEmailMail(to: string, name: string, url: string): MailMess
 export function resetPasswordMail(to: string, name: string, url: string): MailMessage {
   return {
     to,
-    subject: '[O4O Retail] 비밀번호 재설정 안내',
+    subject: `[${serviceName()}] 비밀번호 재설정 안내`,
     ...layout(
       '비밀번호 재설정',
       [`${name} 님, 비밀번호 재설정을 요청하셨습니다.`, '아래 버튼을 눌러 새 비밀번호를 정하세요. 링크는 1시간 동안 한 번만 쓸 수 있습니다.'],
@@ -54,7 +55,7 @@ export function resetPasswordMail(to: string, name: string, url: string): MailMe
 export function inviteMail(to: string, orgName: string, roleLabel: string, url: string): MailMessage {
   return {
     to,
-    subject: oneLine(`[O4O Retail] ${orgName}에서 초대했습니다`),
+    subject: oneLine(`[${serviceName()}] ${orgName}에서 초대했습니다`),
     ...layout(
       '사업체 초대',
       [`${orgName}에서 ${roleLabel}(으)로 초대했습니다.`, '이 이메일 주소로 가입하거나 로그인한 뒤 아래 버튼을 누르면 초대를 받을 수 있습니다. 경영자가 승인하면 업무를 시작할 수 있습니다. 링크는 7일 동안 쓸 수 있습니다.'],
@@ -65,16 +66,16 @@ export function inviteMail(to: string, orgName: string, roleLabel: string, url: 
 }
 
 /** 업무 알림 메일에는 알림 내용(사유·메모 등)을 싣지 않는다: 메일함·발신 계정에 사본이 남지 않게. 내용은 로그인 뒤 화면에서 본다 */
-const NOTICE_HINT = '새 알림이 있습니다. O4O Retail 에서 내용을 확인하세요.';
+const noticeHint = () => `새 알림이 있습니다. ${serviceName()} 에서 내용을 확인하세요.`;
 
 /** 사업체 업무 알림. 법적 고지(required)만 내용을 그대로 싣는다 */
 export function noticeMail(to: string, orgName: string, kindLabel: string, message: string, url: string, required = false) {
   return {
     to,
-    subject: oneLine(`[O4O Retail] ${kindLabel} · ${orgName}`),
+    subject: oneLine(`[${serviceName()}] ${kindLabel} · ${orgName}`),
     ...layout(
       kindLabel,
-      [required ? message : NOTICE_HINT, `사업체: ${orgName}`],
+      [required ? message : noticeHint(), `사업체: ${orgName}`],
       { label: '알림 확인하기', url },
       required ? REQUIRED_NOTICE_FOOTER : '업무 알림 메일은 내 계정 화면에서 끌 수 있습니다.',
     ),
@@ -85,8 +86,8 @@ export function noticeMail(to: string, orgName: string, kindLabel: string, messa
 export function userNoticeMail(to: string, context: string, kindLabel: string, _message: string, url: string) {
   return {
     to,
-    subject: oneLine(`[O4O Retail] ${kindLabel} · ${context}`),
-    ...layout(kindLabel, [NOTICE_HINT], { label: '확인하기', url }, '업무 알림 메일은 내 계정 화면에서 끌 수 있습니다.'),
+    subject: oneLine(`[${serviceName()}] ${kindLabel} · ${context}`),
+    ...layout(kindLabel, [noticeHint()], { label: '확인하기', url }, '업무 알림 메일은 내 계정 화면에서 끌 수 있습니다.'),
   };
 }
 
@@ -98,11 +99,11 @@ export function policyNoticeMail(
 ) {
   return {
     to,
-    subject: oneLine(`[O4O Retail] ${p.kindLabel} 개정 안내 (${p.effectiveDate} 시행)`),
+    subject: oneLine(`[${serviceName()}] ${p.kindLabel} 개정 안내 (${p.effectiveDate} 시행)`),
     ...layout(
       `${p.kindLabel} 개정 안내`,
       [
-        `O4O Retail ${p.kindLabel}이(가) ${p.changeLabel}되어 ${p.effectiveDate}부터 시행됩니다.`,
+        `${serviceName()} ${p.kindLabel}이(가) ${p.changeLabel}되어 ${p.effectiveDate}부터 시행됩니다.`,
         `개정 사유: ${p.changeReason}`,
         '아래 버튼에서 바뀌기 전과 후를 비교하고 동의 또는 거절을 선택할 수 있습니다. 시행일까지 거절 의사를 밝히지 않으면 개정 약관에 동의한 것으로 봅니다.',
         '개정에 동의하지 않으면 시행일 전에 거절하고 이용계약을 해지할 수 있습니다. 해지하더라도 자료 반환 기간 동안 자료를 내려받을 수 있습니다.',
@@ -117,7 +118,7 @@ export function policyNoticeMail(
 export function policyWithdrawnMail(to: string, p: { title: string; kindLabel: string; effectiveDate: string; currentVersion: number | null }, url: string) {
   return {
     to,
-    subject: oneLine(`[O4O Retail] ${p.kindLabel} 개정 취소 안내 (${p.effectiveDate} 시행 예정이던 판)`),
+    subject: oneLine(`[${serviceName()}] ${p.kindLabel} 개정 취소 안내 (${p.effectiveDate} 시행 예정이던 판)`),
     ...layout(
       `${p.kindLabel} 개정 취소 안내`,
       [
@@ -138,7 +139,7 @@ export const REQUIRED_NOTICE_FOOTER = '이 메일은 결제·계약에 관한 �
 export function opsAlertMail(to: string, title: string, lines: string[], url: string): MailMessage {
   return {
     to,
-    subject: `[O4O Retail 운영] ${oneLine(title)}`,
+    subject: `[${serviceName()} 운영] ${oneLine(title)}`,
     ...layout(title, lines, { label: '관리자 화면 열기', url }, '운영자에게만 보내는 알림입니다. 관리자 화면 · 운영 알림에서 카카오톡 알림을 연결·해제할 수 있습니다.'),
   };
 }
@@ -147,11 +148,11 @@ export function opsAlertMail(to: string, title: string, lines: string[], url: st
 export function staffInviteMail(to: string, roleLabel: string, duties: string[], url: string): MailMessage {
   return {
     to,
-    subject: oneLine(`[O4O Retail] 운영 관리 ${roleLabel}(으)로 초대했습니다`),
+    subject: oneLine(`[${serviceName()}] 운영 관리 ${roleLabel}(으)로 초대했습니다`),
     ...layout(
       '운영 관리 초대',
       [
-        `O4O Retail 운영 관리에 ${roleLabel}(으)로 초대했습니다.`,
+        `${serviceName()} 운영 관리에 ${roleLabel}(으)로 초대했습니다.`,
         ...(duties.length ? [`담당 업무: ${duties.join(', ')}`] : []),
         '이 이메일 주소의 회원 계정으로 로그인하고, 그 계정에 Google 을 연결한 뒤 아래 버튼을 누르세요. 링크는 7일 동안 쓸 수 있습니다.',
       ],
@@ -165,7 +166,7 @@ export function staffInviteMail(to: string, roleLabel: string, duties: string[],
 export function staffChangeMail(to: string, message: string, url: string): MailMessage {
   return {
     to,
-    subject: oneLine('[O4O Retail] 운영 관리 권한이 바뀌었습니다'),
+    subject: oneLine(`[${serviceName()}] 운영 관리 권한이 바뀌었습니다`),
     ...layout('운영 관리 권한 변경', [message, '본인이 한 일이 아니면 바로 관리자·운영자 화면에서 확인하세요.'], { label: '관리자·운영자 보기', url }, REQUIRED_NOTICE_FOOTER),
   };
 }

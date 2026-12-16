@@ -67,6 +67,7 @@ import { createGrantBox, kakaoFromEnv, type KakaoGateway } from './ops-kakao.js'
 import { createSmtpMailer, type Mailer } from './mail/mailer.js';
 import { createAlimtalk } from './alimtalk.js';
 import { configureMail, kickDispatch, mailIdle } from './mail/outbox.js';
+import { configureServiceName } from './service-name.js';
 
 export async function buildApp(
   env: Env,
@@ -87,6 +88,7 @@ export async function buildApp(
   const retailtokService = env.APP_SERVICE === 'retailtok';
   configureServiceGate(db, !retailtokService && (env.SUBSCRIPTION_ENFORCEMENT ?? (toss ? 'on' : 'off')) === 'on');
   configureSubscriptionOffered(db, !retailtokService);
+  configureServiceName(env.APP_SERVICE);
   const box = env.BILLING_ENCRYPTION_KEY ? createSecretBox(env.BILLING_ENCRYPTION_KEY) : null;
   const billing = createBilling({ db, toss, box, ...(opts.now ? { now: opts.now } : {}) });
 

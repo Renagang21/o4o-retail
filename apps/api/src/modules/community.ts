@@ -36,6 +36,7 @@ import { requireActor, requireAdminWork, type Actor, type RequestContext } from 
 import { badRequest, conflict, forbidden, notFound } from '../http/errors.js';
 import { noticeUser } from '../user-notice.js';
 import { coopFeatureEnabled, coopFeatureOn, memberCoops } from '../http/coop-access.js';
+import { serviceName } from '../service-name.js';
 
 /*
  * 커뮤니티 (약국 forum-core 계승, Retail 회원 구조에 맞춤).
@@ -417,10 +418,10 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
     const { email } = forumMemberInput.parse(request.body);
     const [u] = await db.select({ id: user.id }).from(user).where(and(eq(user.email, email.toLowerCase()), sql`${user.withdrawnAt} is null`));
     // 가입 여부를 캐내지 못하게, 없는 주소도 같은 안내를 준다
-    if (!u) throw badRequest('MEMBER_NOT_FOUND', '그 이메일로 가입한 회원을 찾지 못했습니다.', 'O4O Retail 에 가입한 이메일인지 확인하세요.');
+    if (!u) throw badRequest('MEMBER_NOT_FOUND', '그 이메일로 가입한 회원을 찾지 못했습니다.', `${serviceName()} 에 가입한 이메일인지 확인하세요.`);
     // 시험·심사용 쪽과 실제 회원 쪽은 서로 넣지 못한다(같은 안내로 답해 어느 쪽인지 드러내지 않는다)
     if ((await viewerSandbox(db, u.id)) !== (await viewerSandbox(db, actor.userId))) {
-      throw badRequest('MEMBER_NOT_FOUND', '그 이메일로 가입한 회원을 찾지 못했습니다.', 'O4O Retail 에 가입한 이메일인지 확인하세요.');
+      throw badRequest('MEMBER_NOT_FOUND', '그 이메일로 가입한 회원을 찾지 못했습니다.', `${serviceName()} 에 가입한 이메일인지 확인하세요.`);
     }
     await db.insert(communityForumMembers).values({ forumId: forum.id, userId: u.id, addedBy: actor.userId }).onConflictDoNothing();
     return reply.status(201).send({ ok: true });

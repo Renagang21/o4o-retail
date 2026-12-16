@@ -26,6 +26,7 @@ import { readAssetBytes } from '../storage.js';
 import type { SiteDoc } from '../db/schema/content.js';
 import { requestConsult } from './store-channels.js';
 import { getActor, type RequestContext } from '../http/context.js';
+import { serviceName } from '../service-name.js';
 
 /*
  * 공개 페이지 (/pub/*): QR·TV/태블릿 화면·매장 홈페이지·콘텐츠·이미지.
@@ -789,7 +790,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext, publicO
         store.bizNo ? `사업자등록번호 ${esc(store.bizNo)}` : '',
       ]
         .filter(Boolean)
-        .join(' · ')}<br>O4O Retail</footer>`,
+        .join(' · ')}<br>${esc(serviceName())}</footer>`,
     });
   });
 

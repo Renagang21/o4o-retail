@@ -8,6 +8,9 @@ import type { OrgKind } from './index.js';
  * - community.: 커뮤니티, funding.: 유통참여형 펀딩, campaign.: 크리에이터 캠페인
  * 공개 콘텐츠(pub.)는 별도 출처라 여기에 넣지 않는다.
  */
+/** 화면·메일에 쓰는 서비스 이름. 같은 서비스를 이름만 달리 낸다(대표자 결정 2026-12-16) */
+export const serviceNames = { 'o4o-retail': 'O4O Retail', retailtok: 'retailtok' } as const;
+
 export const spaceKeys = ['admin', 'store', 'supplier', 'coop', 'community', 'funding', 'campaign'] as const;
 export type SpaceKey = (typeof spaceKeys)[number];
 

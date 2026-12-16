@@ -1,4 +1,4 @@
-import { kindSpace, safeRedirectTarget, spaceKeys, type OrgKind, type SiteInfo, type SpaceKey } from '@o4o-retail/shared';
+import { kindSpace, safeRedirectTarget, serviceNames, spaceKeys, type OrgKind, type SiteInfo, type SpaceKey } from '@o4o-retail/shared';
 
 /*
  * 주소 체계(서비스별 서브도메인). 시작할 때 서버(/api/site)에서 한 번 읽는다.
@@ -19,6 +19,8 @@ export const spacesOn = () => !!site?.spaces;
 /** 운영 관리만 admin. 으로 나누고 업무 공간은 대표 주소인 체계(retailtok) */
 export const adminOnly = () => !!site?.spaces && site.spaces.store === site.apex;
 /** 구독 상품이 있는 서비스인지(retailtok 모두의 AI 매장 서비스는 구독이 없다) */
+/** 서비스 이름(O4O Retail·retailtok) */
+export const serviceName = (): string => serviceNames[site?.service ?? 'o4o-retail'];
 export const subscriptionOffered = () => (site?.service ?? 'o4o-retail') === 'o4o-retail';
 /** 공개 페이지(QR·홈페이지·조합 소개) 주소의 시작 */
 export const publicOrigin = () => site?.publicOrigin ?? window.location.origin;

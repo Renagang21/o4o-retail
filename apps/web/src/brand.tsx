@@ -1,3 +1,4 @@
+import { serviceName } from './site';
 /**
  * O4O Retail 공식 로고 (WO-O4O-RETAIL-BRAND-ASSET-APPLICATION-V1).
  *
@@ -14,7 +15,7 @@ const LOGO_SRCSET = `${at('logo-96.png')} 1x, ${at('logo-192.png')} 2x, ${at('lo
 export function BrandLogo({ caption }: { caption?: string }) {
   return (
     <div className="brand-logo">
-      <img src={LOGO_SRC} srcSet={`${at('logo-192.png')} 1x, ${at('logo-384.png')} 2x`} alt="O4O Retail" className="brand-logo-img" width={96} height={96} />
+      <img src={LOGO_SRC} srcSet={`${at('logo-192.png')} 1x, ${at('logo-384.png')} 2x`} alt={serviceName()} className="brand-logo-img" width={96} height={96} />
       {caption && <div className="brand-logo-caption">{caption}</div>}
     </div>
   );

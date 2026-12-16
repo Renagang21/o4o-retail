@@ -8,6 +8,7 @@ import { requireActor, requireAdminWork, type RequestContext } from '../http/con
 import { badRequest, conflict, notFound } from '../http/errors.js';
 import { operatorAlerts, sendOperatorKakao } from './ops-alerts.js';
 import { KakaoGatewayError, memoText, type GrantBox, type KakaoGateway } from '../ops-kakao.js';
+import { serviceName } from '../service-name.js';
 
 /**
  * 운영자 알림 화면 API: 지금 알림 목록(관리자 대시보드), 본인 카카오톡 알림 연결·시험·해제(운영자·회원 공용 연결).
@@ -70,8 +71,8 @@ export function opsRoutes(
   });
 
   // 카카오톡 알림 연결(나에게 보내기): 운영자는 관리자 홈에서, 회원은 My Home 계정 설정에서 같은 연결을 쓴다
-  kakaoRoutes('/api/admin/kakao-alerts', async (request) => (await requireAdminWork(ctx, request, 'home.kakao')).userId, '[O4O Retail 운영] 카카오톡 알림 시험입니다.', '/admin', 'ops.kakao');
-  kakaoRoutes('/api/me/kakao-alerts', async (request) => (await requireActor(ctx, request)).userId, '[O4O Retail] 카카오톡 알림 시험입니다.', '/my', 'me.kakao');
+  kakaoRoutes('/api/admin/kakao-alerts', async (request) => (await requireAdminWork(ctx, request, 'home.kakao')).userId, `[${serviceName()} 운영] 카카오톡 알림 시험입니다.`, '/admin', 'ops.kakao');
+  kakaoRoutes('/api/me/kakao-alerts', async (request) => (await requireActor(ctx, request)).userId, `[${serviceName()}] 카카오톡 알림 시험입니다.`, '/my', 'me.kakao');
 
   function kakaoRoutes(base: string, who: (request: FastifyRequest) => Promise<string>, testText: string, testPath: string, auditPrefix: string) {
     app.get(base, async (request) => {
