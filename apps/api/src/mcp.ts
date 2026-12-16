@@ -267,13 +267,18 @@ export const workspaceTool = {
       user: '연결한 사용자(이름)',
       memberships: '소속 사업체마다 orgId·종류·역할·상태·serviceLimited·쓸 수 있는 도구(tools)·안내(nextAction)',
       defaultOrgs: '종류별로 쓸 수 있는 사업체가 하나일 때 그 orgId(store·supplier·cooperative)',
-      forums: '(공통 묶음) 글 초안을 쓸 수 있는 포럼(slug·name·kind). save_content_draft 의 forumSlug',
       nextAction: '쓸 수 있는 사업체가 없을 때 안내',
       applyUrl: '사업 참여 신청 주소(소속이 없을 때)',
       note: '사용 안내',
     },
   } as ToolOutput,
 };
+
+/** 공통 묶음 workspace 결과. legacy(ChatGPT 심사본) 정의는 바꾸지 않는다 */
+const commonWorkspaceOutput: ToolOutput = {
+  fields: { ...(workspaceTool.output as { fields: Record<string, string> }).fields, forums: '글 초안을 쓸 수 있는 포럼(slug·name·kind). save_content_draft 의 forumSlug' },
+};
+const workspaceOutputOf = (common: boolean) => (common ? commonWorkspaceOutput : workspaceTool.output);
 
 /**
  * 문서·시험용 도구 목록. 등록 순서(workspace 다음 mcpTools)와 같다.
@@ -286,7 +291,7 @@ export function mcpToolCatalog(aiChannel: AiChannel = 'general', toolset: McpToo
       name: workspaceTool.name,
       description: common ? COMMON_WORKSPACE.description : workspaceTool.description,
       annotations: (common ? { ...workspaceTool.hints, title: COMMON_WORKSPACE.title, idempotentHint: true } : workspaceTool.hints) as unknown as Record<string, boolean | undefined>,
-      permission: null, consent: workspaceTool.consent as McpScope | null, confirm: undefined, output: workspaceTool.output, replay: undefined,
+      permission: null, consent: workspaceTool.consent as McpScope | null, confirm: undefined, output: workspaceOutputOf(common), replay: undefined,
     },
     ...mcpToolsFor(aiChannel, toolset).map((t) => ({ name: t.name, description: t.description, annotations: t.hints as unknown as Record<string, boolean | undefined>, permission: t.permission as Permission | null, consent: t.consent as McpScope | null, confirm: t.confirm, output: t.output, replay: t.replay })),
     ...accountToolsFor(toolset).map((t) => ({ name: t.name, description: t.description, annotations: t.hints as unknown as Record<string, boolean | undefined>, permission: null, consent: t.consent, confirm: undefined, output: t.output, replay: undefined })),
@@ -569,7 +574,7 @@ export function buildServer(
     {
       description: common ? COMMON_WORKSPACE.description : workspaceTool.description,
       annotations: common ? { ...workspaceTool.hints, title: COMMON_WORKSPACE.title, idempotentHint: true } : workspaceTool.hints,
-      outputSchema: outputSchemaOf(workspaceTool.output),
+      outputSchema: outputSchemaOf(workspaceOutputOf(common)),
       _meta: { securitySchemes: securitySchemes(workspaceTool.consent) },
     },
     async () => {
