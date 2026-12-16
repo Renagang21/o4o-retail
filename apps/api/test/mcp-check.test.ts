@@ -23,8 +23,12 @@ describe('PlayMCP 점검 스크립트', () => {
     expect(r.tools).toBe(17);
     expect(r.checks.filter((c: { ok: boolean }) => !c.ok)).toEqual([]);
     expect(r.checks.map((c: { name: string }) => c.name)).toEqual(
-      expect.arrayContaining([expect.stringContaining('401'), expect.stringContaining('도구 수'), expect.stringContaining('응답 시간 find_stores')]),
+      expect.arrayContaining([expect.stringContaining('401'), expect.stringContaining('도구 수'), expect.stringContaining('응답 시간 find_stores'), expect.stringContaining('서버 처리 시간')]),
     );
+    // 서버가 싣는 Server-Timing 으로 서버 처리·네트워크를 나누고, 첫 호출과 p95·p99 를 낸다
+    const f = r.latency.find_stores;
+    expect(f).toMatchObject({ runs: 5, failed: 0, first: { up: expect.any(Number) }, total: { p95: expect.any(Number), p99: expect.any(Number) }, server: { avg: expect.any(Number) }, network: { avg: expect.any(Number) } });
+    expect(f.server.avg).toBeLessThanOrEqual(f.total.avg);
   });
 
   it('ChatGPT 심사본(/mcp, 55개)은 PlayMCP 기준을 통과하지 못한다(도구 수·인증)', async () => {

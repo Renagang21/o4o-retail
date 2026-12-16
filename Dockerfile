@@ -28,7 +28,10 @@ COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /src/apps/api/dist ./dist
 COPY --from=build /src/apps/api/drizzle ./drizzle
 COPY --from=build /src/apps/web/dist ./web
+# MCP 점검·응답 시간 측정(바깥 의존성 없는 한 파일). 서울 지역 작업에서 국내 응답 시간을 잴 때 쓴다:
+#   gcloud run jobs execute retailtok-ops --region asia-northeast3 --wait --args tools/mcp-check.mjs,https://retailtok.co.kr/mcp,--runs,200
+COPY scripts/mcp-check.mjs ./tools/mcp-check.mjs
 USER node
 EXPOSE 8080
-# Jobs: node dist/db/migrate.js | node dist/scripts/billing-renew.js | node dist/scripts/storage.js purge-closed
+# Jobs: node tools/mcp-check.mjs <MCP 주소> | node dist/db/migrate.js | node dist/scripts/billing-renew.js | node dist/scripts/storage.js purge-closed
 CMD ["node", "--enable-source-maps", "dist/server.js"]
