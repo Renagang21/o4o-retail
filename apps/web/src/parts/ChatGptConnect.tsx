@@ -1,7 +1,7 @@
 import type { AiConnectConfig, AiConnectionStatus } from '@o4o-retail/shared';
 import { api, ApiFailure, authClient } from '../api';
 import { chatgptGuide } from '../pages/chatgpt-guide';
-import { apexHref } from '../site';
+import { apexHref, serviceName } from '../site';
 import { Badge, DataTable, useLoad } from '../ui';
 
 /*
@@ -60,7 +60,7 @@ type Tone = 'ok' | 'warn' | 'bad' | 'neutral';
 export function connectionOf(s: AiConnectionStatus | undefined): { tone: Tone; label: string; note: string | null } {
   if (!s) return { tone: 'neutral', label: '확인하지 못함', note: '연결 상태를 불러오지 못했습니다. ‘다시 확인’을 누르세요.' };
   if (s.clientDisabled) return { tone: 'bad', label: '사용 불가(차단됨)', note: '운영자가 이 AI 연결을 막았습니다. 해제한 뒤 고객센터에 문의하세요.' };
-  if (s.tokenState === 'revoked') return { tone: 'warn', label: '연결 해제됨', note: '이 연결은 더 쓸 수 없습니다. AI 쪽에서 O4O Retail 연결을 끊고 다시 연결하세요.' };
+  if (s.tokenState === 'revoked') return { tone: 'warn', label: '연결 해제됨', note: `이 연결은 더 쓸 수 없습니다. AI 쪽에서 ${serviceName()} 연결을 끊고 다시 연결하세요.` };
   if (s.tokenState === 'expired') return { tone: 'warn', label: '토큰 만료', note: '오래 쓰지 않아 연결이 끝났습니다. AI 쪽에서 다시 연결하세요.' };
   if (s.tokenState === 'none') return { tone: 'neutral', label: '연결됨', note: '로그인 유지 토큰이 아직 없습니다. 쓰다가 끊기면 다시 연결할 때 로그인 유지에 동의하세요.' };
   return { tone: 'ok', label: '연결됨', note: null };
@@ -139,7 +139,7 @@ export function ChatGptConnect({ variant, signedIn, conns: shared }: { variant: 
           </ol>
           <div className="row-actions">
             <a className="btn btn-primary" href={cfg.data!.chatgptAppUrl!} target="_blank" rel="noopener noreferrer">
-              ChatGPT 에서 O4O Retail 열기
+              ChatGPT 에서 {serviceName()} 열기
             </a>
             {!signedIn && (
               <a className="btn" href="/signup?next=%2Fmy%2Fai">

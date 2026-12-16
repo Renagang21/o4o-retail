@@ -143,7 +143,7 @@ export async function buildApp(
       return reply.code(503).send({ ok: false });
     }
   });
-  if (env.WEB_DIST_DIR) serveWebApp(app, env.WEB_DIST_DIR);
+  if (env.WEB_DIST_DIR) serveWebApp(app, env.WEB_DIST_DIR, { service: env.APP_SERVICE, origin: site.apex });
 
   // Better Auth 엔드포인트를 Fastify 요청/응답으로 연결한다.
   // OAuth 토큰 엔드포인트는 폼 본문을 쓴다 (RFC 6749). 폼 처리는 이 경로 안에서만 받는다(나머지 업무 API는 415).

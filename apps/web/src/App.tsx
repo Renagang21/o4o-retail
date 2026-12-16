@@ -92,7 +92,9 @@ function MainApp({ space }: { space: ReturnType<typeof currentSpace> }) {
     // 로그인 전이면 로그인한 뒤 그 주소로 간다
     window.location.replace(signedIn ? legacy : `${apexHref('/login')}?next=${encodeURIComponent(legacy)}`);
   }, [legacy, signedIn]);
-  const needLogin = (workSpace || isMyPath(path)) && !session.isPending && !session.data;
+  // 대표 주소 하나에서 업무를 하는 체계(retailtok·개발용 한 주소)의 업무 진입 값(?go=·?org=·?item=)은 로그인 뒤 그 업무로 이어 간다
+  const singleWork = space === 'single' && path === '/' && /[?&](go=(community|creator)|org=|item=)/.test(window.location.search);
+  const needLogin = (workSpace || singleWork || isMyPath(path)) && !session.isPending && !session.data;
   useEffect(() => {
     if (needLogin) window.location.replace(workSpace ? loginHref() : `/login?next=${encodeURIComponent(path + window.location.search)}`);
   }, [needLogin, workSpace, path]);
@@ -226,7 +228,7 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
   };
 
   if (needsPolicyGate(me.data)) return <PolicyGate pending={me.data!.pendingPolicies} ageRequired={me.data!.ageConfirmRequired} onDone={me.reload} />;
-  const spaceName = single ? '업무(개발용 한 주소)' : spaceLabel[space as SpaceKey];
+  const spaceName = single ? '업무 공간' : spaceLabel[space as SpaceKey];
   // 이 공간에서 고를 수 있는 곳: 사업체 + (캠페인 공간·개발용) 크리에이터 + (커뮤니티·개발용) 커뮤니티
   const choices = [
     ...memberships.map((m) => ({ id: m.orgId, label: m.name, meta: orgMeta(m) })),

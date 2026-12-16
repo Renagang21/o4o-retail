@@ -1,6 +1,7 @@
 import { CAMPAIGN_NOTICE, FUNDING_NOTICE } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, can, type MembershipView } from '../api';
+import { serviceName } from '../site';
 import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, formatWon, listState, promptDialog, useAction, useLoad, usePage } from '../ui';
 
 /*
@@ -982,7 +983,7 @@ export function SupplierCampaigns({ m }: { m: MembershipView }) {
               </select>
             </label>
             <label>
-              보상 <small>글로 적습니다. O4O Retail 은 대금을 중개하지 않습니다</small>
+              보상 <small>글로 적습니다. {serviceName()} 은 대금을 중개하지 않습니다</small>
               <input maxLength={500} value={editing.form.rewardText} onChange={(e) => set('rewardText', e.target.value)} />
             </label>
             <label>
