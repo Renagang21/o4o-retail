@@ -1,4 +1,5 @@
 import type { Mailer } from '../mail/mailer.js';
+import type { JobName } from '../jobs.js';
 import { adminDutyLabel, adminWorks, canDoAdminWork, normalizeDuties, ORG_HEADER, type AdminGrant, type AdminWork, type AdminWorkKey, type MemberRole, type OrgKind } from '@o4o-retail/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { fromNodeHeaders } from 'better-auth/node';
@@ -39,6 +40,8 @@ export interface RequestContext {
   now?: () => Date;
   /** 관리자 전용 인증(admin. 주소). 주소 공간이 꺼져 있으면 없고, 일반 로그인 + platform_admins 로 확인한다 */
   adminAuth?: AdminAuth | null;
+  /** 이 서비스가 돌리는 정기 작업(운영자 화면·알림 점검 대상). 없으면 전부 */
+  jobs?: readonly JobName[];
 }
 
 const actorCache = new WeakMap<FastifyRequest, Actor | null>();

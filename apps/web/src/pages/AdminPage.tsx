@@ -20,6 +20,7 @@ import { AdminAlerts } from './AdminOps';
 import { AdminStaff } from './AdminStaff';
 import { useCan } from './adminNav';
 import { isImeComposing } from '../a11y';
+import { subscriptionOffered } from '../site';
 import { AdminAudit, MyHandled } from './AdminHistory';
 import { AdminConnections, AdminPurge, AdminSystem } from './AdminSystem';
 
@@ -314,7 +315,7 @@ function OrgDrawer({ org, version, onClose, footer }: { org: AdminOrgRow; versio
         <dd>{orgInfoText(org)}</dd>
         <dt>신청</dt>
         <dd>{formatDate(org.createdAt)}</dd>
-        {x && (
+        {x && subscriptionOffered() && (
           <>
             <dt>구독</dt>
             <dd>
@@ -324,6 +325,10 @@ function OrgDrawer({ org, version, onClose, footer }: { org: AdminOrgRow; versio
             </dd>
             <dt>최근 결제</dt>
             <dd>{x.recentPayments.length ? x.recentPayments.map((p) => `${formatDate(p.createdAt)} ${formatWon(p.amountWon)} ${p.status}${p.refundedWon ? ` (환불 ${formatWon(p.refundedWon)})` : ''}`).join('\n') : '없음'}</dd>
+          </>
+        )}
+        {x && (
+          <>
             <dt>계약</dt>
             <dd>
               {x.contract.closedAt

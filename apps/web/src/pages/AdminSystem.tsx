@@ -2,6 +2,7 @@ import type { AiConnectionSummary } from '@o4o-retail/shared';
 import { Fragment, useState } from 'react';
 import { api, orgStatusLabel } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, noticeDialog, promptDialog, useAction, useLoad } from '../ui';
+import { subscriptionOffered } from '../site';
 
 interface SystemView {
   checkedAt: string;
@@ -63,8 +64,12 @@ export function AdminSystem() {
               <dd>{onOff(s.config.mail)}</dd>
               <dt>파일 저장</dt>
               <dd>{s.config.fileStorage === 'cloud' ? <Badge tone="ok">클라우드</Badge> : <Badge tone="warn">DB 임시 저장</Badge>}</dd>
-              <dt>결제(토스)</dt>
-              <dd>{onOff(s.config.payments)}</dd>
+              {subscriptionOffered() && (
+                <>
+                  <dt>결제(토스)</dt>
+                  <dd>{onOff(s.config.payments)}</dd>
+                </>
+              )}
               <dt>내장 AI</dt>
               <dd>{onOff(s.config.ai)}</dd>
               <dt>카카오 로그인</dt>

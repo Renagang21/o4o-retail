@@ -245,3 +245,24 @@ test('retailtok 권한·로그인 흐름: 로그인 전 진입 값은 로그인 
   expect([401, 403, 404]).toContain(asAdmin);
   await page.close();
 });
+
+test('retailtok 운영 관리: 구독·이용료 화면과 PG 점검·환불정책 종류가 없다(구독 없는 서비스)', async ({ page }) => {
+  await page.goto(`${at('admin')}/`);
+  const res = await post(page, '/api/admin-auth/sign-in/social', { provider: 'google', idToken: { token: 'e2e-google-admin' } });
+  expect(res.status, res.body).toBe(200);
+  await page.goto(`${at('admin')}/admin/legal`);
+  await expect(page.getByRole('heading', { name: '약관·사업자 정보' }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'PG 신청 전 점검' })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: /환불/ })).toHaveCount(0);
+  const menu = page.locator('.side-nav').first();
+  await expect(menu.getByRole('button', { name: '이용료·환불' })).toHaveCount(0);
+  await page.goto(`${at('admin')}/operations`);
+  await expect(page.locator('.side-nav').first().getByRole('button').first()).toBeVisible();
+  await expect(page.locator('.side-nav').first().getByRole('button', { name: '구독·결제·이용실적' })).toHaveCount(0);
+  await page.goto(`${at('admin')}/admin/system`);
+  await expect(page.getByText('메일 발송').first()).toBeVisible();
+  await expect(page.getByText('결제(토스)')).toHaveCount(0);
+  // 없는 화면 주소는 관리자 첫 화면으로
+  await page.goto(`${at('admin')}/admin/billing`);
+  await expect(page).not.toHaveURL(/\/admin\/billing/);
+});

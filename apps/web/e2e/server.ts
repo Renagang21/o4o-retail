@@ -78,6 +78,13 @@ for (const duty of adminDuties) {
  * 브라우저는 *.retail.test 를 127.0.0.1 로 보낸다(playwright.config.ts 의 spaces 프로젝트).
  * 관리자 Google 로그인은 시험용 확인 함수로 대신한다(ID 토큰 문자열 = 'e2e-google-admin').
  */
+const e2eAdminGoogle = {
+  verifyIdToken: async (token: string) => token === 'e2e-google-admin',
+  getUserInfo: async (t: { idToken?: string }) =>
+    t.idToken === 'e2e-google-admin'
+      ? { user: { id: 'e2e-google-admin', email: ADMIN.email, name: ADMIN.name, emailVerified: true }, data: { sub: 'e2e-google-admin' } }
+      : null,
+};
 const spacesPort = port + 1;
 const apex = `http://retail.test:${spacesPort}`;
 const spacesEnv = loadEnv({
@@ -98,13 +105,7 @@ const spaces = await buildApp(spacesEnv, {
   gemini: null,
   voice: null,
   mailer,
-  adminGoogle: {
-    verifyIdToken: async (token) => token === 'e2e-google-admin',
-    getUserInfo: async (t) =>
-      t.idToken === 'e2e-google-admin'
-        ? { user: { id: 'e2e-google-admin', email: ADMIN.email, name: ADMIN.name, emailVerified: true }, data: { sub: 'e2e-google-admin' } }
-        : null,
-  },
+  adminGoogle: e2eAdminGoogle,
 });
 await spaces.app.listen({ port: spacesPort, host: '127.0.0.1' });
 /*
@@ -127,7 +128,7 @@ const rt = await buildApp(
     GOOGLE_CLIENT_SECRET: 'e2e-google-client-secret',
     WEB_DIST_DIR: env.WEB_DIST_DIR!,
   }),
-  { files: createMemoryStore(), gemini: null, voice: null, mailer, adminGoogle: { verifyIdToken: async () => false, getUserInfo: async () => null } },
+  { files: createMemoryStore(), gemini: null, voice: null, mailer, adminGoogle: e2eAdminGoogle },
 );
 await rt.app.listen({ port: rtPort, host: '127.0.0.1' });
 // 시험 운영자 계정에 Google 연결(가짜 계정 번호)

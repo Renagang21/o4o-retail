@@ -33,7 +33,7 @@ export function opsRoutes(
 
   app.get('/api/admin/alerts', async (request) => {
     const worker = await requireAdminWork(ctx, request, 'home.alerts');
-    return { alerts: await operatorAlerts(db, ctx.now?.() ?? new Date(), worker.grant) };
+    return { alerts: await operatorAlerts(db, ctx.now?.() ?? new Date(), worker.grant, ctx.jobs) };
   });
 
   /**
@@ -48,8 +48,8 @@ export function opsRoutes(
     const dbMs = Date.now() - started;
     const migrations = (await db.execute<{ n: number; last: string | null }>(sql`select count(*)::int as n, max(created_at)::text as last from drizzle.__drizzle_migrations`).catch(() => ({ rows: [] as { n: number; last: string | null }[] }))).rows[0] ?? null;
     const [jobs, alerts, mail, orgs, users, admins] = await Promise.all([
-      jobStatus(db, now),
-      operatorAlerts(db, now),
+      jobStatus(db, now, ctx.jobs),
+      operatorAlerts(db, now, undefined, ctx.jobs),
       db.execute<{ status: string; n: number }>(sql`select status, count(*)::int as n from mail_outbox where created_at > now() - interval '7 days' group by status`),
       db.execute<{ status: string; n: number }>(sql`select status::text, count(*)::int as n from organizations group by status`),
       db.execute<{ n: number; withdrawn: number }>(sql`select count(*)::int as n, count(*) filter (where withdrawn_at is not null)::int as withdrawn from auth_user where (email_verified or withdrawn_at is not null) and not sandbox`),

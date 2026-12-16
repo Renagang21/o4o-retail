@@ -17,7 +17,7 @@ export function mailRoutes(app: FastifyInstance, ctx: RequestContext, alimtalk: 
   // 운영자: 정기 작업 실행 상태(마지막 성공·실패·늦음)
   app.get('/api/admin/jobs', async (request) => {
     await requireAdminWork(ctx, request, 'home.jobs');
-    return jobStatus(ctx.db);
+    return jobStatus(ctx.db, new Date(), ctx.jobs);
   });
 
   app.get('/api/public/features', async () => ({
