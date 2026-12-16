@@ -1,3 +1,4 @@
+import { announceStore } from '../indexnow.js';
 import {
   bulkListingsInput,
   bulkProductRequestsInput,
@@ -158,6 +159,7 @@ export async function bulkCreateListings(db: Db, scope: OrgScope, items: BulkLis
         .onConflictDoNothing()
         .returning({ id: storeListings.id });
       results.push({ productId: item.productId, outcome: row ? 'created' : 'already' });
+      if (row) announceStore(scope.org.id);
     }
     const created = results.filter((r) => r.outcome === 'created').length;
     if (created) {

@@ -384,3 +384,49 @@ test('방문 구매 예약: 고객 문의에서 예약 확인 → 고객 내 문
   await consumerCtx.close();
   await admin.dispose();
 });
+
+test('매장 홈페이지 → 이 매장에 문의하기 → 내 문의에서 새 문의(구비 요청) 작성', async ({ page, browser }) => {
+  const admin = await request.newContext({ baseURL: BASE });
+  await signIn(admin, ADMIN.email, ADMIN.password);
+  await signUp(page.request, 'ds-ask-owner');
+  const store = await activeOrg(page.request, admin, 'store', '홈페이지 문의 매장');
+  const slug = `ds-ask-${Date.now().toString(36)}`;
+  await call(page.request, 'POST', '/api/org/site', { org: store, body: { slug, title: '홈페이지 문의 매장', intro: '동네 생활용품점', enabled: true } });
+  const draft = await call(page.request, 'POST', '/api/org/site/draft', { org: store, body: { pages: [{ path: '', title: '홈', html: '<h1>{{store.name}}</h1><p>{{site.intro}}</p>{{block:products}}' }] } });
+  await call(page.request, 'POST', '/api/org/site/publish', { org: store, body: { confirmed: true, expectedVersion: draft.version } });
+
+  const consumerCtx = await browser.newContext({ baseURL: BASE });
+  const consumer = await consumerCtx.newPage();
+  await signUp(consumer.request, 'ds-ask-consumer');
+  const shot = async (name: string) => {
+    const dir = process.env.CAPTURE_DIR;
+    if (dir) await consumer.screenshot({ path: `${dir}/${name}.png`, fullPage: true });
+  };
+  for (const width of WIDTHS) {
+    await consumer.setViewportSize({ width, height: 900 });
+    await consumer.goto(`/pub/h/${slug}`);
+    expect(await overflow(consumer), `/pub/h @${width}`).toBeLessThanOrEqual(1);
+    if (width === 1280 || width === 390) await shot(`homepage-${width}`);
+  }
+  await consumer.getByRole('link', { name: '이 매장에 문의하기' }).click();
+  await expect(consumer).toHaveURL(new RegExp(`/my/messages\\?store=${slug}$`));
+  await expect(consumer.getByRole('heading', { name: '홈페이지 문의 매장에 문의하기' })).toBeVisible();
+  for (const width of WIDTHS) {
+    await consumer.setViewportSize({ width, height: 900 });
+    expect(await overflow(consumer), `/my/messages?store @${width}`).toBeLessThanOrEqual(1);
+    if (width === 1280 || width === 390) await shot(`compose-${width}`);
+  }
+  await consumer.getByLabel('종류').selectOption('stock_request');
+  await consumer.getByLabel('상품').fill('건전지 AA');
+  await consumer.getByRole('button', { name: '보내기' }).click();
+  await expect(consumer.getByRole('dialog')).toContainText('문의를 보냈습니다.');
+  await consumer.getByRole('dialog').getByRole('button').first().click();
+  await expect(consumer).toHaveURL(/\/my\/messages$/);
+  await expect(consumer.getByText('건전지 AA 상품을 들여 주실 수 있을까요?')).toBeVisible();
+
+  await page.goto(`/?org=${store}`);
+  await openWork(page, '고객 문의');
+  await expect(page.getByText('건전지 AA 상품을 들여 주실 수 있을까요?')).toBeVisible();
+  await consumerCtx.close();
+  await admin.dispose();
+});

@@ -1,3 +1,4 @@
+import { announceStore } from '../indexnow.js';
 import {
   applyCampaignInput,
   applyRecruitmentInput,
@@ -322,6 +323,7 @@ export async function decideApplication(db: Db, scope: OrgScope, applicationId: 
           .onConflictDoNothing()
           .returning({ id: storeListings.id });
         listing = l ? 'created' : 'exists';
+        if (l) announceStore(target.a.storeOrgId);
       }
     }
     await audit(tx, {

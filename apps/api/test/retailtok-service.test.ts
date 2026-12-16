@@ -79,6 +79,22 @@ describe('retailtok 서비스', () => {
     expect(steps.map((s) => s.key)).not.toContain('billing');
   });
 
+  it('공개 홈페이지·llms.txt 는 retailtok 이름과 공개 홈페이지 아이콘을 쓴다(O4O 브랜드와 섞이지 않음)', async () => {
+    const owner = await signUp(t, 'rt-site');
+    const org = await activeOrg(admin, owner, 'store', 'retailtok 홈페이지 매장');
+    const slug = `rt-site-${Date.now().toString(36)}`;
+    await owner.request('POST', '/api/org/site', { org, body: { slug, title: '동네 가게', intro: '소개', enabled: true } });
+    const d = await owner.request('POST', '/api/org/site/draft', { org, body: { pages: [{ path: '', title: '홈', html: '<p>안녕하세요</p>' }] } });
+    await owner.request('POST', '/api/org/site/publish', { org, body: { confirmed: true, expectedVersion: d.body.version } });
+    const home = (await t.app.inject({ method: 'GET', url: `/pub/h/${slug}` })).body;
+    expect(home).toContain('<link rel="icon" href="/brand/retailtok/v1/space/pub.ico" sizes="any">');
+    expect(home).toContain('이 홈페이지는 retailtok 에서 운영합니다.');
+    expect(home).not.toContain('O4O Retail');
+    expect(home).not.toContain('/brand/v1/');
+    const llms = (await t.app.inject({ method: 'GET', url: '/llms.txt' })).body;
+    expect(llms).toMatch(/^# retailtok\n/);
+  });
+
   it('구독 제한 켜기와 호스트 나누기 설정은 받지 않는다', () => {
     const base = { NODE_ENV: 'test', DATABASE_URL: 'postgres://x', BETTER_AUTH_SECRET: 'x'.repeat(32), BETTER_AUTH_URL: 'http://a.test', WEB_ORIGINS: 'http://a.test', APP_SERVICE: 'retailtok' };
     expect(loadEnv(base).APP_SERVICE).toBe('retailtok');

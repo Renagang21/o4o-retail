@@ -1,3 +1,4 @@
+import { announceStore } from '../indexnow.js';
 import {
   CONTENT_ASSET_BYTES_MAX,
   PHOTO_RIGHTS_TERMS,
@@ -556,6 +557,7 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
     const row = await load(db, scope.org.id, id);
     if (row.origin === 'original') throw badRequest('CHANNEL_TARGET', '공급자 원본은 홈페이지에 올릴 수 없습니다.');
     await db.update(contentItems).set({ onHomepage }).where(eq(contentItems.id, id));
+    announceStore(scope.org.id);
     await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'content.homepage', targetType: 'content', targetId: id, detail: { onHomepage } });
     return getContent(db, scope, id);
   });
@@ -885,6 +887,7 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
     const input = siteInput.parse(request.body);
     const values = { ...input, updatedBy: scope.actor.userId, updatedAt: new Date() };
     await db.insert(storeSites).values({ orgId: scope.org.id, ...values }).onConflictDoUpdate({ target: storeSites.orgId, set: values });
+    announceStore(scope.org.id);
     await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'site.save', targetType: 'site', targetId: scope.org.id, detail: { slug: input.slug, enabled: input.enabled } });
     return { site: { ...input, path: `/pub/h/${input.slug}` }, publicOrigin: opts.publicOrigin };
   });

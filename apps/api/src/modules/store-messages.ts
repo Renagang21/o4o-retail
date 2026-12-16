@@ -360,6 +360,13 @@ export function storeMessageRoutes(app: FastifyInstance, ctx: RequestContext) {
     return closeStoreMessage(ctx.db, scope, z.object({ id: z.uuid() }).parse(request.params).id);
   });
   // 고객(로그인한 회원 누구나): 내 문의 보기·이어 쓰기. 새 문의는 매장 홈페이지·AI 대화에서
+  /** 홈페이지 '이 매장에 문의하기'로 왔을 때: 문의를 받는 매장인지와 이름(새 문의 작성 화면 제목) */
+  app.get('/api/me/store-messages/store', async (request) => {
+    await requireActor(ctx, request);
+    const { slug } = z.object({ slug: z.string().regex(/^[a-z0-9-]{3,40}$/) }).parse(request.query);
+    const store = await openStore(ctx.db, { slug });
+    return { slug, name: store.name };
+  });
   app.get('/api/me/store-messages', async (request) => ({ items: await listMyStoreMessages(ctx.db, (await requireActor(ctx, request)).userId) }));
   app.post('/api/me/store-messages', async (request) => sendStoreMessage(ctx.db, (await requireActor(ctx, request)).userId, request.body as SendStoreMessage));
 }
