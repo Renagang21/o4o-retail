@@ -397,9 +397,9 @@ export function SupplierRecruitments({ m }: { m: MembershipView }) {
 const fundingLabel: Record<string, [string, 'neutral' | 'ok' | 'warn' | 'bad']> = {
   draft: ['작성 중', 'neutral'],
   submitted: ['운영자 검토 중', 'warn'],
-  recruiting: ['모집 중', 'ok'],
-  development: ['목표 달성 · 진행', 'ok'],
-  closed: ['종료', 'neutral'],
+  recruiting: ['참여 매장 모집 중', 'ok'],
+  development: ['런칭 확정 · 진행', 'ok'],
+  closed: ['런칭 종료', 'neutral'],
 };
 export const FundingBadge = ({ s }: { s: string }) => <Badge tone={fundingLabel[s]?.[1]}>{fundingLabel[s]?.[0] ?? s}</Badge>;
 
@@ -466,9 +466,9 @@ export function StoreFundings({ m }: { m: MembershipView }) {
               {f.summary && <p>{f.summary}</p>}
               {f.description && <p className="pre small">{f.description}</p>}
               <div className="small">
-                목표 {formatWon(f.targetAmountWon)} · 최소 참여금 {formatWon(f.minPledgeWon)} · 참여 {f.totals.participants}/{f.maxParticipants}곳 · 의사 합계 {formatWon(f.totals.pledgedWon)}
+                목표 {formatWon(f.targetAmountWon)} · 최소 참여금액 {formatWon(f.minPledgeWon)} · 참여 {f.totals.participants}/{f.maxParticipants}곳 · 의사 합계 {formatWon(f.totals.pledgedWon)}
               </div>
-              {f.rewardText && <p className="small pre">참여 혜택: {f.rewardText}</p>}
+              {f.rewardText && <p className="small pre">공급 상품: {f.rewardText}</p>}
               {f.operatorNote && <p className="small text-warn">운영자 안내: {f.operatorNote}</p>}
               {active &&
                 f.notices
@@ -678,11 +678,11 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
     ['summary', '한 줄 소개', 'text'],
     ['description', '설명', 'area'],
     ['targetAmountWon', '목표 금액(원)', 'num'],
-    ['minPledgeWon', '최소 참여금(원)', 'num'],
+    ['minPledgeWon', '최소 참여금액(원)', 'num'],
     ['maxParticipants', '최대 참여 매장 수', 'num'],
     ['startsOn', '시작일', 'date'],
     ['endsOn', '종료일', 'date'],
-    ['rewardText', '참여 혜택', 'area'],
+    ['rewardText', '공급 상품', 'area'],
   ];
   return (
     <ListWorkspace

@@ -30,13 +30,13 @@ export async function runDeadlineReminders(db: Db, now = new Date()) {
     .where(and(eq(fundings.status, 'recruiting'), eq(fundings.endsOn, tomorrow)));
   for (const f of ending) {
     const sent = await once('funding.ends', f.id, async (tx) => {
-      await notify(tx, { orgId: f.supplierOrgId, kind: 'deadline.soon', audience: 'managers', message: `상품 런칭 「${f.title}」 모집이 내일(${tomorrow}) 마감됩니다.`, targetType: 'funding', targetId: f.id });
+      await notify(tx, { orgId: f.supplierOrgId, kind: 'deadline.soon', audience: 'managers', message: `상품 런칭 「${f.title}」 참여 신청 기간이 내일(${tomorrow}) 마감됩니다.`, targetType: 'funding', targetId: f.id });
       const stores = await tx
         .select({ storeOrgId: fundingParticipants.storeOrgId })
         .from(fundingParticipants)
         .where(and(eq(fundingParticipants.fundingId, f.id), isNull(fundingParticipants.withdrawnAt)));
       for (const s of stores) {
-        await notify(tx, { orgId: s.storeOrgId, kind: 'deadline.soon', audience: 'managers', message: `참여한 상품 런칭 「${f.title}」 모집이 내일(${tomorrow}) 마감됩니다.`, targetType: 'funding', targetId: f.id });
+        await notify(tx, { orgId: s.storeOrgId, kind: 'deadline.soon', audience: 'managers', message: `참여한 상품 런칭 「${f.title}」 참여 신청 기간이 내일(${tomorrow}) 마감됩니다.`, targetType: 'funding', targetId: f.id });
       }
     });
     if (sent) fundingsSent++;

@@ -619,7 +619,7 @@ export async function getSupplierFunding(db: Db, scope: OrgScope, id: string) {
 export async function saveFunding(db: Db, scope: OrgScope, input: SaveFundingInput, id?: string) {
   if (input.productId) await assertOfferedProduct(db, scope.org.id, input.productId);
   if (input.minPledgeWon > input.targetAmountWon) {
-    throw new AppError(400, 'FUNDING_AMOUNTS', '최소 참여금이 목표 금액보다 큽니다.');
+    throw new AppError(400, 'FUNDING_AMOUNTS', '최소 참여금액이 목표 금액보다 큽니다.');
   }
   const values = {
     title: input.title,
@@ -717,7 +717,7 @@ export async function joinFunding(db: Db, scope: OrgScope, id: string, input: z.
       throw conflict('FUNDING_NOT_OPEN', '지금은 참여할 수 있는 기간이 아닙니다.');
     }
     if (input.pledgeWon < f.minPledgeWon) {
-      throw new AppError(400, 'PLEDGE_TOO_SMALL', `최소 참여금은 ${f.minPledgeWon.toLocaleString('ko-KR')}원입니다.`);
+      throw new AppError(400, 'PLEDGE_TOO_SMALL', `최소 참여금액은 ${f.minPledgeWon.toLocaleString('ko-KR')}원입니다.`);
     }
     const [{ n }] = (await tx
       .select({ n: sql<number>`count(*)::int` })
