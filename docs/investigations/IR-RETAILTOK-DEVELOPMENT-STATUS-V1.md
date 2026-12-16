@@ -90,6 +90,7 @@ retailtok 은 같은 코드·같은 이미지로 `APP_SERVICE=retailtok` 설정�
 | R6 | 동의 화면 카카오 제3자 제공 안내(K5) | play 연결일 때 문구 | e2e 캡처 |
 | R7 | 응답 속도 측정 스크립트(K8) | 공개 도구로 평균·p99 를 잰다. 운영 주소에서 실행한다 | 결과를 CHECK 에 기록 |
 | R8 | 시범 자료 실행 | 비밀값 `RETAILTOK_DEMO_EMAILS`(대표자) → 배포 → 미리보기 → `--apply` | find_stores 에 시범 매장이 나옴 |
+| R9 | 일반 회원 포럼 글 초안(개발 1 요청, WO-O4O-RETAIL-COMMON-MCP-FINALIZATION-V1) | 포럼 글 초안 상태(본인만, 화면에서 게시) + `saveForumPostDraft` 함수. 가입한 포럼만, 기존 검증 재사용. 개발 1이 save_content_draft 대상을 넓힘(새 도구 없음) | 시험 |
 
 **외부·대표자 차례(개발과 병행)**
 - 카카오 로그인 비밀값을 넣는다.
