@@ -214,6 +214,7 @@ N개 고름 [일괄 작업] [고르기 풀기]                  ← selection (�
 | 권한 `fundings.read`·`fundings.join`·`fundings.manage` 등, 관리자 업무 `cooperation.fundings`·`cooperation.funding_accounts` | 상품 런칭 보기·참여·운영, 검토·입금 계좌 검토 |
 | 업무 메뉴 id `fundings`(매장)·`supplier-fundings`(공급업체), 공간 키 `funding` | 상품 런칭 참여·상품 런칭 등록·상품 런칭 공간 |
 | API `/api/org/fundings`·`/api/admin/fundings`·`/api/admin/funding-accounts` 등, 알림 종류 `funding.*`, 오류 코드 `FUNDING_*` | 상품 런칭 관련 API·알림·오류 |
+| (바꿈) 내장 AI 업무 지식 `ai/guides/launch.md`, topic `launch`(예전 `funding.md`·`funding`) | 상품 런칭·크리에이터 캠페인 업무 안내 |
 | 주소 `funding.o4o-retail.co.kr`(공간 주소) | 상품 런칭 공간. 주소 변경은 DNS·인증서 작업 때 따로 판단 |
 
 `apps/web/scripts/check-design.mjs` 가 웹 화면 글에 '펀딩'이 다시 들어오는지 검사한다(서버 글은 `apps/api/test/launch-name.test.ts`).

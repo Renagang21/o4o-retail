@@ -318,7 +318,7 @@ export const workGuides = {
 
 /** 내장 AI(O4O 화면 안)에만 주는 업무 안내 */
 export const internalGuides = {
-  "funding": {
+  "launch": {
     "title": "상품 런칭·크리에이터 캠페인",
     "steps": [
       "상품 런칭: 공급자가 입금 계좌를 지정하면 운영자가 계좌와 수취 주체를 검토한 뒤 엽니다. 매장은 참여 의사를 등록하고 안내된 계좌로 직접 입금합니다.",
@@ -413,7 +413,7 @@ export const guideTools: Record<string, readonly string[]> = {
     "get_pc_task",
     "get_pc_run"
   ],
-  "funding": []
+  "launch": []
 };
 
 /** 업무별 오류 대응(오류 코드 → 안내) */
