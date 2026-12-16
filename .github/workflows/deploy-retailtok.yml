@@ -173,11 +173,16 @@ jobs:
             if curl -sf "${APP_ORIGIN}/health/ready" > /dev/null; then break; fi
             sleep 10
           done
-          SERVICE_NOW=$(curl -sf "${APP_ORIGIN}/api/site" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).service??'')}catch{console.log('')}})")
+          # 부하분산기가 retailtok 서비스로 연결되었는지 확인한다(2026-12-16 전환 완료, 아니면 실패)
+          SERVICE_NOW=""
+          for i in 1 2 3 4 5 6; do
+            SERVICE_NOW=$( (curl -sf "${APP_ORIGIN}/api/site" || true) | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).service??'')}catch{console.log('')}})" || true)
+            [ "$SERVICE_NOW" = "retailtok" ] && break
+            sleep 10
+          done
           if [ "$SERVICE_NOW" != "retailtok" ]; then
-            # 부하분산기의 retailtok 호스트 규칙이 아직 기존 서비스(#110 동작)를 가리킨다. 백엔드 전환 뒤 다시 실행한다
-            echo "::notice::retailtok.co.kr 이 아직 retailtok 서비스로 연결되지 않았습니다(지금: ${SERVICE_NOW:-응답 없음}). 서비스 배포는 끝났습니다."
-            exit 0
+            echo "::error::retailtok.co.kr 이 retailtok 서비스로 연결되어 있지 않습니다(지금: ${SERVICE_NOW:-응답 없음}). 부하분산기 호스트 규칙을 확인하세요." >&2
+            exit 1
           fi
           curl -sf "${APP_ORIGIN}/health/ready"
           curl -sf -o /dev/null "${APP_ORIGIN}/"
