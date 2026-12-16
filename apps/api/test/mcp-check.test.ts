@@ -1,0 +1,35 @@
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createTestApp } from './helpers.js';
+
+/** scripts/mcp-check.mjs(PlayMCP 기준 점검·응답 시간)를 실제 서버(/mcp/play)에 돌려 본다 */
+type App = Awaited<ReturnType<typeof createTestApp>>;
+let t: App;
+let base: string;
+
+beforeAll(async () => {
+  t = await createTestApp();
+  base = await t.app.listen({ port: 0, host: '127.0.0.1' });
+});
+afterAll(async () => {
+  await t.app.close();
+});
+
+describe('PlayMCP 점검 스크립트', () => {
+  it('공통 17개 주소는 모든 점검을 통과한다(토큰 없이: 공개 도구·401)', async () => {
+    const m = await import(pathToFileURL(resolve(__dirname, '../../../scripts/mcp-check.mjs')).href);
+    const r = await m.checkMcp(`${base}/mcp/play`, { runs: 5 });
+    expect(r.tools).toBe(17);
+    expect(r.checks.filter((c: { ok: boolean }) => !c.ok)).toEqual([]);
+    expect(r.checks.map((c: { name: string }) => c.name)).toEqual(
+      expect.arrayContaining([expect.stringContaining('401'), expect.stringContaining('도구 수'), expect.stringContaining('응답 시간 find_stores')]),
+    );
+  });
+
+  it('ChatGPT 심사본(/mcp, 55개)은 PlayMCP 기준을 통과하지 못한다(도구 수·인증)', async () => {
+    const m = await import(pathToFileURL(resolve(__dirname, '../../../scripts/mcp-check.mjs')).href);
+    const r = await m.checkMcp(`${base}/mcp`, { runs: 1 });
+    expect(r.checks.find((c: { name: string }) => c.name.startsWith('initialize')).ok).toBe(false);
+  });
+});

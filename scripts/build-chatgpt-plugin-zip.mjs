@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // ChatGPT 플러그인 제출 ZIP 을 만든다(WO-O4O-RETAIL-CHATGPT-PLUGIN-V2 W4-5).
-//   node scripts/build-chatgpt-plugin-zip.mjs [--out dist/o4o-retail-plugin.zip] [--submit]
+//   node scripts/build-chatgpt-plugin-zip.mjs [--out dist/o4o-retail-plugin.zip] [--submit] [--next]
+// - --next: 공통 17개 판(integrations/chatgpt-plugin-17 의 파일이 우선, 없는 파일은 지금 심사본 폴더). 전환 준비용.
 // - --submit: 실제 제출 직전 엄격 검사(시연 영상 주소·번역 길이·defaultPrompt '@'·임시 문구·ChatGPT 동의 범위).
 // - 넣는 파일은 아래 목록으로 고정한다. 폴더에 목록 밖 파일이 있으면 실패한다(README 제외).
 // - 자격증명처럼 보이는 문자열(비밀번호·토큰·키·심사 계정 칸 등)이 있으면 실패한다.
@@ -13,6 +14,10 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const PLUGIN_DIR = join(root, 'integrations/chatgpt-plugin');
 export const PLUGIN_FILES = ['plugin.json', 'mcp.json', 'assets/logo.png', 'skills/o4o-retail-start/SKILL.md'];
+/** 공통 17개 판에서 바뀌는 파일만 담은 폴더(대표자 결정 2026-12-16: ChatGPT 최종 구성은 PlayMCP 와 같은 17개) */
+export const NEXT_DIR = join(root, 'integrations/chatgpt-plugin-17');
+/** overlay 에 있으면 그 파일, 없으면 dir 의 파일 */
+const pathOf = (dir, overlay, f) => (overlay && listFiles(overlay).includes(f) ? join(overlay, f) : join(dir, f));
 const IGNORED = new Set(['README.md']);
 
 /** 제출 파일에 있으면 안 되는 문자열 */
@@ -35,9 +40,10 @@ function listFiles(dir) {
 }
 
 /** 넣을 파일을 검사한다. 문제가 있으면 목록을 돌려준다(빈 목록이면 통과). */
-export function checkPluginFiles(dir = PLUGIN_DIR) {
+export function checkPluginFiles(dir = PLUGIN_DIR, overlay = undefined) {
   const problems = [];
-  const present = listFiles(dir).filter((f) => !IGNORED.has(f));
+  const extra = overlay ? listFiles(overlay).filter((f) => !IGNORED.has(f)) : [];
+  const present = [...new Set([...listFiles(dir).filter((f) => !IGNORED.has(f)), ...extra])];
   for (const f of present) if (!PLUGIN_FILES.includes(f)) problems.push(`목록 밖 파일: ${f}`);
   for (const f of PLUGIN_FILES) {
     if (!present.includes(f)) {
@@ -45,7 +51,7 @@ export function checkPluginFiles(dir = PLUGIN_DIR) {
       continue;
     }
     if (f.endsWith('.png')) continue;
-    const text = readFileSync(join(dir, f), 'utf8');
+    const text = readFileSync(pathOf(dir, overlay, f), 'utf8');
     for (const re of FORBIDDEN) if (re.test(text)) problems.push(`${f}: 자격증명처럼 보이는 문자열(${re.source})`);
     if (f.endsWith('.json')) {
       try {
@@ -121,13 +127,13 @@ const DESCRIPTION_MAX = 4000;
  * - 임시 문구(TODO·TBD·placeholder·임시·작성 중) 금지
  * - mcp.json baseScopes 에 ChatGPT 에서 쓰지 않는 범위가 없어야 한다
  */
-export function checkSubmission(dir = PLUGIN_DIR) {
+export function checkSubmission(dir = PLUGIN_DIR, overlay = undefined) {
   const problems = [];
   let plugin;
   let mcp;
   try {
-    plugin = JSON.parse(readFileSync(join(dir, 'plugin.json'), 'utf8'));
-    mcp = JSON.parse(readFileSync(join(dir, 'mcp.json'), 'utf8'));
+    plugin = JSON.parse(readFileSync(pathOf(dir, overlay, 'plugin.json'), 'utf8'));
+    mcp = JSON.parse(readFileSync(pathOf(dir, overlay, 'mcp.json'), 'utf8'));
   } catch {
     return ['plugin.json·mcp.json 을 읽을 수 없습니다'];
   }
@@ -151,10 +157,10 @@ export function checkSubmission(dir = PLUGIN_DIR) {
   return problems;
 }
 
-export function buildPluginZip({ dir = PLUGIN_DIR, out, submit = false } = {}) {
-  const problems = [...checkPluginFiles(dir), ...(submit ? checkSubmission(dir) : [])];
+export function buildPluginZip({ dir = PLUGIN_DIR, overlay = undefined, out, submit = false } = {}) {
+  const problems = [...checkPluginFiles(dir, overlay), ...(submit ? checkSubmission(dir, overlay) : [])];
   if (problems.length) throw new Error(`제출 ZIP 을 만들 수 없습니다:\n- ${problems.join('\n- ')}`);
-  const zip = zipFiles(PLUGIN_FILES.map((name) => ({ name, data: readFileSync(join(dir, name)) })));
+  const zip = zipFiles(PLUGIN_FILES.map((name) => ({ name, data: readFileSync(pathOf(dir, overlay, name)) })));
   if (out) {
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, zip);
@@ -166,7 +172,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const at = process.argv.indexOf('--out');
   const out = resolve(at > 0 ? process.argv[at + 1] : join(root, 'dist/o4o-retail-plugin.zip'));
   try {
-    const r = buildPluginZip({ out, submit: process.argv.includes('--submit') });
+    const r = buildPluginZip({ out, submit: process.argv.includes('--submit'), overlay: process.argv.includes('--next') ? NEXT_DIR : undefined });
     console.log(`만듦: ${relative(root, out)} (${r.bytes} bytes)\n${r.files.map((f) => `  ${f}`).join('\n')}`);
   } catch (e) {
     console.error(e instanceof Error ? e.message : e);

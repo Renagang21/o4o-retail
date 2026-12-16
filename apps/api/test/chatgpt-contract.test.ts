@@ -1,17 +1,25 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { legacyToolList } from './legacy-mcp-list.js';
+import { legacyToolList, toolList } from './mcp-list.js';
 
 /**
- * ChatGPT 심사 중 도구 계약 고정(대표자 지시: 심사 결과 전 ChatGPT MCP 계약 변경 보류).
- * tools/list 의 이름·설명·입력·출력·표시와 instructions 가 고정본과 바이트 단위로 같아야 한다.
- * 의도한 변경(심사 재제출 등 대표자 승인 뒤)에만 fixtures/chatgpt-tools.snapshot.json 을 다시 만든다.
+ * ChatGPT 도구 계약.
+ * - 최종 구성은 PlayMCP 와 같은 공통 17개(대표자 결정 2026-12-16). 전환 전까지 운영은 legacy 55개 심사본을 유지한다.
+ * - 아래 '55개 고정본' 시험은 심사본 보호용 **임시 조치**다. 정식 전환(MCP_TOOLSET=common) PR 에서 이 시험을 지우고,
+ *   '전환 후' 시험의 toolset 기본값을 common 으로 바꾼다(docs/operations/CHATGPT-COMMON-17-SWITCH-V1.md 4장).
  */
-describe('ChatGPT(legacy) 도구 계약 고정', () => {
-  it('tools/list·instructions 가 고정본과 같다', async () => {
+describe('ChatGPT 도구 계약', () => {
+  it('[임시] 전환 전 legacy 55개 tools/list·instructions 가 심사본 고정본과 같다', async () => {
     const snapshot = JSON.parse(readFileSync(new URL('./fixtures/chatgpt-tools.snapshot.json', import.meta.url), 'utf8'));
-    const now = JSON.parse(JSON.stringify(await legacyToolList('chatgpt')));
+    const now = await legacyToolList('chatgpt');
     expect(now.tools.length).toBe(55);
     expect(now).toEqual(snapshot);
+  });
+
+  it('전환 후(common) ChatGPT 는 PlayMCP 와 같은 17개를 이름·설명·입력·출력·표시·안내문까지 똑같이 받는다', async () => {
+    const chatgpt = await toolList('chatgpt', 'common');
+    const play = await toolList('play', 'common');
+    expect(chatgpt.tools.length).toBe(17);
+    expect(chatgpt).toEqual(play);
   });
 });

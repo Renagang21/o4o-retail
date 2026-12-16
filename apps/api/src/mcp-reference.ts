@@ -2,7 +2,7 @@
 // 시험(test/reference.test.ts)이 문서와 코드가 같은지 확인한다.
 import { permissions, type Permission } from './http/permissions.js';
 import type { AiChannel } from '@o4o-retail/shared';
-import { mcpToolCatalog } from './mcp.js';
+import { mcpToolCatalog, type McpToolset } from './mcp.js';
 
 export type ToolArea = '공통' | '매장' | '공급자' | '협업체' | 'PC 업무 자동화';
 export type ToolRisk = '읽기 전용' | '작성·수정' | '위험(사람 확인 후 실행)';
@@ -27,14 +27,14 @@ const hintsOf = (a: Record<string, boolean | undefined>) =>
   [a.readOnlyHint ? '읽기' : '쓰기', a.destructiveHint ? '덮어쓰기·되돌리기 어려움' : null, a.openWorldHint ? '외부 영향' : null].filter(Boolean).join(' · ');
 
 /** 연결 종류별 도구 행. 'general'(Claude 등)은 전체, 'chatgpt' 는 ChatGPT 연결에 실제로 등록되는 도구만 */
-export function mcpToolRows(_srcDir?: string, aiChannel: AiChannel = 'general') {
+export function mcpToolRows(_srcDir?: string, aiChannel: AiChannel = 'general', toolset?: McpToolset) {
   const chatgpt = new Set(mcpToolCatalog('chatgpt').map((t) => t.name));
   const common = new Set(mcpToolCatalog('play').map((t) => t.name));
-  return mcpToolCatalog(aiChannel).map((t) => ({
+  return mcpToolCatalog(aiChannel, toolset).map((t) => ({
     ...t,
     inChatGpt: chatgpt.has(t.name),
     inCommon: common.has(t.name),
-    scope: t.consent as string,
+    scope: (t.consent as string | null) ?? 'none (public)',
     area: areaOf(t.permission),
     risk: riskOf(t.annotations, t.confirm),
   }));
@@ -97,12 +97,22 @@ const HINT_NOTES: Record<string, string> = {
   apply_recruitment: 'Sends an application (and optional message) to a recruiting supplier inside O4O Retail. It cannot be withdrawn by the tool, so it is marked destructive and ChatGPT confirms with the user first; the supplier decides in the web app.',
 };
 
-export function submissionRationale(r: { name: string; annotations: Record<string, boolean | undefined>; confirm?: 'screen' }) {
+/** 공통 17개 문서에서만 붙이는 근거(ChatGPT 55개 제출 문서는 그대로 둔다) */
+const COMMON_NOTES: Record<string, string> = {
+  send_store_message: 'A signed-in consumer sends a question or an item request to a store’s inbox (or continues their own thread). It only adds a message; nothing is bought or paid, and the store answers in O4O Retail.',
+  reply_customer_message: 'Sends the store’s answer to a consumer’s question. A sent answer cannot be edited, so it is marked destructive and the AI confirms the text with the user first.',
+  save_content_draft: 'Saves or replaces a draft (store/supplier/group content, or a forum post with forumSlug). Drafts are visible only to the author’s business or the author; publishing happens in the web app. Replacing a draft overwrites its text, so it is marked destructive.',
+  prepare_trade_document: 'The AI reads the photo of a supplier’s statement and passes the values; the tool saves a draft entry that the user confirms in the web app. Account numbers are not requested or returned.',
+};
+
+export function submissionRationale(r: { name: string; permission?: Permission | null; annotations: Record<string, boolean | undefined>; confirm?: 'screen' }, common = false) {
   const a = r.annotations;
   const parts = [
     a.readOnlyHint
       ? 'readOnlyHint=true: returns data only; nothing is stored or changed.'
-      : 'readOnlyHint=false: saves a record in the user’s own business.',
+      : r.permission === null
+        ? 'readOnlyHint=false: saves a record in O4O Retail for the signed-in user.'
+        : 'readOnlyHint=false: saves a record in the user’s own business.',
     a.readOnlyHint
       ? 'destructiveHint=false: no changes.'
       : a.destructiveHint
@@ -113,7 +123,8 @@ export function submissionRationale(r: { name: string; annotations: Record<strin
       : 'openWorldHint=false: only touches data inside O4O Retail; no external system, message, purchase or payment.',
   ];
   if (r.confirm === 'screen') parts.push('Human confirmation: only creates a pending request; it runs after the user confirms in the O4O Retail web app.');
-  if (HINT_NOTES[r.name]) parts.push(HINT_NOTES[r.name]!);
+  const note = (common && COMMON_NOTES[r.name]) || HINT_NOTES[r.name];
+  if (note) parts.push(note);
   return parts.join(' ');
 }
 
@@ -144,6 +155,48 @@ export function renderSubmissionTools(srcDir: string): string {
     const a = r.annotations;
     lines.push(
       `| \`${r.name}\` | ${AREA_EN[r.area]} | ${esc(r.description)} | ${yn(a.readOnlyHint)} | ${yn(a.destructiveHint)} | ${yn(a.openWorldHint)} | ${esc(submissionRationale(r))} | \`${r.scope}\` | ${r.permission ? `\`${r.permission}\`` : '-'} | ${kindsOf(r.permission)} | ${rolesOf(r.permission)} | ${r.confirm === 'screen' ? 'yes (web app)' : 'no'} |`,
+    );
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+/*
+ * 공통 17개 도구 설명서(docs/reference/COMMON-MCP-TOOLS.md, 영어). PlayMCP 심사와 ChatGPT 17개 재제출에 같이 쓴다.
+ * 공통 묶음은 PlayMCP·ChatGPT 가 같은 정의라 연결 종류 하나(play)로 만든다.
+ */
+export function renderCommonTools(srcDir: string): string {
+  const rows = mcpToolRows(srcDir, 'play', 'common');
+  const who = (r: (typeof rows)[number]) =>
+    r.permission
+      ? `${(permissions[r.permission].kinds as readonly string[]).join(', ')} — ${(permissions[r.permission].roles as readonly string[]).join(', ')}`
+      : r.consent === null
+        ? 'anyone (no sign-in)'
+        : 'any signed-in user';
+  const group = (r: (typeof rows)[number]) => (r.consent === null ? 'Public' : r.permission ? 'Business' : r.name === 'workspace' ? 'Business' : 'Consumer');
+  const order = ['Public', 'Consumer', 'Business'];
+  const sorted = [...rows].sort((x, y) => order.indexOf(group(x)) - order.indexOf(group(y)) || x.name.localeCompare(y.name));
+  const yn = (v: boolean | undefined) => (v ? 'true' : 'false');
+  const lines = [
+    '# O4O Retail (오포오 리테일) — common MCP tools',
+    '',
+    '> Generated from code (`apps/api/src/mcp/tools/*`, `mcp/common-tools.ts`, `http/permissions.ts`). Do not edit by hand: run `pnpm --filter @o4o-retail/api docs:reference`. A test fails when this file and the tool definitions differ.',
+    '',
+    `The same ${rows.length} tools are served to Kakao PlayMCP (\`https://retailtok.co.kr/mcp\`) and, after the switch, to ChatGPT (\`https://o4o-retail.co.kr/mcp\`): same names, descriptions, input and output schemas, annotations, permission checks and business functions. Read-only ${rows.filter((r) => r.annotations.readOnlyHint).length}, write ${rows.filter((r) => !r.annotations.readOnlyHint).length}. No tool deletes data, sends an order to a supplier, publishes content, or makes a payment.`,
+    '',
+    '- Public tools work without sign-in and return only what a store has published on its O4O homepage. Every other tool needs OAuth sign-in; the server checks the consent scope, the user’s membership and role in the given `orgId`, and the business kind on every call.',
+    '- Results: a Markdown text for the user and the same values as JSON in `structuredContent`. Errors are Markdown text with a next step (`isError: true`).',
+    '- Create tools accept a `requestId`; resending the same request returns the same result instead of creating a duplicate.',
+    '- Results carry no user IDs, email addresses, phone numbers or account numbers. Products the service does not carry are excluded from search results and refused by write tools.',
+    '- Photos: the AI reads a barcode, product name or statement from the photo and passes text; the tools do not receive images.',
+    '',
+    '| Tool | Group | Title | Purpose | readOnly | destructive | idempotent | openWorld | Rationale | OAuth scope | Who can use it |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+  ];
+  for (const r of sorted) {
+    const a = r.annotations;
+    lines.push(
+      `| \`${r.name}\` | ${group(r)} | ${esc(String(a.title ?? ''))} | ${esc(r.description)} | ${yn(a.readOnlyHint)} | ${yn(a.destructiveHint)} | ${yn(a.idempotentHint)} | ${yn(a.openWorldHint)} | ${esc(submissionRationale(r, true))} | \`${r.scope}\` | ${who(r)} |`,
     );
   }
   lines.push('');
