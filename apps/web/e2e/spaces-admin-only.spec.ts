@@ -39,6 +39,9 @@ test('대표 주소에서 매장 업무 화면이 열리고, 운영 관리는 ad
   await expect(page).toHaveURL(new RegExp(`^${at()}/`));
   await expect(page.getByRole('heading', { name: 'rt 시험 매장' })).toBeVisible();
   await expect(page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab', { name: '상품·거래' })).toBeVisible();
+  // 구독이 없는 서비스: 업무 화면 바닥글에 해지·환불 정책이 없다
+  await expect(page.getByRole('navigation', { name: '약관' }).getByRole('link', { name: '이용약관' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '해지·환불 정책' })).toHaveCount(0);
 
   await page.goto(`${at()}/admin`);
   await expect(page).toHaveURL(new RegExp(`^${at('admin')}/admin`));
@@ -112,6 +115,7 @@ test('retailtok 브랜드: 파비콘·홈 화면 아이콘·공유 정보·화�
   await expect(page.locator('link[rel="icon"][type="image/png"]').first()).toHaveAttribute('href', '/brand/retailtok/v1/space/pub-32.png');
   await expect(page.locator('img.brand-wordmark').first()).toHaveAttribute('src', '/brand/retailtok/v1/wordmark-h40.png');
   await expect(page.locator('img.brand-wordmark').first()).toBeVisible();
+  await expect(page.getByRole('link', { name: '해지·환불 정책' })).toHaveCount(0);
 });
 
 /** 지금 탭 아이콘(.ico)·제목 */

@@ -181,7 +181,7 @@ export function PublicFooter() {
         <Link href={policyPath.privacy}>
           <strong>개인정보처리방침</strong>
         </Link>
-        <Link href={policyPath.refund}>해지·환불 정책</Link>
+        {subscriptionOffered() && <Link href={policyPath.refund}>해지·환불 정책</Link>}
         <Link href={policyPath.participation}>사업 참여 약관</Link>
         {subscriptionOffered() && <Link href="/pricing">이용요금</Link>}
         <Link href="/support">고객센터</Link>
@@ -249,7 +249,8 @@ export function WorkFooter() {
         <a href={apexHref(policyPath.privacy)}>
           <strong>개인정보처리방침</strong>
         </a>
-        <a href={apexHref(policyPath.refund)}>해지·환불 정책</a>
+        {/* 구독이 없는 서비스(retailtok)는 해지·환불 정책이 없다 */}
+        {subscriptionOffered() && <a href={apexHref(policyPath.refund)}>해지·환불 정책</a>}
         <a href={apexHref('/support')}>고객센터</a>
       </nav>
       {parts.length > 0 && <p>{parts.join(' · ')}</p>}
@@ -598,7 +599,7 @@ export function SupportPage({ signedIn }: { signedIn: boolean }) {
       <section className="pub-hero pub-hero-sm">
         <p className="pub-eyebrow">고객센터</p>
         <h1>무엇을 도와드릴까요?</h1>
-        <p className="pub-lead">이용·결제·해지·환불 문의를 받습니다.</p>
+        <p className="pub-lead">{subscriptionOffered() ? '이용·결제·해지·환불 문의를 받습니다.' : '이용 문의를 받습니다.'}</p>
       </section>
       <section className="pub-section">
         {profile.error ? <LoadRetry what="고객센터 연락처" load={profile} /> : null}
