@@ -316,6 +316,27 @@
       "when": 1797342380845,
       "tag": "0044_store_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797386475996,
+      "tag": "0045_store_message_threads",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797386481195,
+      "tag": "0046_store_message_drop_reply",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797387256801,
+      "tag": "0047_forum_post_drafts",
+      "breakpoints": true
     }
   ]
 }

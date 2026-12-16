@@ -8,6 +8,9 @@ import type { OrgKind } from './index.js';
  * - community.: 커뮤니티, funding.: 유통참여형 펀딩, campaign.: 크리에이터 캠페인
  * 공개 콘텐츠(pub.)는 별도 출처라 여기에 넣지 않는다.
  */
+/** 화면·메일에 쓰는 서비스 이름. 같은 서비스를 이름만 달리 낸다(대표자 결정 2026-12-16) */
+export const serviceNames = { 'o4o-retail': 'O4O Retail', retailtok: 'retailtok' } as const;
+
 export const spaceKeys = ['admin', 'store', 'supplier', 'coop', 'community', 'funding', 'campaign'] as const;
 export type SpaceKey = (typeof spaceKeys)[number];
 
@@ -31,7 +34,10 @@ export function spaceOrigin(apexOrigin: string, space: SpaceKey): string {
   return u.origin;
 }
 
-/** 화면이 처음 읽는 주소 체계. spaces 가 null 이면 한 주소에서 모든 화면을 낸다(개발·되돌리기) */
+/**
+ * 화면이 처음 읽는 주소 체계. spaces 가 null 이면 한 주소에서 모든 화면을 낸다(개발·되돌리기).
+ * 공간 주소가 대표 주소와 같으면 그 공간은 대표 주소에서 낸다(관리자만 나누는 체계, retailtok).
+ */
 export interface SiteInfo {
   /** 이 서버의 서비스(o4o-retail 구독제 SaaS, retailtok 모두의 AI용 매장 서비스) */
   service: 'o4o-retail' | 'retailtok';

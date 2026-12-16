@@ -29,7 +29,7 @@ test('화면 폭: My Home·매장 업무 공간의 모든 영역(1024·768)', as
   const store = await activeOrg(page.request, admin, 'store', '폭 시험 매장');
   for (const width of [1024, 768]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const my of ['/my', '/my/start', '/my/ai']) {
+    for (const my of ['/my', '/my/start', '/my/messages', '/my/ai']) {
       await page.goto(my);
       await expect(page.getByRole('navigation').first()).toBeVisible();
       expect(await overflow(page), `${my} @${width}`).toBeLessThanOrEqual(1);
@@ -307,4 +307,45 @@ test('긴 글자 줄(주소·표 구분선 등)이 있는 본문도 320px 에서
     main.querySelector('article, section, div')?.append(pre);
   });
   expect(await overflow(page)).toBeLessThanOrEqual(1);
+});
+
+test('고객 문의 대화방: 매장 고객 문의·My Home 내 문의 화면 폭과 이어 쓰기', async ({ page, browser }) => {
+  const admin = await request.newContext({ baseURL: BASE });
+  await signIn(admin, ADMIN.email, ADMIN.password);
+  await signUp(page.request, 'ds-msg-owner');
+  const store = await activeOrg(page.request, admin, 'store', '문의 시험 매장');
+  const slug = `ds-msg-${Date.now().toString(36)}`;
+  await call(page.request, 'POST', '/api/org/site', { org: store, body: { slug, title: '문의 시험 홈페이지', enabled: true } });
+  const consumerCtx = await browser.newContext({ baseURL: BASE });
+  const consumer = await consumerCtx.newPage();
+  await signUp(consumer.request, 'ds-msg-consumer');
+  const stock = await call(consumer.request, 'POST', '/api/me/store-messages', { body: { storeSlug: slug, kind: 'stock_request', productName: '건전지 AAA', body: '건전지 AAA 도 들여 주실 수 있나요?' } });
+  await call(consumer.request, 'POST', '/api/me/store-messages', { body: { storeSlug: slug, body: '주말에도 문을 여나요? 토요일 오후에 들르려고 합니다.' } });
+  await call(page.request, 'POST', `/api/org/store-messages/${stock.id}/reply`, { org: store, body: { reply: '다음 주에 들여 놓겠습니다.' } });
+
+  // 고객: 매장 답변 도착 → 이어 쓰기
+  await consumer.goto('/my/messages');
+  await expect(consumer.getByText('답변 도착')).toBeVisible();
+  await consumer.getByRole('button', { name: '문의 시험 매장 문의 이어 쓰기' }).first().click();
+  await consumer.getByRole('dialog').locator('textarea').fill('들어오면 두 개 사러 갈게요.');
+  await consumer.getByRole('dialog').getByRole('button', { name: '보내기' }).click();
+  await expect(consumer.getByText('들어오면 두 개 사러 갈게요.')).toBeVisible();
+  for (const width of WIDTHS) {
+    await consumer.setViewportSize({ width, height: 900 });
+    expect(await overflow(consumer), `/my/messages @${width}`).toBeLessThanOrEqual(1);
+  }
+
+  // 매장: 답할 차례 2건(이어 쓴 구비 요청 포함), 종류 거르기
+  await page.goto(`/?org=${store}`);
+  await openWork(page, '고객 문의');
+  await expect(page.getByText('들어오면 두 개 사러 갈게요.')).toBeVisible();
+  await expect(page.getByText('답할 차례')).toHaveCount(3); // 탭 1 + 상태 2
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await overflow(page), `고객 문의 @${width}`).toBeLessThanOrEqual(1);
+  }
+  await page.getByLabel('종류').selectOption('stock_request');
+  await expect(page.getByText('주말에도 문을 여나요?', { exact: false })).toHaveCount(0);
+  await consumerCtx.close();
+  await admin.dispose();
 });

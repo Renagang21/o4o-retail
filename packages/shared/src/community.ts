@@ -25,6 +25,15 @@ const text = (min: number, max: number) => z.string().trim().min(min).max(max);
 export const forumSlug = z.string().regex(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/, '영문 소문자·숫자·하이픈 3~40자');
 
 export const postInput = z.object({ title: text(2, 200), body: text(1, 20000), type: z.enum(postTypes).default('discussion') });
+/** 외부 AI 의 포럼 글 초안 저장(작성자만 보는 초안, 게시는 화면에서). postId·expectedVersion 은 고칠 때 */
+export const forumPostDraftInput = z.object({
+  forumSlug,
+  title: text(2, 200),
+  body: text(1, 20000),
+  type: z.enum(postTypes).default('discussion'),
+  postId: z.uuid().optional(),
+  expectedVersion: z.number().int().min(1).optional(),
+});
 export const commentInput = z.object({ body: text(1, 3000), parentId: z.uuid().optional() });
 export const reportInput = z.object({ targetType: z.enum(['post', 'comment']), targetId: z.uuid(), reason: text(2, 500) });
 export const forumRequestInput = z.object({ name: text(2, 60), slug: forumSlug, description: text(0, 500).default(''), kind: z.enum(['open', 'private']) });

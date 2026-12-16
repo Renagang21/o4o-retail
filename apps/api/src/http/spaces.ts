@@ -4,13 +4,18 @@ import { publicOrigin, webOrigin, type Env } from '../env.js';
 /** 모두의 AI용 매장 서비스 출처(retailtok.co.kr). 설정하지 않으면 null */
 export const retailtokOrigin = (env: Env) => env.RETAILTOK_ORIGIN?.replace(/\/$/, '') ?? null;
 
-/** 대표 주소·공간 주소·공개 주소. SPACES_ENABLED 가 꺼져 있으면 spaces 는 null(한 주소 체계) */
+/**
+ * 대표 주소·공간 주소·공개 주소. SPACES_ENABLED 가 꺼져 있으면 spaces 는 null(한 주소 체계).
+ * 'admin' 이면 운영 관리만 admin. 으로 나누고, 업무 공간은 모두 대표 주소다(retailtok, 대표자 결정 2026-12-16).
+ */
 export function siteInfo(env: Env): SiteInfo {
   const apex = webOrigin(env).replace(/\/$/, '');
   const spaces =
-    env.SPACES_ENABLED === 'true'
-      ? (Object.fromEntries(spaceKeys.map((k) => [k, spaceOrigin(apex, k)])) as Record<SpaceKey, string>)
-      : null;
+    env.SPACES_ENABLED === 'false'
+      ? null
+      : (Object.fromEntries(
+          spaceKeys.map((k) => [k, env.SPACES_ENABLED === 'true' || k === 'admin' ? spaceOrigin(apex, k) : apex]),
+        ) as Record<SpaceKey, string>);
   return { service: env.APP_SERVICE, apex, publicOrigin: publicOrigin(env), spaces };
 }
 

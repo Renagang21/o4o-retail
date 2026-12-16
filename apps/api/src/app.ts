@@ -67,6 +67,7 @@ import { createGrantBox, kakaoFromEnv, type KakaoGateway } from './ops-kakao.js'
 import { createSmtpMailer, type Mailer } from './mail/mailer.js';
 import { createAlimtalk } from './alimtalk.js';
 import { configureMail, kickDispatch, mailIdle } from './mail/outbox.js';
+import { configureServiceName } from './service-name.js';
 
 export async function buildApp(
   env: Env,
@@ -87,6 +88,7 @@ export async function buildApp(
   const retailtokService = env.APP_SERVICE === 'retailtok';
   configureServiceGate(db, !retailtokService && (env.SUBSCRIPTION_ENFORCEMENT ?? (toss ? 'on' : 'off')) === 'on');
   configureSubscriptionOffered(db, !retailtokService);
+  configureServiceName(env.APP_SERVICE);
   const box = env.BILLING_ENCRYPTION_KEY ? createSecretBox(env.BILLING_ENCRYPTION_KEY) : null;
   const billing = createBilling({ db, toss, box, ...(opts.now ? { now: opts.now } : {}) });
 
@@ -116,7 +118,8 @@ export async function buildApp(
   if (mailer) app.addHook('onResponse', async () => kickDispatch(db, mailer, (err) => app.log.error({ err }, 'mail dispatch failed')));
   hostRouting(app, site, retailtok);
   // 주소 공간: 대표 주소 전용 옛 로그인 쿠키가 공용 쿠키와 다른 계정을 가리키지 않게 정리한다
-  if (site.spaces) sessionCookieHygiene(app);
+  // 로그인 쿠키를 대표 도메인 전체로 나누는 체계(SPACES_ENABLED=true)에서만. 관리자만 나누는 체계는 호스트 전용 쿠키 하나다
+  if (env.SPACES_ENABLED === 'true') sessionCookieHygiene(app);
   originCheck(app, appOrigins(env));
   app.get('/api/site', async () => site);
   // 살아 있음(DB 와 무관) / 요청 받을 준비(DB 연결 확인)

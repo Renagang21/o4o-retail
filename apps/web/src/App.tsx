@@ -14,7 +14,7 @@ import type { RoleKey } from './public/content';
 import { AiGuidePage, HomePage, PartnersPage, PolicyPage, PricingPage, RoleStartPage, SupportPage, WorkFooter } from './public/PublicSite';
 import { recordVisit } from './shell/places';
 import { Dropdown, TopBar, signOutToHome } from './shell/TopBar';
-import { apexHref, currentSpace, loginHref, orgHref, safeNext, spaceHref } from './site';
+import { apexHref, currentSpace, loginHref, orgHref, safeNext, spaceHref, spacesOn, subscriptionOffered } from './site';
 import { Badge, ConfirmHost, ErrorNote, useLoad } from './ui';
 
 const ORG_KEY = 'o4o-retail.activeOrg';
@@ -51,7 +51,7 @@ const isAdminPath = (p: string) => p === '/admin' || p.startsWith('/admin/') || 
  */
 export function App() {
   const space = currentSpace();
-  if (space === 'admin' || (space === 'single' && isAdminPath(window.location.pathname))) return <AdminApp />;
+  if (space === 'admin' || (space === 'single' && !spacesOn() && isAdminPath(window.location.pathname))) return <AdminApp />;
   return <MainApp space={space} />;
 }
 
@@ -97,7 +97,7 @@ function MainApp({ space }: { space: ReturnType<typeof currentSpace> }) {
     if (needLogin) window.location.replace(workSpace ? loginHref() : `/login?next=${encodeURIComponent(path + window.location.search)}`);
   }, [needLogin, workSpace, path]);
   // 운영 관리는 admin. 에서만: 대표 주소의 /admin(운영자 알림 메일 링크 등)은 admin. 으로 보낸다
-  const toAdmin = space === 'apex' && isAdminPath(path);
+  const toAdmin = (space === 'apex' || (space === 'single' && spacesOn())) && isAdminPath(path);
   useEffect(() => {
     if (toAdmin) window.location.replace(spaceHref('admin', `${path}${window.location.search}${window.location.hash}`));
   }, [toAdmin]);
@@ -108,7 +108,8 @@ function MainApp({ space }: { space: ReturnType<typeof currentSpace> }) {
   if (path === '/ai') return <AiGuidePage signedIn={signedIn} />;
   const policy = (Object.keys(policyPath) as PolicyKind[]).find((k) => policyPath[k] === path);
   if (policy) return <PolicyPage key={policy} kind={policy} signedIn={signedIn} />;
-  if (path === '/pricing') return <PricingPage signedIn={signedIn} />;
+  // 구독이 없는 서비스(retailtok)에는 이용요금 화면이 없다
+  if (path === '/pricing') return subscriptionOffered() ? <PricingPage signedIn={signedIn} /> : <Redirect to="/about" />;
   if (path === '/support') return <SupportPage signedIn={signedIn} />;
   if (path === '/partners') return <PartnersPage signedIn={signedIn} />;
   const start = path.match(/^\/start\/([a-z]+)$/)?.[1] as RoleKey | undefined;

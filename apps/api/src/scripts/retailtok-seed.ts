@@ -3,7 +3,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { Db } from '../db/client.js';
 import { memberships, organizations, platformAdmins } from '../db/schema/index.js';
-import { replyStoreMessage, sendStoreMessage } from '../modules/store-messages.js';
+import { closeStoreMessage, replyStoreMessage, sendStoreMessage } from '../modules/store-messages.js';
 import { resolveOrgScope } from '../http/context.js';
 import { accountSession, REVIEW_INTERNAL_DOMAIN, reviewGtin, type Session } from './review-seed.js';
 
@@ -32,11 +32,12 @@ export const DEMO_PRODUCTS = [
   { name: '건전지 AA 4입', supplyPriceWon: 2600, priceWon: 4200 },
 ] as const;
 
-const DEMO_MESSAGES = [
-  { body: '보리차 1L 지금 매장에 있나요?', reply: '네, 진열대에 있습니다. 방문 전 품절될 수 있어요.' },
-  { body: '주말에도 문을 여나요?', reply: null },
-  { body: '건전지 AAA 도 들여 주실 수 있나요?', reply: null },
-] as const;
+/** 시범 문의 대화방: 답하고 처리 완료한 문의, 답할 차례인 문의, 답한 뒤 고객이 이어 쓴 상품 구비 요청 */
+const DEMO_MESSAGES: { body: string; kind?: 'stock_request'; productName?: string; reply?: string; followUp?: string; close?: boolean }[] = [
+  { body: '보리차 1L 지금 매장에 있나요?', reply: '네, 진열대에 있습니다. 방문 전 품절될 수 있어요.', close: true },
+  { body: '주말에도 문을 여나요?' },
+  { body: '건전지 AAA 도 들여 주실 수 있나요?', kind: 'stock_request', productName: '건전지 AAA', reply: '다음 주에 들여 놓겠습니다.', followUp: '들어오면 두 개 사러 갈게요.' },
+];
 
 export interface DemoAccounts {
   owner: string;
@@ -130,11 +131,13 @@ export async function seedRetailtokDemo(
         org: store,
         body: { requestId: randomUUID(), title: '[시범] 이번 주 매장 소식', summary: '시범 매장 소식 초안입니다.', body: '<p>보리차·생수를 새로 들였습니다.</p>', productIds: [] },
       });
-      // 소비자 문의 3건, 그중 1건 답변
+      // 소비자 문의 대화방 3개(구비 요청·이어 쓰기·처리 완료 포함)
       const scope = await resolveOrgScope(db, { userId: owner.userId } as never, store, 'messages.write');
       for (const m of DEMO_MESSAGES) {
-        const { id } = await sendStoreMessage(db, consumer.userId, { storeSlug: slug, body: m.body });
+        const { id } = await sendStoreMessage(db, consumer.userId, { storeSlug: slug, body: m.body, kind: m.kind, productName: m.productName });
         if (m.reply) await replyStoreMessage(db, scope, id, { reply: m.reply });
+        if (m.followUp) await sendStoreMessage(db, consumer.userId, { threadId: id, body: m.followUp });
+        if (m.close) await closeStoreMessage(db, scope, id);
         messages++;
       }
     }

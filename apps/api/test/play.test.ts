@@ -153,11 +153,11 @@ describe('PlayMCP 문의 도구(소비자 ↔ 매장)', () => {
     expect(JSON.stringify(open.structuredContent)).not.toContain(consumer.email);
     const msg = items.find((x) => x.body === '내일 문 여나요?')!;
     expect((await call(o.accessToken, 'reply_customer_message', { orgId: storeId, messageId: msg.id, reply: '네, 10시에 엽니다.' })).isError).toBeFalsy();
-    const again = await call(o.accessToken, 'reply_customer_message', { orgId: storeId, messageId: msg.id, reply: '다시' });
-    expect(again.structuredContent!.error.code).toBe('INVALID_STATE');
+    // 같은 문의에 매장은 여러 번 답할 수 있다(대화방). 고객에게는 마지막 답과 주고받은 글이 보인다
+    expect((await call(o.accessToken, 'reply_customer_message', { orgId: storeId, messageId: msg.id, reply: '주차도 됩니다.' })).isError).toBeFalsy();
 
     const mine = await call(c.accessToken, 'list_my_store_messages', {});
-    expect(mine.structuredContent!.items).toContainEqual(expect.objectContaining({ body: '내일 문 여나요?', reply: '네, 10시에 엽니다.', store: { name: '시범 매장', slug: slugName } }));
+    expect(mine.structuredContent!.items).toContainEqual(expect.objectContaining({ body: '내일 문 여나요?', reply: '주차도 됩니다.', storeReplied: true, store: { name: '시범 매장', slug: slugName } }));
     // 사업체가 없는 소비자는 매장 도구를 쓸 수 없다
     expect((await call(c.accessToken, 'list_customer_messages', { orgId: storeId })).isError).toBe(true);
   });

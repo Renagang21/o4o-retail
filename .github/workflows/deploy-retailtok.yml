@@ -40,7 +40,8 @@ jobs:
       # 공개 저장소의 배포 기록에 찍히지 않게 저장소 비밀값(secrets)으로 둔다. 심사 전용 주소만 쓴다
       DEMO_EMAILS: ${{ secrets.RETAILTOK_DEMO_EMAILS }}
       APP_ORIGIN: https://retailtok.co.kr
-      PUBLIC_ORIGIN: https://pub.retailtok.co.kr
+      # 공개 페이지(홈페이지·QR)도 대표 주소에서 낸다. 하위 주소는 관리자(admin.)만(SPACES_ENABLED=admin)
+      PUBLIC_ORIGIN: https://retailtok.co.kr
       SERVICE: retailtok
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,7 +75,7 @@ jobs:
           RUN_SA="retailtok-run@${PROJECT}.iam.gserviceaccount.com"
           SQL="${PROJECT}:${REGION}:${SQL_INSTANCE}"
           # 구독 제한 없음(APP_SERVICE=retailtok 이 끈다). 관리자는 admin. 의 Google 로그인으로만(주소 공간 켬)
-          ENV_VARS="NODE_ENV=production,APP_SERVICE=retailtok,SPACES_ENABLED=true,BETTER_AUTH_URL=${APP_ORIGIN},WEB_ORIGINS=${APP_ORIGIN},PUBLIC_ORIGIN=${PUBLIC_ORIGIN}"
+          ENV_VARS="NODE_ENV=production,APP_SERVICE=retailtok,SPACES_ENABLED=admin,BETTER_AUTH_URL=${APP_ORIGIN},WEB_ORIGINS=${APP_ORIGIN},PUBLIC_ORIGIN=${PUBLIC_ORIGIN}"
           ENV_VARS="${ENV_VARS},TRUST_PROXY_HOPS=2,DB_POOL_MAX=5,GOOGLE_CLOUD_PROJECT=${PROJECT}"
           ENV_VARS="${ENV_VARS},GCS_PRIVATE_BUCKET=${GCS_PRIVATE_BUCKET},GCS_PUBLIC_BUCKET=${GCS_PUBLIC_BUCKET}"
           ENV_VARS="${ENV_VARS},GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}"
