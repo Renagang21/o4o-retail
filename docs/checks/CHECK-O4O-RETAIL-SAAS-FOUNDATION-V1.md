@@ -1393,6 +1393,7 @@ STAGE 4 에 미리 적어 둘 후보: 웹 메뉴의 사업체 종류·역할 목
   - 미구현: 일반 회원(포럼 운영자·강사) 글 초안 — 개발 2 요청 R-1.
   - 실제 운영 미검증: 회원 도구 운영 전수·국내 응답 시간·카카오 콘솔 임시 등록·비공개 대화(가비아 해결 후), ChatGPT 17개 전환(승인 후).
   - 운영 확인(2026-12-16, 병합·배포 세션): #116 배포 뒤 retailtok.co.kr 의 보호 리소스·인가 서버·openid 안내 200(주소가 retailtok.co.kr), openai-apps-challenge 404, tools/list 17. o4o-retail.co.kr 안내 주소는 배포 전과 같음.
+  - 운영 확인(2026-12-16, #118 배포 뒤): 병합 전·후 코드의 ChatGPT 55·일반 62 도구 목록·설명·스키마·안내문 동일(MCP_TOOLSET 미설정). retailtok.co.kr/mcp 와 o4o-retail.co.kr/mcp/play 17개 정의 동일, 결과 글 마크다운(입력 오류도 마크다운).
   - 사진 흐름(대표자 결정 1A, 외부 AI 가 사진을 읽음): search_products·search_public_products·create_order_draft 설명에 '사진이면 먼저 바코드·상품명을 읽어 넘긴다'를 넣음.
 
 | K | 내용 | 상태 |
