@@ -6,10 +6,15 @@ export interface StoreMessageEntry {
   body: string;
   createdAt: string;
 }
+export type Reservation = 'requested' | 'confirmed' | 'completed' | 'cancelled';
 export interface StoreMessageThread {
   id: string;
-  kind: 'question' | 'stock_request';
+  kind: 'question' | 'stock_request' | 'visit_purchase';
   productName: string | null;
+  /** 방문 구매 예약(주문·결제 아님, 결제는 매장 방문 때) */
+  items: { name: string; quantity: number }[] | null;
+  visitDate: string | null;
+  reservation: Reservation | null;
   body: string;
   status: 'open' | 'closed';
   createdAt: string;
@@ -17,9 +22,23 @@ export interface StoreMessageThread {
   entries: StoreMessageEntry[];
 }
 
-export const storeMessageKindLabel = { question: '문의', stock_request: '상품 구비 요청' } as const;
+export const storeMessageKindLabel = { question: '문의', stock_request: '상품 구비 요청', visit_purchase: '방문 구매 예약' } as const;
+export const reservationLabel: Record<Reservation, string> = { requested: '예약 접수', confirmed: '매장 확인', completed: '방문 구매 완료', cancelled: '예약 취소' };
+const reservationTone: Record<Reservation, 'neutral' | 'ok' | 'warn' | 'bad'> = { requested: 'warn', confirmed: 'ok', completed: 'neutral', cancelled: 'bad' };
+/** '2026-12-20' → '12월 20일' */
+export const visitDay = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`;
 
 export function StoreMessageKind({ t }: { t: StoreMessageThread }) {
+  if (t.kind === 'visit_purchase' && t.items && t.visitDate && t.reservation)
+    return (
+      <span className="stack-sm">
+        <span>
+          <Badge tone="ok">방문 예약</Badge> <Badge tone={reservationTone[t.reservation]}>{reservationLabel[t.reservation]}</Badge>
+        </span>
+        <span className="small">{visitDay(t.visitDate)} 방문</span>
+        <span className="small">{t.items.map((i) => `${i.name} ${i.quantity}개`).join(', ')}</span>
+      </span>
+    );
   return t.kind === 'stock_request' ? (
     <span>
       <Badge tone="ok">구비 요청</Badge> <span className="small">{t.productName}</span>

@@ -8,7 +8,7 @@ interface MyThread extends StoreMessageThread {
 }
 
 /**
- * My Home 내 문의: AI 대화(모두의 AI)에서 매장에 보낸 문의·상품 구비 요청과 매장 답변.
+ * My Home 내 문의: AI 대화(모두의 AI)에서 매장에 보낸 문의·상품 구비 요청·방문 구매 예약과 매장 답변.
  * 같은 문의에 이어 쓸 수 있다(닫힌 문의도 다시 열린다). 새 문의는 AI 대화에서 보낸다.
  */
 export function MyStoreMessages() {
@@ -28,7 +28,7 @@ export function MyStoreMessages() {
       }
       pagination={page.pagination}
     >
-      <p className="muted small">매장 답변이 오면 알림과 메일로 알려 드립니다. 전화번호·계좌번호 같은 숫자는 적을 수 없고, 매장에는 이름·연락처가 보이지 않습니다.</p>
+      <p className="muted small">방문 구매 예약은 주문이 아니며, 결제는 매장에 가서 합니다. 매장 답변이 오면 알림과 메일로 알려 드립니다. 전화번호·계좌번호 같은 숫자는 적을 수 없고, 매장에는 이름·연락처가 보이지 않습니다.</p>
       <ErrorNote error={action.error} />
       <DataTable
         caption="내 문의"
@@ -47,7 +47,20 @@ export function MyStoreMessages() {
         ]}
         menu={(r) => ({
           name: `${r.store.name} 문의`,
-          actions: [],
+          actions: [
+            {
+              label: '예약 취소',
+              danger: true,
+              hidden: r.reservation !== 'requested' && r.reservation !== 'confirmed',
+              onClick: () =>
+                action.run(async () => {
+                  const reason = await promptDialog(`${r.store.name} 방문 구매 예약을 취소합니다. 매장에 알립니다.`, { label: '취소 사유(선택)', required: false, maxLength: 1000, multiline: true, confirmLabel: '예약 취소', danger: true });
+                  if (reason === null) return;
+                  await api('/api/me/store-messages', { method: 'POST', body: { threadId: r.id, cancelReservation: true, ...(reason ? { body: reason } : {}) } });
+                  await list.reload();
+                }),
+            },
+          ],
           inline: {
             label: '이어 쓰기',
             onClick: () =>
