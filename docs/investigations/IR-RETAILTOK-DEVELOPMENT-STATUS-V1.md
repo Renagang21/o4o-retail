@@ -204,7 +204,13 @@ retailtok 은 `SPACES_ENABLED=admin`: 운영 관리만 admin., 업무 공간은 
 
 - 개발용 화면 이름 '업무(개발용 한 주소)'를 '업무 공간'으로 바꿨다.
 - 로고·파비콘을 서비스별로 나눴다. retailtok 자산은 `public/brand/retailtok/v1/`(`scripts/brand/generate.py`). 서버가 index.html 의 아이콘·매니페스트·제목·공유 정보를, 웹이 화면 로고·글자를 서비스에 맞춘다. 운영 관리·동의·AI 연결 화면의 'O4O Retail' 고정 글자도 서비스 이름으로 바꿨다.
-- **대표자 공식 로고를 받지 못해 임시 표식(청록 바탕 흰 'rt')을 넣었다.** 공식 그림을 받으면 `apps/web/brand-source/retailtok-logo.png` 를 바꾸고 판 번호를 올려 다시 만든다.
+- **대표자 확정 브랜드 v4 적용(2026-12-16)**: 가로형 로고와 업무 공간별 아이콘 9종(대표·매장·공급자·협업체·커뮤니티·펀딩·크리에이터 캠페인·공개 홈·관리자). 원본 `apps/web/brand-source/retailtok/`, 화면용 `public/brand/retailtok/v1/`(`space/<공간>.ico·-32·-180`).
+  - 대표 주소 하나 체계: 화면이 열린 업무에 맞춰 탭 아이콘·제목('매장 · retailtok')을 바꾼다(`tabBrand.ts`). 사업체 안에서 펀딩·캠페인 업무를 열면 펀딩·캠페인 아이콘.
+  - 공간 주소(지금 admin., 나중에 store.·community. 등): 서버가 주소에 맞는 index.html·/favicon.ico 를 처음부터 낸다(`http/static.ts`). 서브도메인을 붙여도 같은 자산을 그대로 쓴다.
+  - 상단 바·공개 홈 머리글은 가로형 로고, 휴대폰 상단 바·어두운 운영 관리 메뉴는 아이콘(+글자).
+  - PlayMCP 대표 이미지: `integrations/playmcp/assets/icon.png`(대표 아이콘 512).
+  - O4O Retail 공식 로고·파비콘(`brand/v1`)은 바꾸지 않았다(SaaS 시험 그대로 통과).
+  - 받은 아이콘 원본이 256px 라 512px 홈 화면·PlayMCP 아이콘은 확대본이다. 더 큰 원본(1024px)을 받으면 선명해진다.
 - SaaS(`SPACES_ENABLED=true`) 7 공간 주소와 링크는 바꾸지 않았다(`spaces.spec` 전체 통과).
 
 **외부·대표자 차례(개발과 병행)**

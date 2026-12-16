@@ -26,7 +26,7 @@
 | MCP 이름 | `O4O Retail(오포오 리테일)` |
 | MCP 식별자 | `o4oRetail` (영문·숫자, 도구 이름 앞에 붙는다. kakao 금지) |
 | 설명 | 동네 전문매장을 위한 업무 도구입니다. 누구나 매장과 매장이 공개한 상품을 찾을 수 있고, 로그인하면 매장에 문의하거나 상품을 들여놔 달라고 요청할 수 있습니다. 매장 경영자·직원은 오늘 할 일, 취급상품·판매가, 발주 초안(상품 사진으로도), 거래명세서 사진 정리, 글 초안, 고객 문의 답변을 대화로 처리합니다. 발주 보내기·공개·승인과 대금은 O4O Retail 웹 화면과 당사자 사이에서 합니다. |
-| 대표 이미지 | 로고 `integrations/chatgpt-plugin/assets/logo.png`(512×512, 움직이지 않음) |
+| 대표 이미지 | retailtok 대표 아이콘 `integrations/playmcp/assets/icon.png`(512×512, 움직이지 않음, 대표자 확정 v4 2026-12-16). 배포 뒤 `https://retailtok.co.kr/brand/retailtok/v1/icon-512.png` 와 같은 그림 |
 | 엔드포인트 | `https://retailtok.co.kr/mcp` → '정보 불러오기' |
 | 인증 방식 | OAuth + **지연 인증** 켬(공개 도구는 로그인 없이) |
 | Authorize Endpoint | `https://retailtok.co.kr/api/auth/oauth2/authorize` |

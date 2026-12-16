@@ -4,6 +4,14 @@
 .brand { display: inline-flex; align-items: center; gap: var(--space-2); text-decoration: none; font-weight: 800; font-size: 1.15rem; letter-spacing: -0.01em; }
 .brand-mark { width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--surface); flex: none; }
 .brand-word { white-space: nowrap; }
+/* retailtok 가로형 로고: 넓은 화면은 로고, 좁은 화면 상단 바는 아이콘만 */
+.brand-wordmark { height: 32px; width: auto; flex: none; }
+.brand-mark-compact { display: none; }
+.brand-word-rt { display: none; }
+/* 어두운 운영 관리 왼쪽 메뉴: 아이콘 + 글자 */
+.side .brand-wordmark { display: none; }
+.side .brand-mark-compact { display: block; }
+.side .brand-word-rt { display: inline; }
 .brand-lg { font-size: 1.6rem; color: var(--side); padding: 0; }
 .brand-lg span { color: var(--accent); }
 
@@ -161,6 +169,8 @@
 @media (max-width: 639px) {
   .brand-mark { width: 30px; height: 30px; }
   .topbar-brand .brand-word { display: none; }
+  .topbar-brand .brand-wordmark { display: none; }
+  .topbar-brand .brand-mark-compact { display: block; }
 }
 
 /* 운영 관리: 전체 관리자 ↔ 업무 운영 전환(머리글, 두 곳을 다 쓸 수 있는 사람에게만) */

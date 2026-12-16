@@ -1,3 +1,4 @@
+import { brandTitle, RETAILTOK_BRAND_DIR, spaceKeys, type BrandSpace } from '@o4o-retail/shared';
 import type { FastifyInstance } from 'fastify';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, relative, sep } from 'node:path';
@@ -57,7 +58,7 @@ function walk(dir: string, root: string, out: Map<string, StaticFile>) {
 /** 서비스별 브랜드: 로고·파비콘 폴더와 첫 화면 머리글 (자산은 scripts/brand/generate.py 가 만든다) */
 const BRANDS: Record<string, { dir: string; name: string; description: string; tagline: string }> = {
   retailtok: {
-    dir: '/brand/retailtok/v1',
+    dir: RETAILTOK_BRAND_DIR,
     name: 'retailtok',
     description: 'retailtok — 모두의 AI 에서 매장과 대화하는 오프라인 매장 서비스',
     tagline: '모두의 AI 매장 서비스',
@@ -68,13 +69,21 @@ const BRANDS: Record<string, { dir: string; name: string; description: string; t
  * index.html 을 서비스 브랜드로 바꾼다. 웹 빌드는 하나(O4O Retail)이고 retailtok 은 서버가 시작할 때
  * 아이콘 주소·제목·공유 정보를 바꿔 낸다. 화면 안의 로고는 웹이 /api/site 의 service 로 고른다.
  */
-export function brandIndexHtml(html: string, service: string, origin: string): string {
+export function brandIndexHtml(html: string, service: string, origin: string, space: BrandSpace = 'retailtok'): string {
   const b = BRANDS[service];
   if (!b) return html;
-  return html
-    .replaceAll('/brand/v1/', `${b.dir}/`)
+  let out = html.replaceAll('/brand/v1/', `${b.dir}/`);
+  if (space !== 'retailtok') {
+    // 공간 주소(admin.·store. …)의 탭 아이콘: 그 공간 것(공유 이미지·매니페스트는 대표 그대로)
+    out = out
+      .replace(`${b.dir}/favicon.ico`, `${b.dir}/space/${space}.ico`)
+      .replace(`${b.dir}/favicon-32.png`, `${b.dir}/space/${space}-32.png`)
+      .replace(`${b.dir}/favicon-16.png`, `${b.dir}/space/${space}-32.png`)
+      .replace(`${b.dir}/apple-touch-icon.png`, `${b.dir}/space/${space}-180.png`);
+  }
+  return out
     .replaceAll('https://o4o-retail.co.kr/', `${origin.replace(/\/$/, '')}/`)
-    .replace(/<title>[^<]*<\/title>/, `<title>${b.name}</title>`)
+    .replace(/<title>[^<]*<\/title>/, `<title>${brandTitle(b.name, space)}</title>`)
     .replace(/(<meta name="description" content=")[^"]*"/, `$1${b.description}"`)
     .replace(/(<meta property="og:site_name" content=")[^"]*"/, `$1${b.name}"`)
     .replace(/(<meta property="og:title" content=")[^"]*"/, `$1${b.name}"`)
@@ -88,12 +97,32 @@ export function serveWebApp(app: FastifyInstance, dir: string, brand: { service:
   const index = files.get('/index.html');
   if (!index) throw new Error(`WEB_DIST_DIR 에 index.html 이 없습니다: ${dir}`);
   const b = BRANDS[brand.service];
+  // 공간 주소마다 다른 index.html(탭 아이콘·제목). 대표 주소는 대표 아이콘이고, 화면이 열린 업무에 맞춰 바꾼다
+  const variants = new Map<string, StaticFile>();
+  let apexHost = '';
   if (b) {
-    index.body = Buffer.from(brandIndexHtml(index.body.toString('utf8'), brand.service, brand.origin));
+    const html = index.body.toString('utf8');
+    index.body = Buffer.from(brandIndexHtml(html, brand.service, brand.origin));
+    for (const k of spaceKeys) variants.set(k, { ...index, body: Buffer.from(brandIndexHtml(html, brand.service, brand.origin, k)) });
+    apexHost = brand.origin ? new URL(brand.origin).hostname : '';
     // 브라우저가 주소 없이 찾는 /favicon.ico 도 그 서비스의 것
     const icon = files.get(`${b.dir}/favicon.ico`);
     if (icon) files.set('/favicon.ico', icon);
   }
+  /** 요청 주소가 대표 주소의 공간 주소(admin.<대표> 등)면 그 공간의 index.html */
+  const spaceOf = (host: string | undefined): string => {
+    if (!variants.size || !host) return '';
+    const name = host.split(':')[0]!.toLowerCase();
+    const label = name.endsWith(`.${apexHost}`) ? name.slice(0, -apexHost.length - 1) : '';
+    return variants.has(label) ? label : '';
+  };
+  /** 주소에 맞는 화면 파일: 공간 주소의 index.html·/favicon.ico 는 그 공간 것 */
+  const forHost = (path: string, file: StaticFile | undefined, host: string | undefined): StaticFile | undefined => {
+    const space = spaceOf(host);
+    if (!space) return file ?? index;
+    if (path === '/favicon.ico') return files.get(`${b!.dir}/space/${space}.ico`) ?? file;
+    return file ?? variants.get(space)!;
+  };
 
   app.setNotFoundHandler((request, reply) => {
     let path: string;
@@ -110,7 +139,7 @@ export function serveWebApp(app: FastifyInstance, dir: string, brand: { service:
       // 지난 배포의 파일: index.html 로 대신하면 스크립트 자리에 HTML 이 들어간다
       return reply.code(404).type('text/plain; charset=utf-8').send('Not Found');
     }
-    const f = file ?? index;
+    const f = forHost(path, file, request.headers.host)!;
     return reply
       .headers(APP_HEADERS)
       .header('cache-control', f.immutable ? 'public, max-age=31536000, immutable' : 'no-cache')

@@ -70,7 +70,7 @@ async function rtOrg(page: Page, kind: 'store' | 'supplier' | 'cooperative', nam
 test('retailtok 브랜드: 파비콘·홈 화면 아이콘·공유 정보·화면 로고가 retailtok 것이다(O4O Retail 자산과 분리)', async ({ page }) => {
   // rt.test 는 브라우저의 주소 풀이로만 열린다: 그 주소의 화면 안에서 받아 본다
   const expected = readFileSync(new URL('../public/brand/retailtok/v1/favicon.ico', import.meta.url)).toString('base64');
-  for (const origin of [at(), at('admin')]) {
+  for (const origin of [at()]) {
     await page.goto(`${origin}/brand/retailtok/v1/site.webmanifest`);
     const got = await page.evaluate(async () => {
       const html = await (await fetch('/')).text();
@@ -92,10 +92,32 @@ test('retailtok 브랜드: 파비콘·홈 화면 아이콘·공유 정보·화�
     // 주소 없이 찾는 /favicon.ico 도 retailtok 것
     expect(got.ico === expected, origin).toBe(true);
   }
+  // 관리자 주소는 처음부터 관리자 아이콘·제목, /favicon.ico 도 관리자 것
+  await page.goto(`${at('admin')}/brand/retailtok/v1/site.webmanifest`);
+  const adm = await page.evaluate(async () => {
+    const ico = new Uint8Array(await (await fetch('/favicon.ico')).arrayBuffer());
+    const want = new Uint8Array(await (await fetch('/brand/retailtok/v1/space/admin.ico')).arrayBuffer());
+    return { html: await (await fetch('/admin')).text(), same: ico.length === want.length && ico.every((b, i) => b === want[i]) };
+  });
+  expect(adm.html).toContain('<title>운영 관리 · retailtok</title>');
+  expect(adm.html).toContain('href="/brand/retailtok/v1/space/admin.ico"');
+  expect(adm.same).toBe(true);
+  await page.goto(`${at('admin')}/admin`);
+  await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', /space\/admin/);
+  await expect(page).toHaveTitle('운영 관리 · retailtok');
+
+  // 공개 홈: 공개 홈 아이콘, 머리글은 확정 가로형 로고
   await page.goto(`${at()}/about`);
   await expect(page).toHaveTitle('retailtok');
-  await expect(page.locator('img.brand-mark').first()).toHaveAttribute('src', '/brand/retailtok/v1/logo-96.png');
+  await expect(page.locator('link[rel="icon"][type="image/png"]').first()).toHaveAttribute('href', '/brand/retailtok/v1/space/pub-32.png');
+  await expect(page.locator('img.brand-wordmark').first()).toHaveAttribute('src', '/brand/retailtok/v1/wordmark-h40.png');
+  await expect(page.locator('img.brand-wordmark').first()).toBeVisible();
 });
+
+/** 지금 탭 아이콘(.ico)·제목 */
+async function tab(page: Page) {
+  return page.evaluate(() => ({ title: document.title, icon: document.querySelector<HTMLLinkElement>('link[rel="icon"]:not([type])')?.getAttribute('href') }));
+}
 
 test('retailtok 전체 서비스 공간: My Home·서비스 전환·공동 공간·사업체 업무가 모두 대표 주소의 진입 값으로 이어진다', async ({ page }) => {
   test.setTimeout(120_000);
@@ -123,28 +145,40 @@ test('retailtok 전체 서비스 공간: My Home·서비스 전환·공동 공�
   await expect(menu.getByRole('menuitem', { name: /펀딩/ })).toHaveAttribute('href', `/?org=${store}&item=fundings`);
   await page.keyboard.press('Escape');
 
-  // 각 공간으로 실제 이동: 사업체 업무
-  for (const [name, id] of [['rt 공간 매장', store], ['rt 공간 공급자', supplier], ['rt 공간 협업체', coop]] as const) {
+  // My Home 탭: 대표 아이콘·'My Home · retailtok'
+  const home = await tab(page);
+  expect(home.icon).toBe('/brand/retailtok/v1/space/retailtok.ico');
+  expect(home.title).toMatch(/My Home · retailtok$/);
+  // 각 공간으로 실제 이동: 사업체 업무(탭 아이콘·제목이 업무 공간마다 다르다)
+  for (const [name, id, key, label] of [['rt 공간 매장', store, 'store', '매장'], ['rt 공간 공급자', supplier, 'supplier', '공급자'], ['rt 공간 협업체', coop, 'coop', '협업체']] as const) {
     await page.goto(`${at()}/?org=${id}`);
     await expect(page).toHaveURL(new RegExp(`^${at()}/`));
     await expect(page.getByRole('heading', { name })).toBeVisible();
     await expect(page.locator('.topbar')).not.toContainText('개발용');
+    await expect.poll(() => tab(page)).toEqual({ title: `${label} · retailtok`, icon: `/brand/retailtok/v1/space/${key}.ico` });
   }
   // 펀딩: 매장의 펀딩 업무가 바로 열린다(한 주소 체계에서는 펀딩·캠페인 업무도 사업체 화면 안에서)
   await page.goto(`${at()}/?org=${store}&item=fundings`);
   await expect(page.getByRole('heading', { name: 'rt 공간 매장' })).toBeVisible();
   await expect(page.getByRole('tab', { name: '펀딩', selected: true })).toBeVisible();
+  await expect.poll(() => tab(page)).toEqual({ title: '펀딩 · retailtok', icon: '/brand/retailtok/v1/space/funding.ico' });
+  // 같은 매장에서 다른 업무로 옮기면 매장 아이콘으로 돌아온다
+  await page.getByRole('tab', { name: '홈' }).first().click();
+  await expect.poll(() => tab(page)).toEqual({ title: '매장 · retailtok', icon: '/brand/retailtok/v1/space/store.ico' });
   // 공급자의 크리에이터 캠페인 업무도 이 주소에서
   await page.goto(`${at()}/?org=${supplier}&item=campaigns`);
   await expect(page.getByRole('tab', { name: '크리에이터 캠페인', selected: true })).toBeVisible();
+  await expect.poll(() => tab(page)).toEqual({ title: '크리에이터 캠페인 · retailtok', icon: '/brand/retailtok/v1/space/campaign.ico' });
   // 크리에이터(개인)
   await page.goto(`${at()}/?go=creator`);
   await expect(page.getByRole('heading', { name: '크리에이터', exact: true })).toBeVisible();
+  await expect.poll(() => tab(page)).toEqual({ title: '크리에이터 캠페인 · retailtok', icon: '/brand/retailtok/v1/space/campaign.ico' });
   // 커뮤니티
   await page.goto(`${at()}/?go=community`);
   await expect(page).toHaveURL(new RegExp(`^${at()}/`));
   await expect(page.locator('.topbar')).toBeVisible();
   await expect(page.locator('.work-main')).toContainText('커뮤니티');
+  await expect.poll(() => tab(page)).toEqual({ title: '커뮤니티 · retailtok', icon: '/brand/retailtok/v1/space/community.ico' });
 
   // 로고: 대표 주소 하나 체계에서는 '/' 가 업무 공간이라 공개 홈페이지(/about)로 간다
   await expect(page.locator('.topbar').getByRole('link', { name: 'retailtok 대표 홈' })).toHaveAttribute('href', '/about');

@@ -1,10 +1,11 @@
-import type { SpaceKey } from '@o4o-retail/shared';
+import { kindSpace, type SpaceKey } from '@o4o-retail/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { revealSelectedTabs } from '../a11y';
 import { kindLabel, roleLabel, type MembershipView } from '../api';
 import { Dropdown } from '../shell/TopBar';
 import { HOME, MANAGE, areaOf, menuFor, spaceItems, type Menu, type MenuItem } from '../shell/workspaceMenu';
 import { spaceHref } from '../site';
+import { useTabBrand } from '../tabBrand';
 import { Badge } from '../ui';
 import { HomeSignals } from './Activity';
 import { OrgStartCard } from './GettingStarted';
@@ -83,6 +84,9 @@ function AreaWork({ m, space, picker }: { m: MembershipView; space: Space; picke
   const menu = menuFor(m);
   const [pos, setPos] = useState(() => initial(menu));
   const inline = menu.items.filter((i) => !elsewhere(i, space));
+  // 한 주소 체계에서는 펀딩·캠페인 업무도 이 화면이라, 그 업무를 열면 탭도 펀딩·캠페인
+  const openItem = menu.items.find((i) => i.id === pos.item);
+  useTabBrand(openItem?.space ?? kindSpace[m.kind]);
 
   const open = (itemId: string) => {
     const item = menu.items.find((i) => i.id === itemId);
@@ -212,6 +216,7 @@ function OrgHome({ m, menu, space, open, inline }: { m: MembershipView; menu: Me
 function SpaceWork({ m, items, picker }: { m: MembershipView; items: MenuItem[]; picker?: ReactNode }) {
   const [id, setId] = useState(() => items[0]?.id);
   const current = items.find((i) => i.id === id) ?? items[0];
+  useTabBrand(current?.space ?? null);
   return (
     <div className="page">
       <OrgHead m={m} picker={picker} />

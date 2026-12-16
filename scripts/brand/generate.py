@@ -7,8 +7,8 @@
     python3 scripts/brand/generate.py
 
 - O4O Retail: apps/web/public/brand/v1/ (대표자가 준 공식 로고)
-- retailtok: apps/web/public/brand/retailtok/v1/ (원본이 없으면 임시 표식을 만든다. 공식 로고를 받으면
-  brand-source/retailtok-logo.png 를 바꾸고 VERSION 을 올린 뒤 다시 실행한다)
+- retailtok: apps/web/public/brand/retailtok/v1/ (대표자 확정 v4, brand-source/retailtok/: 가로형 로고와
+  업무 공간별 아이콘 9종. 공간 아이콘은 space/<공간>.ico·-32.png·-180.png 로 내고, 서버(주소)와 화면(열린 업무)이 고른다)
 
 로고를 바꾸면 원본을 교체하고 VERSION 을 올린 뒤 다시 실행한다
 (apps/web/src/brand.tsx·apps/api/src/http/static.ts 의 판 번호, index.html 경로도 같이 올린다).
@@ -16,7 +16,7 @@
 """
 import json
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / 'apps/web'
@@ -44,19 +44,6 @@ def on_square(logo: Image.Image, size: int, margin: float) -> Image.Image:
     canvas = Image.new('RGB', (size, size), WHITE)
     canvas.paste(small, ((size - small.width) // 2, (size - small.height) // 2))
     return canvas
-
-
-def provisional_mark(path: Path):
-    """공식 로고를 받기 전 임시 표식: 청록 둥근 정사각형에 흰 'rt'"""
-    size = 1024
-    img = Image.new('RGB', (size, size), WHITE)
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle((0, 0, size - 1, size - 1), radius=220, fill=ACCENT)
-    font = ImageFont.truetype('/usr/share/fonts/opentype/inter/Inter-Bold.otf', 560)
-    box = d.textbbox((0, 0), 'rt', font=font)
-    w, h = box[2] - box[0], box[3] - box[1]
-    d.text(((size - w) / 2 - box[0], (size - h) / 2 - box[1]), 'rt', font=font, fill=WHITE)
-    img.save(path, optimize=True)
 
 
 def build(service: str, conf: dict):
@@ -102,11 +89,76 @@ def build(service: str, conf: dict):
         (OUT / 'site.webmanifest').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
 
 
+RT_SPACES = ['retailtok', 'store', 'supplier', 'coop', 'community', 'funding', 'campaign', 'pub', 'admin']
+
+
+def on_teal(icon: Image.Image, size: int, scale: float, fill) -> Image.Image:
+    """둥근 모서리(투명)를 채운 정사각형: 홈 화면 아이콘은 투명을 검게 칠하는 기기가 있어 바탕을 채운다"""
+    canvas = Image.new('RGB', (size, size), fill)
+    inner = round(size * scale)
+    small = icon.resize((inner, inner), Image.LANCZOS)
+    canvas.paste(small, ((size - inner) // 2, (size - inner) // 2), small)
+    return canvas
+
+
+def build_retailtok(conf: dict):
+    """대표자 확정 디자인(v4)은 그대로 쓰고 크기 조절·바탕 채움만 한다"""
+    src = WEB / 'brand-source/retailtok'
+    out = WEB / 'public' / conf['dir']
+    (out / 'space').mkdir(parents=True, exist_ok=True)
+    icons = {k: Image.open(src / f'favicon-{k}.png').convert('RGBA') for k in RT_SPACES}
+    rep = icons['retailtok']
+    teal = rep.getpixel((128, 10))[:3]
+    # 업무 공간별 탭 아이콘
+    for k, im in icons.items():
+        im.save(out / 'space' / f'{k}.ico', sizes=[(16, 16), (32, 32), (48, 48)])
+        im.resize((32, 32), Image.LANCZOS).save(out / 'space' / f'{k}-32.png', optimize=True)
+        on_teal(im, 180, 1.0, teal).save(out / 'space' / f'{k}-180.png', optimize=True)
+    # 대표 아이콘: 파비콘·홈 화면·PWA·화면 로고(정사각형)
+    rep.save(out / 'favicon.ico', sizes=[(16, 16), (32, 32), (48, 48)])
+    for px in (16, 32, 48):
+        rep.resize((px, px), Image.LANCZOS).save(out / f'favicon-{px}.png', optimize=True)
+    on_teal(rep, 180, 1.0, teal).save(out / 'apple-touch-icon.png', optimize=True)
+    for px in (96, 192, 384):
+        rep.resize((px, px), Image.LANCZOS).save(out / f'logo-{px}.png', optimize=True)
+    for px in (192, 512):
+        on_teal(rep, px, 1.0, teal).save(out / f'icon-{px}.png', optimize=True)
+    on_teal(rep, 512, 0.8, teal).save(out / 'icon-maskable-512.png', optimize=True)
+    # 가로형 로고(상단 바·공개 홈 머리글): 높이 기준 1x·2x·4x
+    word = Image.open(src / 'logo.png').convert('RGBA')
+    word = word.crop(word.getbbox())
+    for h in (40, 80, 160):
+        word.resize((round(word.width * h / word.height), h), Image.LANCZOS).save(out / f'wordmark-h{h}.png', optimize=True)
+    # 웹 공유 이미지(1200×630): 흰 바탕 가운데 가로형 로고
+    og = Image.new('RGB', (1200, 630), WHITE)
+    w = 900
+    mark = word.resize((w, round(word.height * w / word.width)), Image.LANCZOS)
+    og.paste(mark, ((1200 - mark.width) // 2, (630 - mark.height) // 2), mark)
+    og.save(out / 'og-image.png', optimize=True)
+    # PlayMCP 대표 이미지(512, 대표 아이콘)
+    play = ROOT / 'integrations/playmcp/assets'
+    play.mkdir(parents=True, exist_ok=True)
+    on_teal(rep, 512, 1.0, teal).save(play / 'icon.png', optimize=True)
+    write_manifest(out, conf)
+
+
+def write_manifest(out: Path, conf: dict):
+    base = '/' + conf['dir']
+    manifest = {
+        'name': conf['name'], 'short_name': conf['name'], 'start_url': '/', 'display': 'browser',
+        'background_color': '#ffffff', 'theme_color': '#14302b',
+        'icons': [
+            {'src': f'{base}/icon-192.png', 'sizes': '192x192', 'type': 'image/png'},
+            {'src': f'{base}/icon-512.png', 'sizes': '512x512', 'type': 'image/png'},
+            {'src': f'{base}/icon-maskable-512.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'},
+        ],
+    }
+    (out / 'site.webmanifest').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+
+
 def main():
-    for service, conf in SERVICES.items():
-        if service == 'o4o-retail':
-            continue  # 공식 로고 자산은 이미 만들어져 있다(다시 만들려면 이 줄을 지운다)
-        build(service, conf)
+    # O4O Retail 공식 로고 자산(brand/v1)은 이미 만들어져 있고 바꾸지 않는다. 다시 만들려면 build('o4o-retail', ...)
+    build_retailtok(SERVICES['retailtok'])
 
 
 if __name__ == '__main__':

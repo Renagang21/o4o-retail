@@ -1,4 +1,4 @@
-import { orgKindLabel, policyPath, spaceLabel, type OrgKind, type PolicyKind, type SpaceKey } from '@o4o-retail/shared';
+import { kindSpace, orgKindLabel, policyPath, spaceLabel, type BrandSpace, type OrgKind, type PolicyKind, type SpaceKey } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
 import { api, authClient, kindLabel, orgStatusLabel, roleLabel, type Me, type MembershipView } from './api';
 import { AdminApp } from './pages/AdminApp';
@@ -14,6 +14,7 @@ import type { RoleKey } from './public/content';
 import { AiGuidePage, HomePage, PartnersPage, PolicyPage, PricingPage, RoleStartPage, SupportPage, WorkFooter } from './public/PublicSite';
 import { recordVisit } from './shell/places';
 import { Dropdown, TopBar, signOutToHome } from './shell/TopBar';
+import { useTabBrand, useTabBrandFirst } from './tabBrand';
 import { apexHref, currentSpace, loginHref, orgHref, safeNext, spaceHref, spacesOn, subscriptionOffered } from './site';
 import { Badge, ConfirmHost, ErrorNote, useLoad } from './ui';
 
@@ -103,6 +104,16 @@ function MainApp({ space }: { space: ReturnType<typeof currentSpace> }) {
   useEffect(() => {
     if (toAdmin) window.location.replace(spaceHref('admin', `${path}${window.location.search}${window.location.hash}`));
   }, [toAdmin]);
+  // 탭 아이콘·제목: 업무 공간(Signed)은 그 안에서 정한다
+  // (My Home 은 화면별 제목을 MyHome 이 정한다)
+  const tab: [BrandSpace | null, string?] = isMyPath(path)
+    ? [null]
+    : ['/login', '/signup', '/reset-password', '/consent'].includes(path)
+      ? ['retailtok']
+      : isApexPath(path) || !signedIn || space === 'apex'
+        ? ['pub']
+        : [null];
+  useTabBrand(...tab);
   if (session.isPending || toApex || needLogin || toAdmin || legacy) return <div className="boot">불러오는 중…</div>;
 
   // 대표 서비스 공개 화면: 로그인 전후 같은 틀(로그인 후에는 상단에 서비스 전환·My Home·계정 메뉴)
@@ -227,6 +238,8 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
     void me.reload();
   };
 
+  // 탭 아이콘·제목: 커뮤니티·크리에이터·사업체 종류(사업체 안의 펀딩·캠페인 업무는 OrgWorkspace 가 덮어쓴다)
+  useTabBrandFirst(active === COMMUNITY ? 'community' : active === CREATOR ? 'campaign' : current ? kindSpace[current.kind] : space === 'single' || space === 'apex' ? 'retailtok' : space);
   if (needsPolicyGate(me.data)) return <PolicyGate pending={me.data!.pendingPolicies} ageRequired={me.data!.ageConfirmRequired} onDone={me.reload} />;
   const spaceName = single ? '업무 공간' : spaceLabel[space as SpaceKey];
   // 이 공간에서 고를 수 있는 곳: 사업체 + (캠페인 공간·개발용) 크리에이터 + (커뮤니티·개발용) 커뮤니티
