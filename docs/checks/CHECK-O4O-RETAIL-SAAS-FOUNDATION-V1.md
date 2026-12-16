@@ -1401,6 +1401,14 @@ STAGE 4 에 미리 적어 둘 후보: 웹 메뉴의 사업체 종류·역할 목
   - **ChatGPT 최종 구성 결정(대표자 2026-12-16)**: PlayMCP 와 같은 공통 17개. 55개 심사 결과를 기다리지 않고, 심사본은 전환 시점까지 유지, 전환 전 심사 담당과 취소·변경·재신청 절차 확인. 위 55개 고정 시험은 임시 조치(전환 때 17개 기준으로). ChatGPT 전용 업무 기능은 만들지 않는다.
   - 전환 준비(개발 1, 2026-12-16): 전환 후 ChatGPT tools/list·안내문이 PlayMCP 와 바이트 동일한지 시험, 공통 묶음 결과 한도를 PlayMCP 와 같게(20,000자), 17개 제출 묶음(`integrations/chatgpt-plugin-17`, ZIP `--next`), 심사 환경에서 17개 사례 실제 호출 시험(`test/review-common17.test.ts`). 절차: [CHATGPT-COMMON-17-SWITCH-V1](../operations/CHATGPT-COMMON-17-SWITCH-V1.md). **미실행**: 심사 담당 확인·운영 전환·재신청.
   - PlayMCP 등록·심사 준비(개발 1, 2026-12-16): [PLAYMCP-SUBMISSION-V1](../operations/PLAYMCP-SUBMISSION-V1.md)(콘솔 입력값·대화 예시·시험 문장 7·순서·반려 위험), 영문 도구 설명서 `docs/reference/COMMON-MCP-TOOLS.md`(코드 생성), 점검 스크립트 `scripts/mcp-check.mjs`. 운영 `retailtok.co.kr/mcp` 점검: 형식 기준 전부 통과, 응답 시간은 해외 측정(평균 206~305ms, p99 756ms)이라 국내 재측정 필요. **미실행**: 시범 매장 자료(운영 find_stores 0곳), 콘솔 등록·클라이언트 발급·비공개 시험·심사 요청(대표자), 국내 응답 시간(가비아 뒤).
+  - #121 병합·배포 완료(main e5b823e, 운영 `MCP_TOOLSET` 미설정 유지).
+  - PlayMCP 응답 속도 검증 보완(개발 1, 2026-12-16, [PLAYMCP-SUBMISSION-V1 8장](../operations/PLAYMCP-SUBMISSION-V1.md#8-응답-속도-검증-2026-12-16-보완)):
+    - 카카오 기준 원문 재확인: 서버 개발가이드 "평균 100ms 이내, p99 3,000ms **필수**", 미충족 시 심사 반려될 수 있음. 측정 방식은 비공개(카카오 질문).
+    - 서버 처리 시간을 응답 머리글 `Server-Timing`(app·up)으로 싣는다(`/mcp*` 만). 점검 스크립트가 전체·서버·네트워크, 평균·p95·p99, 첫 호출(처음 시작한 인스턴스)을 나눠 낸다. `--call` 로 조회·작성 도구도 잰다.
+    - 17개 도구 서버 처리 실측(요청 제한 켬, 900회): 평균 10.5ms·p99 22ms(`test/mcp-timing.test.ts`). 이어진 호출은 기준의 1/5 아래.
+    - 위험은 콜드 스타트: 서버 시작 1.1~1.5초(개발 환경). 비용 없는 개선 후보(의존성 묶음 빌드 0.63~0.76초, 컴파일 캐시 0.8~0.9초)는 측정만 했고 적용은 별도 작업.
+    - 이미지에 `tools/mcp-check.mjs` 를 넣어 서울 지역 일회용 작업(`retailtok-ops`)으로 국내 측정. 상시 가동(최소 인스턴스 1)은 하지 않았다.
+    - **미실행**: 서울 측정·콜드 스타트 표본·Cloud Run 지연 기록(배포 뒤 병합·배포 세션), 회원 도구 운영 측정(가비아 뒤 토큰 필요), 시작 시간 줄이기 적용.
   - 실제 운영 미검증: 회원 도구 운영 전수·국내 응답 시간·카카오 콘솔 임시 등록·비공개 대화(가비아 해결 후), ChatGPT 17개 전환(승인 후).
   - 운영 확인(2026-12-16, 병합·배포 세션): #116 배포 뒤 retailtok.co.kr 의 보호 리소스·인가 서버·openid 안내 200(주소가 retailtok.co.kr), openai-apps-challenge 404, tools/list 17. o4o-retail.co.kr 안내 주소는 배포 전과 같음.
   - 운영 확인(2026-12-16, #118 배포 뒤): 병합 전·후 코드의 ChatGPT 55·일반 62 도구 목록·설명·스키마·안내문 동일(MCP_TOOLSET 미설정). retailtok.co.kr/mcp 와 o4o-retail.co.kr/mcp/play 17개 정의 동일, 결과 글 마크다운(입력 오류도 마크다운).

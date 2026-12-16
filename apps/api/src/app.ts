@@ -111,6 +111,17 @@ export async function buildApp(
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
   });
   registerErrorHandler(app);
+  // MCP 응답에 서버 처리 시간을 싣는다(Server-Timing). 바깥에서 잰 시간을 네트워크 왕복과 서버 처리로 나눠 본다.
+  // app = 요청을 받은 뒤 응답까지(요청 제한·인증·도구 실행 포함), up = 이 서버 인스턴스가 뜬 뒤 지난 시간(처음 시작한 인스턴스 구분)
+  const mcpStarted = new WeakMap<object, number>();
+  app.addHook('onRequest', async (request) => {
+    if (request.url.startsWith('/mcp')) mcpStarted.set(request, performance.now());
+  });
+  app.addHook('onSend', async (request, reply, payload) => {
+    const started = mcpStarted.get(request);
+    if (started !== undefined) reply.header('server-timing', `app;dur=${(performance.now() - started).toFixed(1)}, up;dur=${Math.round(process.uptime() * 1000)}`);
+    return payload;
+  });
   // 요청 제한: 운영(production)은 기본 켬. 한도는 RATE_LIMIT_OVERRIDES 로 바꾼다
   const limiter = rateLimitsOn(env) ? createLimiter(db, applyOverrides(LIMIT_RULES, env.RATE_LIMIT_OVERRIDES)) : null;
   if (limiter) registerRateLimits(app, limiter, temporaryErrorPage);
