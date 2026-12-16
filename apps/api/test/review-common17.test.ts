@@ -115,9 +115,12 @@ describe('ChatGPT 공통 17개 판 심사 사례(심사 환경)', () => {
   it('양성 4: 쌀과자 10개 발주 초안(라온 유통), 보내지 않음', async () => {
     const found = await tool('search_products', { orgId: seeded.orgs.store, q: '쌀과자' });
     expect(found.ok).toBe(true);
-    const product = rows(found.ok && found.data).find((p: any) => JSON.stringify(p).includes('쌀과자'));
-    expect(product).toBeTruthy();
-    const r = await tool('create_order_draft', { orgId: seeded.orgs.store, requestId: randomUUID(), supplierOrgId: seeded.orgs.supplier, items: [{ productId: product.id ?? product.productId, quantity: 10 }] });
+    expect(JSON.stringify(found.ok && found.data)).toContain('쌀과자');
+    // 같은 DB 에 다른 시험·이전 심사 자료의 '쌀과자'가 있을 수 있어 이 매장 취급상품(심은 공급자의 상품)으로 고른다.
+    const listings = await tool('list_listings', { orgId: seeded.orgs.store });
+    const rice = listings.ok && rows(listings.data).find((l: any) => JSON.stringify(l).includes('쌀과자'));
+    expect(rice?.product?.id).toBeTruthy();
+    const r = await tool('create_order_draft', { orgId: seeded.orgs.store, requestId: randomUUID(), supplierOrgId: seeded.orgs.supplier, items: [{ productId: rice.product.id, quantity: 10 }] });
     expect(r.ok ? r.data.status ?? r.data.order?.status : r.text).toBe('draft');
   });
 
