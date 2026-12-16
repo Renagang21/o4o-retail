@@ -91,12 +91,14 @@ export async function aiConnectionOf(db: Db, userId: string, clientId: string) {
   return row;
 }
 
-export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env: Env; limiter?: Limiter | null; usage?: UsageRecorder | null }) {
-  const { db, auth, env, limiter } = deps;
+/**
+ * OAuth 안내 주소(.well-known): 인증 서버·OpenID·보호 자원. o4o-retail 의 /mcp(ChatGPT)와
+ * retailtok 서비스의 /mcp(PlayMCP) 가 같은 모양으로 낸다(발급자는 각 서비스의 BETTER_AUTH_URL).
+ */
+export function oauthMetadataRoutes(app: FastifyInstance, deps: { auth: Auth; env: Env }) {
+  const { auth, env } = deps;
   const resource = mcpResource(env);
-  const resourceMetadataUrl = `${new URL(resource).origin}/.well-known/oauth-protected-resource/mcp`;
   const resourceClient = oauthProviderResourceClient(auth).getActions();
-
   const authServerMetadata = oauthProviderAuthServerMetadata(auth);
   const openIdMetadata = oauthProviderOpenIdConfigMetadata(auth);
   // 발급자는 {BETTER_AUTH_URL}/api/auth 이므로 RFC 8414 경로 삽입형과 루트형을 모두 제공한다.
@@ -117,6 +119,15 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
       }),
     );
   }
+}
+
+export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env: Env; limiter?: Limiter | null; usage?: UsageRecorder | null }) {
+  const { db, auth, env, limiter } = deps;
+  const resource = mcpResource(env);
+  const resourceMetadataUrl = `${new URL(resource).origin}/.well-known/oauth-protected-resource/mcp`;
+  const resourceClient = oauthProviderResourceClient(auth).getActions();
+
+  oauthMetadataRoutes(app, { auth, env });
   // OpenAI 플러그인 제출의 도메인 확인: 제출 화면이 준 토큰을 그대로 글로 돌려준다(OPENAI_APPS_CHALLENGE, 비밀값 아님)
   app.get('/.well-known/openai-apps-challenge', (_request, reply) =>
     env.OPENAI_APPS_CHALLENGE
@@ -325,6 +336,8 @@ export function outputSchemaOf(output: ToolOutput) {
 /** 도구 입력이 서버 정의와 다를 때(대개 AI 쪽에 옛 도구 정의가 남아 있을 때) */
 export const INVALID_TOOL_INPUT_NEXT =
   '입력 형식이 지금 도구 정의와 다릅니다. ChatGPT 는 앱(플러그인) 설정에서 O4O Retail 을 새로 고침(Refresh)한 뒤 다시 시도하고, 그래도 같으면 입력값을 확인하세요.';
+/** PlayMCP 용(ChatGPT 안내를 싣지 않는다) */
+export const PLAY_INVALID_TOOL_INPUT_NEXT = '입력 형식이 지금 도구 정의와 다릅니다. 도구 설명의 입력 항목을 확인해 다시 시도하세요.';
 
 /** 업무 함수가 다음 할 일을 따로 적지 않은 오류의 기본 안내(외부 AI 가 멈추지 않고 다음 행동을 고르게) */
 export function defaultNext(status: number): string {
@@ -455,7 +468,7 @@ export function buildServer(
   };
   const toolErrorOf = (message: string) =>
     /Input validation error/.test(message)
-      ? errorResult({ code: 'INVALID_TOOL_INPUT', message: message.replace(/^MCP error -?\d+: /, ''), nextAction: INVALID_TOOL_INPUT_NEXT })
+      ? errorResult({ code: 'INVALID_TOOL_INPUT', message: message.replace(/^MCP error -?\d+: /, ''), nextAction: play ? PLAY_INVALID_TOOL_INPUT_NEXT : INVALID_TOOL_INPUT_NEXT })
       : errorResult({ code: 'INTERNAL', message: '처리 중 오류가 발생했습니다.', nextAction: '잠시 후 다시 시도하세요.' });
 
   const requireConsent = (need: McpScope) => {
