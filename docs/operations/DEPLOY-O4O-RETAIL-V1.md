@@ -405,6 +405,7 @@ gcloud projects get-iam-policy "$PROJECT" --flatten "bindings[].members" \
   1. DB·사용자, 비밀값, 버킷, 실행 계정·권한을 만들고 저장소 변수를 넣는다.
   2. `deploy-retailtok` 을 실행한다. 부하분산기가 아직 기존 서비스를 가리키면 확인 단계는 안내만 하고 성공한다.
   3. 대표자가 retailtok 에 회원가입한 뒤 `retailtok-ops` 로 운영자를 지정한다(`dist/scripts/grant-admin.js,<email>`). Google 연결은 대표 주소 → 내 계정에서 한다.
+     - 이어서 약관 첫 판을 게시한다(retailtok DB 에는 게시된 약관이 없다): `retailtok-ops` 를 `--args dist/scripts/retailtok-policies.js,--by,<운영자 이메일>` 로 먼저 미리보기, 이어 `,--apply` 를 붙여 실행. 이용약관·개인정보처리방침 제1판(원문 `apps/api/src/legal/retailtok-policies.ts`)을 게시하고, 이미 있으면 건드리지 않는다. 게시 전 `[게시 전 …]` 자리(수탁업체·국외 이전·보호책임자)는 대표자가 확인한다(docs/legal-review/RETAILTOK-POLICIES-V1.md).
   4. NEG·백엔드를 만들고 인증서가 ACTIVE 가 되면 retailtok 호스트 규칙을 새 백엔드로 바꾼다. 그 뒤 `deploy-retailtok` 을 다시 실행해 확인 단계를 통과시킨다.
   5. 정기 작업(Cloud Scheduler): `retailtok-mail`(기존 메일 작업과 같은 주기), `retailtok-storage-purge`(04:50 KST).
 - **되돌리기**: 호스트 규칙을 기존 백엔드로 되돌리면 #110 동작(공개 도구 3종)으로 돌아간다.
