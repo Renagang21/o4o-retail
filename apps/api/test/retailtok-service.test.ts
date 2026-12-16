@@ -40,7 +40,7 @@ describe('retailtok 서비스', () => {
     expect(serviceGateEnforced(t.db)).toBe(false);
   });
 
-  it('/mcp 는 PlayMCP 도구(공개+회원, 목록은 인증 없이)를 내고 /mcp/play 와 같다. OAuth 보호 자원 안내는 없다', async () => {
+  it('/mcp 는 PlayMCP 도구(공개+회원, 목록은 인증 없이)를 내고 /mcp/play 와 같다. OAuth 안내는 이 서비스 주소로 낸다', async () => {
     const rpc = (url: string) =>
       t.app.inject({ method: 'POST', url, headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
         payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} } });
@@ -48,7 +48,19 @@ describe('retailtok 서비스', () => {
     expect(mcp.statusCode).toBe(200);
     expect(JSON.parse(mcp.body).result.tools.map((x: { name: string }) => x.name)).toEqual(expect.arrayContaining(['find_stores', 'get_store_homepage', 'search_public_products', 'workspace']));
     expect(mcp.body).toBe((await rpc('/mcp/play')).body);
-    expect((await t.app.inject({ method: 'GET', url: '/.well-known/oauth-protected-resource/mcp' })).statusCode).not.toBe(200);
+    // 401 이 가리키는 보호 자원 안내와 인증 서버 안내가 있어야 PlayMCP 가 OAuth 를 시작한다
+    const prm = await t.app.inject({ method: 'GET', url: '/.well-known/oauth-protected-resource/mcp' });
+    expect(prm.statusCode).toBe(200);
+    expect(JSON.parse(prm.body).resource).toBe('http://localhost:3000/mcp');
+    const as = await t.app.inject({ method: 'GET', url: '/.well-known/oauth-authorization-server' });
+    expect(as.statusCode).toBe(200);
+    expect(JSON.parse(as.body)).toMatchObject({ authorization_endpoint: expect.stringContaining('/api/auth/oauth2/authorize'), token_endpoint: expect.stringContaining('/api/auth/oauth2/token') });
+    const unauth = await t.app.inject({ method: 'POST', url: '/mcp', headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+      payload: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'workspace', arguments: {} } } });
+    expect(unauth.statusCode).toBe(401);
+    expect(unauth.headers['www-authenticate']).toContain('/.well-known/oauth-protected-resource/mcp');
+    // ChatGPT 전용 안내(도메인 확인)는 이 서비스에 없다
+    expect((await t.app.inject({ method: 'GET', url: '/.well-known/openai-apps-challenge' })).statusCode).toBe(404);
   });
 
   it('매장 처음 시작하기에 구독 단계가 없다', async () => {

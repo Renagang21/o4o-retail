@@ -380,7 +380,7 @@ gcloud projects get-iam-policy "$PROJECT" --flatten "bindings[].members" \
 - **원칙**: 저장소·이미지·GCP 프로젝트·Cloud SQL 인스턴스는 하나다. Cloud Run 서비스·데이터베이스·실행 계정·비밀값·버킷은 retailtok 전용이다. 인증 코드는 같고 계정 자료·세션은 DB 가 달라 섞이지 않는다. 기존 `deploy.yml`·`o4o-retail` 서비스는 바뀌지 않는다.
 - **앱 설정**: `APP_SERVICE=retailtok` 으로 띄우면 다음과 같이 동작한다.
   - 구독 제한·구독 메뉴·구독 단계가 없다. `SUBSCRIPTION_ENFORCEMENT=on` 은 거부한다.
-  - `/mcp` 는 PlayMCP 연결(공개 도구, 개발 1의 공통 MCP 가 같은 주소에 붙는다)이다. ChatGPT 용 OAuth `/mcp` 는 없다.
+  - `/mcp` 는 PlayMCP 연결(공개·회원 도구 17개)이다. OAuth 안내 주소(`/.well-known/oauth-protected-resource/mcp`·`oauth-authorization-server`·`openid-configuration`)와 `/api/auth/oauth2/*` 는 이 서비스 주소(`https://retailtok.co.kr`)로 낸다. ChatGPT 용 `/mcp`·도메인 확인은 없다.
   - 관리자는 `admin.retailtok.co.kr` 의 Google 로그인으로만 들어간다(주소 공간 켬). 업무 화면은 `store.`·`supplier.` 이고 공개 페이지는 `pub.` 이다.
 - **배포**: `.github/workflows/deploy-retailtok.yml`(수동 실행·main 만·`production` 승인·WIF·같은 이미지 재사용·DB 백업 → 마이그레이션 → 서비스, `concurrency: deploy-production` 공유).
 
