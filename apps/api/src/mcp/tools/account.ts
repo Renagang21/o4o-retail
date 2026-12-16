@@ -42,7 +42,7 @@ export const accountTools = [
   accountTool({
     name: 'search_public_products',
     consent: null,
-    description: `Searches product names that one ${SERVICE_NAME} store shows on its public homepage. Returns product names and the homepage page link. It does not confirm stock; to ask about stock or request an item, use send_store_message.`,
+    description: `Searches product names that one ${SERVICE_NAME} store shows on its public homepage. Returns product names and the homepage page link. It does not confirm stock; to ask about stock or request an item, use send_store_message. If the user shares a photo, read the barcode or product name from it first and pass that text (사진이면 먼저 바코드·상품명을 읽어 넘깁니다).`,
     input: { slug, query },
     hints: publicHints('매장 상품 찾기'),
     output: { fields: { products: '상품(name·url) 최대 12개', notice: '안내' } },

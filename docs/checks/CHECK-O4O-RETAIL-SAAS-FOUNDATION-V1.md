@@ -1392,6 +1392,8 @@ STAGE 4 에 미리 적어 둘 후보: 웹 메뉴의 사업체 종류·역할 목
 - **공통 MCP 17개(개발 1, 2026-12-16, WO-O4O-RETAIL-COMMON-MCP-FINALIZATION-V1)**: PlayMCP 와 ChatGPT 가 같은 17개 도구 정의·업무 함수·권한·오류·업무 지식을 쓴다. 공개 3·소비자 문의 2 를 `mcp/tools/account.ts` 로 옮겨 `buildServer` 한 곳에서 등록(`play.ts` 는 인증·지연 인증만). 공통 묶음 결과 글은 마크다운(구조화 결과는 JSON), 공개 상품 찾기에도 채널 상품 제한 적용, 고객 문의 알림을 외부 AI 최근 알림에 포함, 묶음 밖 도구를 가리키는 안내 줄은 공통 묶음에서 뺌. ChatGPT `/mcp` 는 `MCP_TOOLSET`(비움=legacy 55개, common=17개)로 고르며 **기본값 legacy — 운영 전환은 대표자 승인 뒤**. 분류·심사 영향·결과 보고는 WO 문서 2·5·7장.
   - 미구현: 일반 회원(포럼 운영자·강사) 글 초안 — 개발 2 요청 R-1.
   - 실제 운영 미검증: 회원 도구 운영 전수·국내 응답 시간·카카오 콘솔 임시 등록·비공개 대화(가비아 해결 후), ChatGPT 17개 전환(승인 후).
+  - 운영 확인(2026-12-16, 병합·배포 세션): #116 배포 뒤 retailtok.co.kr 의 보호 리소스·인가 서버·openid 안내 200(주소가 retailtok.co.kr), openai-apps-challenge 404, tools/list 17. o4o-retail.co.kr 안내 주소는 배포 전과 같음.
+  - 사진 흐름(대표자 결정 1A, 외부 AI 가 사진을 읽음): search_products·search_public_products·create_order_draft 설명에 '사진이면 먼저 바코드·상품명을 읽어 넘긴다'를 넣음.
 
 | K | 내용 | 상태 |
 | --- | --- | --- |

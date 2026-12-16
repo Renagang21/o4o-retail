@@ -20,7 +20,7 @@ export const COMMON_ORG_TOOLS: Record<string, { title: string; description: stri
   },
   search_products: {
     title: '공통 상품 찾기',
-    description: `Searches the ${PLAY_SERVICE} shared product catalog by barcode (exact), product name (partial) or category. Use it before adding a product to the store.`,
+    description: `Searches the ${PLAY_SERVICE} shared product catalog by barcode (exact), product name (partial) or category. Use it before adding a product to the store. If the user shares a photo, read the barcode or product name from it first and pass that text (사진이면 먼저 바코드·상품명을 읽어 넘깁니다).`,
   },
   list_listings: {
     title: '판매 상품 보기',
@@ -40,7 +40,7 @@ export const COMMON_ORG_TOOLS: Record<string, { title: string; description: stri
   },
   create_order_draft: {
     title: '발주 초안 만들기',
-    description: `Creates a purchase order draft to a supplier for one ${PLAY_SERVICE} store. It is not sent: the user reviews and sends it on the O4O Retail screen. Payment is made directly between the store and the supplier.`,
+    description: `Creates a purchase order draft to a supplier for one ${PLAY_SERVICE} store. It is not sent: the user reviews and sends it on the O4O Retail screen. Payment is made directly between the store and the supplier. If the user shares a photo, read the barcode or product name from it first and pass that text (사진이면 먼저 바코드·상품명을 읽어 넘깁니다).`,
     ko: '발주 초안을 만듭니다. items 의 productId 는 list_listings(매장 취급상품) 또는 search_products 로 찾습니다. supplierOrgId 는 list_orders 에 나온 공급자를 넣을 수 있고, 비우면 화면에서 공급자를 고릅니다. 공급자에게 보내는 것은 사용자가 화면에서 합니다. 주문마다 새 requestId(UUID)를 쓰세요.',
   },
   prepare_trade_document: {
