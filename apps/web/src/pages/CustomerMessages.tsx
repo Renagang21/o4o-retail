@@ -14,6 +14,7 @@ const KINDS = [
   { key: '', label: '모든 종류' },
   { key: 'question', label: '문의' },
   { key: 'stock_request', label: '상품 구비 요청' },
+  { key: 'visit_purchase', label: '방문 구매 예약' },
 ] as const;
 
 /**
@@ -34,6 +35,20 @@ export function CustomerMessages({ m }: { m: MembershipView }) {
       const text = await promptDialog(threadText(r, 'store'), { label: '답변', required: true, minLength: 1, maxLength: 1000, multiline: true, confirmLabel: '보내기' });
       if (!text) return;
       await api(`/api/org/store-messages/${r.id}/reply`, { method: 'POST', org: m.orgId, body: { reply: text } });
+      await list.reload();
+    });
+  /** 방문 구매 예약: 확인·방문 구매 완료·거절(확인·거절은 손님에게 알림, 함께 보낼 말은 선택) */
+  const reserve = (r: StoreThread, act: 'confirm' | 'complete' | 'cancel') =>
+    action.run(async () => {
+      const ask = {
+        confirm: '예약을 확인합니다. 손님에게 함께 보낼 말이 있으면 적으세요(비워도 됩니다). 매장 자체 온라인 결제 링크가 있으면 넣을 수 있습니다.',
+        complete: '손님이 매장에 와서 사고 결제까지 마쳤으면 방문 구매 완료로 기록합니다.',
+        cancel: '이 예약을 받을 수 없다고 손님에게 알립니다. 이유를 적어 주세요(비워도 됩니다).',
+      }[act];
+      const label = { confirm: '예약 확인', complete: '방문 구매 완료', cancel: '예약 거절' }[act];
+      const message = await promptDialog(`${threadText(r, 'store')}\n\n${ask}`, { label: '손님에게 보낼 말', required: false, maxLength: 1000, multiline: true, confirmLabel: label, danger: act === 'cancel' });
+      if (message === null) return;
+      await api(`/api/org/store-messages/${r.id}/reservation`, { method: 'POST', org: m.orgId, body: { action: act, ...(message ? { message } : {}) } });
       await list.reload();
     });
   return (
@@ -68,7 +83,7 @@ export function CustomerMessages({ m }: { m: MembershipView }) {
       pagination={page.pagination}
     >
       <p className="muted small">
-        손님이 AI 대화에서 보낸 문의와 상품 구비 요청입니다. 답변은 손님의 AI 대화와 내 알림으로 전달되고, 연락처는 받지 않습니다. 같은 문의에 여러 번 답할 수 있으며, 끝난 문의는 ‘처리 완료’로 닫습니다(손님이 다시 쓰면 열립니다).
+        손님이 AI 대화에서 보낸 문의·상품 구비 요청·방문 구매 예약입니다. 방문 구매 예약은 주문·결제가 아니며 결제는 손님이 매장에 와서 합니다(O4O 는 대금을 받지 않습니다). 답변은 손님의 AI 대화와 내 알림으로 전달되고, 연락처는 받지 않습니다. 같은 문의에 여러 번 답할 수 있으며, 끝난 문의는 ‘처리 완료’로 닫습니다(손님이 다시 쓰면 열립니다).
       </p>
       <ErrorNote error={action.error} />
       <DataTable
@@ -89,6 +104,9 @@ export function CustomerMessages({ m }: { m: MembershipView }) {
           name: '고객 문의',
           inline: { label: '답하기', onClick: () => reply(r) },
           actions: [
+            { label: '예약 확인', hidden: r.reservation !== 'requested', onClick: () => reserve(r, 'confirm') },
+            { label: '방문 구매 완료', hidden: r.reservation !== 'requested' && r.reservation !== 'confirmed', onClick: () => reserve(r, 'complete') },
+            { label: '예약 거절', danger: true, hidden: r.reservation !== 'requested' && r.reservation !== 'confirmed', onClick: () => reserve(r, 'cancel') },
             {
               label: '처리 완료',
               hidden: r.status === 'closed',
