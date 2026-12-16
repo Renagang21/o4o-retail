@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 384개
+전체 385개
 
 ## /
 
@@ -319,6 +319,7 @@
 | POST | `/api/community/posts/:id/delete` | 로그인 | modules/community.ts |
 | POST | `/api/community/posts/:id/like` | 로그인 | modules/community.ts |
 | POST | `/api/community/posts/:id/moderate` | 로그인 | modules/community.ts |
+| POST | `/api/community/posts/:id/publish` | 로그인 | modules/community.ts |
 | POST | `/api/community/reports` | 로그인 | modules/community.ts |
 
 ## /api/coop-directory

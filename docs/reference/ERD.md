@@ -592,6 +592,7 @@ erDiagram
 | body | text |  |  |  |
 | type | text |  | `discussion` |  |
 | status | text |  | `published` |  |
+| version | integer |  | `1` |  |
 | pinned | boolean |  | `false` |  |
 | like_count | integer |  | `0` |  |
 | comment_count | integer |  | `0` |  |

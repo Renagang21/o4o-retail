@@ -321,6 +321,7 @@ function Activity() {
                   <strong>{p.title}</strong>
                 </a>
                 {p.status === 'hidden' && <Badge tone="warn">운영자가 가림</Badge>}
+                {p.status === 'draft' && <Badge>초안(게시 전)</Badge>}
                 <span className="muted small">
                   {p.forumName} · 댓글 {p.commentCount} · 좋아요 {p.likeCount} · {formatDate(p.createdAt)}
                 </span>

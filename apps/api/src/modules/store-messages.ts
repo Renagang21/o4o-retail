@@ -55,7 +55,7 @@ const storeNotFound = () => new AppError(404, 'STORE_NOT_FOUND', '문의를 받�
 const messageNotFound = () => new AppError(404, 'MESSAGE_NOT_FOUND', '문의를 찾을 수 없습니다.');
 
 /** 문의를 받을 수 있는 매장(홈페이지 공개·운영 중·시험 사업체 아님·이용 제한 아님) */
-async function openStore(db: DbOrTx, where: { slug: string } | { orgId: string }) {
+async function openStore(db: Db, where: { slug: string } | { orgId: string }) {
   const [store] = await db
     .select({ orgId: storeSites.orgId, name: organizations.name })
     .from(storeSites)

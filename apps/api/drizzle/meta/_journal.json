@@ -330,6 +330,13 @@
       "when": 1797386481195,
       "tag": "0046_store_message_drop_reply",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797387256801,
+      "tag": "0047_forum_post_drafts",
+      "breakpoints": true
     }
   ]
 }

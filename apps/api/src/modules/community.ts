@@ -2,6 +2,7 @@ import {
   articleInput,
   commentInput,
   forumMemberInput,
+  forumPostDraftInput,
   forumRequestDecision,
   forumRequestInput,
   moderateInput,
@@ -11,6 +12,7 @@ import {
   reportResolveInput,
   type ArticleKind,
   articleKinds,
+  type SiteInfo,
 } from '@o4o-retail/shared';
 import { and, desc, eq, ilike, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -113,6 +115,8 @@ async function postWithAccess(db: DbOrTx, actor: Actor, id: string) {
   const access = await forumAccess(db, actor, forum!);
   if (!access.read) throw notFound('글');
   if (post.status === 'hidden' && !access.manage && post.authorId !== actor.userId) throw notFound('글');
+  // 초안은 작성자만 본다(포럼 관리자도 못 본다)
+  if (post.status === 'draft' && post.authorId !== actor.userId) throw notFound('글');
   return { post, forum: forum!, access };
 }
 
@@ -124,6 +128,48 @@ async function assertOpenForumWriter(db: DbOrTx, actor: Actor, forum: Forum) {
   if (forum.kind === 'open' && (await viewerSandbox(db, actor.userId))) {
     throw forbidden('시험·심사용 계정은 공개 포럼에 글을 쓸 수 없습니다.', '조합 포럼이나 회원 전용 포럼을 이용하세요.');
   }
+}
+
+/** 커뮤니티 화면의 그 글 주소(주소 공간을 켜면 community. 공간, 아니면 대표 주소 ?go=community) */
+export function communityPostUrl(site: SiteInfo, postId: string, forumSlug: string) {
+  const q = `post=${encodeURIComponent(postId)}&forum=${encodeURIComponent(forumSlug)}`;
+  return site.spaces && site.spaces.community !== site.apex ? `${site.spaces.community}/?${q}` : `${site.apex}/?go=community&${q}`;
+}
+
+/**
+ * 포럼 글 초안 저장(외부 AI 의 save_content_draft 가 부른다). 작성자만 보는 draft 로 저장하고, 게시는 사용자가 화면에서 한다.
+ * - 읽을 수 있는 포럼(공개·가입한 비공개·소속 협업체)에만. 시험 계정은 공개 포럼에 쓰지 않는다.
+ * - postId 를 주면 내 초안을 고친다(게시한 글은 화면에서 고친다). expectedVersion 이 다르면 409.
+ */
+export async function saveForumPostDraft(db: Db, userId: string, input: z.input<typeof forumPostDraftInput>, site: SiteInfo) {
+  const v = forumPostDraftInput.parse(input);
+  const [u] = await db.select({ email: user.email, name: user.name }).from(user).where(eq(user.id, userId));
+  if (!u) throw notFound('회원');
+  const actor: Actor = { userId, ...u };
+  const { forum } = await forumBySlug(db, actor, v.forumSlug);
+  await assertOpenForumWriter(db, actor, forum);
+  const fields = { title: v.title, body: v.body, type: v.type };
+  let row: { id: string; version: number };
+  if (v.postId) {
+    const [post] = await db.select().from(communityPosts).where(and(eq(communityPosts.id, v.postId), eq(communityPosts.authorId, userId)));
+    if (!post || post.status === 'deleted') throw notFound('초안');
+    if (post.status !== 'draft') throw conflict('POST_NOT_DRAFT', '이미 게시한 글입니다.', '게시한 글은 커뮤니티 화면에서 고치세요.');
+    if (post.forumId !== forum.id) throw badRequest('FORUM_MISMATCH', '초안의 포럼과 다릅니다.', '포럼을 바꾸려면 새 초안을 만드세요.');
+    if (v.expectedVersion !== undefined && v.expectedVersion !== post.version) {
+      throw conflict('VERSION_CONFLICT', '그사이 초안이 바뀌었습니다.', '초안을 다시 확인한 뒤 고치세요.');
+    }
+    const [r] = await db
+      .update(communityPosts)
+      .set({ ...fields, version: sql`${communityPosts.version} + 1`, updatedAt: new Date() })
+      .where(and(eq(communityPosts.id, post.id), eq(communityPosts.version, post.version), eq(communityPosts.status, 'draft')))
+      .returning({ id: communityPosts.id, version: communityPosts.version });
+    if (!r) throw conflict('VERSION_CONFLICT', '그사이 초안이 바뀌었습니다.', '초안을 다시 확인한 뒤 고치세요.');
+    row = r;
+  } else {
+    const [r] = await db.insert(communityPosts).values({ forumId: forum.id, authorId: userId, ...fields, status: 'draft' }).returning({ id: communityPosts.id, version: communityPosts.version });
+    row = r!;
+  }
+  return { id: row.id, version: row.version, status: 'draft' as const, forum: { slug: forum.slug, name: forum.name }, screenUrl: communityPostUrl(site, row.id, forum.slug) };
 }
 
 /** 조합이 커뮤니티 기능을 켜면 조합 전용 포럼을 만든다(한 번만). 조합 소개 저장 때 부른다 */
@@ -187,7 +233,7 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
       })
       .from(communityPosts)
       .innerJoin(communityForums, eq(communityForums.id, communityPosts.forumId))
-      .where(and(eq(communityPosts.authorId, actor.userId), inArray(communityPosts.status, ['published', 'hidden'])))
+      .where(and(eq(communityPosts.authorId, actor.userId), inArray(communityPosts.status, ['draft', 'published', 'hidden'])))
       .orderBy(desc(communityPosts.createdAt))
       .limit(30);
     const comments = await db
@@ -283,7 +329,28 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
     const { post } = await postWithAccess(db, actor, idParam(request.params));
     if (post.authorId !== actor.userId) throw forbidden('작성자만 고칠 수 있습니다.');
     const input = postInput.parse(request.body);
-    const [row] = await db.update(communityPosts).set({ ...input, updatedAt: new Date() }).where(eq(communityPosts.id, post.id)).returning();
+    const [row] = await db
+      .update(communityPosts)
+      .set({ ...input, version: sql`${communityPosts.version} + 1`, updatedAt: new Date() })
+      .where(eq(communityPosts.id, post.id))
+      .returning();
+    return row;
+  });
+
+  /** 초안 게시(작성자만). 게시한 때를 글 시각으로 한다 */
+  app.post('/api/community/posts/:id/publish', async (request) => {
+    const actor = await requireActor(ctx, request);
+    const { post, forum } = await postWithAccess(db, actor, idParam(request.params));
+    if (post.authorId !== actor.userId) throw forbidden('작성자만 게시할 수 있습니다.');
+    if (post.status !== 'draft') throw conflict('POST_NOT_DRAFT', '이미 게시한 글입니다.');
+    await assertOpenForumWriter(db, actor, forum);
+    const now = new Date();
+    const [row] = await db
+      .update(communityPosts)
+      .set({ status: 'published', createdAt: now, updatedAt: now, version: sql`${communityPosts.version} + 1` })
+      .where(and(eq(communityPosts.id, post.id), eq(communityPosts.status, 'draft')))
+      .returning();
+    if (!row) throw conflict('POST_NOT_DRAFT', '이미 게시한 글입니다.');
     return row;
   });
 
@@ -299,6 +366,7 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
   app.post('/api/community/posts/:id/like', async (request) => {
     const actor = await requireActor(ctx, request);
     const { post } = await postWithAccess(db, actor, idParam(request.params));
+    if (post.status === 'draft') throw conflict('POST_DRAFT', '게시하지 않은 초안입니다.');
     return db.transaction(async (tx) => {
       const removed = await tx.delete(communityLikes).where(and(eq(communityLikes.postId, post.id), eq(communityLikes.userId, actor.userId))).returning();
       if (!removed.length) await tx.insert(communityLikes).values({ postId: post.id, userId: actor.userId }).onConflictDoNothing();
