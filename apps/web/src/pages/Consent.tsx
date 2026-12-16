@@ -8,8 +8,18 @@ import { serviceName } from '../site';
 export const scopeLabel: Record<string, string> = { ...mcpScopeLabels, ...oauthBaseScopeLabels };
 
 /** 잘 알려진 AI 서비스의 연결 완료 주소 도메인. 목록에 없으면 경고를 강하게 보인다(차단은 하지 않음). */
-const KNOWN_AI_HOSTS = ['claude.ai', 'claude.com', 'chatgpt.com', 'chat.openai.com', 'openai.com'];
+const KNOWN_AI_HOSTS = ['claude.ai', 'claude.com', 'chatgpt.com', 'chat.openai.com', 'openai.com', 'playmcp.kakao.com'];
 const isKnownHost = (host: string) => KNOWN_AI_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+
+/** 카카오 PlayMCP 의 OAuth 콜백인가(서버 ai-channel.ts 와 같은 판정). 이때만 제3자 제공 고지를 보인다 */
+export function isPlayMcpCallback(redirectUri: string | null) {
+  try {
+    const u = new URL(redirectUri ?? '');
+    return u.protocol === 'https:' && u.hostname === 'playmcp.kakao.com' && u.pathname.startsWith('/api/v1/applied-mcps/') && u.pathname.endsWith('/authorize/oauth:callback');
+  } catch {
+    return false;
+  }
+}
 
 /**
  * 외부 AI 연결 동의 화면 (OAuth 2.1).
@@ -30,6 +40,7 @@ export function ConsentPage({ account }: { account?: { name: string; email: stri
     }
   })();
   const known = isKnownHost(redirectHost);
+  const playMcp = isPlayMcpCallback(query.get('redirect_uri'));
   const client = useLoad(async () => {
     const res = await authClient.$fetch<{ client_name?: string; client_uri?: string }>('/oauth2/public-client', {
       method: 'GET',
@@ -89,6 +100,19 @@ export function ConsentPage({ account }: { account?: { name: string; email: stri
         <p className="muted">
           AI는 내가 구성원인 사업체에서 내 역할로 할 수 있는 일만 합니다. 연결은 언제든 ‘AI 연결’ 메뉴에서 해제할 수 있습니다.
         </p>
+        {playMcp && (
+          <div className="note note-info" role="note" aria-label="개인정보 제3자 제공 안내">
+            <strong>개인정보 제3자 제공 안내(카카오 PlayMCP)</strong>
+            <ul className="scope-list">
+              <li>제공받는 자: 주식회사 카카오(PlayMCP)</li>
+              <li>목적: PlayMCP AI 대화에서 내가 요청한 {serviceName()} 업무 결과를 보여 주기 위함</li>
+              <li>항목: 내가 요청한 도구의 결과(매장·상품·문의·발주·콘텐츠 등 업무 정보). 이메일·전화번호·회원 ID 는 보내지 않습니다.</li>
+              <li>보유·이용 기간: 카카오의 PlayMCP 정책에 따릅니다. {serviceName()} 는 연결을 해제하면 접근 토큰을 폐기합니다.</li>
+              <li>거부할 수 있으며, 거부하면 PlayMCP 에서 {serviceName()} 도구를 쓸 수 없습니다(웹 이용에는 영향 없음).</li>
+            </ul>
+            <span>‘허용’을 누르면 위 제공에 동의합니다. 연결은 언제든 ‘My Home → AI 연결’에서 해제할 수 있습니다.</span>
+          </div>
+        )}
         <div className="consent-actions">
           <button className="btn btn-primary" disabled={action.busy || !client.data || !redirectHost} onClick={() => decide(true)}>
             허용
