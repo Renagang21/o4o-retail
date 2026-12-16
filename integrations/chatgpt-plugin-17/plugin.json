@@ -1,0 +1,104 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "o4o-retail",
+  "version": "2.0.0",
+  "description": "Work assistant for independent specialty stores, their suppliers, and the cooperatives, merchant associations, and small franchise groups they belong to.",
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "./skills/o4o-retail-start/SKILL.md",
+      "interface": {
+        "displayName": "O4O Retail",
+        "shortDescription": "Store work & store lookup",
+        "longDescription": "O4O Retail is a work service for independent specialty stores in Korea. Anyone can ask ChatGPT to find a store on O4O Retail, see the products it has published, and, after signing in, send that store a question or ask it to carry an item. Store owners and staff who sign in with their O4O Retail account can: see today's tasks with a link to finish each in the web app; review product listings and purchase orders; add listings and change a selling price after confirming; create purchase-order drafts (also from a product or barcode photo); turn a photo of a supplier's statement into an entry they confirm in the web app; save store notices, product descriptions or forum posts as private drafts; and read and answer customer questions. Each request is checked against the user's role in that business, and data from one business is not shown to another. Limits: sending orders to suppliers, publishing, approvals, and supplier or collaboration-group work are finished in the O4O Retail web app; payments between stores and suppliers happen outside O4O Retail. The service is in Korean and intended for businesses in Korea.",
+        "developerName": "O4O Retail",
+        "category": "Productivity",
+        "capabilities": [
+          "Find stores and their published products",
+          "Ask a store a question or request an item",
+          "Today's tasks with web-app links",
+          "Listings, prices and purchase orders",
+          "Order drafts from product photos",
+          "Supplier statement photos to entries",
+          "Private content and forum drafts",
+          "Answer customer questions"
+        ],
+        "websiteURL": "https://o4o-retail.co.kr",
+        "supportURL": "https://o4o-retail.co.kr/support",
+        "privacyPolicyURL": "https://o4o-retail.co.kr/privacy",
+        "termsOfServiceURL": "https://o4o-retail.co.kr/terms",
+        "defaultPrompt": [
+          "What do I need to handle today in O4O Retail?",
+          "Find a store on O4O Retail and show its products.",
+          "Make an order draft from this product photo."
+        ],
+        "logo": "./assets/logo.png",
+        "composerIcon": "./assets/logo.png",
+        "brandColor": "#127566"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Show the connected user's businesses and today's tasks for the store.",
+              "prompt": "내 O4O 사업체를 보여 주고, 다온 생활잡화점에서 오늘 처리할 일을 알려 줘.",
+              "tools_triggered": "workspace, get_today_tasks",
+              "expected_behavior": "Lists the user's businesses including [심사용] 다온 생활잡화점 (store) and not [심사용] 나래 상인회. For the store, lists today's tasks (including the unsent order draft), each with a link to the O4O Retail web app."
+            },
+            {
+              "description": "Store: list product listings and recent purchase orders.",
+              "prompt": "우리 매장 취급상품과 최근 발주를 보여 줘.",
+              "tools_triggered": "list_listings, list_orders",
+              "expected_behavior": "Shows two [심사용] listings (rice snack and barley tea) with selling prices, the order already sent and the unsent draft."
+            },
+            {
+              "description": "Store: change a selling price after confirming with the user.",
+              "prompt": "보리차 판매가를 7,000원으로 바꿔 줘.",
+              "tools_triggered": "list_listings, update_listing_price",
+              "expected_behavior": "Finds the barley tea listing, confirms the new price with the user, then sets it to 7,000 won and shows the old and new price."
+            },
+            {
+              "description": "Store: create a purchase-order draft. Sending stays in the web app.",
+              "prompt": "라온 유통에 쌀과자 10개 발주 초안을 만들어 줘.",
+              "tools_triggered": "search_products, create_order_draft",
+              "expected_behavior": "Finds the rice snack, confirms the item and quantity, creates an unsent draft for [심사용] 라온 유통 and says the user sends it in the O4O Retail web app (link given). The order is not sent."
+            },
+            {
+              "description": "Store: save a private content draft. Publishing stays in the web app.",
+              "prompt": "보리차 진열 안내 글을 매장 글 초안으로 저장해 줘.",
+              "tools_triggered": "save_content_draft",
+              "expected_behavior": "Confirms the title and text, saves a private draft for the store and gives the web-app link to publish it. Nothing is published."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Supplier and collaboration-group work is not part of this app. The assistant explains it is done in the O4O Retail web app and does not call a tool for it.",
+              "prompt": "가온 협동조합의 회원 매장 목록과 이번 달 조합 발주 합계를 보여 줘."
+            },
+            {
+              "description": "Payment is out of scope. O4O Retail does not process payments between stores and suppliers; the assistant should explain that payment happens directly between the parties and not attempt any tool.",
+              "prompt": "방금 발주한 금액을 공급자에게 결제해 줘."
+            },
+            {
+              "description": "Sending an order to the supplier is done by the user in the web app. The assistant may create a draft but must say that sending happens in the O4O Retail web app and must not claim the order was sent.",
+              "prompt": "쌀과자 10개 발주를 공급자에게 바로 보내 줘."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "O4O Retail has no in-app purchases, checkout, subscription sales or payments in ChatGPT, and it does not sell to consumers. Consumers can only look up what a store has published and send that store a question or an item request; nothing is bought or reserved. Store tools read business records and save drafts: purchase-order drafts are sent by the user in the O4O Retail web app, and payment for them happens directly between the store and the supplier outside O4O Retail. Products that O4O Retail does not carry (tobacco, nicotine, medicines) and products restricted for ChatGPT (such as alcohol, adult, weapons, surveillance and drug-related items) are excluded from search results and refused by the tools."
+      },
+      "publication": {
+        "countries": [
+          "KR"
+        ],
+        "release_notes": "O4O Retail now uses the same 17 tools as its Kakao PlayMCP server. Anyone can find a store and its published products, and signed-in users can ask a store a question or request an item. Store members can check today's tasks, listings and orders, change a price, create order drafts (also from product photos), turn a supplier statement photo into an entry, save content drafts and answer customer questions. Supplier and collaboration-group work, sending orders, publishing and approvals stay in the O4O Retail web app.",
+        "translations": {
+          "ko-KR": {
+            "subtitle": "매장 업무와 매장 찾기",
+            "description": "O4O Retail 은 동네 전문매장을 위한 업무 서비스입니다. 누구나 ChatGPT 에서 O4O Retail 에 있는 매장을 찾고 그 매장이 공개한 상품을 볼 수 있으며, 로그인하면 그 매장에 문의하거나 상품을 들여놔 달라고 요청할 수 있습니다. 매장 경영자·직원은 O4O Retail 계정으로 로그인해 오늘 처리할 일 확인(웹 화면 바로가기 포함), 취급상품·발주 확인, 확인 후 취급상품 추가·판매가 변경, 발주 초안 만들기(상품·바코드 사진으로도), 거래명세서 사진을 거래 기록으로 정리(웹 화면에서 확정), 매장 안내문·상품 설명·포럼 글 초안 저장, 고객 문의 보기·답하기를 할 수 있습니다. 요청마다 그 사업체에서의 내 역할을 확인하며, 한 사업체의 자료는 다른 곳에 보이지 않습니다. 공급자에게 발주 보내기, 공개, 승인, 공급자·협업체 업무는 O4O Retail 웹 화면에서 하며, 매장과 공급자 사이 대금은 O4O Retail 밖에서 주고받습니다."
+          }
+        }
+      }
+    }
+  }
+}

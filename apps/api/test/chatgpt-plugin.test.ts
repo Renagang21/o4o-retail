@@ -139,3 +139,71 @@ describe('제출 ZIP 스크립트(scripts/build-chatgpt-plugin-zip.mjs)', () => 
     expect(() => m.buildPluginZip({ dir: tmp })).toThrow();
   });
 });
+
+/**
+ * 공통 17개 판(integrations/chatgpt-plugin-17, 전환 준비). ChatGPT 최종 구성은 PlayMCP 와 같은 17개(대표자 결정 2026-12-16).
+ * 바뀌는 파일(plugin.json·SKILL.md)만 두고 나머지는 지금 심사본을 쓴다.
+ */
+describe('ChatGPT 플러그인 제출 묶음 — 공통 17개 판', () => {
+  const next = resolve(__dirname, '../../../integrations/chatgpt-plugin-17');
+  const p17 = JSON.parse(readFileSync(resolve(next, 'plugin.json'), 'utf8'));
+  const e17 = p17.extensions['com.openai'];
+  const common = new Set(mcpToolCatalog('chatgpt', 'common').map((t) => t.name));
+  const script = pathToFileURL(resolve(__dirname, '../../../scripts/build-chatgpt-plugin-zip.mjs')).href;
+
+  it('목록 문구 길이·주소·이름은 심사본과 같은 규칙, 이름·주소·로고는 심사본과 같다', () => {
+    const i = e17.interface;
+    expect(p17.name).toBe(plugin.name);
+    expect(i.displayName).toBe(ext.interface.displayName);
+    expect(i.shortDescription.length).toBeLessThanOrEqual(30);
+    expect(i.longDescription.length).toBeLessThanOrEqual(4000);
+    expect(i.defaultPrompt.length).toBeLessThanOrEqual(3);
+    for (const p of i.defaultPrompt) expect(p.length).toBeLessThanOrEqual(128);
+    for (const c of i.capabilities) expect(c.length).toBeLessThanOrEqual(120);
+    for (const k of ['websiteURL', 'supportURL', 'privacyPolicyURL', 'termsOfServiceURL', 'logo', 'composerIcon', 'brandColor', 'category']) expect(i[k], k).toBe(ext.interface[k]);
+    expect(e17.onboardingSkill).toBe(ext.onboardingSkill);
+    expect(JSON.stringify(p17)).not.toMatch(/password|비밀번호|test_credentials|무료|할인|약국|pharmac/i);
+  });
+
+  it('심사 사례: 양성 5(도구는 모두 공통 17개 안)·음성 3', () => {
+    const { positive, negative } = e17.review.test_cases;
+    expect(positive).toHaveLength(5);
+    expect(negative).toHaveLength(3);
+    for (const c of positive) {
+      expect(c.description && c.prompt && c.expected_behavior).toBeTruthy();
+      for (const t of String(c.tools_triggered).split(',').map((s) => s.trim())) expect(common.has(t), t).toBe(true);
+    }
+    expect(e17.review.commerce).toBe(false);
+    for (const [, t] of Object.entries(e17.publication.translations) as [string, { subtitle: string; description: string }][]) {
+      expect(t.subtitle.length).toBeLessThanOrEqual(30);
+      expect(t.description.length).toBeLessThanOrEqual(4000);
+    }
+  });
+
+  it('첫 사용 안내는 공통 17개 도구만 가리키고 17개 모두를 다룬다', () => {
+    const md = readFileSync(resolve(next, 'skills/o4o-retail-start/SKILL.md'), 'utf8');
+    const front = /^---\nname: ([a-z0-9-]+)\ndescription: (.+)\n---\n/.exec(md);
+    expect(front?.[1]).toBe('o4o-retail-start');
+    expect(front![2]!.length).toBeLessThanOrEqual(1024);
+    const named = new Set<string>();
+    for (const m of md.matchAll(/`([a-z_]+)`/g)) {
+      if (/^(orgId|requestId|screenUrl|nextAction|hasMore|defaultOrgs|applyUrl|tools)$/.test(m[1]!)) continue;
+      expect(common.has(m[1]!), m[1]).toBe(true);
+      named.add(m[1]!);
+    }
+    // 첫 사용 안내에 이름이 없어도 되는 도구: 설명만으로 고르는 조회·답하기 도구
+    const unnamed = [...common].filter((t) => !named.has(t)).sort();
+    const quiet = ['add_listings', 'list_customer_messages', 'list_listings', 'list_orders', 'reply_customer_message'];
+    for (const t of unnamed) expect(quiet, t).toContain(t);
+  });
+
+  it('--next ZIP: 17개 판 파일을 우선하고 나머지는 심사본에서 가져와 검사를 통과한다', async () => {
+    const m = await import(script);
+    expect(m.checkPluginFiles(dir, m.NEXT_DIR)).toEqual([]);
+    const r = m.buildPluginZip({ overlay: m.NEXT_DIR });
+    expect(r.files).toEqual(['plugin.json', 'mcp.json', 'assets/logo.png', 'skills/o4o-retail-start/SKILL.md']);
+    expect(Buffer.compare(r.zip, m.buildPluginZip().zip)).not.toBe(0);
+    // 제출 엄격 검사에서 남는 것은 시연 영상 주소뿐(대표자 준비)
+    expect(m.checkSubmission(dir, m.NEXT_DIR)).toEqual([expect.stringContaining('demo_recording_url')]);
+  });
+});

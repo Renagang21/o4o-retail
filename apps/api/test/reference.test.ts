@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { collectRoutes, renderApiReference, renderErd } from '../src/reference.js';
-import { mcpToolRows, renderMcpTools, renderSubmissionTools } from '../src/mcp-reference.js';
+import { mcpToolRows, renderCommonTools, renderMcpTools, renderSubmissionTools } from '../src/mcp-reference.js';
 
 const src = fileURLToPath(new URL('../src/', import.meta.url));
 const doc = (n: string) => readFileSync(fileURLToPath(new URL(`../../../docs/reference/${n}`, import.meta.url)), 'utf8');
@@ -14,6 +14,7 @@ describe('코드에서 만든 참고 문서', () => {
     expect(doc('ERD.md')).toBe(renderErd());
     expect(doc('MCP-TOOLS.md')).toBe(renderMcpTools(src));
     expect(doc('CHATGPT-SUBMISSION-TOOLS.md')).toBe(renderSubmissionTools(src));
+    expect(doc('COMMON-MCP-TOOLS.md')).toBe(renderCommonTools(src));
   });
 
   it('외부 AI 도구는 모두 읽기·삭제·외부 영향 표시를 명시하고, 동의 범위·권한이 정해져 있다(ChatGPT 심사 조건)', () => {

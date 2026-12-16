@@ -46,7 +46,8 @@ const mcpServiceLimited = () =>
 /**
  * 외부 AI 도구 묶음.
  * - common: 공통 MCP 17개(WO-O4O-RETAIL-COMMON-MCP-FINALIZATION-V1). PlayMCP 는 항상 이것. 일반 연결(Claude 등)은 PC 도구 5개를 더한다.
- * - legacy: 기존 묶음(ChatGPT 55개·일반 62개). ChatGPT 운영 전환은 대표자 승인 뒤 환경변수 MCP_TOOLSET=common 으로 한다.
+ * - legacy: 기존 묶음(ChatGPT 55개·일반 62개). ChatGPT 최종 구성은 공통 17개(대표자 결정 2026-12-16). 전환은 심사 담당과
+ *   기존 심사 취소·변경·재신청 절차를 확인한 뒤 환경변수 MCP_TOOLSET=common 으로 한다(docs/operations/CHATGPT-COMMON-17-SWITCH-V1.md).
  */
 export type McpToolset = 'legacy' | 'common';
 export const toolsetOf = (aiChannel: AiChannel, configured?: McpToolset): McpToolset => (aiChannel === 'play' ? 'common' : (configured ?? 'legacy'));
@@ -567,8 +568,8 @@ export function buildServer(
   };
 
   const play = aiChannel === 'play';
-  // 카카오 PlayMCP: 응답 24,000자 초과는 오류로 처리된다. 그 안에서 조건을 좁히라고 알린다
-  const maxChars = play ? PLAY_RESULT_MAX_CHARS : MCP_RESULT_MAX_CHARS;
+  // 공통 묶음(PlayMCP·전환 뒤 ChatGPT)은 같은 한도: PlayMCP 는 24,000자 초과를 오류로 처리한다. 그 안에서 조건을 좁히라고 알린다
+  const maxChars = common ? PLAY_RESULT_MAX_CHARS : MCP_RESULT_MAX_CHARS;
   server.registerTool(
     workspaceTool.name,
     {
