@@ -16,6 +16,8 @@ export async function loadSite() {
 }
 
 export const spacesOn = () => !!site?.spaces;
+/** 운영 관리만 admin. 으로 나누고 업무 공간은 대표 주소인 체계(retailtok) */
+export const adminOnly = () => !!site?.spaces && site.spaces.store === site.apex;
 /** 구독 상품이 있는 서비스인지(retailtok 모두의 AI 매장 서비스는 구독이 없다) */
 export const subscriptionOffered = () => (site?.service ?? 'o4o-retail') === 'o4o-retail';
 /** 공개 페이지(QR·홈페이지·조합 소개) 주소의 시작 */
@@ -25,6 +27,8 @@ export const publicOrigin = () => site?.publicOrigin ?? window.location.origin;
 export function currentSpace(): SpaceKey | 'apex' | 'single' {
   if (!site?.spaces) return 'single';
   const origin = window.location.origin;
+  // 관리자만 나누는 체계: admin. 밖은 한 주소 방식처럼 대표 주소가 모든 업무 공간을 겸한다
+  if (adminOnly()) return origin === site.spaces.admin ? 'admin' : 'single';
   for (const k of spaceKeys) if (site.spaces[k] === origin) return k;
   return 'apex';
 }

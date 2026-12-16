@@ -31,7 +31,10 @@ export function spaceOrigin(apexOrigin: string, space: SpaceKey): string {
   return u.origin;
 }
 
-/** 화면이 처음 읽는 주소 체계. spaces 가 null 이면 한 주소에서 모든 화면을 낸다(개발·되돌리기) */
+/**
+ * 화면이 처음 읽는 주소 체계. spaces 가 null 이면 한 주소에서 모든 화면을 낸다(개발·되돌리기).
+ * 공간 주소가 대표 주소와 같으면 그 공간은 대표 주소에서 낸다(관리자만 나누는 체계, retailtok).
+ */
 export interface SiteInfo {
   /** 이 서버의 서비스(o4o-retail 구독제 SaaS, retailtok 모두의 AI용 매장 서비스) */
   service: 'o4o-retail' | 'retailtok';
