@@ -6,6 +6,7 @@ import { Link, WorkFooter } from '../public/PublicSite';
 import { PlaceLink, TopBar } from '../shell/TopBar';
 import { liveMemberships, loadPrefs, membershipStatus, placesOf, recordVisit, setPinned, sharedHelp, sharedHref, SHARED_SPACES, type HomePrefs, type Place } from '../shell/places';
 import { orgHref, serviceName, spaceHref, splitSpaces } from '../site';
+import { setTabIcon } from '../tabBrand';
 import { Badge, ConfirmHost, Empty, ErrorNote, Section, formatDate, useLoad } from '../ui';
 import { AccountInfo, AccountSettings, InquiriesSection, MyNotices } from './Account';
 import { AiConnections } from './AiConnections';
@@ -43,6 +44,7 @@ export function MyHome({ path }: { path: MyPath }) {
   const [staffInvite, setStaffInvite] = useState(() => new URLSearchParams(window.location.search).get('staffInvite'));
   const title = MY_VIEWS.find((v) => v.path === path)!.label;
   useEffect(() => {
+    setTabIcon('retailtok');
     document.title = `${title} · My Home · ${serviceName()}`;
     return () => {
       document.title = serviceName();

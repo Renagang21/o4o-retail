@@ -24,6 +24,21 @@ export const spaceLabel: Record<SpaceKey, string> = {
   campaign: '크리에이터 캠페인',
 };
 
+/**
+ * 업무 공간별 탭 아이콘·제목(retailtok 확정 디자인 v4, 대표자 2026-12-16). 'retailtok' 은 대표, 'pub' 은 공개 홈페이지.
+ * 대표 주소 하나 체계에서는 화면이 열린 업무에 맞춰, 공간 주소(admin.·store. …)에서는 서버가 주소에 맞춰 고른다.
+ * O4O Retail(SaaS)은 이 아이콘을 쓰지 않고 공식 로고 하나를 그대로 쓴다.
+ */
+export const brandSpaceKeys = ['retailtok', 'store', 'supplier', 'coop', 'community', 'funding', 'campaign', 'pub', 'admin'] as const;
+export type BrandSpace = (typeof brandSpaceKeys)[number];
+/** retailtok 브랜드 자산 폴더(scripts/brand/generate.py). 판을 올리면 주소가 바뀌어 옛 아이콘이 남지 않는다 */
+export const RETAILTOK_BRAND_DIR = '/brand/retailtok/v1';
+/** 탭 제목: '매장 · retailtok'. 대표·공개 홈은 서비스 이름만 */
+export function brandTitle(service: string, space: BrandSpace, label?: string): string {
+  const l = label ?? (space === 'retailtok' || space === 'pub' ? '' : spaceLabel[space]);
+  return l ? `${l} · ${service}` : service;
+}
+
 /** 사업체 종류별 업무 공간 */
 export const kindSpace: Record<OrgKind, SpaceKey> = { store: 'store', supplier: 'supplier', cooperative: 'coop' };
 

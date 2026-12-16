@@ -24,6 +24,16 @@ export function BrandLogo({ caption }: { caption?: string }) {
 
 /** 상단 바·대표 홈 머리글의 로고(그림 + 글자). 글자는 화면 읽기 프로그램에 한 번만 읽히도록 그림은 장식으로 둔다 */
 export function BrandMark() {
+  if (serviceKey() === 'retailtok') {
+    // retailtok 확정 가로형 로고(심벌+글자). 좁은 화면 상단 바는 정사각형 아이콘만
+    return (
+      <>
+        <img src={at('wordmark-h40.png')} srcSet={`${at('wordmark-h80.png')} 2x, ${at('wordmark-h160.png')} 4x`} alt="" className="brand-wordmark" height={32} />
+        <img src={at('logo-96.png')} srcSet={logoSrcSet()} alt="" className="brand-mark brand-mark-compact" width={36} height={36} />
+        <span className="brand-word brand-word-rt">retailtok</span>
+      </>
+    );
+  }
   return (
     <>
       <img src={at('logo-96.png')} srcSet={logoSrcSet()} alt="" className="brand-mark" width={36} height={36} />

@@ -5,6 +5,7 @@ import { SocialButton } from './SocialLogin';
 import { api, ApiFailure, authClient, UNAUTHENTICATED_EVENT } from '../api';
 import { WorkFooter } from '../public/PublicSite';
 import { apexHref, serviceName, spacesOn } from '../site';
+import { setTabIcon } from '../tabBrand';
 import { ConfirmHost } from '../ui';
 import { AdminScreenView } from './AdminPage';
 import { AdminAccessContext, canSeeScreen, canonicalPath, homePath, isAdminHref, screenAt, useAdminPath, visibleScreens } from './adminNav';
@@ -170,6 +171,7 @@ function AdminShell({ session, onSignOut }: { session: AdminSession; onSignOut: 
   const first = useRef(true);
   useEffect(() => {
     document.title = `${screen?.label ?? '운영 관리'} · ${serviceName()} 운영 관리`;
+    setTabIcon('admin');
     // 화면을 옮기면 제목으로 포커스(키보드·화면 읽기 사용자도 위치를 안다). 처음 들어올 때는 옮기지 않는다
     if (first.current) first.current = false;
     else heading.current?.focus({ preventScroll: true });
