@@ -6,6 +6,7 @@ import { guideOf, parseMd, readGuideDir, renderKnowledge } from '../src/ai/knowl
 import { errorRecovery, guideLookup, internalAiRules, internalGuides, statusNext, workGuides } from '../src/ai/knowledge.js';
 import { guideTools, guideErrors } from '../src/ai/knowledge.generated.js';
 import { defaultNext, encodeToolResult, instructionsFor, mcpToolsFor, withResultGuide } from '../src/mcp.js';
+import { accountTools } from '../src/mcp/tools/account.js';
 
 const at = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 const guideDir = at('../src/ai/guides/');
@@ -48,7 +49,7 @@ describe('업무 지식 Markdown 원본', () => {
   });
 
   it('업무 파일의 도구는 실제 외부 AI 도구이고, 글에 쓴 도구 이름·오류 코드도 실제로 있다', () => {
-    const tools = new Set(mcpToolsFor('general').map((t) => t.name).concat('workspace'));
+    const tools = new Set(mcpToolsFor('general').map((t) => t.name).concat('workspace', ...accountTools.map((t) => t.name)));
     for (const [topic, list] of Object.entries(guideTools)) for (const t of list) expect(tools.has(t), `${topic}: ${t}`).toBe(true);
     // 도구가 아닌 snake_case 낱말(상태 값)
     const notTools = new Set(['needs_review']);

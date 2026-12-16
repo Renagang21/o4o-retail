@@ -11,6 +11,9 @@ import type { Permission } from '../http/permissions.js';
  *   등록 한 곳(mcp.ts buildServer)이 맡는다. 도구는 이미 확인된 사업체 범위(ctx.scope)만 받으므로 권한 확인을 빠뜨릴 수 없다.
  * - 도구 목록·이름·입력·응답(외부 계약)은 영역 파일이 늘어도 이 모양으로만 바뀐다.
  */
+/** 카카오 기준: 도구 설명에 서비스 이름을 영·국문으로 함께 적는다(공통 묶음 모든 채널) */
+export const SERVICE_NAME = 'O4O Retail(오포오 리테일)';
+
 export type McpScope = (typeof MCP_SCOPES)[number];
 
 export type ToolHints = { title?: string; readOnlyHint: boolean; destructiveHint: boolean; idempotentHint?: boolean; openWorldHint: boolean };
@@ -75,3 +78,26 @@ export const READ: ToolHints = { readOnlyHint: true, destructiveHint: false, ope
 export const CREATE = (idempotent: boolean): ToolHints => ({ readOnlyHint: false, destructiveHint: false, idempotentHint: idempotent, openWorldHint: false });
 /** 기존 값을 고치거나 덮어씀 → ChatGPT 가 실행 전에 사용자 확인 */
 export const OVERWRITE = (idempotent: boolean, openWorld = false): ToolHints => ({ readOnlyHint: false, destructiveHint: true, idempotentHint: idempotent, openWorldHint: openWorld });
+
+/** 사업체 없이 쓰는 도구의 실행 정보(공개 조회·소비자 문의). actor 는 로그인 안 한 공개 호출이면 null */
+export interface AccountCtx {
+  db: Db;
+  actor: Actor | null;
+  aiChannel: AiChannel;
+  publicOrigin: string;
+}
+
+/**
+ * 사업체 없이 쓰는 도구(공통 묶음). orgId 를 받지 않고, 사업체 권한 대신
+ * - consent: null 이면 로그인 없이 누구나(공개 정보만), 아니면 로그인 회원 본인 자료만(동의 범위 확인).
+ */
+export interface AccountTool<S extends ZodRawShape = ZodRawShape> {
+  name: string;
+  consent: McpScope | null;
+  description: string;
+  input: S;
+  hints: ToolHints & { title: string };
+  output: ToolOutput;
+  handle: (ctx: AccountCtx, input: z.infer<z.ZodObject<S>>) => Promise<unknown>;
+}
+export const accountTool = <S extends ZodRawShape>(t: AccountTool<S>): AccountTool => t as unknown as AccountTool;

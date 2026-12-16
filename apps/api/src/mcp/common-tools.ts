@@ -1,23 +1,22 @@
-import type { McpTool } from './define.js';
+import { SERVICE_NAME as PLAY_SERVICE, type McpTool } from './define.js';
 
 /**
- * 카카오 PlayMCP 도구 묶음(K2). 회원 역할로 MCP 를 나누지 않고 한 연결 주소에 모든 도구를 낸다.
- * - 공개 조회 3종은 mcp/play.ts 가 등록한다(로그인 없이). 여기 도구는 OAuth 로그인 뒤에만 실행된다(지연 인증).
- * - 도구 실행·권한 확인은 /mcp 와 같은 정의(mcp/tools/*)와 같은 등록(buildServer)을 쓴다. 바꾸는 것은 PlayMCP 기준의
- *   설명(영어 요약 + 서비스 영·국문 이름을 앞에 붙이고, 입력 규칙이 담긴 원래 설명은 뒤에 둔다. 1024자 이내)과 표시 이름(title)뿐이다.
- * - 도구 수 한도 20개(카카오). 공개 3 + 소비자 문의 2(mcp/play.ts) + workspace + 아래 = 그 안에서 유지한다(시험이 확인).
+ * 공통 MCP 도구 묶음 17개(WO-O4O-RETAIL-COMMON-MCP-FINALIZATION-V1). PlayMCP·ChatGPT·일반 연결이 같은 정의를 쓴다.
+ * - workspace + 아래 사업체 도구 11개(mcp/tools/* 정의 그대로) + 사업체 없는 도구 5개(mcp/tools/account.ts).
+ * - 회원 역할로 MCP 를 나누지 않는다. 쓸 수 있는지는 호출 때마다 사업체 종류·역할·동의 범위로 서버가 판정한다.
+ * - 여기서 바꾸는 것은 도구 메타데이터뿐이다: 영어 요약(서비스 영·국문 이름 포함, 카카오 기준) + 원래 설명(입력 규칙),
+ *   표시 이름(title). 원래 설명이 공통 묶음 밖 도구를 가리키면 ko 로 바꿔 적는다(시험이 확인).
+ * - 도구 수 한도 20개(카카오). 시험이 확인한다.
  */
-export const PLAY_SERVICE = 'O4O Retail(오포오 리테일)';
-
-export const PLAY_WORKSPACE = {
+export const COMMON_WORKSPACE = {
   title: '내 매장 확인',
   description: `Shows the signed-in ${PLAY_SERVICE} member's stores, roles and which tools each store can use. Call this first; other member tools need the orgId it returns.`,
 };
 
-export const PLAY_MEMBER_TOOLS: Record<string, { title: string; description: string }> = {
+export const COMMON_ORG_TOOLS: Record<string, { title: string; description: string; ko?: string }> = {
   get_today_tasks: {
     title: '오늘 할 일',
-    description: `Lists today's work for one ${PLAY_SERVICE} store: orders to check, deliveries, customer requests and items waiting for the owner.`,
+    description: `Lists today's work and recent notifications for one ${PLAY_SERVICE} store, supplier or cooperative: orders to check, unanswered customer questions, staff calls and items waiting for the owner. Each item has the O4O Retail screen link to finish it.`,
   },
   search_products: {
     title: '공통 상품 찾기',
@@ -42,6 +41,7 @@ export const PLAY_MEMBER_TOOLS: Record<string, { title: string; description: str
   create_order_draft: {
     title: '발주 초안 만들기',
     description: `Creates a purchase order draft to a supplier for one ${PLAY_SERVICE} store. It is not sent: the user reviews and sends it on the O4O Retail screen. Payment is made directly between the store and the supplier.`,
+    ko: '발주 초안을 만듭니다. items 의 productId 는 list_listings(매장 취급상품) 또는 search_products 로 찾습니다. supplierOrgId 는 list_orders 에 나온 공급자를 넣을 수 있고, 비우면 화면에서 공급자를 고릅니다. 공급자에게 보내는 것은 사용자가 화면에서 합니다. 주문마다 새 requestId(UUID)를 쓰세요.',
   },
   prepare_trade_document: {
     title: '거래명세서 사진 정리',
@@ -61,9 +61,9 @@ export const PLAY_MEMBER_TOOLS: Record<string, { title: string; description: str
   },
 };
 
-/** 그 도구의 PlayMCP 판(설명·표시 이름만 바꾼 사본). 묶음에 없으면 null */
-export function playToolOf(t: McpTool): McpTool | null {
-  const p = PLAY_MEMBER_TOOLS[t.name];
+/** 그 도구의 공통 묶음 판(설명·표시 이름만 바꾼 사본). 묶음에 없으면 null */
+export function commonToolOf(t: McpTool): McpTool | null {
+  const p = COMMON_ORG_TOOLS[t.name];
   if (!p) return null;
-  return { ...t, description: `${p.description}\n\n${t.description}`, hints: { ...t.hints, title: p.title, idempotentHint: t.hints.idempotentHint ?? t.hints.readOnlyHint } };
+  return { ...t, excludeFrom: [], description: `${p.description}\n\n${p.ko ?? t.description}`, hints: { ...t.hints, title: p.title, idempotentHint: t.hints.idempotentHint ?? t.hints.readOnlyHint } };
 }

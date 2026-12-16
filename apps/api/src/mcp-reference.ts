@@ -29,9 +29,11 @@ const hintsOf = (a: Record<string, boolean | undefined>) =>
 /** 연결 종류별 도구 행. 'general'(Claude 등)은 전체, 'chatgpt' 는 ChatGPT 연결에 실제로 등록되는 도구만 */
 export function mcpToolRows(_srcDir?: string, aiChannel: AiChannel = 'general') {
   const chatgpt = new Set(mcpToolCatalog('chatgpt').map((t) => t.name));
+  const common = new Set(mcpToolCatalog('play').map((t) => t.name));
   return mcpToolCatalog(aiChannel).map((t) => ({
     ...t,
     inChatGpt: chatgpt.has(t.name),
+    inCommon: common.has(t.name),
     scope: t.consent as string,
     area: areaOf(t.permission),
     risk: riskOf(t.annotations, t.confirm),
@@ -55,6 +57,8 @@ export function renderMcpTools(srcDir: string): string {
     '',
     `도구 ${rows.length}개(ChatGPT 연결 ${count((r) => r.inChatGpt)}개) — 읽기 전용 ${count((r) => r.risk === '읽기 전용')} · 작성·수정 ${count((r) => r.risk === '작성·수정')} · 위험(사람 확인 후 실행) ${count((r) => r.risk.startsWith('위험'))}. 지우기만 하는 도구는 없습니다(\`save_product_guide\` 에 빈 본문을 보내면 그 언어 안내가 지워지므로 덮어쓰기로 표시).`,
     '',
+    `공통 17개(PlayMCP 와 MCP_TOOLSET=common 인 ChatGPT): 아래 '공통' 칸이 '포함'인 ${count((r) => r.inCommon)}개 + 사업체 없이 쓰는 ${mcpToolCatalog('play').filter((t) => !t.permission && t.name !== 'workspace').map((t) => `\`${t.name}\``).join('·')}(\`mcp/tools/account.ts\`). 공통 묶음에서는 설명 앞에 영문 설명이 붙고 결과 글이 마크다운입니다.`,
+    '',
     '| 업무 영역 | 도구 수 |',
     '| --- | --- |',
     ...AREAS.map((a) => `| ${a} | ${count((r) => r.area === a)} |`),
@@ -69,9 +73,9 @@ export function renderMcpTools(srcDir: string): string {
   for (const area of AREAS) {
     const list = rows.filter((r) => r.area === area).sort((a, b) => a.name.localeCompare(b.name));
     if (!list.length) continue;
-    lines.push(`## ${area}`, '', '| 도구 | 구분 | ChatGPT | ChatGPT 표시 | 동의 범위 | 사업체 권한 | 사업체 종류 | 역할 | 설명 |', '| --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+    lines.push(`## ${area}`, '', '| 도구 | 구분 | ChatGPT | 공통 | ChatGPT 표시 | 동의 범위 | 사업체 권한 | 사업체 종류 | 역할 | 설명 |', '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
     for (const r of list) {
-      lines.push(`| \`${r.name}\` | ${r.risk} | ${r.inChatGpt ? '포함' : '제외'} | ${hintsOf(r.annotations)} | \`${r.scope}\` | ${r.permission ? `\`${r.permission}\`` : '-'} | ${kindsOf(r.permission)} | ${rolesOf(r.permission)} | ${esc(r.description)} |`);
+      lines.push(`| \`${r.name}\` | ${r.risk} | ${r.inChatGpt ? '포함' : '제외'} | ${r.inCommon ? '포함' : '-'} | ${hintsOf(r.annotations)} | \`${r.scope}\` | ${r.permission ? `\`${r.permission}\`` : '-'} | ${kindsOf(r.permission)} | ${rolesOf(r.permission)} | ${esc(r.description)} |`);
     }
     lines.push('');
   }
