@@ -1,5 +1,6 @@
-import { adminScreens, legacyAdminAnchors, type AdminRole, type AdminScreen, type AdminSpace, type AdminWorkKey } from '@o4o-retail/shared';
+import { adminScreens as allScreens, legacyAdminAnchors, subscriptionAdminScreens, type AdminRole, type AdminScreen, type AdminSpace, type AdminWorkKey } from '@o4o-retail/shared';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { subscriptionOffered } from '../site';
 
 /**
  * 관리자 화면 주소·메뉴(화면 등록부 adminScreens 하나를 쓴다).
@@ -20,10 +21,13 @@ export function useCan() {
   return useCallback((key: AdminWorkKey) => works.has(key), [works]);
 }
 
+/** 이 서비스에 있는 화면: 구독이 없는 서비스(retailtok)는 구독·결제·이용료 화면이 없다(주소로 와도 홈으로) */
+const adminScreens = () => (subscriptionOffered() ? allScreens : allScreens.filter((s) => !subscriptionAdminScreens.includes(s.id)));
+
 export const canSeeScreen = (s: AdminScreen, works: ReadonlySet<AdminWorkKey>) => s.works.some((w) => works.has(w));
 
 export function visibleScreens(space: AdminSpace, works: ReadonlySet<AdminWorkKey>) {
-  return adminScreens.filter((s) => s.space === space && canSeeScreen(s, works));
+  return adminScreens().filter((s) => s.space === space && canSeeScreen(s, works));
 }
 
 /** 처음 들어올 곳: 전체 관리자는 관리자 홈, 운영자는 운영 홈 */
@@ -33,7 +37,7 @@ const trim = (p: string) => (p.length > 1 && p.endsWith('/') ? p.slice(0, -1) : 
 
 export function screenAt(path: string): AdminScreen | null {
   const p = trim(path);
-  return adminScreens.find((s) => s.path === p) ?? null;
+  return adminScreens().find((s) => s.path === p) ?? null;
 }
 
 /**
@@ -44,7 +48,7 @@ export function canonicalPath(role: AdminRole, loc: Pick<Location, 'pathname' | 
   const hash = loc.hash.startsWith('#admin-') ? loc.hash.slice('#admin-'.length) : null;
   const legacy = hash ? legacyAdminAnchors[hash] : undefined;
   if (legacy) {
-    const s = adminScreens.find((x) => x.id === legacy);
+    const s = adminScreens().find((x) => x.id === legacy);
     if (s) return s.path;
   }
   const at = screenAt(loc.pathname);

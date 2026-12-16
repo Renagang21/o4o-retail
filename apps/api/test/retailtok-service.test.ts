@@ -95,6 +95,18 @@ describe('retailtok 서비스', () => {
     expect(llms).toMatch(/^# retailtok\n/);
   });
 
+  it('정기 작업 점검은 구독 작업(자동결제·마감 알림)과 메일 없는 메일 발송을 빼서, 운영 알림에 지연 경고가 뜨지 않는다', async () => {
+    const jobs = await admin.request('GET', '/api/admin/jobs');
+    expect(jobs.status).toBe(200);
+    expect(jobs.body.jobs.map((j: { job: string }) => j.job)).toEqual(['storage-purge', 'ops-alerts', 'pc-leases']);
+    const alerts = await admin.request('GET', '/api/admin/alerts');
+    const keys = alerts.body.alerts.map((a: { key: string }) => a.key);
+    for (const job of ['billing-renew', 'reminders', 'mail-dispatch']) expect(keys).not.toContain(`job-stale:${job}`);
+    const system = await admin.request('GET', '/api/admin/system');
+    expect(system.status).toBe(200);
+    expect(JSON.stringify(system.body)).not.toContain('billing-renew');
+  });
+
   it('구독 제한 켜기와 호스트 나누기 설정은 받지 않는다', () => {
     const base = { NODE_ENV: 'test', DATABASE_URL: 'postgres://x', BETTER_AUTH_SECRET: 'x'.repeat(32), BETTER_AUTH_URL: 'http://a.test', WEB_ORIGINS: 'http://a.test', APP_SERVICE: 'retailtok' };
     expect(loadEnv(base).APP_SERVICE).toBe('retailtok');

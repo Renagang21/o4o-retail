@@ -13,6 +13,7 @@ import { legalRoutes } from './modules/legal.js';
 import { pcRoutes } from './modules/pc.js';
 import { ledgerRoutes } from './modules/ledger.js';
 import { configureIndexNow } from './indexnow.js';
+import { expectedJobs } from './jobs.js';
 import { configureMediaSigning, publicRoutes, renderPreview, retailtokRoutes, temporaryErrorPage } from './modules/public-pages.js';
 import { siteRoutes } from './modules/site.js';
 import { storeDataRoutes } from './modules/store-data.js';
@@ -83,7 +84,8 @@ export async function buildApp(
   const site = siteInfo(env);
   const retailtok = retailtokOrigin(env);
   const adminAuth = site.spaces ? createAdminAuth(db, env, site.spaces.admin, opts.adminGoogle) : null;
-  const ctx: RequestContext = { db, auth, files, mailer, adminAuth, ...(opts.now ? { now: opts.now } : {}) };
+  const jobs = expectedJobs({ subscription: env.APP_SERVICE !== 'retailtok', mail: !!mailer });
+  const ctx: RequestContext = { db, auth, files, mailer, adminAuth, jobs, ...(opts.now ? { now: opts.now } : {}) };
   const toss = opts.toss ?? (env.TOSS_SECRET_KEY ? createTossClient(env.TOSS_SECRET_KEY) : null);
   // 매장 구독 제한: 비우면 결제를 받을 수 있을 때만 켠다
   const retailtokService = env.APP_SERVICE === 'retailtok';

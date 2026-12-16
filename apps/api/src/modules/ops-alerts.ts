@@ -2,7 +2,7 @@ import { adminScreen, canDoAdminWork, normalizeDuties, type AdminGrant, type Adm
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { opsAlertState, operatorKakaoConnections, platformAdmins, user } from '../db/schema/index.js';
-import { jobStatus } from '../jobs.js';
+import { jobStatus, type JobName } from '../jobs.js';
 import type { Mailer } from '../mail/mailer.js';
 import { sendDirect } from '../mail/outbox.js';
 import { opsAlertMail } from '../mail/templates.js';
@@ -32,11 +32,11 @@ export interface OpsAlert {
 /**
  * 알림 목록. grant 를 주면 그 사람이 처리할 수 있는 일만 남긴다(운영자는 담당 업무만, 정기 작업 오류는 전체 관리자만).
  */
-export async function operatorAlerts(db: Db, now = new Date(), grant?: AdminGrant): Promise<OpsAlert[]> {
+export async function operatorAlerts(db: Db, now = new Date(), grant?: AdminGrant, checked?: readonly JobName[]): Promise<OpsAlert[]> {
   const out: OpsAlert[] = [];
   // 정기 작업 실패·지연은 시스템 상태 화면에서 확인한다
   const system = adminScreen('admin.system').path;
-  const { jobs } = await jobStatus(db, now);
+  const { jobs } = await jobStatus(db, now, checked);
   for (const j of jobs) {
     if (j.lastStatus === 'failed') out.push({ key: `job-failed:${j.job}`, level: 'urgent', message: `정기 작업 실패: ${j.label}`, path: system, work: 'admin.system' });
     else if (j.stale) out.push({ key: `job-stale:${j.job}`, level: 'urgent', message: `정기 작업 지연(마지막 성공이 오래됨): ${j.label}`, path: system, work: 'admin.system' });
@@ -65,6 +65,8 @@ export interface OpsAlertDeps {
   appOrigin: string;
   kakaoDailyLimit: number;
   now?: Date;
+  /** 점검할 정기 작업(expectedJobs). 없으면 전부 */
+  jobs?: readonly JobName[];
 }
 
 const kstDay = kstDate;
@@ -72,7 +74,7 @@ const kstDay = kstDate;
 /** 알림을 판단해 보낸다. 결과는 건수만(주소·내용 없음) */
 export async function runOpsAlerts(db: Db, deps: OpsAlertDeps) {
   const now = deps.now ?? new Date();
-  const alerts = await operatorAlerts(db, now);
+  const alerts = await operatorAlerts(db, now, undefined, deps.jobs);
   const urgent = alerts.filter((a) => a.level === 'urgent');
   const pending = alerts.filter((a) => a.level === 'pending');
   const result = { urgent: urgent.length, pending: pending.length, urgentSent: false, digestSent: false, emails: 0, kakao: 0, kakaoFailed: 0 };

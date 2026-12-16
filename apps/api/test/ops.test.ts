@@ -1,7 +1,7 @@
 import { eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { jobRuns, requestLimits, subscriptions } from '../src/db/schema/index.js';
-import { jobStatus, purgeOpsRecords, recordJobRun } from '../src/jobs.js';
+import { expectedJobs, jobStatus, purgeOpsRecords, recordJobRun } from '../src/jobs.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
@@ -89,7 +89,15 @@ describe('정기 작업 실행 기록', () => {
     expect((await owner.request('GET', '/api/admin/jobs')).status).toBe(403);
     const view = await admin.request('GET', '/api/admin/jobs');
     expect(view.status).toBe(200);
-    expect(view.body.jobs.map((j: { job: string }) => j.job)).toEqual(expect.arrayContaining(['billing-renew', 'storage-purge', 'mail-dispatch', 'reminders']));
+    // 시험 서버는 메일(SMTP)이 없어 메일 발송 작업은 점검하지 않는다. 구독 작업은 그대로 점검한다
+    expect(view.body.jobs.map((j: { job: string }) => j.job)).toEqual(['billing-renew', 'storage-purge', 'reminders', 'ops-alerts', 'pc-leases']);
+  });
+
+  it('점검 대상 작업: o4o-retail 운영(메일 켜짐)은 6개 그대로, 메일이 없으면 메일 발송 제외, 구독 없는 서비스는 자동결제·마감 알림 제외', () => {
+    expect(expectedJobs({ subscription: true, mail: true })).toEqual(['billing-renew', 'storage-purge', 'mail-dispatch', 'reminders', 'ops-alerts', 'pc-leases']);
+    expect(expectedJobs({ subscription: true, mail: false })).not.toContain('mail-dispatch');
+    expect(expectedJobs({ subscription: false, mail: true })).toEqual(['storage-purge', 'mail-dispatch', 'ops-alerts', 'pc-leases']);
+    expect(expectedJobs({ subscription: false, mail: false })).toEqual(['storage-purge', 'ops-alerts', 'pc-leases']);
   });
 
   it('운영 기록 정리: 하루 지난 요청 계수와 90일 지난 작업 기록을 지운다', async () => {

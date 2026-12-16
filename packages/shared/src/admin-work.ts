@@ -175,6 +175,9 @@ export const adminScreens: readonly AdminScreen[] = [
   screen('admin.purge', 'admin', '/admin/purge', '시스템', '최종 삭제', ['admin.purge']),
 ];
 
+/** 구독을 운영하는 서비스에만 있는 관리자 화면(retailtok 은 구독·이용료가 없다) */
+export const subscriptionAdminScreens: readonly string[] = ['usage.billing', 'admin.billing'];
+
 export function adminScreen(id: string): AdminScreen {
   const s = adminScreens.find((x) => x.id === id);
   if (!s) throw new Error(`알 수 없는 관리자 화면: ${id}`);

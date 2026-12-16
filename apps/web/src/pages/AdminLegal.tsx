@@ -19,6 +19,7 @@ import {
 } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
 import { api, type PolicyBrief } from '../api';
+import { subscriptionOffered } from '../site';
 import { Badge, DataTable, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad, usePage, confirmDialog } from '../ui';
 
 interface PolicyRow extends PolicyBrief {
@@ -53,7 +54,8 @@ export function AdminLegal() {
   const [ver, setVer] = useState(0);
   return (
     <>
-      <PgReadiness version={ver} />
+      {/* 결제대행(PG) 가맹 점검은 구독을 운영하는 서비스에만 */}
+      {subscriptionOffered() && <PgReadiness version={ver} />}
       <PolicyAdmin onChanged={() => setVer((n) => n + 1)} />
       <MemberPolicyLookup />
       <LegalProfileForm onSaved={() => setVer((n) => n + 1)} />
@@ -148,7 +150,7 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
             <label>
               종류
               <select disabled={!!form.id} value={form.kind} onChange={(e) => startNew(e.target.value as PolicyKind, form.audience)}>
-                {policyKinds.map((k) => (
+                {policyKinds.filter((k) => k !== 'refund' || subscriptionOffered()).map((k) => (
                   <option key={k} value={k}>
                     {policyKindLabel[k]}
                   </option>

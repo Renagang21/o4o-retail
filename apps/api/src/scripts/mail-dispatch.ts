@@ -1,7 +1,7 @@
 import { webOrigin } from '../env.js';
 import { createDb } from '../db/client.js';
 import { loadEnv } from '../env.js';
-import { recordJobRun } from '../jobs.js';
+import { expectedJobs, recordJobRun } from '../jobs.js';
 import { createSmtpMailer } from '../mail/mailer.js';
 import { configureMail, dispatchMail } from '../mail/outbox.js';
 import { runMemberKakao, runOpsAlerts } from '../modules/ops-alerts.js';
@@ -40,6 +40,8 @@ try {
     box: env.BILLING_ENCRYPTION_KEY ? createGrantBox(env.BILLING_ENCRYPTION_KEY) : null,
     appOrigin: webOrigin(env),
     kakaoDailyLimit: env.OPS_KAKAO_DAILY_LIMIT,
+    // 운영자 알림의 정기 작업 점검: 서버와 같은 규칙(서비스·메일 설정)
+    jobs: expectedJobs({ subscription: env.APP_SERVICE !== 'retailtok', mail: !!mailer }),
   };
   const alerts = await recordJobRun(db, 'ops-alerts', () => runOpsAlerts(db, { mailer, ...kakaoDeps }));
   console.log(JSON.stringify({ opsAlerts: alerts }));

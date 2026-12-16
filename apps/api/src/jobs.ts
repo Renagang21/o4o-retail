@@ -15,6 +15,18 @@ export const JOBS = {
   'pc-leases': { label: 'PC 업무 응답 없음 정리(10분마다, 메일 발송 작업과 함께)', staleHours: 1 },
 } as const;
 export type JobName = keyof typeof JOBS;
+const ALL_JOBS = Object.keys(JOBS) as JobName[];
+
+/** 구독을 운영하는 서비스에만 있는 작업(retailtok 에는 자동결제 스케줄러가 없다) */
+const SUBSCRIPTION_JOBS: readonly JobName[] = ['billing-renew', 'reminders'];
+
+/**
+ * 이 서비스가 실제로 돌리는 작업(운영자 화면·알림이 점검할 것). 서버와 메일 발송 작업이 같은 규칙을 쓴다.
+ * - 구독이 없는 서비스(retailtok): 자동결제·마감 알림 작업 없음.
+ * - 메일(SMTP) 미설정: 메일 발송 작업은 기록 없이 건너뛰므로 점검하지 않는다(메일 꺼짐은 시스템 상태 '연동 설정'에 보인다).
+ */
+export const expectedJobs = (o: { subscription: boolean; mail: boolean }): readonly JobName[] =>
+  ALL_JOBS.filter((j) => (o.subscription || !SUBSCRIPTION_JOBS.includes(j)) && (o.mail || j !== 'mail-dispatch'));
 
 const MAX_DETAIL = 4000;
 
@@ -41,10 +53,10 @@ export async function recordJobRun<T>(db: Db, job: JobName, run: () => Promise<T
 }
 
 /** 운영자 화면: 작업별 마지막 실행·마지막 성공·최근 7일 실패 수·늦음 여부, 최근 실행 30건 */
-export async function jobStatus(db: Db, now = new Date()) {
+export async function jobStatus(db: Db, now = new Date(), checked: readonly JobName[] = ALL_JOBS) {
   const weekAgo = new Date(now.getTime() - 7 * 86_400_000);
   const jobs = await Promise.all(
-    (Object.keys(JOBS) as JobName[]).map(async (job) => {
+    checked.map(async (job) => {
       const [last] = await db.select().from(jobRuns).where(eq(jobRuns.job, job)).orderBy(desc(jobRuns.startedAt)).limit(1);
       const [lastOk] = await db
         .select({ finishedAt: jobRuns.finishedAt })
