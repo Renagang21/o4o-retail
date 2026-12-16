@@ -1,10 +1,8 @@
 import { createHash } from 'node:crypto';
 import { oauthProviderResourceClient } from '@better-auth/oauth-provider/resource-client';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { z } from 'zod';
 import { mcpResource, type Auth } from '../auth.js';
 import type { Db } from '../db/client.js';
 import { oauthAccessToken, user } from '../db/schema/index.js';
@@ -12,76 +10,12 @@ import type { Env } from '../env.js';
 import { sendLimited, type Limiter } from '../http/rate-limit.js';
 import { siteInfo } from '../http/spaces.js';
 import { sendWeb, toWebRequest } from '../http/web.js';
-import { aiConnectionOf, buildServer, PLAY_RESULT_MAX_CHARS, toolResultOf } from '../mcp.js';
-import { publicDirectory, publicProductSearch } from '../modules/public-pages.js';
-import { listMyStoreMessages, MESSAGE_MAX_CHARS, sendStoreMessage } from '../modules/store-messages.js';
-import { AppError } from '../http/errors.js';
+import { aiConnectionOf, buildServer } from '../mcp.js';
 import { aiChannelOf } from './channel.js';
-import { PLAY_SERVICE } from './play-tools.js';
+import { accountTools } from './tools/account.js';
 
-const query = z.string().trim().min(1).max(80);
-const slug = z.string().regex(/^[a-z0-9-]{3,40}$/);
-const hints = (title: string) => ({ title, readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true });
-type Row = { title?: string; name?: string; url: string; slug?: string };
-const NOTICE = '공개된 정보 일부입니다. 재고·품절은 매장에 확인하세요. (Public info only; ask the store for stock.)';
-/** 카카오 PlayMCP 권장: 사람이 읽기 쉬운 마크다운 글(AI 채팅은 TextContent 만 받음). 같은 값은 structuredContent 로도 준다 */
-export function playMarkdown(rows: Row[]) {
-  if (!rows.length) return `찾은 결과가 없습니다. (No results)\n\n${NOTICE}`;
-  const lines = rows.map((r) => `- [${r.title ?? r.name}](${r.url})${r.slug ? ` — slug: \`${r.slug}\`` : ''}`);
-  return `${lines.join('\n')}\n\n${NOTICE}`;
-}
-async function respond(fetchRows: () => Promise<Row[]>) {
-  try {
-    const rows = await fetchRows();
-    const text = playMarkdown(rows);
-    if (text.length <= 10000) return { content: [{ type: 'text' as const, text }], structuredContent: { rows } };
-  } catch {
-    // DB 오류와 내부 주소는 외부에 보내지 않는다.
-  }
-  return { isError: true, content: [{ type: 'text' as const, text: '조회하지 못했습니다. 잠시 후 다시 시도하세요.' }] };
-}
-
-/** 로그인 없이 쓰는 공개 조회 도구. 이 밖의 도구는 OAuth 로그인 뒤에만 실행된다(지연 인증) */
-export const PLAY_PUBLIC_TOOLS = ['find_stores', 'get_store_homepage', 'search_public_products'] as const;
-
-function addPublicTools(server: McpServer, db: Db, origin: string) {
-  server.registerTool('find_stores', {
-    title: '매장 찾기', annotations: hints('매장 찾기'), description: `Finds stores that publish a homepage on ${PLAY_SERVICE} by store name. Returns up to 12 stores with name, slug and homepage link. Use the slug with the other O4O Retail tools.`,
-    inputSchema: { query },
-  }, ({ query }) => respond(() => publicDirectory(db, origin, { query })));
-  server.registerTool('get_store_homepage', {
-    title: '매장 홈페이지 확인', annotations: hints('매장 홈페이지 확인'), description: `Gets the current public homepage title and link of one ${PLAY_SERVICE} store by slug (from find_stores).`,
-    inputSchema: { slug },
-  }, ({ slug }) => respond(() => publicDirectory(db, origin, { slug })));
-  server.registerTool('search_public_products', {
-    title: '매장 상품 찾기', annotations: hints('매장 상품 찾기'), description: `Searches product names that one ${PLAY_SERVICE} store shows on its public homepage. Returns product names and the homepage page link. It does not confirm stock; ask the store.`,
-    inputSchema: { slug, query },
-  }, ({ slug, query }) => respond(() => publicProductSearch(db, origin, slug, query)));
-}
-
-/**
- * 소비자 도구(로그인한 회원 누구나, 사업체 없음). 매장 쪽 문의 도구는 mcp/tools/messages.ts.
- * 동의 범위: 보내기 retail:write, 보기 retail:read. 토큰 없이 부르면 위에서 401 로 막힌다.
- */
-function addConsumerTools(server: McpServer, db: Db, caller: Caller | null) {
-  const need = (scope: string) => {
-    if (!caller) throw new AppError(401, 'UNAUTHORIZED', '로그인이 필요합니다.');
-    if (!caller.scopes.includes(scope)) throw new AppError(403, 'SCOPE_REQUIRED', `이 연결에는 ${scope} 권한이 없습니다.`, `PlayMCP 연결을 해제한 뒤 ${scope} 범위를 포함해 다시 연결하세요.`);
-    return caller;
-  };
-  server.registerTool('send_store_message', {
-    title: '매장에 문의하기',
-    annotations: { title: '매장에 문의하기', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    description: `Sends a question from the signed-in member to one ${PLAY_SERVICE} store (slug from find_stores), for example about stock or opening hours. The store replies in O4O Retail; check it later with list_my_store_messages. Do not include phone, account, card or ID numbers. Up to 10 questions an hour.`,
-    inputSchema: { storeSlug: slug, body: z.string().trim().min(1).max(MESSAGE_MAX_CHARS).describe('문의 내용(1000자 이내, 긴 숫자 번호 금지)') },
-  }, ({ storeSlug, body }) => toolResultOf(() => sendStoreMessage(db, need('retail:write').userId, { storeSlug, body }), PLAY_RESULT_MAX_CHARS));
-  server.registerTool('list_my_store_messages', {
-    title: '내 문의 보기',
-    annotations: { title: '내 문의 보기', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    description: `Lists the signed-in member's questions to ${PLAY_SERVICE} stores and the stores' replies (latest 50).`,
-    inputSchema: {},
-  }, () => toolResultOf(() => listMyStoreMessages(db, need('retail:read').userId), PLAY_RESULT_MAX_CHARS));
-}
+/** 로그인 없이 쓰는 공개 조회 도구(공통 묶음의 동의 범위 없는 도구). 이 밖의 도구는 OAuth 로그인 뒤에만 실행된다(지연 인증) */
+export const PLAY_PUBLIC_TOOLS: readonly string[] = accountTools.filter((t) => t.consent === null).map((t) => t.name);
 
 /** 회원 도구 호출이 들어 있나(JSON-RPC 한 건 또는 묶음) */
 function callsMemberTool(body: unknown) {
@@ -199,8 +133,6 @@ function register(app: FastifyInstance, deps: Deps, base: string, url: string, h
     // 회원 도구는 로그인하지 않아도 목록에는 보인다(지연 인증). 실행은 위에서 401 로 막고, 동의 범위가 비어 있어 등록 단계에서도 막힌다
     const actor = caller ? { userId: caller.userId, email: caller.email, name: caller.name } : { userId: '', email: '', name: '' };
     const server = buildServer(db, actor, new Set(caller?.scopes ?? []), caller ? `mcp:${caller.clientId}` : 'mcp:play', site, resourceMetadataUrl, 'play');
-    addPublicTools(server, db, site.publicOrigin);
-    addConsumerTools(server, db, caller);
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     try {
       await server.connect(transport);

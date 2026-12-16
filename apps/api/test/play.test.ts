@@ -91,6 +91,10 @@ describe('PlayMCP 지연 인증·토큰', () => {
     expect(denied.status).toBe(401);
     expect(String(denied.headers['www-authenticate'])).toContain('resource_metadata=');
     expect(result(await play(null, 'tools/call', { name: 'find_stores', arguments: { query: '시범' } })).isError).toBeFalsy();
+    // 입력이 틀리면 ChatGPT 안내가 아닌 PlayMCP 안내를 낸다
+    const bad = result(await play(null, 'tools/call', { name: 'find_stores', arguments: {} }));
+    expect(bad.structuredContent?.error).toMatchObject({ code: 'INVALID_TOOL_INPUT' });
+    expect(bad.structuredContent?.error.nextAction).not.toContain('ChatGPT');
   });
 
   it('resource 없이 받은 PlayMCP 토큰으로 회원 도구를 쓴다. 대표 주소 /mcp 는 그 토큰을 받지 않는다', async () => {

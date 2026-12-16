@@ -1389,6 +1389,11 @@ STAGE 4 에 미리 적어 둘 후보: 웹 메뉴의 사업체 종류·역할 목
   - 아직 하지 않음(운영 검증): 실제 PlayMCP 로그인·도구 호출, 응답 시간 측정(평균 100ms·p99 3초), 리프레시 토큰 갱신.
 - **등록 주소 변경(대표자 결정 2026-12-15)**: 신규 서비스 대표 도메인 `retailtok.co.kr` 로 심사를 신청한다. 등록 주소는 **`https://retailtok.co.kr/mcp`**(같은 도구, 호스트로 나눔). 대표 주소 `/mcp/play` 는 시험·되돌리기용으로 남긴다.
   - 아직 하지 않음(운영 검증): 도메인 등록·DNS·인증서·URL 맵(병합·배포, DEPLOY 6-6), retailtok 주소로 콘솔 '정보 불러오기'·비공개 시험.
+- **retailtok 서비스 OAuth 안내 주소(개발 1, 2026-12-16)**: 별도 서비스(APP_SERVICE=retailtok, DEPLOY 6-7)로 전환한 뒤 운영 확인에서 401 이 가리키는 `https://retailtok.co.kr/.well-known/oauth-protected-resource/mcp` 와 인증 서버 안내가 404 였다(ChatGPT `/mcp` 등록 함수에만 묶여 있었음). 안내 주소 등록을 `oauthMetadataRoutes` 로 떼어 retailtok 서비스에서도 낸다. ChatGPT 전용 도메인 확인(`openai-apps-challenge`)은 o4o-retail 서비스에만. PlayMCP 의 입력 오류 안내에서 ChatGPT 문구를 뺐다(ChatGPT 문구는 그대로).
+  - 아직 하지 않음(운영 검증): retailtok 카카오 로그인(대표자 설정 `RETAILTOK_KAKAO_CLIENT_ID`·`retailtok-kakao-client-secret`), 시범 매장 자료, 실제 PlayMCP 로그인·호출.
+- **공통 MCP 17개(개발 1, 2026-12-16, WO-O4O-RETAIL-COMMON-MCP-FINALIZATION-V1)**: PlayMCP 와 ChatGPT 가 같은 17개 도구 정의·업무 함수·권한·오류·업무 지식을 쓴다. 공개 3·소비자 문의 2 를 `mcp/tools/account.ts` 로 옮겨 `buildServer` 한 곳에서 등록(`play.ts` 는 인증·지연 인증만). 공통 묶음 결과 글은 마크다운(구조화 결과는 JSON), 공개 상품 찾기에도 채널 상품 제한 적용, 고객 문의 알림을 외부 AI 최근 알림에 포함, 묶음 밖 도구를 가리키는 안내 줄은 공통 묶음에서 뺌. ChatGPT `/mcp` 는 `MCP_TOOLSET`(비움=legacy 55개, common=17개)로 고르며 **기본값 legacy — 운영 전환은 대표자 승인 뒤**. 분류·심사 영향·결과 보고는 WO 문서 2·5·7장.
+  - 미구현: 일반 회원(포럼 운영자·강사) 글 초안 — 개발 2 요청 R-1.
+  - 실제 운영 미검증: 회원 도구 운영 전수·국내 응답 시간·카카오 콘솔 임시 등록·비공개 대화(가비아 해결 후), ChatGPT 17개 전환(승인 후).
 
 | K | 내용 | 상태 |
 | --- | --- | --- |

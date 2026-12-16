@@ -207,7 +207,7 @@ describe('홈페이지 초안·게시·되돌리기', () => {
       const result = (await rpc('tools/call', { name, arguments: args })).result;
       // PlayMCP: 글은 마크다운, 설명에 서비스 이름(영·국문)
       expect(result.content[0].text).toContain('재고');
-      return result.structuredContent.rows;
+      return result.structuredContent.stores ?? result.structuredContent.products;
     };
     for (const tool of tools) expect(tool.description).toContain('O4O Retail(오포오 리테일)');
     const args = { slug: s.slug, query: '보리차' };

@@ -17,7 +17,7 @@ import { siteRoutes } from './modules/site.js';
 import { storeDataRoutes } from './modules/store-data.js';
 import { productDataRoutes } from './modules/product-data.js';
 import { sheetLayoutRoutes } from './modules/sheet-layouts.js';
-import { mcpRoutes } from './mcp.js';
+import { mcpRoutes, oauthMetadataRoutes } from './mcp.js';
 import { sendWeb, toWebRequest } from './http/web.js';
 import cors from '@fastify/cors';
 import Fastify from 'fastify';
@@ -271,8 +271,10 @@ export async function buildApp(
     poolBusy: () => pool.waitingCount > 0 || (pool.totalCount >= env.DB_POOL_MAX && pool.idleCount === 0),
   });
   if (retailtokService) {
-    // retailtok 서비스: /mcp 는 PlayMCP 연결(공통 MCP 회원 도구는 개발 1 작업에서 같은 주소에 붙인다). ChatGPT 용 OAuth /mcp 는 o4o-retail 서비스에만
+    // retailtok 서비스: /mcp 는 PlayMCP 연결(공개·회원 도구 모두). ChatGPT 용 /mcp 는 o4o-retail 서비스에만
     playRoutes(app, { db, auth, env, limiter, retailtok: null, apexMcp: true });
+    // PlayMCP 사전 등록 OAuth: 401 이 가리키는 보호 자원 안내와 인증 서버 안내를 이 서비스 주소에서 낸다
+    oauthMetadataRoutes(app, { auth, env });
   } else {
     playRoutes(app, { db, auth, env, limiter, retailtok });
     if (retailtok) retailtokRoutes(app, { retailtok, apexOrigin: site.apex });

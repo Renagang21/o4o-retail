@@ -18,10 +18,12 @@ import { kindSpace, MCP_OFFLINE_SCOPE, type AiChannel, type MemberRole, type Org
 import { siteInfo } from './http/spaces.js';
 import type { SiteInfo } from '@o4o-retail/shared';
 import { sendWeb, toWebRequest } from './http/web.js';
-import type { McpScope, McpTool, ToolOutput } from './mcp/define.js';
+import type { AccountTool, McpScope, McpTool, ToolOutput } from './mcp/define.js';
 import { priorRequest, recordRequest, requestFingerprint } from './http/idempotency.js';
 import { mcpTools } from './mcp/tools/index.js';
-import { PLAY_WORKSPACE, playToolOf } from './mcp/play-tools.js';
+import { COMMON_WORKSPACE, commonToolOf } from './mcp/common-tools.js';
+import { accountTools } from './mcp/tools/account.js';
+import { toMarkdown } from './mcp/markdown.js';
 import { aiChannelOf } from './mcp/channel.js';
 import { sanitizeForAi } from './mcp/sanitize.js';
 import { aiView } from './mcp/views.js';
@@ -40,12 +42,21 @@ const mcpServiceLimited = () =>
   new AppError(403, 'SUBSCRIPTION_REQUIRED', '이 매장은 지금 이용 기간이 아니어서 이 업무를 쓸 수 없습니다.', MCP_SERVICE_LIMITED_NEXT);
 
 
-/** 연결 종류별 안내. ChatGPT 연결에는 PC 도구가 없으므로 PC 안내를 넣지 않는다 */
-export const instructionsFor = (aiChannel: AiChannel) => {
+/**
+ * 외부 AI 도구 묶음.
+ * - common: 공통 MCP 17개(WO-O4O-RETAIL-COMMON-MCP-FINALIZATION-V1). PlayMCP 는 항상 이것. 일반 연결(Claude 등)은 PC 도구 5개를 더한다.
+ * - legacy: 기존 묶음(ChatGPT 55개·일반 62개). ChatGPT 운영 전환은 대표자 승인 뒤 환경변수 MCP_TOOLSET=common 으로 한다.
+ */
+export type McpToolset = 'legacy' | 'common';
+export const toolsetOf = (aiChannel: AiChannel, configured?: McpToolset): McpToolset => (aiChannel === 'play' ? 'common' : (configured ?? 'legacy'));
+
+/** 연결 종류별 안내. ChatGPT·PlayMCP 연결에는 PC 도구가 없으므로 PC 안내를 넣지 않는다 */
+export const instructionsFor = (aiChannel: AiChannel, toolset: McpToolset = toolsetOf(aiChannel)) => {
   let n = 0;
   // 항목 번호는 내보낼 때 차례로 다시 매긴다(연결 종류마다 빠지는 항목이 있어도 번호가 비지 않게)
   // 글의 원본: src/ai/guides/_mcp-instructions.md
-  return mcpInstructions.base.replace('{{PC}}\n', aiChannel !== 'general' ? '' : `${mcpInstructions.pc}\n`).replace(/^\d+(?:-\d+)?\. /gm, () => `${++n}. `);
+  const text = toolset === 'common' ? `${mcpInstructions.common}\n` : mcpInstructions.base;
+  return text.replace('{{PC}}\n', aiChannel !== 'general' ? '' : `${mcpInstructions.pc}\n`).trimEnd().replace(/^\d+(?:-\d+)?\. /gm, () => `${++n}. `);
 };
 
 /**
@@ -68,14 +79,20 @@ export const MCP_RESULT_MAX_CHARS = 1_000_000;
 /** 카카오 PlayMCP 응답 한도(24,000자 초과는 오류). 여유를 둔다 */
 export const PLAY_RESULT_MAX_CHARS = 20_000;
 
-/** 이 연결 종류에 등록하는 도구(ChatGPT 는 범용 PC 실행 도구 묶음을 뺀다. PlayMCP 는 mcp/play-tools.ts 의 묶음만) */
-export const mcpToolsFor = (aiChannel: AiChannel): McpTool[] =>
-  aiChannel === 'play'
-    ? mcpTools.flatMap((t) => playToolOf(t) ?? [])
+/**
+ * 이 연결 종류·묶음에 등록하는 사업체 도구(workspace·사업체 없는 도구 제외).
+ * legacy: ChatGPT 는 범용 PC 실행 도구 등 excludeFrom 도구를 뺀다. common: mcp/common-tools.ts 의 묶음(+ 일반 연결은 PC 도구).
+ */
+export const mcpToolsFor = (aiChannel: AiChannel, toolset: McpToolset = toolsetOf(aiChannel)): McpTool[] =>
+  toolset === 'common'
+    ? [...mcpTools.flatMap((t) => commonToolOf(t) ?? []), ...(aiChannel === 'general' ? mcpTools.filter((t) => t.consent === 'pc:use') : [])]
     : mcpTools.filter((t) => !t.excludeFrom?.includes(aiChannel));
 
-const allowedTools = (kind: OrgKind, role: MemberRole, aiChannel: AiChannel) =>
-  mcpToolsFor(aiChannel)
+/** 사업체 없이 쓰는 도구(공개 조회·소비자 문의). 공통 묶음에만 있다 */
+export const accountToolsFor = (toolset: McpToolset): AccountTool[] => (toolset === 'common' ? accountTools : []);
+
+const allowedTools = (kind: OrgKind, role: MemberRole, aiChannel: AiChannel, toolset: McpToolset) =>
+  mcpToolsFor(aiChannel, toolset)
     .filter((t) => hasPermission(kind, role, t.permission))
     .map((t) => t.name)
     .sort();
@@ -91,12 +108,14 @@ export async function aiConnectionOf(db: Db, userId: string, clientId: string) {
   return row;
 }
 
-export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env: Env; limiter?: Limiter | null; usage?: UsageRecorder | null }) {
-  const { db, auth, env, limiter } = deps;
+/**
+ * OAuth 안내 주소(.well-known): 인증 서버·OpenID·보호 자원. o4o-retail 의 /mcp(ChatGPT)와
+ * retailtok 서비스의 /mcp(PlayMCP) 가 같은 모양으로 낸다(발급자는 각 서비스의 BETTER_AUTH_URL).
+ */
+export function oauthMetadataRoutes(app: FastifyInstance, deps: { auth: Auth; env: Env }) {
+  const { auth, env } = deps;
   const resource = mcpResource(env);
-  const resourceMetadataUrl = `${new URL(resource).origin}/.well-known/oauth-protected-resource/mcp`;
   const resourceClient = oauthProviderResourceClient(auth).getActions();
-
   const authServerMetadata = oauthProviderAuthServerMetadata(auth);
   const openIdMetadata = oauthProviderOpenIdConfigMetadata(auth);
   // 발급자는 {BETTER_AUTH_URL}/api/auth 이므로 RFC 8414 경로 삽입형과 루트형을 모두 제공한다.
@@ -117,6 +136,15 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
       }),
     );
   }
+}
+
+export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env: Env; limiter?: Limiter | null; usage?: UsageRecorder | null }) {
+  const { db, auth, env, limiter } = deps;
+  const resource = mcpResource(env);
+  const resourceMetadataUrl = `${new URL(resource).origin}/.well-known/oauth-protected-resource/mcp`;
+  const resourceClient = oauthProviderResourceClient(auth).getActions();
+
+  oauthMetadataRoutes(app, { auth, env });
   // OpenAI 플러그인 제출의 도메인 확인: 제출 화면이 준 토큰을 그대로 글로 돌려준다(OPENAI_APPS_CHALLENGE, 비밀값 아님)
   app.get('/.well-known/openai-apps-challenge', (_request, reply) =>
     env.OPENAI_APPS_CHALLENGE
@@ -203,7 +231,7 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
     let outcome: CallOutcome | null = null;
     const server = buildServer(db, { userId: row.id, email: row.email, name: row.name }, granted, `mcp:${clientId}`, siteInfo(env), resourceMetadataUrl, aiChannel, (o) => {
       outcome = o;
-    });
+    }, toolsetOf(aiChannel, env.MCP_TOOLSET));
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -249,10 +277,17 @@ export const workspaceTool = {
  * 문서·시험용 도구 목록. 등록 순서(workspace 다음 mcpTools)와 같다.
  * aiChannel 을 주면 그 연결 종류에 실제로 등록되는 도구만(ChatGPT 제출 문서·ZIP 은 'chatgpt'), 없으면 전체(Claude 등 일반 연결).
  */
-export function mcpToolCatalog(aiChannel: AiChannel = 'general') {
+export function mcpToolCatalog(aiChannel: AiChannel = 'general', toolset: McpToolset = toolsetOf(aiChannel)) {
+  const common = toolset === 'common';
   return [
-    { name: workspaceTool.name, description: workspaceTool.description, annotations: workspaceTool.hints as Record<string, boolean | undefined>, permission: null, consent: workspaceTool.consent, confirm: undefined, output: workspaceTool.output, replay: undefined },
-    ...mcpToolsFor(aiChannel).map((t) => ({ name: t.name, description: t.description, annotations: t.hints as unknown as Record<string, boolean | undefined>, permission: t.permission, consent: t.consent, confirm: t.confirm, output: t.output, replay: t.replay })),
+    {
+      name: workspaceTool.name,
+      description: common ? COMMON_WORKSPACE.description : workspaceTool.description,
+      annotations: (common ? { ...workspaceTool.hints, title: COMMON_WORKSPACE.title, idempotentHint: true } : workspaceTool.hints) as unknown as Record<string, boolean | undefined>,
+      permission: null, consent: workspaceTool.consent as McpScope | null, confirm: undefined, output: workspaceTool.output, replay: undefined,
+    },
+    ...mcpToolsFor(aiChannel, toolset).map((t) => ({ name: t.name, description: t.description, annotations: t.hints as unknown as Record<string, boolean | undefined>, permission: t.permission as Permission | null, consent: t.consent as McpScope | null, confirm: t.confirm, output: t.output, replay: t.replay })),
+    ...accountToolsFor(toolset).map((t) => ({ name: t.name, description: t.description, annotations: t.hints as unknown as Record<string, boolean | undefined>, permission: null, consent: t.consent, confirm: undefined, output: t.output, replay: undefined })),
   ];
 }
 
@@ -269,6 +304,13 @@ const errorResult = (body: Record<string, unknown>, meta?: Record<string, unknow
   structuredContent: { error: body },
   ...(meta ? { _meta: meta } : {}),
 });
+
+/** 공통 묶음: 글(TextContent)을 구조화 결과로 만든 마크다운으로 바꾼다. 마크다운이 한도를 넘으면 원래 결과 그대로 */
+export function markdownResult(res: ToolResult, max = PLAY_RESULT_MAX_CHARS): ToolResult {
+  if (!res.structuredContent) return res;
+  const text = toMarkdown(res.structuredContent);
+  return text.length > max ? res : { ...res, content: [{ type: 'text', text }] };
+}
 
 /** 구조화 결과: 객체는 그대로, 목록은 { items, count } 로 감싼다(MCP 구조화 결과는 객체여야 한다) */
 export const structuredOf = (result: unknown, pageLimit?: number, pageNext?: string): Record<string, unknown> =>
@@ -325,6 +367,8 @@ export function outputSchemaOf(output: ToolOutput) {
 /** 도구 입력이 서버 정의와 다를 때(대개 AI 쪽에 옛 도구 정의가 남아 있을 때) */
 export const INVALID_TOOL_INPUT_NEXT =
   '입력 형식이 지금 도구 정의와 다릅니다. ChatGPT 는 앱(플러그인) 설정에서 O4O Retail 을 새로 고침(Refresh)한 뒤 다시 시도하고, 그래도 같으면 입력값을 확인하세요.';
+/** PlayMCP 용(ChatGPT 안내를 싣지 않는다) */
+export const PLAY_INVALID_TOOL_INPUT_NEXT = '입력 형식이 지금 도구 정의와 다릅니다. 도구 설명의 입력 항목을 확인해 다시 시도하세요.';
 
 /** 업무 함수가 다음 할 일을 따로 적지 않은 오류의 기본 안내(외부 AI 가 멈추지 않고 다음 행동을 고르게) */
 export function defaultNext(status: number): string {
@@ -406,9 +450,35 @@ export function withResultGuide(tool: string, res: ToolResult, guideFor = result
   return { ...res, content, structuredContent: { ...res.structuredContent, workGuide: guide } };
 }
 
-const withErrorGuide = (tool: string, caught: unknown) => {
+/**
+ * 공통 묶음용 업무 지식: 그 묶음에 없는 외부 AI 도구 이름을 적은 줄은 뺀다(업무 지식 원본은 하나로 두고, 없는 도구로 안내하지 않게).
+ * 다른 묶음(legacy)은 원본 그대로.
+ */
+const allToolNames = new Set([...mcpTools.map((t) => t.name), ...accountTools.map((t) => t.name)]);
+export function scopedGuides(toolset: McpToolset, aiChannel: AiChannel) {
+  if (toolset !== 'common') return { resultGuide: resultGuideFor, errorGuide: errorGuideFor };
+  const known = new Set(['workspace', ...mcpToolsFor(aiChannel, toolset).map((t) => t.name), ...accountTools.map((t) => t.name)]);
+  const fits = (line: string) => [...line.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g)].every(([w]) => known.has(w) || !allToolNames.has(w));
+  return {
+    resultGuide: (tool: string) => {
+      const g = resultGuideFor(tool);
+      if (!g) return g;
+      return Object.fromEntries(
+        Object.entries(g)
+          .map(([k, v]) => [k, Array.isArray(v) ? v.filter((x) => typeof x !== 'string' || fits(x)) : v] as const)
+          .filter(([, v]) => !Array.isArray(v) || v.length),
+      );
+    },
+    errorGuide: (tool: string, code: string) => {
+      const h = errorGuideFor(tool, code);
+      return h && fits(h) ? h : undefined;
+    },
+  };
+}
+
+const withErrorGuide = (tool: string, caught: unknown, guideFor = errorGuideFor) => {
   if (!(caught instanceof AppError) || caught.nextAction) return caught;
-  const hint = errorGuideFor(tool, caught.code);
+  const hint = guideFor(tool, caught.code);
   return hint ? new AppError(caught.statusCode, caught.code, caught.message, hint, caught.details) : caught;
 };
 
@@ -425,9 +495,14 @@ export function buildServer(
   resourceMetadataUrl: string,
   aiChannel: AiChannel = 'general',
   onOutcome?: (outcome: CallOutcome) => void,
+  toolset: McpToolset = toolsetOf(aiChannel),
 ) {
   const publicOrigin = site.publicOrigin;
-  const server = new McpServer({ name: 'o4o-retail', version: '1.1.0' }, { instructions: instructionsFor(aiChannel) });
+  const common = toolset === 'common';
+  const guides = scopedGuides(toolset, aiChannel);
+  const server = new McpServer({ name: 'o4o-retail', version: '1.1.0' }, { instructions: instructionsFor(aiChannel, toolset) });
+  /** 공통 묶음은 결과 글을 마크다운으로(구조화 결과는 JSON 그대로) */
+  const finish = (res: ToolResult): ToolResult => (common ? markdownResult(res, maxChars) : res);
   if (onOutcome) {
     // 모든 도구 처리 함수를 감싸 결과(성공·오류 코드)만 알린다. 입력·결과 내용은 넘기지 않는다
     type Register = (name: unknown, config: unknown, handler: (...a: unknown[]) => Promise<unknown>) => unknown;
@@ -449,13 +524,13 @@ export function buildServer(
   // 입력 형식 오류는 SDK 가 글 한 줄로 돌려준다. 다른 오류와 같은 {code, message, nextAction} 모양으로 바꾼다
   const sdk = server as unknown as { createToolError: (message: string) => ToolResult };
   sdk.createToolError = (message: string) => {
-    const result = toolErrorOf(message);
+    const result = finish(toolErrorOf(message));
     onOutcome?.(outcomeOf(result));
     return result;
   };
   const toolErrorOf = (message: string) =>
     /Input validation error/.test(message)
-      ? errorResult({ code: 'INVALID_TOOL_INPUT', message: message.replace(/^MCP error -?\d+: /, ''), nextAction: INVALID_TOOL_INPUT_NEXT })
+      ? errorResult({ code: 'INVALID_TOOL_INPUT', message: message.replace(/^MCP error -?\d+: /, ''), nextAction: play ? PLAY_INVALID_TOOL_INPUT_NEXT : INVALID_TOOL_INPUT_NEXT })
       : errorResult({ code: 'INTERNAL', message: '처리 중 오류가 발생했습니다.', nextAction: '잠시 후 다시 시도하세요.' });
 
   const requireConsent = (need: McpScope) => {
@@ -490,8 +565,8 @@ export function buildServer(
   server.registerTool(
     workspaceTool.name,
     {
-      description: play ? PLAY_WORKSPACE.description : workspaceTool.description,
-      annotations: play ? { ...workspaceTool.hints, title: PLAY_WORKSPACE.title, idempotentHint: true } : workspaceTool.hints,
+      description: common ? COMMON_WORKSPACE.description : workspaceTool.description,
+      annotations: common ? { ...workspaceTool.hints, title: COMMON_WORKSPACE.title, idempotentHint: true } : workspaceTool.hints,
       outputSchema: outputSchemaOf(workspaceTool.output),
       _meta: { securitySchemes: securitySchemes(workspaceTool.consent) },
     },
@@ -508,7 +583,7 @@ export function buildServer(
             if (sc.serviceLimited) {
               return { ...m, serviceLimited: true, tools: [], nextAction: MCP_SERVICE_LIMITED_NEXT };
             }
-            return { ...m, serviceLimited: false, tools: allowedTools(m.kind, m.role, aiChannel), screenUrl: screenUrlOf(m.kind, m.orgId)() };
+            return { ...m, serviceLimited: false, tools: allowedTools(m.kind, m.role, aiChannel, toolset), screenUrl: screenUrlOf(m.kind, m.orgId)() };
           }),
         );
         // 종류(매장·공급자·협업체)마다 쓸 수 있는 사업체가 하나면 그 orgId 를 기본값으로 알린다(묻지 않고 쓴다)
@@ -519,7 +594,7 @@ export function buildServer(
           if (same.length === 1) defaultOrgs[kind] = same[0]!.orgId;
         }
         const applyUrl = `${site.apex}/my/services#apply`;
-        return encodeToolResult({
+        return finish(encodeToolResult({
           // 사용자 ID·이메일은 보내지 않는다(외부 AI 응답 개인정보 최소화)
           user: { name: actor.name },
           memberships,
@@ -533,9 +608,9 @@ export function buildServer(
                 applyUrl,
               }
             : {}),
-        });
+        }, maxChars));
       } catch (caught) {
-        return toErrorResult(caught, wwwAuthenticate);
+        return finish(toErrorResult(caught, wwwAuthenticate));
       }
     },
   );
@@ -584,20 +659,54 @@ export function buildServer(
             res = encodeToolResult(forAi(forChannel(await t.handle(ctx, (t.replay ? rest : input) as never)), writeOrg), maxChars, limit, t.pageNext);
           }
         } catch (caught) {
-          res = toErrorResult(withErrorGuide(t.name, forAiError(caught)), wwwAuthenticate);
+          res = toErrorResult(withErrorGuide(t.name, forAiError(caught), guides.errorGuide), wwwAuthenticate);
         }
-        res = withResultGuide(t.name, res);
+        res = finish(withResultGuide(t.name, res, guides.resultGuide));
         if (!t.hints.readOnlyHint && !res.isError && !replayed) {
           await audit(db, { actorUserId: actor.userId, orgId: id, action: 'mcp.write', targetType: 'mcp_tool', targetId: t.name, detail: { channel } }).catch(() => undefined);
         }
         return res;
       }) as never,
     );
+  /**
+   * 사업체 없는 도구(공통 묶음): 공개 조회는 로그인 없이, 소비자 문의는 로그인 회원 본인 것만(동의 범위 확인).
+   * 결과 정리·크기 한도·오류 모양은 사업체 도구와 같다.
+   */
+  const registerAccount = (t: AccountTool) =>
+    server.registerTool(
+      t.name,
+      {
+        title: t.hints.title,
+        description: t.description,
+        inputSchema: t.input,
+        outputSchema: outputSchemaOf(t.output),
+        annotations: t.hints,
+        _meta: { securitySchemes: t.consent ? securitySchemes(t.consent) : [{ type: 'noauth' }] },
+      },
+      (async (input: Record<string, unknown>) => {
+        let res: ToolResult;
+        try {
+          if (t.consent) {
+            if (!actor.userId) throw new AppError(401, 'UNAUTHORIZED', '로그인이 필요한 도구입니다.', 'O4O Retail 에 로그인해 연결한 뒤 다시 요청하세요.');
+            requireConsent(t.consent);
+          }
+          const out = await t.handle({ db, actor: actor.userId ? actor : null, aiChannel, publicOrigin }, input as never);
+          res = encodeToolResult(sanitizeForAi(out), maxChars);
+        } catch (caught) {
+          res = toErrorResult(caught, wwwAuthenticate);
+        }
+        if (!t.hints.readOnlyHint && !res.isError) {
+          await audit(db, { actorUserId: actor.userId, orgId: null, action: 'mcp.write', targetType: 'mcp_tool', targetId: t.name, detail: { channel } }).catch(() => undefined);
+        }
+        return finish(res);
+      }) as never,
+    );
   const seen = new Set<string>(['workspace']);
-  for (const t of mcpToolsFor(aiChannel)) {
+  for (const t of [...mcpToolsFor(aiChannel, toolset), ...accountToolsFor(toolset)]) {
     if (seen.has(t.name)) throw new Error(`외부 AI 도구 이름이 겹칩니다: ${t.name}`);
     seen.add(t.name);
-    register(t);
+    if ('permission' in t) register(t);
+    else registerAccount(t);
   }
   return server;
 }

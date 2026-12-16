@@ -257,6 +257,7 @@ export const aiNotificationKinds: readonly NotificationKind[] = [
   'supply.proposed',
   'supply.decided',
   'review.needs_changes',
+  'message.received',
 ];
 
 /** 메일로도 알리는 알림 종류. 직원 호출은 매장 화면에서 바로 봐야 해 메일로 보내지 않는다 */
