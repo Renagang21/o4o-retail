@@ -15,8 +15,10 @@
 | 개인정보 금지 항목(주민·면허·여권·외국인등록·카드·계좌번호) | 도구가 받거나 돌려주지 않는다. 거래명세서 입력 형식에 계좌 칸이 없다(모르는 칸은 버림) |
 | 도구 설명서(영문) | `docs/reference/COMMON-MCP-TOOLS.md`(코드에서 생성, 시험이 일치 확인) |
 | 점검 스크립트 | `scripts/mcp-check.mjs`(PlayMCP 기준 전부 + 응답 시간) |
-| 시범 매장 자료 | **운영 미실행**. `retailtok-demo-seed` 작업(DEPLOY 6-7). 지금 운영 `find_stores` 결과 0곳 |
-| retailtok 회원 로그인(Google·카카오) | **가비아 문제 해결 뒤** 확인 |
+| 시범 매장 자료 | **운영 생성 완료**(2026-12-16, 병합·배포). `O4O 시범매장`(slug `o4o-demo`)·상품 8·문의 4, 경영자·소비자 계정. 운영 `find_stores`·`get_store_homepage`·`search_public_products` 확인(개발 1) |
+| retailtok 로그인·동의 화면 | 관리자 Google 로그인 확인(병합·배포). `/login`·`/consent` 응답 확인. 회원 OAuth 연결은 비공개 시험(5장)에서 확인 |
+| 운영자 지정·약관 게시 | **완료**(대표자, 2026-12-16). 구독제가 없어 하단 '해지·환불 정책' 링크는 숨김(#126) |
+| PlayMCP 콘솔 | 도구 17개 '정보 불러오기' **성공**(대표자). OAuth 임시 등록은 Client ID·Secret 이 있어야 해서 5장 순서 2로 먼저 만든다 |
 | 국내 응답 시간 | 서버 처리 시간은 실측(8장). 국내 망 측정은 서울 지역 작업으로 배포 뒤 바로 가능(8-4). 회원 도구 운영 측정만 **가비아 해결 뒤** |
 
 ## 2. 콘솔 입력값 (대표자가 PlayMCP 개발자 콘솔에 넣는다)
@@ -33,7 +35,7 @@
 | Token Endpoint | `https://retailtok.co.kr/api/auth/oauth2/token` |
 | Scope | `openid profile email offline_access retail:read retail:write ledger:write content:write` |
 | Grant Type | `authorization_code` (갱신 토큰 사용) |
-| Client ID·Secret | 5장 순서 3에서 만든다. **대표자가 콘솔에 직접 넣는다(채팅·문서에 적지 않음)** |
+| Client ID·Secret | 5-3 순서 2·4에서 대표자가 직접 만든다. **대표자가 콘솔에 직접 넣는다(채팅·문서에 적지 않음)** |
 
 **대화 예시(최대 3개)**
 1. `동네에서 O4O Retail 매장을 찾아 줘.`
@@ -73,19 +75,54 @@
 
 ## 5. 순서 (담당)
 
-1. **가비아 문제 해결**(대표자·병합·배포) → retailtok 로그인 확인(개발 1).
-2. **시범 매장 자료**: `retailtok-demo-seed` 실행(병합·배포, 대표자 승인). 심사 전용 주소·비밀번호는 Secret 으로만.
-3. **콘솔 임시 등록**(대표자): 2장 값으로 등록 → 카카오가 콜백 주소(mcpId 포함)를 대표 이메일로 보냄 → **24시간 안에** 개발에 주소 전달(주소는 비밀값 아님).
-   - 개발 1·병합·배포: 그 콜백으로 `POST https://retailtok.co.kr/api/auth/oauth2/register`(`token_endpoint_auth_method: client_secret_post`, grant `authorization_code`·`refresh_token`) → Client ID·Secret 은 대표자에게 안전한 경로로 넘기고 대표자가 콘솔에 직접 넣는다.
-   - 운영에 `OAUTH_REDIRECT_ALLOWLIST` 가 있으면 그 콜백을 더한다(대표자 승인).
-4. **비공개 시험**(대표자 계정, PlayMCP AI 채팅): 4장 문장. 개발 1이 결과를 받아 고칠 점을 정리한다.
-5. **국내 응답 시간 측정**(3장 방법).
-6. **심사 요청**: 대표자 승인 뒤 대표자가 직접. 심사 계정은 요청 화면에 대표자가 넣는다.
-7. 통과 후 '전체 공개' 전환도 대표자 승인 뒤.
+### 5-1. 왜 클라이언트를 두 번 만드는가
+
+- PlayMCP 는 동적 등록(DCR)을 하지 않는다. 콘솔에서 OAuth 를 고르면 **Client ID·Secret 이 필수**라, 우리 쪽 클라이언트를 먼저 만들어야 임시 등록이 된다.
+- 콜백 주소 `https://playmcp.kakao.com/api/v1/applied-mcps/{mcpId}/authorize/oauth:callback` 의 `mcpId` 는 **임시 등록이 끝나야** 정해지고, 대표 이메일로 온다(24시간 안에 설정).
+- 그래서 ① 임시 콜백 주소로 클라이언트 A 를 만들어 임시 등록을 끝내고, ② 메일로 받은 실제 콜백으로 클라이언트 B 를 만들어 콘솔의 Client ID·Secret 을 B 로 바꾼다.
+- 코드·환경변수·ChatGPT OAuth 계약은 바꾸지 않는다. 기존 등록 주소 `POST /api/auth/oauth2/register` 를 그대로 쓴다. retailtok 운영에는 `OAUTH_REDIRECT_ALLOWLIST` 가 없어 PlayMCP 콜백이 거절되지 않는다.
+- 임시 콜백도 `playmcp.kakao.com/api/v1/applied-mcps/` 로 시작하므로 연결 종류는 처음부터 `play` 다(`ai-channel.ts`). 클라이언트 A 는 로그인에 쓰이지 않는다(카카오가 그 주소로 돌아오지 않음).
+
+### 5-2. Client Secret 다루기
+
+- 등록 명령은 **대표자가 자기 터미널**(Cloud Shell 또는 PC)에서 실행한다. Secret 은 그 화면에만 나오고, 바로 콘솔에 붙여 넣는다.
+- 채팅·문서·저장소·이슈·작업 기록에 적지 않는다. 파일로 저장하지 않는다. 개발·병합·배포 세션은 Secret 을 받지 않는다.
+- Client ID 는 비밀값이 아니다. 확인용으로 개발 쪽에 알려 줘도 된다.
+- 잃어버리면 같은 명령으로 새 클라이언트를 만들어 콘솔 값을 바꾼다(이전 것은 쓰이지 않음).
+
+### 5-3. 순서
+
+1. **(완료)** 콘솔 '정보 불러오기'로 도구 17개 확인(대표자).
+2. **클라이언트 A 만들기**(대표자, 터미널):
+   ```bash
+   curl -s -X POST https://retailtok.co.kr/api/auth/oauth2/register -H 'content-type: application/json' -d '{"client_name":"O4O Retail PlayMCP","redirect_uris":["https://playmcp.kakao.com/api/v1/applied-mcps/pending/authorize/oauth:callback"],"token_endpoint_auth_method":"client_secret_post","grant_types":["authorization_code","refresh_token"],"response_types":["code"]}' | jq '{client_id, client_secret}'
+   ```
+   나온 `client_id`·`client_secret` 을 2장 값과 함께 콘솔에 넣고 **지연 인증 켬**으로 임시 등록한다.
+3. **콜백 메일 확인**(대표자): 대표 이메일(스팸함 포함)에서 콜백 주소를 받는다. 콘솔 주소 `…/mcp/{숫자}` 의 숫자가 `mcpId` 다.
+4. **클라이언트 B 만들기**(대표자, 메일 받은 뒤 24시간 안): 2번 명령에서 `pending` 자리만 받은 `mcpId` 로 바꿔 실행 → 콘솔 MCP 수정에서 Client ID·Secret 을 B 값으로 바꿔 저장. 콜백 주소(비밀 아님)는 개발 1에게 알려 준다(연결 종류·동의 화면 확인용).
+5. **비공개 시험**(5-4).
+6. **국내 응답 시간 측정**(8-4).
+7. **심사 요청**: 대표자 승인 뒤 대표자가 직접. 심사 계정은 요청 화면에 대표자가 넣는다.
+8. 통과 후 '전체 공개' 전환도 대표자 승인 뒤.
+
+### 5-4. 비공개 시험 방법 (재검토 2026-12-16)
+
+- 카카오 개발 가이드: 지연 인증은 **도구함과 연결된 외부 AI 서비스**(Claude·ChatGPT)에서만 동작하고 **PlayMCP AI 채팅은 아직 지원하지 않는다**. 콘솔에도 '준비 중'으로 나온다.
+- FAQ: 심사 전 MCP 는 등록한 개발자 본인만 'MCP 상세 미리보기 → AI 채팅에 적용'으로 시험할 수 있고, **심사에서도 AI 채팅 동작을 중요하게 본다**.
+- 그래서 시험을 두 갈래로 한다.
+
+| 갈래 | 설정 | 방법 | 확인할 것 |
+| --- | --- | --- | --- |
+| 가. 외부 AI(지연 인증 켬, 기본) | 지금 등록 그대로 | 대표자 PlayMCP 도구함에 이 MCP 를 담고, Claude(설정 → 커넥터 → PlayMCP 연결) 또는 ChatGPT(개발자 모드, 도구함 URL 을 커넥터로)에서 4장 문장 | 로그인 없이 1·2번이 되고, 3번부터 로그인 → 동의 화면(카카오 제공 고지) → 도구 실행 |
+| 나. PlayMCP AI 채팅(지연 인증 끔) | 콘솔에서 지연 인증만 잠시 끔 | 상세 미리보기 → AI 채팅에 적용 → 처음에 로그인 → 4장 문장 | 로그인 뒤 17개가 모두 되는지(공개 도구도 토큰과 함께 정상) |
+
+- 가 가 되지 않으면(심사 전 MCP 를 도구함에 담을 수 없는 경우 등) 나 로 시험한다. 서버는 두 설정 모두 그대로 동작한다(토큰이 있으면 공개 도구도 됨, 없으면 공개 도구만).
+- 심사 요청 때 지연 인증을 켤지는 시험 결과와 카카오 답(6장)을 보고 정한다. 켜면 공개 도구를 로그인 없이 쓰는 장점이 있고, 끄면 심사자가 AI 채팅으로 바로 시험할 수 있다.
+- 시험 결과(화면 캡처나 응답 문장)를 개발 1에게 주면 고칠 점을 정리한다. 로그인 시험 계정은 시범매장 경영자(비밀번호 Secret `retailtok-seed-password`)와 시범 소비자다.
 
 ## 6. 카카오에 물어볼 것 (IR 7장 중 남은 것)
 
-법인 명의 등록, 카카오툴즈 노출 절차, `resource` 전달 여부, 갱신 토큰 자동 갱신, 응답 시간 측정 방식, 이용료·호출 한도. 구독 질문(②)은 retailtok 가 구독 제한이 없어 필요 없다.
+법인 명의 등록, 카카오툴즈 노출 절차, `resource` 전달 여부, 갱신 토큰 자동 갱신, 응답 시간 측정 방식, 이용료·호출 한도. 추가(2026-12-16): 지연 인증을 켠 MCP 를 심사에서 어떤 경로(AI 채팅·외부 AI)로 시험하는지, 심사 전 MCP 를 도구함에 담아 외부 AI 에서 쓸 수 있는지, 임시 등록 뒤 Client ID·Secret 을 바꿔도 되는지. 구독 질문(②)은 retailtok 가 구독 제한이 없어 필요 없다.
 
 ## 7. 반려 위험과 대응
 

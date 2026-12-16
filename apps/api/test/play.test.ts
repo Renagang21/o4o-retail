@@ -71,6 +71,8 @@ describe('PlayMCP 연결 종류', () => {
     expect(aiChannelOf({ clientId: 'x', redirectUris: [PLAY_CALLBACK, 'https://ai.example.test/cb'] })).toBe('general');
     expect(aiChannelOf({ clientId: 'x', redirectUris: [PLAY_CALLBACK, 'https://chatgpt.com/connector_platform_oauth_redirect'] })).toBe('chatgpt');
     expect(aiChannelOf({ clientId: 'x', redirectUris: ['http://playmcp.kakao.com/api/v1/applied-mcps/a/authorize/oauth:callback'] })).toBe('general');
+    // 콘솔 임시 등록용 클라이언트(mcpId 를 받기 전 임시 콜백)도 처음부터 play (PLAYMCP-SUBMISSION-V1 5-1)
+    expect(aiChannelOf({ clientId: 'x', redirectUris: ['https://playmcp.kakao.com/api/v1/applied-mcps/pending/authorize/oauth:callback'] })).toBe('play');
   });
 });
 
@@ -103,6 +105,11 @@ describe('PlayMCP 지연 인증·토큰', () => {
 
     const ws = result(await play(accessToken, 'tools/call', { name: 'workspace', arguments: {} }));
     expect(ws.isError).toBeFalsy();
+    // 지연 인증을 끈 PlayMCP(AI 채팅)는 처음부터 토큰과 함께 목록·공개 도구를 부른다
+    const listed = await play(accessToken, 'tools/list');
+    expect(listed.status).toBe(200);
+    expect(listed.body.result.tools.length).toBe(17);
+    expect(result(await play(accessToken, 'tools/call', { name: 'find_stores', arguments: { query: '시범' } })).isError).toBeFalsy();
     expect(ws.structuredContent!.defaultOrgs).toMatchObject({ store: storeId });
     const listings = result(await play(accessToken, 'tools/call', { name: 'list_listings', arguments: { orgId: storeId } }));
     expect(listings.isError).toBeFalsy();
