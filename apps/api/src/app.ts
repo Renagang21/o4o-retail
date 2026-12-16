@@ -12,6 +12,7 @@ import { accountRoutes } from './modules/account.js';
 import { legalRoutes } from './modules/legal.js';
 import { pcRoutes } from './modules/pc.js';
 import { ledgerRoutes } from './modules/ledger.js';
+import { configureIndexNow } from './indexnow.js';
 import { configureMediaSigning, publicRoutes, renderPreview, retailtokRoutes, temporaryErrorPage } from './modules/public-pages.js';
 import { siteRoutes } from './modules/site.js';
 import { storeDataRoutes } from './modules/store-data.js';
@@ -254,6 +255,8 @@ export async function buildApp(
   sheetLayoutRoutes(app, ctx);
   contentRoutes(app, ctx, { publicOrigin: site.publicOrigin, renderPreview });
   configureMediaSigning(env.BETTER_AUTH_SECRET);
+  // 홈페이지 변경을 검색엔진에 알림(운영 https 공개 주소에서만, 보내고 잊기)
+  configureIndexNow({ db, secret: env.BETTER_AUTH_SECRET, publicOrigin: site.publicOrigin, enabled: env.NODE_ENV === 'production' && site.publicOrigin.startsWith('https://'), log: app.log });
   siteRoutes(app, ctx, { publicOrigin: site.publicOrigin });
   publicRoutes(app, ctx, { publicOrigin: site.publicOrigin, apexOrigin: site.apex });
   cooperationRoutes(app, ctx);

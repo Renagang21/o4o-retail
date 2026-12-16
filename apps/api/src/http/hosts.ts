@@ -6,7 +6,7 @@ import { spaceOfHost } from './spaces.js';
  * 호스트별 요청 나누기 (ADR-0003 4장 + 서비스별 주소 공간).
  * - 공개 HTML(/pub/q·c·s·h·…)과 직원 호출 POST 는 공개 호스트에서만 낸다.
  *   앱 호스트로 온 GET 은 공개 호스트로 301 이동, 그 밖의 방법은 404.
- * - 이미지 /pub/m/* 와 검색 안내(/robots.txt, /sitemap*.xml)는 공개 호스트에서도 낸다.
+ * - 이미지 /pub/m/* 와 검색 안내(/robots.txt, /sitemap*.xml, /llms.txt, IndexNow 키)·탭 아이콘(/brand/*)은 공개 호스트에서도 낸다.
  * - 공개 호스트에서는 공개 페이지·이미지·상태 확인 외에는 404.
  * - 주소 공간이 켜져 있으면
  *   · 운영 API(/api/admin/*)·관리자 로그인(/api/admin-auth/*)은 admin. 에서만, admin. 에서는 그 밖의 업무 API 가 404.
@@ -19,6 +19,8 @@ import { spaceOfHost } from './spaces.js';
  */
 const PUBLIC_HTML = /^\/pub\/(?!m\/)[a-z]+\//;
 const BOTH = /^\/(pub\/m\/|health(\/|$))/;
+/** 공개 호스트에서도 내는 파일: 검색 안내(robots·사이트맵·llms.txt·IndexNow 키)와 공개 화면 탭 아이콘(/brand, /favicon.ico) */
+const PUBLIC_FILES = /^\/(robots\.txt|sitemap[a-z0-9-]*\.xml|llms\.txt|[0-9a-f]{32}\.txt|favicon\.ico|brand\/[a-z0-9/._-]+)$/;
 const ADMIN_API = /^\/api\/(admin|admin-auth)(\/|$)/;
 /** admin. 에서도 받는 공용 API: 주소 체계 안내 */
 const ADMIN_SHARED = /^\/api\/site$/;
@@ -42,7 +44,7 @@ export function hostRouting(app: FastifyInstance, site: SiteInfo, retailtok: str
     if (retailtokHost && host === retailtokHost) return RETAILTOK_PATHS.test(path) ? undefined : notFound(reply);
     if (BOTH.test(path)) return;
     if (separatePublic && host === pubHost) {
-      if (PUBLIC_HTML.test(path) || path === '/robots.txt' || /^\/sitemap[a-z0-9-]*\.xml$/.test(path)) return;
+      if (PUBLIC_HTML.test(path) || PUBLIC_FILES.test(path)) return;
       return notFound(reply);
     }
     if (separatePublic && PUBLIC_HTML.test(path)) {

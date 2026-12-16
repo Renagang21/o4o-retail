@@ -1,4 +1,5 @@
 import { SITE_HTML_RULES, siteBlocks, siteDraftInput, siteFields, sitePreviewQuery, sitePublishInput, type SiteDraftInput } from '@o4o-retail/shared';
+import { announceStore } from '../indexnow.js';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
@@ -153,6 +154,7 @@ export function siteRoutes(app: FastifyInstance, ctx: RequestContext, opts: { pu
         .update(storeSites)
         .set({ published: s.draft, publishedAt: now, publishedBy: scope.actor.userId, previous: s.published, previousPublishedAt: s.publishedAt })
         .where(eq(storeSites.orgId, scope.org.id));
+      announceStore(scope.org.id);
       await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'site.publish', targetType: 'site', targetId: scope.org.id, detail: { version: s.draftVersion } });
       return { publishedAt: now, version: s.draftVersion, enabled: s.enabled, url: siteUrl(opts.publicOrigin, s.slug, '') };
     });
@@ -176,6 +178,7 @@ export function siteRoutes(app: FastifyInstance, ctx: RequestContext, opts: { pu
         .update(storeSites)
         .set({ published: s.previous, publishedAt: s.previousPublishedAt, publishedBy: scope.actor.userId, previous: s.published, previousPublishedAt: s.publishedAt })
         .where(eq(storeSites.orgId, scope.org.id));
+      announceStore(scope.org.id);
       await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'site.restore', targetType: 'site', targetId: scope.org.id });
       return { restored: true, publishedAt: s.previousPublishedAt };
     });

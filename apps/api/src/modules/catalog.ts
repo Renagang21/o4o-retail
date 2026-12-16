@@ -1,3 +1,4 @@
+import { announceStore } from '../indexnow.js';
 import {
   createListingInput,
   createOrderDraftInput,
@@ -456,6 +457,7 @@ export async function createListing(db: Db, scope: OrgScope, input: CreateListin
       .onConflictDoNothing()
       .returning({ id: storeListings.id });
     if (!row) throw conflict('ALREADY_LISTED', '이미 취급상품으로 등록되어 있습니다.');
+    announceStore(scope.org.id);
     await audit(tx, {
       actorUserId: scope.actor.userId,
       orgId: scope.org.id,
@@ -476,6 +478,7 @@ export async function updateListing(db: Db, scope: OrgScope, id: string, input: 
       .where(and(eq(storeListings.id, id), eq(storeListings.storeOrgId, scope.org.id)))
       .returning({ id: storeListings.id, priceWon: storeListings.priceWon });
     if (!row) throw notFound('취급상품');
+    announceStore(scope.org.id);
     await audit(tx, {
       actorUserId: scope.actor.userId,
       orgId: scope.org.id,
@@ -495,6 +498,7 @@ export async function removeListing(db: Db, scope: OrgScope, id: string) {
       .where(and(eq(storeListings.id, id), eq(storeListings.storeOrgId, scope.org.id)))
       .returning({ id: storeListings.id, productId: storeListings.productId });
     if (!row) throw notFound('취급상품');
+    announceStore(scope.org.id);
     await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'listing.stop', targetType: 'store_listing', targetId: id, detail: { productId: row.productId } });
     return { removed: true };
   });
