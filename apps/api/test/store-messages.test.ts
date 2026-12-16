@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { storeMessages } from '../src/db/schema/index.js';
 import { resolveOrgScope } from '../src/http/context.js';
 import { runRetention } from '../src/retention.js';
+import { kstToday } from '../src/time.js';
 import {
   hasSensitiveNumber,
   listMyStoreMessages,
@@ -57,7 +58,7 @@ describe('고객 문의', () => {
     const read = await scopeOf(s.owner, s.org, 'messages.read');
     const open = await listStoreMessages(t.db, read, { open: true });
     expect(open.map((r) => r.body)).toEqual(['주말에도 여나요?', '보리차 있나요?']);
-    expect(Object.keys(open[0]!).sort()).toEqual(['awaitingReply', 'body', 'createdAt', 'entries', 'id', 'kind', 'lastAt', 'productName', 'repliedAt', 'reply', 'status']);
+    expect(Object.keys(open[0]!).sort()).toEqual(['awaitingReply', 'body', 'createdAt', 'entries', 'id', 'items', 'kind', 'lastAt', 'productName', 'repliedAt', 'reply', 'reservation', 'status', 'visitDate']);
     expect(JSON.stringify(open)).not.toContain(consumer.userId);
 
     const web = await s.owner.request('GET', '/api/org/store-messages?open=1', { org: s.org });
@@ -119,6 +120,52 @@ describe('고객 문의', () => {
     const web = await s.owner.request('GET', '/api/org/store-messages?kind=question', { org: s.org });
     expect(web.body.items.map((x: { body: string }) => x.body)).toEqual(['몇 시까지 여나요?']);
     expect(JSON.stringify((await s.owner.request('GET', '/api/org/notifications', { org: s.org })).body)).toContain('상품 구비 요청이 왔습니다(보리차 1L)');
+  });
+
+  it('방문 구매 예약: 상품·수량·방문일 → 매장 확인 → 방문 구매 완료. 주문·결제가 아니다', async () => {
+    const s = await store('msg-visit');
+    const u = await signUp(t, 'msg-visitor');
+    const day = (n: number) => kstToday(new Date(Date.now() + n * 86400_000));
+    // 방문일은 오늘부터 30일 안, 상품·방문일 필수
+    await expect(sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, kind: 'visit_purchase', items: [{ name: '보리차 1L', quantity: 2 }], visitDate: day(-1) })).rejects.toMatchObject({ code: 'VISIT_DATE' });
+    await expect(sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, kind: 'visit_purchase', items: [{ name: '보리차 1L', quantity: 2 }], visitDate: day(31) })).rejects.toMatchObject({ code: 'VISIT_DATE' });
+    await expect(sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, kind: 'visit_purchase', visitDate: day(2) })).rejects.toThrow();
+
+    const r = await sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, kind: 'visit_purchase', items: [{ name: '보리차 1L', quantity: 2 }, { name: '건전지 AAA', quantity: 1 }], visitDate: day(2) });
+    expect(r).toMatchObject({ kind: 'visit_purchase', reservation: 'requested', status: 'open' });
+    const notes = JSON.stringify((await s.owner.request('GET', '/api/org/notifications', { org: s.org })).body);
+    expect(notes).toContain('방문 구매 예약이 왔습니다');
+    expect(notes).toContain('보리차 1L 2개 외 1건');
+
+    const read = await scopeOf(s.owner, s.org, 'messages.read');
+    const [row] = await listStoreMessages(t.db, read, { kind: 'visit_purchase' });
+    expect(row).toMatchObject({ reservation: 'requested', visitDate: day(2), items: [{ name: '보리차 1L', quantity: 2 }, { name: '건전지 AAA', quantity: 1 }], awaitingReply: true });
+    expect(row!.body).toContain('보리차 1L 2개, 건전지 AAA 1개');
+
+    // 확인 → 고객 알림(결제는 매장에서)
+    const ok = await s.owner.request('POST', `/api/org/store-messages/${r.id}/reservation`, { org: s.org, body: { action: 'confirm', message: '준비해 두겠습니다. 온라인 결제는 https://pay.example.test/shop 에서도 됩니다.' } });
+    expect(ok.body).toEqual({ id: r.id, reservation: 'confirmed' });
+    const notice = (await u.request('GET', '/api/me/notices')).body.items[0];
+    expect(notice.message).toContain('확인했습니다. 결제는 매장에서 합니다');
+    expect((await s.owner.request('POST', `/api/org/store-messages/${r.id}/reservation`, { org: s.org, body: { action: 'confirm' } })).status).toBe(409);
+    // 완료: 매장 기록, 대화방 닫힘. 다시 바꿀 수 없다
+    expect((await s.owner.request('POST', `/api/org/store-messages/${r.id}/reservation`, { org: s.org, body: { action: 'complete' } })).body.reservation).toBe('completed');
+    const mine = (await listMyStoreMessages(t.db, u.userId)).find((x) => x.id === r.id)!;
+    expect(mine).toMatchObject({ reservation: 'completed', status: 'closed' });
+    expect(mine.entries.map((e) => e.author)).toEqual(['customer', 'store']);
+    await expect(sendStoreMessage(t.db, u.userId, { threadId: r.id, cancelReservation: true })).rejects.toMatchObject({ code: 'INVALID_STATE' });
+
+    // 고객 취소: 매장 알림, 대화방 닫힘. 다른 종류는 예약 작업이 없다
+    const r2 = await sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, kind: 'visit_purchase', items: [{ name: '생수 2L', quantity: 6 }], visitDate: day(0) });
+    expect(await sendStoreMessage(t.db, u.userId, { threadId: r2.id, cancelReservation: true })).toMatchObject({ reservation: 'cancelled', status: 'closed' });
+    expect(JSON.stringify((await s.owner.request('GET', '/api/org/notifications', { org: s.org })).body)).toContain('고객이 방문 구매 예약을 취소했습니다');
+    expect((await s.owner.request('POST', `/api/org/store-messages/${r2.id}/reservation`, { org: s.org, body: { action: 'complete' } })).status).toBe(409);
+    const q = await sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, body: '몇 시까지 여나요?' });
+    expect((await s.owner.request('POST', `/api/org/store-messages/${q.id}/reservation`, { org: s.org, body: { action: 'confirm' } })).body.error.code).toBe('NOT_RESERVATION');
+    await expect(sendStoreMessage(t.db, u.userId, { threadId: q.id, cancelReservation: true })).rejects.toMatchObject({ code: 'NOT_RESERVATION' });
+    // 다른 매장은 예약을 바꿀 수 없다
+    const other = await store('msg-visit-b');
+    expect((await other.owner.request('POST', `/api/org/store-messages/${r2.id}/reservation`, { org: other.org, body: { action: 'confirm' } })).status).toBe(404);
   });
 
   it('홈페이지가 꺼진 매장·없는 매장·긴 숫자는 받지 않고, 한도를 넘으면 막는다', async () => {

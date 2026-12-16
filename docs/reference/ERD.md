@@ -1868,6 +1868,9 @@ erDiagram
 | body | text |  |  |  |
 | kind | text |  | `question` |  |
 | product_name | text | 예 |  |  |
+| items | jsonb | 예 |  |  |
+| visit_date | date | 예 |  |  |
+| reservation | text | 예 |  |  |
 | status | text |  | `open` |  |
 | last_author | text |  | `customer` |  |
 | last_at | timestamp with time zone |  | `sql` |  |

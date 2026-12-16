@@ -349,3 +349,38 @@ test('고객 문의 대화방: 매장 고객 문의·My Home 내 문의 화면 �
   await consumerCtx.close();
   await admin.dispose();
 });
+
+test('방문 구매 예약: 고객 문의에서 예약 확인 → 고객 내 문의에 매장 확인 표시(결제는 매장에서)', async ({ page, browser }) => {
+  const admin = await request.newContext({ baseURL: BASE });
+  await signIn(admin, ADMIN.email, ADMIN.password);
+  await signUp(page.request, 'ds-visit-owner');
+  const store = await activeOrg(page.request, admin, 'store', '예약 시험 매장');
+  const slug = `ds-visit-${Date.now().toString(36)}`;
+  await call(page.request, 'POST', '/api/org/site', { org: store, body: { slug, title: '예약 시험 홈페이지', enabled: true } });
+  const consumerCtx = await browser.newContext({ baseURL: BASE });
+  const consumer = await consumerCtx.newPage();
+  await signUp(consumer.request, 'ds-visit-consumer');
+  const day = new Date(Date.now() + 9 * 3600_000 + 2 * 86400_000).toISOString().slice(0, 10);
+  await call(consumer.request, 'POST', '/api/me/store-messages', { body: { storeSlug: slug, kind: 'visit_purchase', items: [{ name: '보리차 1L', quantity: 2 }], visitDate: day } });
+
+  await page.goto(`/?org=${store}`);
+  await openWork(page, '고객 문의');
+  await expect(page.getByText('예약 접수')).toBeVisible();
+  await expect(page.getByText('보리차 1L 2개').first()).toBeVisible();
+  await page.getByRole('button', { name: '고객 문의 업무' }).first().click();
+  await page.getByRole('menuitem', { name: '예약 확인' }).click();
+  await page.getByRole('dialog').locator('textarea').fill('준비해 두겠습니다.');
+  await page.getByRole('dialog').getByRole('button', { name: '예약 확인' }).click();
+  await page.getByRole('tab', { name: '전체' }).click();
+  await expect(page.getByText('매장 확인')).toBeVisible();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await overflow(page), `방문 예약 @${width}`).toBeLessThanOrEqual(1);
+  }
+
+  await consumer.goto('/my/messages');
+  await expect(consumer.getByText('매장 확인')).toBeVisible();
+  await expect(consumer.getByText('준비해 두겠습니다.')).toBeVisible();
+  await consumerCtx.close();
+  await admin.dispose();
+});

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { check, date, index, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { user } from './auth.js';
 import { organizations } from './business.js';
 
@@ -80,7 +80,9 @@ export const publicInquiries = pgTable(
 
 /**
  * 소비자 ↔ 매장 문의 대화방(모두의 AI 매장 서비스·PlayMCP). 한 행이 대화방 하나, 글은 store_message_entries.
- * - 종류: 일반 문의(question) · 상품 구비 요청(stock_request, 상품명).
+ * - 종류: 일반 문의(question) · 상품 구비 요청(stock_request, 상품명) · 방문 구매 예약(visit_purchase, 상품·수량·방문일).
+ * - 방문 구매 예약은 주문·결제가 아니다. 결제는 매장 방문 때 매장이 한다(O4O 는 대금을 받지 않는다).
+ *   예약 상태: requested(접수) → confirmed(매장 확인) → completed(방문 구매 완료) · cancelled(취소·거절).
  * - 매장에는 소비자를 '고객'으로만 보이고 연락처는 받지 않는다(답변은 이 대화로만). 회원 탈퇴 때 지운다.
  * - last_author 가 customer 이고 열려 있으면 매장이 답할 차례. 매장이 '처리 완료'로 닫고, 고객이 다시 쓰면 열린다.
  * - 보관: 마지막 글 뒤 180일(retention.ts).
@@ -99,6 +101,10 @@ export const storeMessages = pgTable(
     body: text('body').notNull(),
     kind: text('kind').notNull().default('question'),
     productName: text('product_name'),
+    /** 방문 구매 예약 상품(이름·수량, 1~10개) */
+    items: jsonb('items').$type<{ name: string; quantity: number }[]>(),
+    visitDate: date('visit_date', { mode: 'string' }),
+    reservation: text('reservation'),
     status: text('status').notNull().default('open'),
     lastAuthor: text('last_author').notNull().default('customer'),
     lastAt: timestamp('last_at', { withTimezone: true }).notNull().defaultNow(),
@@ -108,7 +114,9 @@ export const storeMessages = pgTable(
     index('store_messages_org_idx').on(t.orgId, t.lastAt),
     index('store_messages_user_idx').on(t.userId, t.lastAt),
     check('store_messages_body_ck', sql`char_length(${t.body}) between 1 and 1000`),
-    check('store_messages_kind_ck', sql`${t.kind} in ('question', 'stock_request')`),
+    check('store_messages_kind_ck', sql`${t.kind} in ('question', 'stock_request', 'visit_purchase')`),
+    check('store_messages_reservation_ck', sql`${t.reservation} is null or ${t.reservation} in ('requested', 'confirmed', 'completed', 'cancelled')`),
+    check('store_messages_visit_ck', sql`(${t.kind} = 'visit_purchase') = (${t.reservation} is not null and ${t.items} is not null and ${t.visitDate} is not null)`),
     check('store_messages_product_ck', sql`${t.productName} is null or char_length(${t.productName}) between 1 and 100`),
     check('store_messages_status_ck', sql`${t.status} in ('open', 'closed')`),
     check('store_messages_last_author_ck', sql`${t.lastAuthor} in ('customer', 'store')`),

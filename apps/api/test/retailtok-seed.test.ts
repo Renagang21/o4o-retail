@@ -34,7 +34,7 @@ async function login(email: string) {
 
 describe('retailtok 시범 매장', () => {
   it('공개 조회에 나오고 진열 상품을 찾을 수 있다', async () => {
-    expect(seeded).toMatchObject({ orgs: { created: true }, listings: DEMO_PRODUCTS.length, messages: 3 });
+    expect(seeded).toMatchObject({ orgs: { created: true }, listings: DEMO_PRODUCTS.length, messages: 4 });
     expect(await publicDirectory(t.db, ORIGIN, { slug })).toEqual([{ slug, title: 'O4O 시범매장 홈페이지', url: expect.stringContaining(slug) }]);
     expect((await publicProductSearch(t.db, ORIGIN, slug, '보리차')).map((p) => p.name)).toEqual(['보리차 1L']);
   });
@@ -51,8 +51,9 @@ describe('retailtok 시범 매장', () => {
 
   it('소비자는 사업체가 없고 자기 문의와 답변을 본다', async () => {
     const mine = await listMyStoreMessages(t.db, seeded.accounts.consumer.userId);
-    expect(mine).toHaveLength(3);
-    expect(mine.filter((m) => m.reply)).toHaveLength(2);
+    expect(mine).toHaveLength(4);
+    expect(mine.filter((m) => m.reply)).toHaveLength(3);
+    expect(mine.find((m) => m.kind === 'visit_purchase')).toMatchObject({ reservation: 'confirmed', items: [{ name: '보리차 1L', quantity: 2 }] });
     const stock = mine.find((m) => m.kind === 'stock_request')!;
     expect(stock).toMatchObject({ productName: '건전지 AAA', status: 'open', storeReplied: false });
     expect(stock.entries.map((e) => e.author)).toEqual(['customer', 'store', 'customer']);
@@ -67,6 +68,6 @@ describe('retailtok 시범 매장', () => {
     const again = await seedRetailtokDemo(t.app, t.db, { accounts, password, origin: ORIGIN, slug });
     expect(again).toMatchObject({ orgs: { store: seeded.orgs.store, created: false }, listings: 0, messages: 0 });
     expect(again.accounts.owner).toEqual({ userId: seeded.accounts.owner.userId, created: false });
-    expect(await listMyStoreMessages(t.db, seeded.accounts.consumer.userId)).toHaveLength(3);
+    expect(await listMyStoreMessages(t.db, seeded.accounts.consumer.userId)).toHaveLength(4);
   });
 });
