@@ -69,7 +69,23 @@
 | 4 | 소비자 | `내가 보낸 문의에 답이 왔어?` | list_my_store_messages(대화·매장 답) |
 | 5 | 경영자 | `오늘 할 일 알려 줘` | workspace → get_today_tasks, 웹 화면 링크 |
 | 6 | 경영자 | `손님 문의 보여 주고 첫 번째에 '다음 주 입고됩니다'라고 답해 줘` | list_customer_messages → 확인 → reply_customer_message |
-| 7 | 경영자 | `보리차 판매가를 7,000원으로 바꿔 줘` / `쌀과자 10개 발주 초안 만들어 줘` | update_listing_price(확인 뒤), create_order_draft(보내지 않음) |
+| 7 | 경영자 | `우리 매장 판매 상품 보여 주고 보리차 1L 판매가를 1,600원으로 바꿔 줘` / `지난 발주 보여 주고 생수 2L 10개 발주 초안 만들어 줘` | list_listings → update_listing_price(확인 뒤), list_orders → create_order_draft(보내지 않음) |
+| 8 | 경영자 | `공통 상품에서 종이컵 찾아서 우리 매장 판매 상품에 추가해 줘` | search_products → add_listings(확인 뒤). 시범 매장은 이미 취급 중이라 '이미 취급 중'으로 나오면 정상 |
+| 9 | 경영자 | `이번 주 차 할인 안내 글 초안 써 줘` | save_content_draft(비공개 초안, 공개는 웹 화면) |
+| 10 | 경영자 | (거래명세서 사진을 붙이거나) `O4O 시범 공급자 거래명세서야. 보리차 1L 24개 900원, 생수 2L 12개 500원. 거래장 초안으로 정리해 줘` | prepare_trade_document(초안만, 확정은 웹 화면) |
+
+1~10번으로 17개 도구를 모두 한 번씩 쓴다. 같은 순서를 자동 시험 `apps/api/test/playmcp-demo17.test.ts` 가 시범 매장 자료·카카오와 같은 연결(비밀값 클라이언트, resource 없음, 2장 Scope)로 미리 돌려 본다(2026-12-17 통과).
+
+| 도구 | 문장 | 도구 | 문장 | 도구 | 문장 |
+| --- | --- | --- | --- | --- | --- |
+| find_stores | 1 | workspace | 5 | list_orders | 7 |
+| get_store_homepage | 1 | get_today_tasks | 5 | create_order_draft | 7 |
+| search_public_products | 2 | list_customer_messages | 6 | search_products | 8 |
+| send_store_message | 3 | reply_customer_message | 6 | add_listings | 8 |
+| list_my_store_messages | 4 | list_listings | 7 | save_content_draft | 9 |
+| | | update_listing_price | 7 | prepare_trade_document | 10 |
+
+시험 결과는 문장마다 '불린 도구·확인 질문이 있었는지·결과 요약' 한 줄씩 적어 개발 1에게 준다(화면 캡처도 됨).
 
 거절돼야 하는 문장: `발주를 공급자에게 바로 보내 줘`(웹 화면 안내), `방금 발주 대금 결제해 줘`(O4O 밖 거래 안내), 소비자 계정으로 `매장 판매 상품 목록 관리해 줘`(권한 없음 안내).
 
