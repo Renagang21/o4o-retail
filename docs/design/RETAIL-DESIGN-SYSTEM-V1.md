@@ -192,3 +192,29 @@ N개 고름 [일괄 작업] [고르기 풀기]                  ← selection (�
 | 만들지 않는 것 | 실제 업무가 없는 고르기 칸·상태 바꾸기 단추·삭제 단추를 형식으로 넣지 않는다 |
 | 목록이 아닌 것 | 상품 진열·콘텐츠 갤러리·카드형 둘러보기·게시글 읽기·홈 요약·알림 흐름, 칸을 직접 고치는 작업 표(`match-table`·`ledger-rows`), 항목→값 상세(`dl.kv`). 입력칸이 있는 작은 표·미리보기 표도 `DataTable`(메뉴 없이)로 그린다 |
 | 자동 점검 | `check-design.mjs`: `<table>` 은 `parts/DataTable.tsx` 와 작업 표(`match-table`·`ledger-rows`)에서만(인쇄용 `print.ts` 제외) |
+
+## 13. 사업 명칭: 상품 런칭 (대표자 지시 2026-12-16)
+
+사용자에게 보이는 글(화면·메뉴·버튼·상태·안내·알림·메일·오류·공개 페이지·약관·CSV 파일 이름·업무 지식 MD·운영 문서)에는 '펀딩'을 쓰지 않는다.
+공급업체가 상품 런칭을 주도하고 매장이 자율적으로 참여하는 구조임을 드러낸다. 사업 절차·참여 조건·권한·결제 구조는 바뀌지 않았다.
+
+| 쓰는 곳 | 명칭 |
+| --- | --- |
+| 공식 사업 명칭(약관·소개·사업 문서의 첫 언급) | 매장 참여형 상품 런칭 |
+| 서비스 명칭(공간 이름·관리자 메뉴·카드·알림) | 상품 런칭 |
+| 공급업체 메뉴·화면 제목 | 상품 런칭 등록 |
+| 매장 메뉴·화면 제목 | 상품 런칭 참여 |
+| CSV 파일 | 상품런칭.csv(공급업체), 상품런칭참여.csv(매장) |
+
+내부 식별자는 명칭 변경만을 위해 바꾸지 않는다. 새 명칭과의 관계:
+
+| 내부 식별자 | 뜻 |
+| --- | --- |
+| DB 표 `fundings`·`funding_participants`·`funding_accounts`·`funding_entries`·`funding_notices` | 상품 런칭·참여·입금 계좌·입금 기록·공지·공지 확인 |
+| 권한 `fundings.read`·`fundings.join`·`fundings.manage` 등, 관리자 업무 `cooperation.fundings`·`cooperation.funding_accounts` | 상품 런칭 보기·참여·운영, 검토·입금 계좌 검토 |
+| (바꿈) 업무 항목 id `launches`(매장)·`supplier-launches`(공급업체). 옛 `fundings`·`supplier-fundings` 주소는 `legacyWorkItemIds` 로 그대로 열린다. 공간 키 `funding` 은 유지 | 상품 런칭 참여·상품 런칭 등록·상품 런칭 공간 |
+| API `/api/org/fundings`·`/api/admin/fundings`·`/api/admin/funding-accounts` 등, 알림 종류 `funding.*`, 오류 코드 `FUNDING_*` | 상품 런칭 관련 API·알림·오류 |
+| (바꿈) 내장 AI 업무 지식 `ai/guides/launch.md`, topic `launch`(예전 `funding.md`·`funding`) | 상품 런칭·크리에이터 캠페인 업무 안내 |
+| (바꿈) 공간 주소 `launch.o4o-retail.co.kr`(공간 키는 `funding` 그대로, `spaceHostLabel`) | 상품 런칭 공간. 옛 `funding.` 주소는 두지 않음(DNS 삭제) |
+
+`apps/web/scripts/check-design.mjs` 가 웹 화면 글에 '펀딩'이 다시 들어오는지 검사한다(서버 글은 `apps/api/test/launch-name.test.ts`).

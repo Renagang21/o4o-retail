@@ -1,6 +1,6 @@
 Retailtok 통일형 브랜드 v4
 
 청록색 배경 및 흰색 매장·말풍선 심벌 유지. 우측 하단 보조 아이콘의 배경색만 구분.
-대표 retailtok: 보조 표시 없음 / 매장 store: 녹색 / 공급자 supplier: 파랑 / 협업체 coop: 남보라 / 커뮤니티 community: 자주보라 / 펀딩 funding: 주황 / 크리에이터 캠페인 campaign: 빨강 / 공개 홈페이지 pub: 하늘색 / 관리자 admin: 남색.
+대표 retailtok: 보조 표시 없음 / 매장 store: 녹색 / 공급자 supplier: 파랑 / 협업체 coop: 남보라 / 커뮤니티 community: 자주보라 / 상품 런칭 funding: 주황 / 크리에이터 캠페인 campaign: 빨강 / 공개 홈페이지 pub: 하늘색 / 관리자 admin: 남색.
 PNG: 256x256 RGBA. ICO: 16/32/48/64/128/256px.
 현재 대표 주소 통합 환경에서는 업무 공간별 화면에 아이콘을 배치한다. admin은 전용 호스트로 구분한다. 기존 SaaS 브랜드는 변경하지 않는다. 16px에서 보조 표식 자체의 식별은 제한될 수 있으므로 탭 제목도 구분한다.

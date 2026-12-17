@@ -33,13 +33,13 @@ export const dataExports: readonly DataExport[] = [
   { key: 'stock', file: '재고기록.csv', kinds: ['store'], tables: ['store_stock_snapshots'], build: (db, s) => storeDataCsv(db, s.org.id, 'stock') },
   { key: 'payments', file: '결제내역.csv', kinds: ['store'], tables: ['payments'], build: paymentsCsv },
   { key: 'store-recruitments', file: '판매매장신청.csv', kinds: ['store'], tables: ['recruitment_applications'], build: recruitmentsCsv },
-  { key: 'store-fundings', file: '펀딩참여.csv', kinds: ['store'], tables: ['funding_participants'], build: fundingsCsv },
+  { key: 'store-fundings', file: '상품런칭참여.csv', kinds: ['store'], tables: ['funding_participants'], build: fundingsCsv },
   // 공급자
   { key: 'supplier-orders', file: '받은발주.csv', kinds: ['supplier'], tables: ['orders'], build: (db, s) => orderLines(db, { supplierOrgId: s.org.id }, allOrders()) },
   { key: 'offers', file: '공급상품.csv', kinds: ['supplier'], tables: ['supplier_offers'], build: offersCsv },
   { key: 'supplier-proposals', file: '협업체공급제안.csv', kinds: ['supplier'], tables: ['coop_supply_proposals'], build: supplyProposalsCsv },
   { key: 'supplier-recruitments', file: '판매매장모집.csv', kinds: ['supplier'], tables: ['recruitments', 'recruitment_applications'], build: recruitmentsCsv },
-  { key: 'supplier-fundings', file: '펀딩.csv', kinds: ['supplier'], tables: ['fundings'], build: fundingsCsv },
+  { key: 'supplier-fundings', file: '상품런칭.csv', kinds: ['supplier'], tables: ['fundings'], build: fundingsCsv },
   { key: 'campaigns', file: '크리에이터캠페인.csv', kinds: ['supplier'], tables: ['campaigns'], build: campaignsCsv },
   // 매장·공급자
   { key: 'contents', file: '콘텐츠.csv', kinds: ['store', 'supplier'], tables: ['content_items'], build: contentsCsv },

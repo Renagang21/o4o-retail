@@ -1,4 +1,4 @@
-import { brandTitle, RETAILTOK_BRAND_DIR, spaceKeys, type BrandSpace } from '@o4o-retail/shared';
+import { brandTitle, RETAILTOK_BRAND_DIR, spaceHostLabel, spaceKeys, type BrandSpace } from '@o4o-retail/shared';
 import type { FastifyInstance } from 'fastify';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, relative, sep } from 'node:path';
@@ -114,7 +114,9 @@ export function serveWebApp(app: FastifyInstance, dir: string, brand: { service:
     if (!variants.size || !host) return '';
     const name = host.split(':')[0]!.toLowerCase();
     const label = name.endsWith(`.${apexHost}`) ? name.slice(0, -apexHost.length - 1) : '';
-    return variants.has(label) ? label : '';
+    // 주소 앞이름(launch) → 공간 키(funding)
+    const key = spaceKeys.find((k) => spaceHostLabel[k] === label) ?? '';
+    return variants.has(key) ? key : '';
   };
   /** 주소에 맞는 화면 파일: 공간 주소의 index.html·/favicon.ico 는 그 공간 것 */
   const forHost = (path: string, file: StaticFile | undefined, host: string | undefined): StaticFile | undefined => {

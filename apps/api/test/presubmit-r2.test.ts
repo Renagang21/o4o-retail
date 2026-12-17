@@ -188,10 +188,10 @@ describe('R2-5 모집 결정 확인 카드', () => {
 });
 
 describe('R2-6 업무 안내 주제', () => {
-  it('협업체·콘텐츠·홈페이지·처음 할 일이 있고, 펀딩·캠페인은 외부 AI 안내에 없다', async () => {
+  it('협업체·콘텐츠·홈페이지·처음 할 일이 있고, 상품 런칭·캠페인은 외부 AI 안내에 없다', async () => {
     for (const k of ['cooperative', 'content', 'site', 'getting_started']) expect(workGuideTopics).toContain(k);
     expect(workGuideTopics).not.toContain('cooperation');
-    expect(JSON.stringify(workGuides)).not.toMatch(/펀딩|입금 계좌|크리에이터/);
+    expect(JSON.stringify(workGuides)).not.toMatch(/상품 런칭|입금 계좌|크리에이터/);
     const g = await c.call(token, 'get_work_guide', { orgId: storeId, topic: 'getting_started' });
     expect(g.data.title).toBe('처음 할 일·오늘 할 일');
   });

@@ -213,12 +213,12 @@ export async function recruitmentsCsv(db: DbOrTx, scope: OrgScope) {
   );
 }
 
-/** 펀딩(공급자: 연 펀딩, 매장: 참여) */
+/** 상품 런칭(공급자: 연 상품 런칭, 매장: 참여) */
 export async function fundingsCsv(db: DbOrTx, scope: OrgScope) {
   if (scope.org.kind === 'supplier') {
     const rows = await db.select().from(fundings).where(eq(fundings.supplierOrgId, scope.org.id)).orderBy(desc(fundings.createdAt)).limit(10_000);
     return csvRows(
-      ['제목', '상태', '목표 금액', '최소 참여 금액', '최대 참여 매장', '시작일', '종료일', '보상', '만든 시각'],
+      ['제목', '상태', '목표 금액', '최소 참여금액', '최대 참여 매장', '시작일', '종료일', '공급 상품', '만든 시각'],
       rows.map((f) => [f.title, f.status, f.targetAmountWon, f.minPledgeWon, f.maxParticipants, f.startsOn, f.endsOn, f.rewardText, kstText(f.createdAt)]),
     );
   }
@@ -231,7 +231,7 @@ export async function fundingsCsv(db: DbOrTx, scope: OrgScope) {
     .orderBy(desc(fundingParticipants.createdAt))
     .limit(10_000);
   return csvRows(
-    ['펀딩', '공급자', '참여 금액', '동의 시각', '참여 시각', '철회 시각'],
+    ['상품 런칭', '공급자', '참여금액', '동의 시각', '참여 시각', '철회 시각'],
     rows.map(({ p, title, supplierName }) => [title, supplierName, p.pledgeWon, kstText(p.agreedAt), kstText(p.createdAt), p.withdrawnAt ? kstText(p.withdrawnAt) : '']),
   );
 }

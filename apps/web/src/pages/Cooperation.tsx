@@ -5,8 +5,8 @@ import { serviceName } from '../site';
 import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, formatWon, listState, promptDialog, useAction, useLoad, usePage } from '../ui';
 
 /*
- * 협력 업무 화면: 판매 매장 모집 · 유통참여형 펀딩 · 크리에이터 캠페인.
- * 돈이 오가지 않는다. 펀딩 입금·환불은 운영자가 기록하고, 캠페인 보상은 글로만 적는다.
+ * 협력 업무 화면: 판매 매장 모집 · 매장 참여형 상품 런칭 · 크리에이터 캠페인.
+ * 돈이 오가지 않는다. 상품 런칭 입금·환불은 운영자가 기록하고, 캠페인 보상은 글로만 적는다.
  */
 
 interface Offer {
@@ -392,14 +392,14 @@ export function SupplierRecruitments({ m }: { m: MembershipView }) {
   );
 }
 
-// ── 펀딩 ─────────────────────────────────────────
+// ── 상품 런칭 ─────────────────────────────────────────
 
 const fundingLabel: Record<string, [string, 'neutral' | 'ok' | 'warn' | 'bad']> = {
   draft: ['작성 중', 'neutral'],
   submitted: ['운영자 검토 중', 'warn'],
-  recruiting: ['모집 중', 'ok'],
-  development: ['목표 달성 · 진행', 'ok'],
-  closed: ['종료', 'neutral'],
+  recruiting: ['참여 매장 모집 중', 'ok'],
+  development: ['런칭 확정 · 진행', 'ok'],
+  closed: ['런칭 종료', 'neutral'],
 };
 export const FundingBadge = ({ s }: { s: string }) => <Badge tone={fundingLabel[s]?.[1]}>{fundingLabel[s]?.[0] ?? s}</Badge>;
 
@@ -446,10 +446,10 @@ export function StoreFundings({ m }: { m: MembershipView }) {
       await list.reload();
     });
   return (
-    <Section title="유통참여형 펀딩">
+    <Section title="상품 런칭 참여">
       <div className="note note-info">{FUNDING_NOTICE}</div>
       <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      {list.data && !list.data.length && <Empty>지금 진행 중인 펀딩이 없습니다.</Empty>}
+      {list.data && !list.data.length && <Empty>지금 진행 중인 상품 런칭이 없습니다.</Empty>}
       <div className="stack">
         {list.data?.map((f) => {
           const active = f.mine.find((x) => !x.withdrawnAt);
@@ -466,9 +466,9 @@ export function StoreFundings({ m }: { m: MembershipView }) {
               {f.summary && <p>{f.summary}</p>}
               {f.description && <p className="pre small">{f.description}</p>}
               <div className="small">
-                목표 {formatWon(f.targetAmountWon)} · 최소 참여금 {formatWon(f.minPledgeWon)} · 참여 {f.totals.participants}/{f.maxParticipants}곳 · 의사 합계 {formatWon(f.totals.pledgedWon)}
+                목표 금액 {formatWon(f.targetAmountWon)} · 최소 참여금액 {formatWon(f.minPledgeWon)} · 참여 {f.totals.participants}/{f.maxParticipants}곳 · 의사 합계 {formatWon(f.totals.pledgedWon)}
               </div>
-              {f.rewardText && <p className="small pre">참여 혜택: {f.rewardText}</p>}
+              {f.rewardText && <p className="small pre">공급 상품: {f.rewardText}</p>}
               {f.operatorNote && <p className="small text-warn">운영자 안내: {f.operatorNote}</p>}
               {active &&
                 f.notices
@@ -678,30 +678,30 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
     ['summary', '한 줄 소개', 'text'],
     ['description', '설명', 'area'],
     ['targetAmountWon', '목표 금액(원)', 'num'],
-    ['minPledgeWon', '최소 참여금(원)', 'num'],
+    ['minPledgeWon', '최소 참여금액(원)', 'num'],
     ['maxParticipants', '최대 참여 매장 수', 'num'],
     ['startsOn', '시작일', 'date'],
     ['endsOn', '종료일', 'date'],
-    ['rewardText', '참여 혜택', 'area'],
+    ['rewardText', '공급 상품', 'area'],
   ];
   return (
     <ListWorkspace
-      title="유통참여형 펀딩"
+      title="상품 런칭 등록"
       {...listState(list)}
       isEmpty={!list.data?.length}
-      emptyMessage="아직 펀딩이 없습니다."
+      emptyMessage="아직 상품 런칭이 없습니다."
       pagination={page.pagination}
       actions={
         <button className="btn btn-primary btn-sm" onClick={() => setEditing({ id: null, form: emptyFunding() })}>
-          새 펀딩
+          새 상품 런칭
         </button>
       }
     >
-      <p className="lead">매장의 참여 의사를 모읍니다. 작성 후 검토를 요청하면 운영자가 확인하고 엽니다. 입금·환불과 목표 달성 여부는 운영자가 기록합니다.</p>
+      <p className="lead">매장의 참여 의사를 모읍니다. 작성 후 검토를 요청하면 운영자가 확인하고 엽니다. 입금·환불과 런칭 확정 여부는 운영자가 기록합니다.</p>
       <ErrorNote error={action.error} />
       {editing && (
         <div className="review">
-          <h3>{editing.id ? '펀딩 고치기' : '새 펀딩'}</h3>
+          <h3>{editing.id ? '상품 런칭 고치기' : '새 상품 런칭'}</h3>
           <div className="form">
             <label>
               관련 공급 상품 <small>선택</small>
@@ -752,19 +752,19 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
         />
       )}
       <DataTable
-        caption="유통참여형 펀딩"
+        caption="상품 런칭 등록"
         rows={page.rows}
         rowKey={(f) => f.id}
         columns={[
           {
             key: 'title',
-            header: '펀딩',
+            header: '상품 런칭',
             sort: (f) => f.title,
             cell: (f) => (
               <>
                 <strong>{f.title}</strong>
                 <div className="small muted">
-                  {f.startsOn} ~ {f.endsOn} · 목표 {formatWon(f.targetAmountWon)}
+                  {f.startsOn} ~ {f.endsOn} · 목표 금액 {formatWon(f.targetAmountWon)}
                 </div>
                 {f.operatorNote && <div className="small text-warn">운영자: {f.operatorNote}</div>}
               </>

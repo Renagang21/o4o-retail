@@ -4,7 +4,7 @@ import type { OrderStatus } from './index.js';
 
 /*
  * 매장 → 공급자 발주 (B2B). 약국 O4O 의 공급 상품 → 발주 작업대 → 주문 → 공급자 처리 흐름을 계승하되,
- * 대금 결제·정산은 O4O 밖에서 한다(펀딩·캠페인과 같은 원칙). 실제 발주 확정은 사람이 화면에서 한다.
+ * 대금 결제·정산은 O4O 밖에서 한다(상품 런칭·캠페인과 같은 원칙). 실제 발주 확정은 사람이 화면에서 한다.
  */
 
 export const orderStatusLabel: Record<OrderStatus, string> = {
@@ -220,8 +220,8 @@ export const notificationKindLabel: Record<NotificationKind, string> = {
   'campaign.message': '캠페인 메시지',
   'org.status': '사업 참여 상태',
   'org.owner_changed': '경영자 변경',
-  'funding.reviewed': '펀딩 검토 결과',
-  'funding.joined': '펀딩 참여',
+  'funding.reviewed': '상품 런칭 검토 결과',
+  'funding.joined': '상품 런칭 참여',
   'product.reviewed': '상품 검수 결과',
   'review.needs_changes': '운영자 보완 요청',
   'supply.proposed': '조합 공급 조건 제안',
@@ -235,7 +235,7 @@ export const notificationKindLabel: Record<NotificationKind, string> = {
 };
 
 /**
- * 외부 AI(MCP) 결과에 넣는 알림 종류(허용 목록). 결제·구독·계약·펀딩·캠페인·사업체 상태 알림은
+ * 외부 AI(MCP) 결과에 넣는 알림 종류(허용 목록). 결제·구독·계약·상품 런칭·캠페인·사업체 상태 알림은
  * 외부 AI 안에서 다루지 않는다(OpenAI 플러그인 지침: 앱 밖 결제·구독 유도 금지). 새 종류는 기본으로 빠진다.
  */
 export const aiNotificationKinds: readonly NotificationKind[] = [

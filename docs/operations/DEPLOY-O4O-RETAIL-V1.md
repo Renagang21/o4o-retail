@@ -217,6 +217,14 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 ```
 
 - `o4o-retail-ops` 는 `deploy` 가 정의만 갱신하는 일회용 작업이다(기본 명령 `storage census`, 실행할 때 `--args` 로 바꾼다).
+- **명칭 통일 약관 개정(상품 런칭, 2026-12-16)**: 배포 뒤 서비스마다 한 번, 게시 중인 약관·방침의 '펀딩'을 '상품 런칭'으로 바꾼 일반 개정판(시행 7일 뒤, 개별 통지·메일 대기열)을 게시한다. 다시 동의는 받지 않는다(시행일까지 거절하지 않으면 동의로 본다). 미리보기 → 게시 순서:
+  ```bash
+  gcloud run jobs execute o4o-retail-ops --args dist/scripts/policy-rename-launch.js,--by,<운영자 이메일> --region asia-northeast3 --wait
+  gcloud run jobs execute o4o-retail-ops --args dist/scripts/policy-rename-launch.js,--by,<운영자 이메일>,--apply --region asia-northeast3 --wait
+  gcloud run jobs execute retailtok-ops --args dist/scripts/policy-rename-launch.js,--by,<운영자 이메일> --region asia-northeast3 --wait
+  gcloud run jobs execute retailtok-ops --args dist/scripts/policy-rename-launch.js,--by,<운영자 이메일>,--apply --region asia-northeast3 --wait
+  ```
+  2026-12-16 기준 대상: o4o-retail 이용약관·개인정보처리방침·참여약관, retailtok 이용약관·개인정보처리방침. 이미 시행 예정 판이 있으면 그 종류는 건너뛴다(`scheduled-exists`). 같은 명령이 이미 저장된 알림과 보내기 전 메일의 옛 앞머리('펀딩 「…」')도 '상품 런칭 「…」'으로 바꾼다(미리보기에 건수, 「」 안 사용자 제목과 보낸 메일은 그대로).
 
 ### 5-1. 자료 이전·확인
 - **DB**: 운영 DB 는 새로 시작한다. 옮길 기존 운영 자료는 없다. 스키마는 마이그레이션 Job 이 만든다.
@@ -290,7 +298,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
   - `SPACES_ENABLED`: 운영은 **`true` 만**(2026-12-09 대표자 결정). `deploy.yml` 이 `true` 가 아니면 배포를 거부한다. 한 주소 체계(`false`)는 대표 주소에서 운영 관리를 일반 로그인으로 열게 되므로 개발·시험 전용이다. `true` 는 `GOOGLE_CLIENT_ID` 가 있어야 배포된다. 비상 복귀는 이 변수가 아니라 **직전 배포본(Cloud Run 리비전)으로 트래픽을 되돌린다**.
   - `SUBSCRIPTION_ENFORCEMENT`: `on`|`off`. 비우면 토스 키(`TOSS_CLIENT_KEY`)가 있을 때 켜진다.
 - **`SPACES_ENABLED=true` 로 바꾸기 전 확인 목록**
-  1. DNS A 7개(admin·store·supplier·coop·community·funding·campaign)와 인증서·URL 맵 호스트 규칙.
+  1. DNS A 7개(admin·store·supplier·coop·community·launch·campaign)와 인증서·URL 맵 호스트 규칙. 상품 런칭 공간은 2026-12-16 명칭 통일로 `launch.` 이다. 옛 `funding.` 은 DNS 를 지웠고 서버도 받지 않는다(대표자 결정 2026-12-17).
   2. Google OAuth 리디렉션 URI `https://admin.o4o-retail.co.kr/api/admin-auth/callback/google`, 자바스크립트 원본에 공간 주소.
   3. **대표자 운영자 계정에 Google 연결 완료**(대표 주소 로그인 → 내 계정 → Google 연결). 안 하면 관리자 화면에 들어갈 수 없다.
   4. 바꾼 뒤 admin. 로그인·store. 업무 화면·대표 주소 로그인 유지 확인.

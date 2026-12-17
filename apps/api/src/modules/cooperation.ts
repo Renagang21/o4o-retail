@@ -68,7 +68,7 @@ import { kstToday } from '../time.js';
  * 협력 업무 (업무 02, 약국 O4O 계승).
  * - 판매 매장 모집: 공급자가 공급 상품의 취급 매장을 모집하고, 매장 경영자가 신청, 공급자가 승인·반려·종료한다.
  *   승인하면 매장 취급상품에 없을 때 넣어 준다(검수 상품만). 주문·결제는 만들지 않는다.
- * - 유통참여형 펀딩: 참여 의사만 등록한다. 입금·환불·목표 달성 여부는 운영자가 확인해 기록한다.
+ * - 매장 참여형 상품 런칭: 참여 의사만 등록한다. 입금·환불·런칭 확정 여부는 운영자가 확인해 기록한다.
  * - 크리에이터 캠페인: 프로필을 만든 사용자가 크리에이터다. 보상은 글로만 적고 돈을 중개하지 않는다.
  * 상태 변경은 모두 "현재 상태 조건부 UPDATE" 로 처리해 동시 요청이 겹쳐도 한 번만 반영된다.
  */
@@ -77,7 +77,7 @@ const idParam = z.object({ id: z.uuid() });
 const stateError = (what: string) =>
   new AppError(409, 'STATE_CHANGED', `${what}의 상태가 바뀌어 처리할 수 없습니다.`, '목록을 새로 불러온 뒤 다시 시도하세요.');
 
-/** 한국 날짜(YYYY-MM-DD). 펀딩 기간은 날짜 단위다. */
+/** 한국 날짜(YYYY-MM-DD). 상품 런칭 기간은 날짜 단위다. */
 export const todayKst = () => kstToday();
 
 async function assertOfferedProduct(db: DbOrTx, supplierOrgId: string, productId: string) {
@@ -87,7 +87,7 @@ async function assertOfferedProduct(db: DbOrTx, supplierOrgId: string, productId
   if (!offer) {
     throw new AppError(400, 'PRODUCT_NOT_OFFERED', '공급 상품에 없는 상품입니다.', '공급 상품 메뉴에서 먼저 등록한 상품만 고를 수 있습니다.');
   }
-  // 플랫폼 취급 제외 상품은 모집·펀딩·캠페인에도 쓰지 않는다
+  // 플랫폼 취급 제외 상품은 모집·상품 런칭·캠페인에도 쓰지 않는다
   await assertProductIdsAllowed(db, [productId]);
 }
 
@@ -340,7 +340,7 @@ export async function decideApplication(db: Db, scope: OrgScope, applicationId: 
   });
 }
 
-// ── 유통참여형 펀딩 ──────────────────────────────
+// ── 매장 참여형 상품 런칭 ──────────────────────────────
 
 type FundingRow = typeof fundings.$inferSelect;
 
@@ -424,7 +424,7 @@ const accountView = (a: AccountRow) => ({
   createdAt: a.createdAt,
 });
 
-/** 펀딩별 현재 안내 계좌(승인된 가장 최근 판) */
+/** 상품 런칭별 현재 안내 계좌(승인된 가장 최근 판) */
 async function currentAccounts(db: DbOrTx, fundingIds: string[]) {
   const out = new Map<string, AccountRow>();
   if (!fundingIds.length) return out;
@@ -445,8 +445,8 @@ async function accountHistory(db: DbOrTx, fundingId: string) {
 /** 공급자: 입금 계좌 지정·변경 요청. 운영자 승인 전까지 기존 계좌가 그대로 안내된다 */
 export async function submitFundingAccount(db: Db, scope: OrgScope, fundingId: string, input: FundingAccountInput) {
   const f = await db.query.fundings.findFirst({ where: and(eq(fundings.id, fundingId), eq(fundings.supplierOrgId, scope.org.id)) });
-  if (!f) throw notFound('펀딩');
-  if (f.status === 'closed') throw conflict('FUNDING_CLOSED', '종료된 펀딩의 계좌는 바꿀 수 없습니다.');
+  if (!f) throw notFound('상품 런칭');
+  if (f.status === 'closed') throw conflict('FUNDING_CLOSED', '종료된 상품 런칭의 계좌는 바꿀 수 없습니다.');
   const [row] = await db
     .insert(fundingAccounts)
     .values({ ...input, payeeBizNo: input.payeeBizNo ?? null, fundingId, createdBy: scope.actor.userId })
@@ -457,7 +457,7 @@ export async function submitFundingAccount(db: Db, scope: OrgScope, fundingId: s
 
 export async function listFundingAccountsForSupplier(db: Db, scope: OrgScope, fundingId: string) {
   const f = await db.query.fundings.findFirst({ where: and(eq(fundings.id, fundingId), eq(fundings.supplierOrgId, scope.org.id)) });
-  if (!f) throw notFound('펀딩');
+  if (!f) throw notFound('상품 런칭');
   return accountHistory(db, fundingId);
 }
 
@@ -499,7 +499,7 @@ export async function reviewFundingAccount(db: Db, actor: Actor, accountId: stri
         orgId: f.supplierOrgId,
         kind: 'funding.reviewed',
         audience: 'managers',
-        message: `펀딩 「${f.title}」 입금 계좌를 ${input.decision === 'approve' ? '승인했습니다' : `반려했습니다${input.note ? `: ${input.note}` : ''}`}.`,
+        message: `상품 런칭 「${f.title}」 입금 계좌를 ${input.decision === 'approve' ? '승인했습니다' : `반려했습니다${input.note ? `: ${input.note}` : ''}`}.`,
         targetType: 'funding',
         targetId: f.id,
       });
@@ -546,7 +546,7 @@ export async function listFundings(db: Db, scope: OrgScope) {
       and(
         eq(organizations.status, 'active'),
         sameSandboxOrg(scope.org.sandbox),
-        // 모집 중과 우리 매장이 참여한 펀딩은 항상, 끝난 펀딩은 최근 것만(오래 모집 중인 펀딩이 밀려나지 않게)
+        // 모집 중과 우리 매장이 참여한 상품 런칭은 항상, 끝난 상품 런칭은 최근 것만(오래 모집 중인 상품 런칭이 밀려나지 않게)
         or(
           eq(fundings.status, 'recruiting'),
           and(
@@ -606,7 +606,7 @@ export async function listFundings(db: Db, scope: OrgScope) {
 
 export async function getSupplierFunding(db: Db, scope: OrgScope, id: string) {
   const f = await db.query.fundings.findFirst({ where: and(eq(fundings.id, id), eq(fundings.supplierOrgId, scope.org.id)) });
-  if (!f) throw notFound('펀딩');
+  if (!f) throw notFound('상품 런칭');
   const participants = await participantView(db, eq(fundingParticipants.fundingId, id));
   return {
     ...f,
@@ -619,7 +619,7 @@ export async function getSupplierFunding(db: Db, scope: OrgScope, id: string) {
 export async function saveFunding(db: Db, scope: OrgScope, input: SaveFundingInput, id?: string) {
   if (input.productId) await assertOfferedProduct(db, scope.org.id, input.productId);
   if (input.minPledgeWon > input.targetAmountWon) {
-    throw new AppError(400, 'FUNDING_AMOUNTS', '최소 참여금이 목표 금액보다 큽니다.');
+    throw new AppError(400, 'FUNDING_AMOUNTS', '최소 참여금액이 목표 금액보다 큽니다.');
   }
   const values = {
     title: input.title,
@@ -637,14 +637,14 @@ export async function saveFunding(db: Db, scope: OrgScope, input: SaveFundingInp
     let row: FundingRow | undefined;
     if (id) {
       const current = await tx.query.fundings.findFirst({ where: and(eq(fundings.id, id), eq(fundings.supplierOrgId, scope.org.id)) });
-      if (!current) throw notFound('펀딩');
-      if (current.status !== 'draft') throw conflict('FUNDING_NOT_DRAFT', '검토 요청 전(작성 중)인 펀딩만 고칠 수 있습니다.');
+      if (!current) throw notFound('상품 런칭');
+      if (current.status !== 'draft') throw conflict('FUNDING_NOT_DRAFT', '검토 요청 전(작성 중)인 상품 런칭만 고칠 수 있습니다.');
       [row] = await tx
         .update(fundings)
         .set({ ...values, version: sql`${fundings.version} + 1`, updatedAt: new Date() })
         .where(and(eq(fundings.id, id), eq(fundings.status, 'draft'), eq(fundings.version, input.expectedVersion ?? -1)))
         .returning();
-      if (!row) throw conflict('FUNDING_CONFLICT', '그 사이에 펀딩이 바뀌었습니다.', '새로 불러온 뒤 고치세요.');
+      if (!row) throw conflict('FUNDING_CONFLICT', '그 사이에 상품 런칭이 바뀌었습니다.', '새로 불러온 뒤 고치세요.');
     } else {
       [row] = await tx.insert(fundings).values({ ...values, supplierOrgId: scope.org.id, createdBy: scope.actor.userId }).returning();
     }
@@ -663,7 +663,7 @@ async function submitFundingTx(db: DbOrTx, scope: OrgScope, id: string) {
     .set({ status: 'submitted', version: sql`${fundings.version} + 1`, updatedAt: new Date() })
     .where(and(eq(fundings.id, id), eq(fundings.supplierOrgId, scope.org.id), eq(fundings.status, 'draft')))
     .returning({ id: fundings.id, status: fundings.status });
-  if (!row) throw stateError('펀딩');
+  if (!row) throw stateError('상품 런칭');
   await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'funding.submit', targetType: 'funding', targetId: id });
   return row;
 }
@@ -697,27 +697,27 @@ async function reviewFundingTx(db: DbOrTx, actor: Actor, id: string, input: z.in
     })
     .where(and(eq(fundings.id, id), inArray(fundings.status, [...from])))
     .returning({ id: fundings.id, status: fundings.status, supplierOrgId: fundings.supplierOrgId, title: fundings.title });
-  if (!row) throw stateError('펀딩');
+  if (!row) throw stateError('상품 런칭');
   await audit(db, { actorUserId: actor.userId, orgId: row.supplierOrgId, action: `funding.${input.decision}`, targetType: 'funding', targetId: id, detail: 'note' in input && input.note ? { reason: input.note } : undefined });
   await finishAdminTask(db, 'funding', id);
-  const text = { open: '검토를 마쳐 모집을 시작했습니다', return: '운영자가 돌려보냈습니다. 메모를 확인해 고쳐 다시 내 주세요', met: '목표를 달성했습니다', not_met: '목표에 미달해 종료했습니다', stop: '운영자가 중단했습니다' }[input.decision];
-  await notify(db, { orgId: row.supplierOrgId, kind: 'funding.reviewed', audience: 'managers', message: `펀딩 「${row.title}」: ${text}.`, targetType: 'funding', targetId: id });
+  const text = { open: '검토를 마쳐 참여 매장 모집을 시작했습니다', return: '운영자가 돌려보냈습니다. 메모를 확인해 고쳐 다시 내 주세요', met: '런칭이 확정되었습니다', not_met: '목표 금액에 미달해 런칭이 성립하지 않았습니다', stop: '운영자가 중단했습니다' }[input.decision];
+  await notify(db, { orgId: row.supplierOrgId, kind: 'funding.reviewed', audience: 'managers', message: `상품 런칭 「${row.title}」: ${text}.`, targetType: 'funding', targetId: id });
   return { id: row.id, status: row.status };
 }
 
 export async function joinFunding(db: Db, scope: OrgScope, id: string, input: z.infer<typeof joinFundingInput>) {
   return db.transaction(async (tx) => {
-    // 정원 확인과 등록이 겹치지 않게 펀딩 행을 잠근다
+    // 정원 확인과 등록이 겹치지 않게 상품 런칭 행을 잠근다
     const [f] = await tx.select().from(fundings).where(eq(fundings.id, id)).for('update');
-    if (!f || f.status === 'draft' || f.status === 'submitted') throw notFound('펀딩');
+    if (!f || f.status === 'draft' || f.status === 'submitted') throw notFound('상품 런칭');
     const supplier = await tx.query.organizations.findFirst({ where: eq(organizations.id, f.supplierOrgId), columns: { status: true, sandbox: true } });
-    if (supplier?.status !== 'active' || supplier.sandbox !== (scope.org.sandbox === true)) throw notFound('펀딩');
+    if (supplier?.status !== 'active' || supplier.sandbox !== (scope.org.sandbox === true)) throw notFound('상품 런칭');
     const today = todayKst();
     if (f.status !== 'recruiting' || today < f.startsOn || today > f.endsOn) {
       throw conflict('FUNDING_NOT_OPEN', '지금은 참여할 수 있는 기간이 아닙니다.');
     }
     if (input.pledgeWon < f.minPledgeWon) {
-      throw new AppError(400, 'PLEDGE_TOO_SMALL', `최소 참여금은 ${f.minPledgeWon.toLocaleString('ko-KR')}원입니다.`);
+      throw new AppError(400, 'PLEDGE_TOO_SMALL', `최소 참여금액은 ${f.minPledgeWon.toLocaleString('ko-KR')}원입니다.`);
     }
     const [{ n }] = (await tx
       .select({ n: sql<number>`count(*)::int` })
@@ -729,7 +729,7 @@ export async function joinFunding(db: Db, scope: OrgScope, id: string, input: z.
       .values({ fundingId: id, storeOrgId: scope.org.id, pledgeWon: input.pledgeWon, joinedBy: scope.actor.userId, agreedAt: new Date() })
       .returning({ id: fundingParticipants.id });
     await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'funding.join', targetType: 'funding_participant', targetId: row!.id, detail: { fundingId: id, pledgeWon: input.pledgeWon } });
-    await notify(tx, { orgId: f.supplierOrgId, kind: 'funding.joined', audience: 'managers', message: `${scope.org.name} 매장이 펀딩 「${f.title}」에 ${input.pledgeWon.toLocaleString('ko-KR')}원 참여 의사를 등록했습니다.`, targetType: 'funding', targetId: id });
+    await notify(tx, { orgId: f.supplierOrgId, kind: 'funding.joined', audience: 'managers', message: `${scope.org.name} 매장이 상품 런칭 「${f.title}」에 ${input.pledgeWon.toLocaleString('ko-KR')}원 참여 의사를 등록했습니다.`, targetType: 'funding', targetId: id });
     return { id: row!.id, pledgeWon: input.pledgeWon };
   });
 }
@@ -744,7 +744,7 @@ export async function withdrawFunding(db: Db, scope: OrgScope, id: string) {
       .where(and(eq(fundingParticipants.fundingId, id), eq(fundingParticipants.storeOrgId, scope.org.id), isNull(fundingParticipants.withdrawnAt)))
       .for('update');
     if (!p) throw notFound('참여');
-    if (p.status !== 'recruiting') throw conflict('FUNDING_NOT_OPEN', '모집 중인 펀딩만 참여를 취소할 수 있습니다.');
+    if (p.status !== 'recruiting') throw conflict('FUNDING_NOT_OPEN', '참여 매장 모집 중인 상품 런칭만 참여 신청을 취소할 수 있습니다.');
     const paid = await tx.query.fundingEntries.findFirst({ where: eq(fundingEntries.participantId, p.p.id) });
     if (paid) throw conflict('FUNDING_PAID', '입금 기록이 있어 직접 취소할 수 없습니다.', '운영자에게 환불을 요청하세요.');
     await tx.update(fundingParticipants).set({ withdrawnAt: new Date() }).where(eq(fundingParticipants.id, p.p.id));
@@ -780,7 +780,7 @@ export async function adminGetFunding(db: Db, id: string) {
     .from(fundings)
     .innerJoin(organizations, eq(organizations.id, fundings.supplierOrgId))
     .where(eq(fundings.id, id));
-  if (!row) throw notFound('펀딩');
+  if (!row) throw notFound('상품 런칭');
   const notices = await db.select().from(fundingNotices).where(eq(fundingNotices.fundingId, id)).orderBy(desc(fundingNotices.createdAt));
   const acks = notices.length ? await db.select().from(fundingNoticeAcks).where(inArray(fundingNoticeAcks.noticeId, notices.map((n) => n.id))) : [];
   return {
@@ -1332,7 +1332,7 @@ export function cooperationRoutes(app: FastifyInstance, ctx: RequestContext) {
     return decideApplication(db, scope, idParam.parse(request.params).id, decideApplicationInput.parse(request.body));
   });
 
-  // 펀딩
+  // 상품 런칭
   app.get('/api/org/fundings', async (request) => listFundings(db, await requireOrg(ctx, request, 'fundings.read')));
   app.get('/api/org/fundings/:id', async (request) =>
     getSupplierFunding(db, await requireOrg(ctx, request, 'fundings.manage'), idParam.parse(request.params).id),

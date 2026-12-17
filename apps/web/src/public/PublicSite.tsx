@@ -219,7 +219,7 @@ export function PublicFooter() {
         {subscriptionOffered()
           ? `${serviceName()} 이 받는 결제는 매장 이용료(월 구독)뿐입니다. `
           : `${serviceName()} 은 이용료를 받지 않습니다. `}
-        B2B 발주 대금·펀딩 입금·캠페인 보상은 매장·공급자 등 당사자 사이에서 직접 주고받으며, {serviceName()} 은 이를 받거나 정산하지 않습니다.
+        B2B 발주 대금·상품 런칭 입금·캠페인 보상은 매장·공급자 등 당사자 사이에서 직접 주고받으며, {serviceName()} 은 이를 받거나 정산하지 않습니다.
       </p>
       <p className="pub-foot-copy">COPYRIGHT © {data.companyName ?? serviceName()} ALL RIGHTS RESERVED.</p>
     </footer>
@@ -227,7 +227,7 @@ export function PublicFooter() {
 }
 
 /**
- * 업무 공간(매장·공급자·협동조합·커뮤니티·펀딩·캠페인·운영 관리) 하단의 작은 사업자 표기.
+ * 업무 공간(매장·공급자·협동조합·커뮤니티·상품 런칭·캠페인·운영 관리) 하단의 작은 사업자 표기.
  * 관리자 화면에 등록한 사업자 정보를 그대로 쓴다(따로 입력·하드코딩하지 않는다). 약관은 대표 주소로 연결한다.
  */
 export function WorkFooter() {
@@ -281,7 +281,7 @@ export function HomePage({ signedIn }: { signedIn: boolean }) {
           공급자와의 협력은 가깝게
         </h1>
         <p className="pub-lead">
-          엑셀로 상품을 정리하고, 거래명세서는 사진으로 쓰고, 상품 안내는 QR·TV·홈페이지로 내보냅니다. 공급자와는 모집·펀딩·캠페인으로 함께 움직이고, AI 에게는 내 권한 안에서 일을 맡깁니다.
+          엑셀로 상품을 정리하고, 거래명세서는 사진으로 쓰고, 상품 안내는 QR·TV·홈페이지로 내보냅니다. 공급자와는 모집·상품 런칭·캠페인으로 함께 움직이고, AI 에게는 내 권한 안에서 일을 맡깁니다.
         </p>
         <div className="row-actions">
           {signedIn ? (
@@ -522,7 +522,7 @@ export function PricingPage({ signedIn }: { signedIn: boolean }) {
             자료와 공개 주소는 지우지 않고 보관하며, 다시 구독하면 이전 환경 그대로 이어서 씁니다.
           </li>
           <li>매장 서비스는 무료·유료 등급 없이 구독 하나로 모든 기능을 씁니다. 공급자·협업체(협동조합·상인회 등) 업무공간은 현재 이용료가 없습니다.</li>
-          <li>O4O Retail 은 매장 이용료 외의 대금(B2B 발주 대금·펀딩 입금·캠페인 보상)을 받거나 정산하지 않습니다.</li>
+          <li>O4O Retail 은 매장 이용료 외의 대금(B2B 발주 대금·상품 런칭 입금·캠페인 보상)을 받거나 정산하지 않습니다.</li>
         </ul>
       </section>
       <section className="pub-section pub-band">

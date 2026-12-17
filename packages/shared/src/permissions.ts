@@ -60,7 +60,7 @@ export const permissions = {
   'recruitments.read': { kinds: ['store', 'supplier'], roles: ['owner', 'manager', 'staff'] },
   'recruitments.manage': { kinds: ['supplier'], roles: ['owner', 'manager'] },
   'recruitments.apply': { kinds: ['store'], roles: ['owner'] },
-  /** 유통참여형 펀딩: 참여 의사 등록은 매장 경영자만 */
+  /** 매장 참여형 상품 런칭: 참여 의사 등록은 매장 경영자만 */
   'fundings.read': { kinds: ['store', 'supplier'], roles: ['owner', 'manager'] },
   'fundings.manage': { kinds: ['supplier'], roles: ['owner', 'manager'] },
   'fundings.join': { kinds: ['store'], roles: ['owner'] },

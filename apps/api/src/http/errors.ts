@@ -35,7 +35,7 @@ const uniqueMessages: Record<string, [code: string, message: string, nextAction?
   store_sites_slug_uq: ['SITE_SLUG_TAKEN', '이미 다른 매장이 쓰는 홈페이지 주소입니다.', '다른 주소를 정하세요.'],
   recruitments_supplier_product_uq: ['RECRUITMENT_EXISTS', '이 상품의 모집이 이미 있습니다.', '기존 모집을 고치거나 다시 여세요.'],
   recruitment_applications_active_uq: ['ALREADY_APPLIED', '이미 신청했거나 승인된 모집입니다.'],
-  funding_participants_active_uq: ['ALREADY_JOINED', '이미 참여 의사를 등록한 펀딩입니다.'],
+  funding_participants_active_uq: ['ALREADY_JOINED', '이미 참여 의사를 등록한 상품 런칭입니다.'],
   funding_accounts_pending_uq: ['ACCOUNT_REVIEW_PENDING', '검토 중인 계좌 변경이 이미 있습니다.', '운영자 검토가 끝난 뒤 다시 요청하세요.'],
   campaign_participations_uq: ['ALREADY_APPLIED', '이미 지원한 캠페인입니다.'],
   policy_documents_open_uq: ['POLICY_SCOPE_BUSY', '같은 약관을 동시에 게시하고 있습니다.', '화면을 새로 불러온 뒤 다시 시도하세요.'],

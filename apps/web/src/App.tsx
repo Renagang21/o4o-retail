@@ -238,7 +238,7 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
     void me.reload();
   };
 
-  // 탭 아이콘·제목: 커뮤니티·크리에이터·사업체 종류(사업체 안의 펀딩·캠페인 업무는 OrgWorkspace 가 덮어쓴다)
+  // 탭 아이콘·제목: 커뮤니티·크리에이터·사업체 종류(사업체 안의 상품 런칭·캠페인 업무는 OrgWorkspace 가 덮어쓴다)
   useTabBrandFirst(active === COMMUNITY ? 'community' : active === CREATOR ? 'campaign' : current ? kindSpace[current.kind] : space === 'single' || space === 'apex' ? 'retailtok' : space);
   if (needsPolicyGate(me.data)) return <PolicyGate pending={me.data!.pendingPolicies} ageRequired={me.data!.ageConfirmRequired} onDone={me.reload} />;
   const spaceName = single ? '업무 공간' : spaceLabel[space as SpaceKey];
