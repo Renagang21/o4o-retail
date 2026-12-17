@@ -15,7 +15,7 @@ import {
 } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, can, type MembershipView } from '../api';
-import { publicOrigin } from '../site';
+import { publicOrigin, serviceName } from '../site';
 import { CoopPicker } from './CoopSupply';
 import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad, usePage, confirmDialog, promptDialog } from '../ui';
 
@@ -128,7 +128,7 @@ export function StoreCooperatives({ m }: { m: MembershipView }) {
       <StoreCoopNotices m={m} />
       {can(m, 'cooperatives.apply') && (
         <Section title="협업체 찾기·참여 신청">
-          <p className="muted">가입 기준과 회비는 각 협업체가 정하고, 회비는 O4O 밖에서 협업체에 냅니다. 매장과 Retail 이용은 하나로 유지됩니다.</p>
+          <p className="muted">가입 기준과 회비는 각 협업체가 정하고, 회비는 {serviceName()} 밖에서 협업체에 냅니다. 매장과 Retail 이용은 하나로 유지됩니다.</p>
           {detail ? (
             <div className="card stack-sm">
               <h3>

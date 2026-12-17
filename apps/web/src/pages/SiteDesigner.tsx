@@ -136,7 +136,7 @@ export function SiteDesigner({ m, canManage }: { m: MembershipView; canManage: b
     >
       <p className="lead">
         디자인(HTML·CSS)은 직접 고치거나 기본 틀·외부 AI 로 만들고, 상호·주소·전화·영업시간·상품·가격은 자리표시로 넣습니다. 매장 정보가 바뀌면 디자인을 고치지 않아도
-        홈페이지에 바로 반영됩니다. 저장한 초안은 미리보기로 확인한 뒤 게시해야 공개됩니다. 머리 메뉴와 아래 사업자 정보는 O4O 가 붙입니다.
+        홈페이지에 바로 반영됩니다. 저장한 초안은 미리보기로 확인한 뒤 게시해야 공개됩니다. 머리 메뉴와 아래 사업자 정보는 자동으로 붙습니다.
       </p>
       <ErrorNote error={design.error ?? action.error} loads={[design, templates]} />
       {saved && (saved.removed.length > 0 || saved.cssRemoved.length > 0) && (
@@ -309,7 +309,7 @@ export function SiteDesigner({ m, canManage }: { m: MembershipView; canManage: b
       <details>
         <summary>외부 AI 로 만들기</summary>
         <p className="small">
-          외부 AI 를 O4O 에 연결했다면 “우리 매장 홈페이지를 ○○ 느낌으로 만들어 초안으로 저장해 줘”라고 요청하세요. AI 는 <code>get_site_kit</code> 로 규칙·매장 정보를 보고{' '}
+          외부 AI 를 연결했다면 “우리 매장 홈페이지를 ○○ 느낌으로 만들어 초안으로 저장해 줘”라고 요청하세요. AI 는 <code>get_site_kit</code> 로 규칙·매장 정보를 보고{' '}
           <code>save_site_draft</code> 로 초안만 저장합니다. 게시는 여기서 미리보기로 확인한 뒤 합니다. 연결하지 않았다면 아래 규칙을 복사해 AI 에게 주고, 받은 HTML·CSS 를 위 칸에 붙여 넣으세요.
         </p>
         <button className="btn btn-sm" onClick={() => void copyRules()}>

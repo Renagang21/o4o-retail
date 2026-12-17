@@ -57,6 +57,9 @@ test('대표 주소에서 매장 업무 화면이 열리고, 운영 관리는 ad
   await expect(page).toHaveURL(new RegExp(`^${at()}/`));
   await expect(page.getByRole('heading', { name: 'rt 시험 매장' })).toBeVisible();
   await expect(page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab', { name: '상품·거래' })).toBeVisible();
+  // 업무 화면 상단 바에도 '메인'(공개 홈 /about) 바로가기가 있고, 화면 글에 'O4O' 가 나오지 않는다
+  await expect(page.locator('.topbar').getByRole('link', { name: '메인', exact: true })).toHaveAttribute('href', /\/about$/);
+  await expect(page.locator('.work-main')).not.toContainText('O4O');
   // 구독이 없는 서비스: 업무 화면 바닥글에 해지·환불 정책이 없다
   await expect(page.getByRole('navigation', { name: '약관' }).getByRole('link', { name: '이용약관' })).toBeVisible();
   await expect(page.getByRole('link', { name: '해지·환불 정책' })).toHaveCount(0);

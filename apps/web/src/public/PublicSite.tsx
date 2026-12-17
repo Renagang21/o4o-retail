@@ -426,7 +426,7 @@ export function AiGuidePage({ signedIn }: { signedIn: boolean }) {
         <div className="pub-grid">
           <div className="pub-card">
             <strong>연결과 동의</strong>
-            <span>AI 앱에서 O4O 를 연결하면 O4O 로그인·동의 화면이 열립니다. 연결할 계정과 요청한 AI 서비스를 확인하고 ‘허용’하면, 내 역할로 할 수 있는 업무가 연결됩니다.</span>
+            <span>AI 앱에서 연결을 시작하면 {serviceName()} 로그인·동의 화면이 열립니다. 연결할 계정과 요청한 AI 서비스를 확인하고 ‘허용’하면, 내 역할로 할 수 있는 업무가 연결됩니다.</span>
           </div>
           <div className="pub-card">
             <strong>맡길 수 있는 일</strong>
@@ -434,7 +434,7 @@ export function AiGuidePage({ signedIn }: { signedIn: boolean }) {
           </div>
           <div className="pub-card">
             <strong>AI 가 하지 않는 일</strong>
-            <span>발주 보내기·결제, 공개(QR·홈페이지), 거래장 확정, 승인·거절은 사람이 O4O 화면에서 합니다. 매장 PC 업무는 ChatGPT 연결에 들어 있지 않습니다.</span>
+            <span>발주 보내기·결제, 공개(QR·홈페이지), 거래장 확정, 승인·거절은 사람이 {serviceName()} 화면에서 합니다. 매장 PC 업무는 ChatGPT 연결에 들어 있지 않습니다.</span>
           </div>
           <div className="pub-card">
             <strong>연결 해제</strong>
@@ -526,7 +526,7 @@ export function PricingPage({ signedIn }: { signedIn: boolean }) {
             자료와 공개 주소는 지우지 않고 보관하며, 다시 구독하면 이전 환경 그대로 이어서 씁니다.
           </li>
           <li>매장 서비스는 무료·유료 등급 없이 구독 하나로 모든 기능을 씁니다. 공급자·협업체(협동조합·상인회 등) 업무공간은 현재 이용료가 없습니다.</li>
-          <li>O4O Retail 은 매장 이용료 외의 대금(B2B 발주 대금·상품 런칭 참여금액 입금·캠페인 보상)을 받거나 정산하지 않습니다.</li>
+          <li>{serviceName()} 은 매장 이용료 외의 대금(B2B 발주 대금·상품 런칭 참여금액 입금·캠페인 보상)을 받거나 정산하지 않습니다.</li>
         </ul>
       </section>
       <section className="pub-section pub-band">
@@ -552,9 +552,9 @@ export function PartnersPage({ signedIn }: { signedIn: boolean }) {
     <PublicLayout signedIn={signedIn}>
       <section className="pub-hero pub-hero-sm">
         <p className="pub-eyebrow">협업체 사업 안내</p>
-        <h1>여러 매장이 함께 하는 사업을 O4O-Retail 위에서</h1>
+        <h1>여러 매장이 함께 하는 사업을 {serviceName()} 위에서</h1>
         <p className="pub-lead">
-          협동조합은 바로 이용할 수 있습니다. 그 밖의 협업체는 문의를 받아 상담한 뒤, 사업에 맞게 O4O-Retail 의 공통 기반을 묶어 구축합니다.
+          협동조합은 바로 이용할 수 있습니다. 그 밖의 협업체는 문의를 받아 상담한 뒤, 사업에 맞게 {serviceName()} 의 공통 기반을 묶어 구축합니다.
         </p>
       </section>
       <section className="pub-section">
@@ -573,7 +573,7 @@ export function PartnersPage({ signedIn }: { signedIn: boolean }) {
         <ul className="pub-list">
           <li>회원 매장 관리: 참여 신청·승인·탈퇴, 가입기준 동의 기록</li>
           <li>공지·확인과 자료 공유: 회원 매장이 자기 매장 콘텐츠로 가져다 씀</li>
-          <li>공급 조건: 공급자가 제안하고 운영진이 승인한 가격·배송 조건을 회원 매장 발주에 적용(대금은 O4O 밖)</li>
+          <li>공급 조건: 공급자가 제안하고 운영진이 승인한 가격·배송 조건을 회원 매장 발주에 적용(대금은 당사자끼리 직접)</li>
           <li>커뮤니티 공간: 회원끼리 묻고 답하는 전용 게시판</li>
           <li>공개 콘텐츠·홈페이지: QR·TV·태블릿 안내, 검색엔진과 AI 가 읽기 쉬운 매장 홈페이지</li>
           <li>외부 AI 연결: 쓰고 있는 AI 로 콘텐츠·홈페이지를 만들어 등록</li>

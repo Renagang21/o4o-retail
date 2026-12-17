@@ -456,7 +456,7 @@ export function SupplierCoopProposals({ m }: { m: MembershipView }) {
           title="조합 공급 조건 제안"
           aside={
             <span className="muted">
-              조합마다 따로 승인됩니다 · 대금은 O4O 밖에서
+              조합마다 따로 승인됩니다 · 대금은 당사자끼리 직접
             </span>
           }
         >
@@ -949,7 +949,7 @@ export function CoopProposals({ m }: { m: MembershipView }) {
     >
       <p className="muted small">
         승인한 조건은 우리 조합의 승인된 회원 매장 발주에만 적용됩니다. 대금은
-        O4O 밖에서 매장과 공급자가 주고받습니다.
+        매장과 공급자가 직접 주고받습니다.
       </p>
       <ErrorNote error={action.error} />
       <ProposalTable
@@ -1026,7 +1026,7 @@ export function CoopOrders({ m }: { m: MembershipView }) {
       pagination={page.pagination}
     >
       <p className="muted small">
-        우리 조합 조건(상시 조합가·이벤트 공급)으로 회원 매장이 공급자에게 보낸 발주만 셉니다. 초안·거절·취소는 빼고, 금액은 품목 공급가×수량(배송비 제외)입니다. 발주 대금은 O4O 밖에서 매장과 공급자가 주고받습니다.
+        우리 조합 조건(상시 조합가·이벤트 공급)으로 회원 매장이 공급자에게 보낸 발주만 셉니다. 초안·거절·취소는 빼고, 금액은 품목 공급가×수량(배송비 제외)입니다. 발주 대금은 매장과 공급자가 직접 주고받습니다.
       </p>
       {data.data && (
         <p>

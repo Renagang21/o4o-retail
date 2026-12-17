@@ -292,7 +292,7 @@ export function OrgStartCard({ m, onOpen, tabs }: { m: MembershipView; onOpen: (
       <ErrorNote error={action.error} />
       {askPurpose && (
         <div className="stack-sm">
-          <p className="small">이 매장에서 O4O 로 무엇을 하실지 고르면, 그 일에 맞는 순서로 안내합니다(나중에 바꿀 수 있음).</p>
+          <p className="small">이 매장에서 무엇을 하실지 고르면, 그 일에 맞는 순서로 안내합니다(나중에 바꿀 수 있음).</p>
           <div className="row-actions">
             {storePurposes.map((p) => (
               <label key={p} className="check">

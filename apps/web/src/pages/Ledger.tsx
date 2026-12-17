@@ -292,7 +292,7 @@ function NewFromAi({
       <ol className="steps">
         <li>
           <strong>AI 연결을 쓴 경우</strong>: Claude·ChatGPT 에 사진을 보여 주고
-          “O4O 거래장 초안으로 올려 줘”라고 하면 초안이 아래 목록에 생깁니다.
+          “거래장 초안으로 올려 줘”라고 하면 초안이 아래 목록에 생깁니다.
           (연결 시 ‘거래장’ 권한 동의 필요)
         </li>
         <li>

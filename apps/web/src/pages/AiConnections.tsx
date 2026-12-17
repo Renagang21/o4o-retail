@@ -2,6 +2,7 @@ import { Fragment } from 'react';
 import { api, authClient } from '../api';
 import { ChatGptConnect, connectionOf, lastUseOf, useAiConnections, type AiConsent } from '../parts/ChatGptConnect';
 import { Badge, DataTable, ErrorNote, ListWorkspace, Section, confirmDialog, formatDate, listState, useAction, useLoad } from '../ui';
+import { serviceName } from '../site';
 import { scopeLabel } from './Consent';
 import { chatgptTroubleshooting } from './chatgpt-guide';
 
@@ -20,19 +21,19 @@ const guides: { title: string; who: string; ask: string[]; done: string }[] = [
   {
     title: '거래명세서(사진 거래장)',
     who: '매장 · 경영자·관리자',
-    ask: ['거래명세서 사진을 AI 에 올리고 “O4O 거래장 초안으로 넣어 줘”', '“이번 달 거래처별 매입 순위 알려 줘”'],
+    ask: ['거래명세서 사진을 AI 에 올리고 “거래장 초안으로 넣어 줘”', '“이번 달 거래처별 매입 순위 알려 줘”'],
     done: '읽지 못한 값은 비워 두고, 사람이 사진과 대조해 확정합니다.',
   },
   {
     title: '안내문·POP·홈페이지 콘텐츠',
     who: '매장 · 경영자·관리자',
-    ask: ['“이 상품 안내문을 매장 POP 용으로 써서 O4O 에 초안 저장해 줘”'],
+    ask: ['“이 상품 안내문을 매장 POP 용으로 써서 초안으로 저장해 줘”'],
     done: 'AI 는 비공개 초안만 저장합니다. 공개·QR·화면 연결은 사람이 합니다.',
   },
   {
     title: '공급자 업무',
     who: '공급자 · 조회는 모든 구성원, 등록·수정은 경영자·관리자',
-    ask: ['공급 상품 엑셀을 붙여 넣고 “O4O 공급 상품 등록 전에 오류 검사해 줘”', '“접수 대기 발주와 품절 상품 보여 줘”', '“이 표대로 공급가·재고 고쳐 줘”'],
+    ask: ['공급 상품 엑셀을 붙여 넣고 “공급 상품 등록 전에 오류 검사해 줘”', '“접수 대기 발주와 품절 상품 보여 줘”', '“이 표대로 공급가·재고 고쳐 줘”'],
     done: '등록·승인·공급가 수정은 확인 단계를 거쳐 실행합니다. 발주 접수·출고 기록은 사람이 화면에서 합니다.',
   },
   {
@@ -56,7 +57,7 @@ export function AiConnections({ mcpUrl, email }: { mcpUrl: string; email: string
 
   const revoke = (c: AiConsent) =>
     action.run(async () => {
-      if (!(await confirmDialog(`${c.name} 연결을 해제합니다. 그 AI 는 즉시 O4O 업무를 쓸 수 없고, 다시 쓰려면 다시 연결해야 합니다.`, { confirmLabel: '해제', danger: true }))) return;
+      if (!(await confirmDialog(`${c.name} 연결을 해제합니다. 그 AI 는 즉시 ${serviceName()} 업무를 쓸 수 없고, 다시 쓰려면 다시 연결해야 합니다.`, { confirmLabel: '해제', danger: true }))) return;
       const res = await authClient.$fetch('/oauth2/delete-consent', { method: 'POST', body: { id: c.id } });
       if (res.error) throw new Error('연결을 해제하지 못했습니다.');
       await conns.reload();
@@ -102,7 +103,7 @@ export function AiConnections({ mcpUrl, email }: { mcpUrl: string; email: string
             },
             {
               key: 'scope',
-              header: '연결한 O4O 계정·허용 범위',
+              header: `연결한 ${serviceName()} 계정·허용 범위`,
               className: 'small',
               cell: (c) => (
                 <>
@@ -153,7 +154,7 @@ export function AiConnections({ mcpUrl, email }: { mcpUrl: string; email: string
           ]}
           menu={(c) => ({ name: c.name, actions: [{ label: '연결 해제', danger: true, onClick: () => revoke(c) }] })}
         />
-        {!status && <p className="small muted">이용 상태를 불러오지 못했습니다. ‘다시 확인’을 누르거나 ChatGPT 에서 “O4O 에서 오늘 할 일 알려 줘”라고 요청해 직접 확인하세요.</p>}
+        {!status && <p className="small muted">이용 상태를 불러오지 못했습니다. ‘다시 확인’을 누르거나 ChatGPT 에서 “오늘 할 일 알려 줘”라고 요청해 직접 확인하세요.</p>}
         {status && (
           <p className="small muted">
             ‘연결 상태’는 이 화면을 열 때 확인한 지금 상태입니다. ‘마지막 이용 기록’은 AI 가 업무를 요청했을 때 남는 마지막 결과로, 서버가 바쁠 때 일부가 빠지거나 최대 1분 늦게 보일 수 있습니다. 기록이 없으면 ‘이용
@@ -188,7 +189,7 @@ export function AiConnections({ mcpUrl, email }: { mcpUrl: string; email: string
         </dl>
         <details className="small">
           <summary>Claude 등 다른 AI 에 연결하기(MCP 주소)</summary>
-          <p>MCP 를 지원하는 AI 의 커넥터 추가 화면에 아래 주소를 넣고, O4O 로그인·동의 화면에서 허용합니다. 연결 하나로 내가 속한 모든 사업체의 업무를 내 역할 범위에서 씁니다.</p>
+          <p>MCP 를 지원하는 AI 의 커넥터 추가 화면에 아래 주소를 넣고, {serviceName()} 로그인·동의 화면에서 허용합니다. 연결 하나로 내가 속한 모든 사업체의 업무를 내 역할 범위에서 씁니다.</p>
           <code className="copy">{mcpUrl}</code>
         </details>
       </Section>
