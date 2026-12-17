@@ -14,7 +14,7 @@
 | 회원이 직접 연결한 외부 AI(ChatGPT·Claude 등)가 OAuth 동의 범위 안에서 회원 권한으로 O4O 업무 자료를 읽고 초안을 만든다 | `apps/api/src/mcp.ts`, `auth.ts`(oauthProvider) | 2-1 신설 조문 |
 | 외부 AI 로 보내는 결과에서 **사용자 ID·이메일·처리자 ID·내부 식별자를 뺀다**(이름은 workspace 에서 연결한 본인 이름만) | `mcp/sanitize.ts`, `mcp.ts` workspace | 2-1 ③ |
 | 발주 **목록**에서 배송지·송장·단계 시각을 뺀다. 발주 **상세**에는 배송지가 남는다 | `mcp/views.ts` | 2-1 ② 표 |
-| 알림은 업무 종류만(결제·구독·계약·펀딩·캠페인 제외) 종류·내용·날짜·읽음만 보낸다 | `aiNotificationKinds`(shared ordering.ts), `mcp/tools/workday.ts` | 2-1 ② 표 |
+| 알림은 업무 종류만(결제·구독·계약·상품 런칭·캠페인 제외) 종류·내용·날짜·읽음만 보낸다 | `aiNotificationKinds`(shared ordering.ts), `mcp/tools/workday.ts` | 2-1 ② 표 |
 | ChatGPT 연결에는 PC 도구가 없다(PC 파일 이름·엑셀 내용이 ChatGPT 로 가지 않는다). 다른 외부 AI 연결에는 있다 | `mcp/channel.ts`, `mcp/tools/pc.ts` excludeFrom | 2-1 ② 표 |
 | 외부 AI 쓰기·감사 기록은 `mcp:클라이언트` 경로로 남고 **730일** 보관 뒤 지운다 | `retention.ts` RETENTION_DAYS.auditLogs | 2-1 ④ |
 | 같은 요청 재전송 처리를 위해 요청 결과를 저장한다(사업체별) | `http/idempotency.ts`(import_requests) | 보유기간 `[대표자 확인]` — 코드에 정리 작업 없음 |
