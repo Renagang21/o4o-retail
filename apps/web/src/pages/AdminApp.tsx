@@ -1,6 +1,6 @@
 import { adminRoleLabel, adminDutyLabel, type AdminDuty, type AdminRole, type AdminSpace, type AdminWorkKey } from '@o4o-retail/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BrandLogo, BrandMark } from '../brand';
+import { BrandLogo, BrandMark, MainHomeLink } from '../brand';
 import { SocialButton } from './SocialLogin';
 import { api, ApiFailure, authClient, UNAUTHENTICATED_EVENT } from '../api';
 import { WorkFooter } from '../public/PublicSite';
@@ -209,6 +209,7 @@ function AdminShell({ session, onSignOut }: { session: AdminSession; onSignOut: 
                   {screen?.label ?? '화면을 찾지 못했습니다'}
                 </h1>
               </div>
+              <MainHomeLink />
             </header>
             {!screen ? (
               <p className="note note-info">

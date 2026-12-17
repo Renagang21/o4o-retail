@@ -1,4 +1,4 @@
-import { BrandMark } from '../brand';
+import { BrandMark, MainHomeLink } from '../brand';
 import {
   PUBLIC_INQUIRY_PRIVACY_NOTICE,
   publicInquiryKindLabel,
@@ -94,6 +94,7 @@ export function PublicLayout({ signedIn, children }: { signedIn: boolean; childr
         <Link href="/about" className="brand pub-brand" aria-label={serviceName()}>
           <BrandMark />
         </Link>
+        {!['/', '/about'].includes(window.location.pathname) && <MainHomeLink />}
         <button className="pub-menu-btn" aria-expanded={open} aria-label="메뉴" onClick={() => setOpen(!open)}>
           ☰
         </button>

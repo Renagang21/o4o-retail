@@ -10,6 +10,7 @@ import {
   type PolicyResponseState,
 } from '@o4o-retail/shared';
 import { Fragment, useEffect, useState } from 'react';
+import { MainHomeLink } from '../brand';
 import { serviceName } from '../site';
 import { api, can, authClient, downloadFile, policyApi, policyHref, type Me, type MembershipView, type PolicyBrief } from '../api';
 import { Badge, DataTable, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad, usePage, confirmDialog } from '../ui';
@@ -320,6 +321,7 @@ export function PolicyGate({ pending, ageRequired, onDone }: { pending: Me['pend
   return (
     <div className="auth">
       <div className="auth-panel">
+        <MainHomeLink />
         <h1>{pending.length ? '약관 동의' : '나이 확인'}</h1>
         <p className="auth-sub">{serviceName()} 을 이용하려면 아래 내용을 확인해 주세요.</p>
         {pending.length > 0 && (

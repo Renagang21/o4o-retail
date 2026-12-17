@@ -3,7 +3,8 @@
 .pub-head { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2h) var(--space-4); background: var(--surface); border-bottom: 1px solid var(--line); }
 .pub-brand { color: var(--side); text-decoration: none; font-size: 1.2rem; }
 .pub-brand span { color: var(--accent); }
-.pub-nav { display: flex; align-items: center; gap: 18px; flex: 1; }
+.pub-nav { display: flex; align-items: center; gap: 18px; flex: 1; min-width: 0; flex-wrap: wrap; }
+.pub-nav > a { white-space: nowrap; }
 .pub-nav > a:not(.btn) { color: var(--text); text-decoration: none; font-weight: var(--weight-medium); }
 .pub-nav > a:not(.btn):hover { color: var(--accent); }
 .pub-nav-gap { flex: 1; }
