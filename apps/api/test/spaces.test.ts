@@ -93,9 +93,13 @@ describe('주소 공간', () => {
     }
   });
 
-  it('상품 런칭 공간은 launch. 주소이고, 옛 funding. 주소는 받지 않는다', async () => {
+  it('상품 런칭 공간은 launch. 주소이고, 옛 funding. 주소는 같은 경로로 launch. 에 보낸다', async () => {
+    const page = await get('funding', '/?org=x&item=fundings');
+    expect(page.statusCode).toBe(301);
+    expect(page.headers.location).toBe(`${origin('launch')}/?org=x&item=fundings`);
+    const api = await t.app.inject({ method: 'POST', url: '/api/org/fundings', headers: { host: host('funding') }, payload: {} });
+    expect(api.statusCode).toBe(308);
     expect((await get('launch', '/api/site')).statusCode).toBe(200);
-    expect((await get('funding', '/api/site')).statusCode).toBe(404);
   });
 
   it('가입·외부 AI 연결·결제 웹훅은 대표 주소에서만 받는다', async () => {

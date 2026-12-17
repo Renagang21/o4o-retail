@@ -276,6 +276,8 @@ test('retailtok 운영 관리: 구독·이용료 화면과 PG 점검·환불정�
 
 test('retailtok 대표 홈 연결 입구: 서비스별 공개 링크와 PC 업무, 모바일 폭', async ({ page }) => {
   await rtMember(page, 'home-connect');
+  await page.goto(`${at()}/`);
+  await expect(page.getByRole('region', { name: 'PC·외부 AI 연결' }).getByRole('link', { name: 'PC 연결·설정' })).toHaveAttribute('href', '/my/start');
   const store = await rtOrg(page, 'store', 'rt 홈 연결 매장');
   await page.goto(`${at()}/`);
   const panel = page.getByRole('region', { name: 'PC·외부 AI 연결' });

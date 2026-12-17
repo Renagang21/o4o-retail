@@ -5,7 +5,7 @@ import { useLoad } from '../ui';
 import { useAiConnectConfig } from './ChatGptConnect';
 
 /** 공개 홈의 빠른 연결 입구: 기존 PC·외부 AI 설정으로만 이어진다. */
-export function HomeConnections({ signedIn, me }: { signedIn: boolean; me: Me | null }) {
+export function HomeConnections({ signedIn, me }: { signedIn: boolean; me: Pick<Me, 'memberships'> | null }) {
   const cfg = useAiConnectConfig();
   const chatgptUrl = !cfg.error ? cfg.data?.chatgptAppUrl : null;
   const playmcpUrl = !cfg.error ? cfg.data?.playmcpAppUrl : null;
