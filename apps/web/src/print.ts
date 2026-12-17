@@ -38,7 +38,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid 
 <table><thead><tr><th>#</th><th>상품</th><th>공급자 코드</th><th>바코드</th><th class="num">수량</th><th class="num">공급가</th><th class="num">금액</th></tr></thead>
 <tbody>${rows}</tbody><tfoot><tr><td colspan="6">합계</td><td class="num">${won(o.totalWon)}</td></tr>${o.shippingFeeWon != null ? `<tr><td colspan="6">배송비${o.cooperativeName ? ` (${esc(o.cooperativeName)} 조합 조건)` : ''}</td><td class="num">${won(o.shippingFeeWon)}</td></tr>` : ''}</tfoot></table>
 ${o.memo ? `<p class="note">메모: ${esc(o.memo)}</p>` : ''}
-<p class="note">대금은 O4O 밖에서 매장과 공급자가 직접 주고받습니다.</p></body></html>`;
+<p class="note">대금은 매장과 공급자가 직접 주고받습니다.</p></body></html>`;
 }
 
 export function printOrderSheet(o: OrderSheet) {

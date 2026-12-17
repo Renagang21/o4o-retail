@@ -59,7 +59,7 @@ function KakaoSection() {
   }, []);
   return (
     <section id="kakao">
-      <KakaoConnect base="/api/me/kakao-alerts" intro="새 알림이 생기면 건수만 카카오톡 ‘나와의 채팅’으로 알려 드립니다. 내용은 O4O 에서 확인합니다. 카카오 로그인과는 별개입니다." />
+      <KakaoConnect base="/api/me/kakao-alerts" intro="새 알림이 생기면 건수만 카카오톡 ‘나와의 채팅’으로 알려 드립니다. 내용은 이 화면에서 확인합니다. 카카오 로그인과는 별개입니다." />
     </section>
   );
 }

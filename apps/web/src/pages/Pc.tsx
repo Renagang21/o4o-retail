@@ -212,7 +212,7 @@ export function PcWork({ m }: { m: MembershipView }) {
         </Section>
       )}
       <Section title="PC 업무" aside={<button className="btn btn-sm" onClick={() => void jobs.reload()}>새로 보기</button>}>
-        <p className="lead">화면·내장 AI·외부 AI 가 요청한 업무가 모두 여기에 보입니다. 웹 열기·창 조작은 여기서 확인해야 PC 에서 실행됩니다. 업무 프로그램은 사용자가 PC 에서 직접 실행해 두고, O4O 는 실행 중인 프로그램에서 일합니다.</p>
+        <p className="lead">화면·내장 AI·외부 AI 가 요청한 업무가 모두 여기에 보입니다. 웹 열기·창 조작은 여기서 확인해야 PC 에서 실행됩니다. 업무 프로그램은 사용자가 PC 에서 직접 실행해 두고, 서버는 실행 중인 프로그램에서 일합니다.</p>
         {jobs.data && !jobs.data.length && <Empty>요청한 업무가 없습니다.</Empty>}
         <div className="stack">
           {jobs.data?.map((j) => (
@@ -325,7 +325,7 @@ function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null 
                 </div>
                 <ol className="small">
                   <li>
-                    매장 PC(Windows)에서 O4O 연결 프로그램
+                    매장 PC(Windows)에서 PC 연결 프로그램
                     {ov?.agentDownloadUrl ? (
                       <>
                         {' '}
@@ -355,7 +355,7 @@ function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null 
                     <code className="mono">%LOCALAPPDATA%\O4ORetailAgent\o4o-agent.cmd folder add 거래처엑셀 "C:\…\폴더"</code>
                   </li>
                 </ol>
-                <p className="small muted">폴더는 PC 에서만 등록합니다(O4O 와 AI 는 폴더 별칭만 쓰고 다른 경로는 보낼 수 없습니다). 업무 프로그램은 등록하지 않습니다. PC 에서 실행 중인 프로그램을 이름으로 찾아 쓰며, O4O 와 AI 는 프로그램을 실행하지 않습니다.</p>
+                <p className="small muted">폴더는 PC 에서만 등록합니다(서버와 AI 는 폴더 별칭만 쓰고 다른 경로는 보낼 수 없습니다). 업무 프로그램은 등록하지 않습니다. PC 에서 실행 중인 프로그램을 이름으로 찾아 쓰며, O4O 와 AI 는 프로그램을 실행하지 않습니다.</p>
               </>
             ) : (
               <span className="small muted">코드가 만료되었습니다. 다시 받으세요.</span>

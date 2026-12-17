@@ -206,7 +206,7 @@ export function Contract({ m }: { m: MembershipView }) {
           <div className="notice">
             <strong>이용계약 해지 (이 화면)</strong>
             <span className="small">
-              O4O Retail 이용을 끝냅니다. 신청일부터 최소 {v.returnDays}일(이미 결제한 이용기간이 더 길면 그 마지막 날)까지 그대로 쓰며 자료를 내려받을 수 있고, 다음 날 사업체가 종료됩니다.
+              {serviceName()} 이용을 끝냅니다. 신청일부터 최소 {v.returnDays}일(이미 결제한 이용기간이 더 길면 그 마지막 날)까지 그대로 쓰며 자료를 내려받을 수 있고, 다음 날 사업체가 종료됩니다.
               종료일 {v.purgeDays}일 뒤 사진·첨부 파일을 파기합니다.
             </span>
           </div>

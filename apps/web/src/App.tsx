@@ -16,7 +16,7 @@ import { recordVisit } from './shell/places';
 import { Dropdown, TopBar, signOutToHome } from './shell/TopBar';
 import { useTabBrand, useTabBrandFirst } from './tabBrand';
 import { HomeConnections } from './parts/HomeConnections';
-import { serviceKey, apexHref, currentSpace, loginHref, orgHref, safeNext, spaceHref, spacesOn, subscriptionOffered } from './site';
+import { serviceKey, adminOnly, apexHref, currentSpace, loginHref, orgHref, safeNext, spaceHref, spacesOn, subscriptionOffered } from './site';
 import { Badge, ConfirmHost, ErrorNote, useLoad } from './ui';
 
 const ORG_KEY = 'o4o-retail.activeOrg';
@@ -95,7 +95,13 @@ function MainApp({ space }: { space: ReturnType<typeof currentSpace> }) {
     window.location.replace(signedIn ? legacy : `${apexHref('/login')}?next=${encodeURIComponent(legacy)}`);
   }, [legacy, signedIn]);
   // 대표 주소 하나에서 업무를 하는 체계(retailtok·개발용 한 주소)의 업무 진입 값(?go=·?org=·?item=)은 로그인 뒤 그 업무로 이어 간다
-  const singleWork = space === 'single' && path === '/' && /[?&](go=(community|creator)|org=|item=)/.test(window.location.search);
+  const workQuery = space === 'single' && path === '/' && /[?&](go=(community|creator)|org=|item=)/.test(window.location.search);
+  // retailtok(관리자만 나눈 체계)은 로그인 뒤에도 / 가 대표 홈이고 업무 화면은 /work 다. 옛 업무 주소(/?org= 등)는 /work 로 옮겨 그대로 연다
+  const rtMain = space === 'single' && adminOnly();
+  const singleWork = workQuery || (space === 'single' && path === '/work');
+  useEffect(() => {
+    if (rtMain && workQuery && session.data) window.history.replaceState(null, '', `/work${window.location.search}${window.location.hash}`);
+  }, [rtMain, workQuery, !!session.data]);
   const needLogin = (workSpace || singleWork || isMyPath(path)) && !session.isPending && !session.data;
   useEffect(() => {
     if (needLogin) window.location.replace(workSpace ? loginHref() : `/login?next=${encodeURIComponent(path + window.location.search)}`);
@@ -140,7 +146,8 @@ function MainApp({ space }: { space: ReturnType<typeof currentSpace> }) {
   if (!signedIn) return <HomePage signedIn={false} />;
   // 대표 홈: 로그인 후에도 소개·진입 화면. 옛 사업체 주소(?org=)만 그 업무 공간으로 보낸다
   if (space === 'apex') return new URLSearchParams(window.location.search).has('org') ? <OrgRedirect /> : <HomePage signedIn />;
-  // 업무 공간(한 주소 방식에서는 / 가 모든 업무 공간을 겸한다: 개발·시험용)
+  if (rtMain && path === '/' && !workQuery) return <HomePage signedIn />;
+  // 업무 공간(한 주소 방식에서는 / 가 모든 업무 공간을 겸한다: 개발·시험용. retailtok 은 /work)
   return <Signed space={space} />;
 }
 
