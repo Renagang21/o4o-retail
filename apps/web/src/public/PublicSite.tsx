@@ -1,4 +1,4 @@
-import { BrandMark } from '../brand';
+import { BrandMark, MainHomeLink } from '../brand';
 import {
   PUBLIC_INQUIRY_PRIVACY_NOTICE,
   publicInquiryKindLabel,
@@ -94,6 +94,7 @@ export function PublicLayout({ signedIn, children }: { signedIn: boolean; childr
         <Link href="/about" className="brand pub-brand" aria-label={serviceName()}>
           <BrandMark />
         </Link>
+        {!['/', '/about'].includes(window.location.pathname) && <MainHomeLink />}
         <button className="pub-menu-btn" aria-expanded={open} aria-label="메뉴" onClick={() => setOpen(!open)}>
           ☰
         </button>
@@ -219,7 +220,7 @@ export function PublicFooter() {
         {subscriptionOffered()
           ? `${serviceName()} 이 받는 결제는 매장 이용료(월 구독)뿐입니다. `
           : `${serviceName()} 은 이용료를 받지 않습니다. `}
-        B2B 발주 대금·상품 런칭 입금·캠페인 보상은 매장·공급자 등 당사자 사이에서 직접 주고받으며, {serviceName()} 은 이를 받거나 정산하지 않습니다.
+        B2B 발주 대금·상품 런칭 참여금액 입금·캠페인 보상은 매장·공급자 등 당사자 사이에서 직접 주고받으며, {serviceName()} 은 이를 받거나 정산하지 않습니다.
       </p>
       <p className="pub-foot-copy">COPYRIGHT © {data.companyName ?? serviceName()} ALL RIGHTS RESERVED.</p>
     </footer>
@@ -525,7 +526,7 @@ export function PricingPage({ signedIn }: { signedIn: boolean }) {
             자료와 공개 주소는 지우지 않고 보관하며, 다시 구독하면 이전 환경 그대로 이어서 씁니다.
           </li>
           <li>매장 서비스는 무료·유료 등급 없이 구독 하나로 모든 기능을 씁니다. 공급자·협업체(협동조합·상인회 등) 업무공간은 현재 이용료가 없습니다.</li>
-          <li>O4O Retail 은 매장 이용료 외의 대금(B2B 발주 대금·상품 런칭 입금·캠페인 보상)을 받거나 정산하지 않습니다.</li>
+          <li>O4O Retail 은 매장 이용료 외의 대금(B2B 발주 대금·상품 런칭 참여금액 입금·캠페인 보상)을 받거나 정산하지 않습니다.</li>
         </ul>
       </section>
       <section className="pub-section pub-band">

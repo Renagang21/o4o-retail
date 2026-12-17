@@ -124,7 +124,9 @@ describe('W1 연결·인증', () => {
 
   it('정리 작업은 OAuth 클라이언트 등록 정보를 지우지 않는다(심사 연결이 끊기지 않게)', () => {
     const dir = new URL('../src/', import.meta.url);
-    const files = readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith('.ts'));
+    // 예외: 노출된 클라이언트를 사람이 client_id 로 골라 지우는 운영 명령(정리 작업 아님)
+    const manual = new Set(['scripts/oauth-client-remove.ts']);
+    const files = readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith('.ts') && !manual.has(f.replaceAll('\\', '/')));
     for (const f of files) {
       const src = readFileSync(new URL(f, dir), 'utf8');
       expect(src, f).not.toMatch(/delete\(\s*oauthClient\s*\)/);

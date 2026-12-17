@@ -15,6 +15,7 @@ import { addDays, contentHash, publishPolicy } from '../policy.js';
  */
 export const LAUNCH_TERMS: readonly (readonly [string, string])[] = [
   ['펀딩 및 공동사업', '매장 참여형 상품 런칭 및 공동사업'],
+  ['펀딩 입금', '상품 런칭 참여금액 입금'],
   ['유통참여형 펀딩', '매장 참여형 상품 런칭'],
   ['펀딩', '상품 런칭'],
 ];

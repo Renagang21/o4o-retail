@@ -37,6 +37,21 @@ const verifyCallback = (search = window.location.search) => {
 
 const SENT_KEY = 'retail.signup.sentTo';
 
+/** AI 연결 로그인 화면은 연 뒤 10분이 지나면 서명이 만료된다(인가 서버가 invalid_signature 로 거절) */
+const OAUTH_EXPIRED = 'oauth-expired';
+
+/**
+ * 로그인·가입 실패 안내. 인증 서버 본문({ message, code }), 요청 제한 본문({ error: { message } }),
+ * AI 연결 로그인 만료({ error: 'invalid_signature' })를 한글 안내로 바꾼다
+ */
+export const authFailMessage = (e: { code?: string; message?: string; error?: unknown; status?: number }) => {
+  if (e.error === 'invalid_signature') return OAUTH_EXPIRED;
+  if (e.code === 'INVALID_EMAIL_OR_PASSWORD') return '이메일 또는 비밀번호가 맞지 않습니다. (Invalid email or password)';
+  const inner = typeof e.error === 'object' && e.error ? (e.error as { message?: string }).message : undefined;
+  if (e.status === 429) return inner ?? '요청이 많습니다. 잠시 후 다시 시도하세요. (Too many requests)';
+  return e.message ?? inner ?? '처리하지 못했습니다. 잠시 후 다시 시도하세요.';
+};
+
 /** 로그인·가입 뒤 갈 곳: 같은 사이트 안의 경로만 받는다 */
 const nextPath = () => safeNext(new URLSearchParams(window.location.search).get('next'));
 
@@ -87,7 +102,7 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
       setBusy(false);
       // 인증을 마치지 않은 계정의 로그인: 서버가 인증 메일을 다시 보낸다
       if (res.error.code === 'EMAIL_NOT_VERIFIED') return setError('이메일 인증을 아직 마치지 않았습니다. 인증 메일을 다시 보냈으니 메일의 링크를 눌러 가입을 마치세요.');
-      return setError(res.error.message ?? '처리하지 못했습니다.');
+      return setError(authFailMessage(res.error));
     }
     // 이메일 가입은 인증 메일의 링크를 눌러야 끝난다. 약관 동의·만 14세 확인은 인증 뒤 첫 동의 화면에서 기록한다
     if (mode === 'signup') {
@@ -192,10 +207,20 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
           {mode === 'signup' && (
             <SignupConsents ageOk={ageOk} setAgeOk={setAgeOk} agreed={agreed} setAgreed={setAgreed} hasTerms={consentDocs.length > 0} />
           )}
-          {error && (
+          {error === OAUTH_EXPIRED ? (
             <div className="note note-error" role="alert">
-              <strong>{error}</strong>
+              <strong>로그인 화면이 열린 지 10분이 지나 만료되었습니다.</strong> 아래 단추로 연결을 다시 시작한 뒤 바로 로그인하세요.{' '}
+              <span lang="en">This sign-in page expired. Restart and sign in again.</span>{' '}
+              <a className="btn btn-sm" href={verifyCallback()}>
+                연결 다시 시작 (Restart)
+              </a>
             </div>
+          ) : (
+            error && (
+              <div className="note note-error" role="alert">
+                <strong>{error}</strong>
+              </div>
+            )
           )}
           <button className="btn btn-primary" disabled={busy || (mode === 'signup' && !signupReady)}>
             {mode === 'signin' ? en('로그인', 'Sign in') : en('가입하기', 'Sign up')}

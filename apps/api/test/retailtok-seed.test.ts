@@ -2,7 +2,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listMyStoreMessages } from '../src/modules/store-messages.js';
 import { publicDirectory, publicProductSearch } from '../src/modules/public-pages.js';
-import { DEMO_PRODUCTS, seedRetailtokDemo } from '../src/scripts/retailtok-seed.js';
+import { ensureVerifiedEmailUser } from '../src/account.js';
+import { DEMO_PRODUCTS, fixDemoPasswords, seedRetailtokDemo } from '../src/scripts/retailtok-seed.js';
 import { createTestApp } from './helpers.js';
 
 /** PlayMCP 심사용 시범 매장: 공개 조회에 나오고, 경영자 업무·소비자 문의 자료가 갖춰지며, 다시 실행해도 늘지 않는다 */
@@ -69,5 +70,28 @@ describe('retailtok 시범 매장', () => {
     expect(again).toMatchObject({ orgs: { store: seeded.orgs.store, created: false }, listings: 0, messages: 0 });
     expect(again.accounts.owner).toEqual({ userId: seeded.accounts.owner.userId, created: false });
     expect(await listMyStoreMessages(t.db, seeded.accounts.consumer.userId)).toHaveLength(4);
+  });
+});
+
+describe('시범 계정 비밀번호 맞추기(--fix-passwords)', () => {
+  it('끝 줄바꿈이 들어간 비밀번호만 다듬은 값으로 바꾸고, 다른 비밀번호 계정은 건드리지 않는다', async () => {
+    const raw = `${password}\n`;
+    const two = { owner: `fix-owner-${tag}@example.test`, consumer: `fix-consumer-${tag}@example.test` };
+    await ensureVerifiedEmailUser(t.db, { email: two.owner, password: raw, name: '시범매장 경영자' });
+    await ensureVerifiedEmailUser(t.db, { email: two.consumer, password: 'someone-elses-password', name: '다른 사람' });
+    const signIn = async (email: string, pw: string) =>
+      (await t.app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { origin: ORIGIN }, payload: { email, password: pw } })).statusCode;
+    expect(await signIn(two.owner, password)).not.toBe(200);
+
+    const preview = await fixDemoPasswords(t.db, two, raw, false);
+    expect(preview).toEqual({ accounts: { owner: 'fix', consumer: 'mismatch' }, applied: false });
+    expect(JSON.stringify(preview)).not.toContain(password);
+    expect(await signIn(two.owner, password)).not.toBe(200);
+
+    expect(await fixDemoPasswords(t.db, two, raw, true)).toEqual({ accounts: { owner: 'fix', consumer: 'mismatch' }, applied: true });
+    expect(await signIn(two.owner, password)).toBe(200);
+    expect(await signIn(two.consumer, 'someone-elses-password')).toBe(200);
+    expect((await fixDemoPasswords(t.db, two, raw, true)).accounts.owner).toBe('ok');
+    expect((await fixDemoPasswords(t.db, { owner: `none-${tag}@example.test`, consumer: two.consumer }, raw, false)).accounts.owner).toBe('missing');
   });
 });
