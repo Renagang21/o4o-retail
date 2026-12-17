@@ -459,7 +459,7 @@ test('주소의 사업체가 이 계정의 것이 아니면 로그인한 계정�
 
 test('모든 공간 주소에서 공식 파비콘·홈 화면 아이콘·공유 이미지가 나온다', async ({ page }) => {
   const files = ['/brand/v1/favicon.ico', '/brand/v1/favicon-32.png', '/brand/v1/apple-touch-icon.png', '/brand/v1/icon-512.png', '/brand/v1/logo-96.png', '/brand/v1/og-image.png', '/favicon.ico'];
-  for (const space of [undefined, 'store', 'supplier', 'coop', 'community', 'funding', 'campaign', 'admin']) {
+  for (const space of [undefined, 'store', 'supplier', 'coop', 'community', 'launch', 'campaign', 'admin']) {
     // 시험 호스트 이름은 브라우저만 알므로 그 주소의 파일을 연 뒤 브라우저 안에서 읽는다
     await page.goto(`${at(space)}/brand/v1/site.webmanifest`);
     const got = await page.evaluate(async (list) => {
