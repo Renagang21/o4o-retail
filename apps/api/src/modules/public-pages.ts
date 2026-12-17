@@ -366,7 +366,11 @@ export async function publicDirectory(db: Db, origin: string, filter: { query: s
   return result;
 }
 
+/** '상품'·'전체'처럼 상품 이름이 아닌 말로 찾으면 거르지 않고 공개 상품을 보여 준다(AI 가 "어떤 상품이 있어?"를 그대로 넘김) */
+const ALL_PRODUCTS_WORDS = new Set(['상품', '제품', '전체', '전체 상품', '모든 상품', '상품 목록', '목록', '판매 상품', '취급 상품', '물건', '*', 'all', 'products', 'product']);
+
 export async function publicProductSearch(db: Db, origin: string, slug: string, query: string) {
+  const words = ALL_PRODUCTS_WORDS.has(query.trim().toLowerCase()) ? '' : query.trim();
   const [site] = await db.select({ orgId: storeSites.orgId, published: storeSites.published })
     .from(storeSites).innerJoin(organizations, eq(organizations.id, storeSites.orgId))
     .where(and(eq(storeSites.slug, slug), eq(storeSites.enabled, true), eq(organizations.status, 'active'), eq(organizations.sandbox, false)));
@@ -377,7 +381,7 @@ export async function publicProductSearch(db: Db, origin: string, slug: string, 
     .select({ name: products.name })
     .from(storeListings)
     .innerJoin(products, eq(products.id, storeListings.productId))
-    .where(and(eq(storeListings.storeOrgId, site.orgId), sql`strpos(lower(${products.name}), lower(${query})) > 0`))
+    .where(and(eq(storeListings.storeOrgId, site.orgId), words ? sql`strpos(lower(${products.name}), lower(${words})) > 0` : undefined))
     .orderBy(products.name)
     .limit(12);
   return items.map((p) => ({ name: p.name.slice(0, 160), url: siteUrl(origin, slug, page.path) }));
