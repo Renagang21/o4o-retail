@@ -16,7 +16,7 @@ import { organizations, products } from './business.js';
 
 /*
  * 협력 업무: 판매 매장 모집 · 매장 참여형 상품 런칭 · 크리에이터 캠페인.
- * 돈이 오가는 기능은 없다. 상품 런칭 입금·환불은 운영자가 오프라인 확인 후 기록만 한다.
+ * 돈이 오가는 기능은 없다. 상품 런칭 참여금액 입금·환불은 운영자가 오프라인 확인 후 기록만 한다.
  */
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -266,7 +266,7 @@ export const campaignMessages = pgTable(
   (t) => [index('campaign_messages_participation_idx').on(t.participationId, t.createdAt), check('campaign_messages_role_ck', sql`${t.senderRole} in ('supplier', 'creator')`)],
 );
 
-// ── 상품 런칭 입금 계좌 ───────────────────────────────
+// ── 상품 런칭 참여금액 입금 계좌 ───────────────────────────────
 
 export const fundingAccountStatus = pgEnum('funding_account_status', ['pending', 'approved', 'rejected']);
 

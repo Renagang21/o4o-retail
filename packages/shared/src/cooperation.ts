@@ -79,7 +79,7 @@ export const reviewFundingInput = z.discriminatedUnion('decision', [
   z.object({ decision: z.literal('stop'), note: text(500).min(2) }),
 ]);
 
-/** 상품 런칭 입금 계좌 (공급자 지정 → 운영자 검토). 계좌번호는 숫자·하이픈만 */
+/** 상품 런칭 참여금액 입금 계좌 (공급자 지정 → 운영자 검토). 계좌번호는 숫자·하이픈만 */
 export const fundingAccountInput = z.object({
   bankName: text(40).min(2),
   accountNumber: z.string().trim().regex(/^[0-9][0-9-]{5,28}[0-9]$/, '계좌번호는 숫자와 하이픈만 씁니다'),

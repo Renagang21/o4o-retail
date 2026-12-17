@@ -63,7 +63,7 @@ export const adminWorks = {
 
   // 사업 운영
   'cooperation.fundings': op('cooperation', '상품 런칭 검토·입금 기록'),
-  'cooperation.funding_accounts': op('cooperation', '상품 런칭 입금 계좌 검토'),
+  'cooperation.funding_accounts': op('cooperation', '상품 런칭 참여금액 입금 계좌 검토'),
   'cooperation.campaigns': op('cooperation', '캠페인·크리에이터 숨김'),
 
   // 콘텐츠 운영
@@ -249,7 +249,7 @@ export const adminTaskKinds = {
   product_info_submission: { label: '상품 AI 자료', work: 'products.info', screen: 'products.info' },
   product_correction: { label: '정보 정정 요청', work: 'products.corrections', screen: 'products.corrections', history: { targetType: 'product', detailKey: 'correctionId' } },
   funding: { label: '상품 런칭 검토', work: 'cooperation.fundings', screen: 'cooperation.fundings' },
-  funding_account: { label: '상품 런칭 입금 계좌', work: 'cooperation.funding_accounts', screen: 'cooperation.fundings' },
+  funding_account: { label: '상품 런칭 참여금액 입금 계좌', work: 'cooperation.funding_accounts', screen: 'cooperation.fundings' },
   community_forum_request: { label: '포럼 개설 요청', work: 'content.community', screen: 'content.community' },
   community_report: { label: '커뮤니티 신고', work: 'content.community', screen: 'content.community', history: { targetType: 'community_post', detailKey: 'reportId' } },
   inquiry: { label: '회원 문의', work: 'support.inquiries', screen: 'support.inquiries' },
