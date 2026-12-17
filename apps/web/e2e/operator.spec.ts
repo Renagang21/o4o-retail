@@ -74,23 +74,24 @@ test('운영 커뮤니티: 포럼 보관·되살리기', async ({ browser }) => 
   const ctx = await browser.newContext({ baseURL: BASE, viewport: { width: 1280, height: 900 } });
   await signIn(ctx.request, ADMIN.email, ADMIN.password);
   const slug = `r2-${Date.now().toString(36)}`;
-  await call(ctx.request, 'POST', '/api/admin/community/forums', { body: { slug, name: '보관 시험 포럼', kind: 'open', description: '' } });
+  await call(ctx.request, 'POST', '/api/admin/community/forums', { body: { slug, name: `보관 시험 포럼 ${slug}`, kind: 'open', description: '' } });
   const page = await ctx.newPage();
   await page.goto('/operations/content/community');
   const table = page.getByRole('table', { name: '포럼' });
-  const row = table.getByRole('row').filter({ hasText: '보관 시험 포럼' });
+  const row = table.getByRole('row').filter({ hasText: slug });
   await expect(row).toContainText('운영 중');
-  await row.getByRole('button', { name: /보관 시험 포럼 업무/ }).click();
+  await row.getByRole('button', { name: /업무/ }).click();
   await page.getByRole('menuitem', { name: '보관' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '보관' }).click();
-  await expect(row).toContainText('보관');
+  // 포럼 이름에도 '보관'이 들어 있으므로 상태가 바뀐 것은 '운영 중'이 사라진 것으로 확인한다(보관 완료 전 다음 단계로 넘어가지 않게)
+  await expect(row).not.toContainText('운영 중');
   expect((await call<{ slug: string }[]>(ctx.request, 'GET', '/api/community/forums')).some((f) => f.slug === slug)).toBe(false);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   }
   await page.setViewportSize({ width: 1280, height: 900 });
-  await row.getByRole('button', { name: /보관 시험 포럼 업무/ }).click();
+  await row.getByRole('button', { name: /업무/ }).click();
   await page.getByRole('menuitem', { name: '되살리기' }).click();
   await expect(row).toContainText('운영 중');
   expect((await call<{ slug: string }[]>(ctx.request, 'GET', '/api/community/forums')).some((f) => f.slug === slug)).toBe(true);
