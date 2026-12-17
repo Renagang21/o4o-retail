@@ -224,14 +224,14 @@ describe('처리할 일 신호와 활동 기록', () => {
 });
 
 describe('마감 하루 전 알림', () => {
-  it('내일 마감 펀딩은 공급자·참여 매장에, 24시간 안 마감 캠페인은 공급자에 한 번만 알린다', async () => {
+  it('내일 마감 상품 런칭은 공급자·참여 매장에, 24시간 안 마감 캠페인은 공급자에 한 번만 알린다', async () => {
     const sup = await supplier('rem');
     const s = await store('remstore');
     const now = new Date();
     const tomorrow = kstToday(new Date(now.getTime() + 86_400_000));
     const [f] = await t.db
       .insert(fundings)
-      .values({ supplierOrgId: sup.org, status: 'recruiting', title: '마감 시험 펀딩', targetAmountWon: 100000, minPledgeWon: 1000, maxParticipants: 10, startsOn: kstToday(now), endsOn: tomorrow, createdBy: sup.owner.userId })
+      .values({ supplierOrgId: sup.org, status: 'recruiting', title: '마감 시험 상품 런칭', targetAmountWon: 100000, minPledgeWon: 1000, maxParticipants: 10, startsOn: kstToday(now), endsOn: tomorrow, createdBy: sup.owner.userId })
       .returning();
     await t.db.insert(fundingParticipants).values({ fundingId: f!.id, storeOrgId: s.org, pledgeWon: 1000, joinedBy: s.owner.userId, agreedAt: now });
     const [c] = await t.db

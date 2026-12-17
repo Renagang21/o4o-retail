@@ -1,4 +1,5 @@
-import { type AdminPage, adminOverviewItems, adminScreen, type AdminOverviewKey, inquiryCategoryLabel, inquiryStatusLabel, publicInquiryKindLabel, type InquiryStatus, type PublicInquiryKind } from '@o4o-retail/shared';
+import { type AdminPage, adminOverviewItems, subscriptionAdminScreens, adminScreen, type AdminOverviewKey, inquiryCategoryLabel, inquiryStatusLabel, publicInquiryKindLabel, type InquiryStatus, type PublicInquiryKind } from '@o4o-retail/shared';
+import { subscriptionOffered } from '../site';
 import { useState } from 'react';
 import { api } from '../api';
 import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Pagination, Section, formatDate, listState, useAction, useLoad } from '../ui';
@@ -12,7 +13,10 @@ type Overview = Partial<Record<AdminOverviewKey, number>>;
  */
 export function AdminOverview() {
   const o = useLoad(() => api<Overview>('/api/admin/overview'), []);
-  const keys = o.data ? (Object.keys(adminOverviewItems) as AdminOverviewKey[]).filter((k) => o.data![k] !== undefined) : [];
+  const keys = o.data ? (Object.keys(adminOverviewItems) as AdminOverviewKey[]).filter(
+        // 구독이 없는 서비스(retailtok)는 결제 실패 같은 구독 항목을 보이지 않는다
+        (k) => o.data![k] !== undefined && (subscriptionOffered() || !subscriptionAdminScreens.includes(adminOverviewItems[k].screen)),
+      ) : [];
   return (
     <Section title="오늘 할 일">
       <ErrorNote error={o.error} loads={[o]} />

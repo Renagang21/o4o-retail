@@ -138,7 +138,7 @@ test('retailtok 전체 서비스 공간: My Home·서비스 전환·공동 공�
   const shared = page.locator('.place-grid');
   await expect(shared.getByRole('link', { name: /커뮤니티/ })).toHaveAttribute('href', '/?go=community');
   await expect(shared.getByRole('link', { name: /크리에이터 캠페인/ })).toHaveAttribute('href', '/?go=creator');
-  await expect(shared.getByRole('link', { name: /펀딩/ })).toHaveAttribute('href', `/?org=${store}&item=fundings`);
+  await expect(shared.getByRole('link', { name: /상품 런칭/ })).toHaveAttribute('href', `/?org=${store}&item=launches`);
   expect(await page.content()).not.toMatch(/(community|funding|campaign|store|supplier|coop)\.rt\.test/);
 
   // 상단 서비스 전환: 같은 곳들
@@ -146,7 +146,7 @@ test('retailtok 전체 서비스 공간: My Home·서비스 전환·공동 공�
   const menu = page.getByRole('menu');
   await expect(menu.getByRole('menuitem', { name: /rt 공간 공급자/ })).toHaveAttribute('href', `${at()}/?org=${supplier}`);
   await expect(menu.getByRole('menuitem', { name: /커뮤니티/ })).toHaveAttribute('href', '/?go=community');
-  await expect(menu.getByRole('menuitem', { name: /펀딩/ })).toHaveAttribute('href', `/?org=${store}&item=fundings`);
+  await expect(menu.getByRole('menuitem', { name: /상품 런칭/ })).toHaveAttribute('href', `/?org=${store}&item=launches`);
   await page.keyboard.press('Escape');
 
   // My Home 탭: 대표 아이콘·'My Home · retailtok'
@@ -161,11 +161,15 @@ test('retailtok 전체 서비스 공간: My Home·서비스 전환·공동 공�
     await expect(page.locator('.topbar')).not.toContainText('개발용');
     await expect.poll(() => tab(page)).toEqual({ title: `${label} · retailtok`, icon: `/brand/retailtok/v1/space/${key}.ico` });
   }
-  // 펀딩: 매장의 펀딩 업무가 바로 열린다(한 주소 체계에서는 펀딩·캠페인 업무도 사업체 화면 안에서)
-  await page.goto(`${at()}/?org=${store}&item=fundings`);
+  // 상품 런칭: 매장의 상품 런칭 업무가 바로 열린다(한 주소 체계에서는 상품 런칭·캠페인 업무도 사업체 화면 안에서)
+  await page.goto(`${at()}/?org=${store}&item=launches`);
   await expect(page.getByRole('heading', { name: 'rt 공간 매장' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: '펀딩', selected: true })).toBeVisible();
-  await expect.poll(() => tab(page)).toEqual({ title: '펀딩 · retailtok', icon: '/brand/retailtok/v1/space/funding.ico' });
+  await expect(page.getByRole('tab', { name: '상품 런칭', selected: true })).toBeVisible();
+  await expect.poll(() => tab(page)).toEqual({ title: '상품 런칭 · retailtok', icon: '/brand/retailtok/v1/space/funding.ico' });
+  // 옛 업무 항목 id(?item=fundings)도 같은 업무를 연다
+  await page.goto(`${at()}/?org=${store}&item=fundings`);
+  await expect(page.getByRole('tab', { name: '상품 런칭', selected: true })).toBeVisible();
+  await page.goto(`${at()}/?org=${store}&item=launches`);
   // 같은 매장에서 다른 업무로 옮기면 매장 아이콘으로 돌아온다
   await page.getByRole('tab', { name: '홈' }).first().click();
   await expect.poll(() => tab(page)).toEqual({ title: '매장 · retailtok', icon: '/brand/retailtok/v1/space/store.ico' });
@@ -228,7 +232,7 @@ test('retailtok 권한·로그인 흐름: 로그인 전 진입 값은 로그인 
   await expect(anon.getByRole('button', { name: /Google/ })).toBeVisible();
   await anon.close();
 
-  // 사업체 없는 일반 회원: 펀딩 없음, 남의 사업체 주소는 안내만, 관리자 화면 접근 불가
+  // 사업체 없는 일반 회원: 상품 런칭 없음, 남의 사업체 주소는 안내만, 관리자 화면 접근 불가
   const owner = await browser.newPage();
   await rtMember(owner, 'owner');
   const store = await rtOrg(owner, 'store', 'rt 남의 매장');
@@ -237,7 +241,7 @@ test('retailtok 권한·로그인 흐름: 로그인 전 진입 값은 로그인 
   await rtMember(page, 'plain');
   await page.goto(`${at()}/my`);
   await expect(page.locator('.place-grid').getByRole('link', { name: /커뮤니티/ })).toBeVisible();
-  await expect(page.locator('.place-grid').getByRole('link', { name: /펀딩/ })).toHaveCount(0);
+  await expect(page.locator('.place-grid').getByRole('link', { name: /상품 런칭/ })).toHaveCount(0);
   await page.goto(`${at()}/?org=${store}`);
   await expect(page.getByRole('alert')).toContainText('이용할 수 있는 사업체가 아닙니다');
   await expect(page.getByRole('heading', { name: 'rt 남의 매장' })).toHaveCount(0);
@@ -258,6 +262,9 @@ test('retailtok 운영 관리: 구독·이용료 화면과 PG 점검·환불정�
   await expect(menu.getByRole('button', { name: '이용료·환불' })).toHaveCount(0);
   await page.goto(`${at('admin')}/operations`);
   await expect(page.locator('.side-nav').first().getByRole('button').first()).toBeVisible();
+  // 오늘 할 일: 구독 항목(결제 실패)은 없고, 협업체 상품 런칭 항목은 남는다
+  await expect(page.getByText('상품 런칭 승인 대기')).toBeVisible();
+  await expect(page.getByText('결제 실패(갱신 미납) 사업체')).toHaveCount(0);
   await expect(page.locator('.side-nav').first().getByRole('button', { name: '구독·결제·이용실적' })).toHaveCount(0);
   await page.goto(`${at('admin')}/admin/system`);
   await expect(page.getByText('메일 발송').first()).toBeVisible();

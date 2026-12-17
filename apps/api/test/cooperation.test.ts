@@ -5,7 +5,7 @@ import { todayKst } from '../src/modules/cooperation.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
- * 협력 업무 수용시험 (약국 O4O 판매 매장 모집·유통참여형 펀딩·크리에이터 캠페인 정책).
+ * 협력 업무 수용시험 (약국 O4O 판매 매장 모집·매장 참여형 상품 런칭·크리에이터 캠페인 정책).
  * 상태 전이 · 역할(경영자 전용) · 사업체 격리 · 정원 · 멱등 기록 · 돈을 중개하지 않음.
  */
 
@@ -129,7 +129,7 @@ describe('판매 매장 모집', () => {
   });
 });
 
-describe('유통참여형 펀딩', () => {
+describe('매장 참여형 상품 런칭', () => {
   it('운영자 검토 후 열리고, 참여는 의사 등록뿐이며 입금·환불·결과는 운영자가 기록한다', async () => {
     const sup = await org('supplier', 'fsup');
     const s1 = await org('store', 'fs1');
@@ -137,7 +137,7 @@ describe('유통참여형 펀딩', () => {
     const s3 = await org('store', 'fs3');
     const today = todayKst();
     const body = {
-      title: '신제품 유통 펀딩',
+      title: '신제품 유통 상품 런칭',
       summary: '요약',
       targetAmountWon: 1_000_000,
       minPledgeWon: 100_000,
@@ -161,8 +161,8 @@ describe('유통참여형 펀딩', () => {
     expect((await sup.owner.request('POST', `/api/admin/fundings/${f.body.id}/review`, { body: { decision: 'open' } })).status).toBe(403);
     const ret = await admin.request('POST', `/api/admin/fundings/${f.body.id}/review`, { body: { decision: 'return', note: '기간을 확인하세요' } });
     expect(ret.body.status).toBe('draft');
-    const edited = await sup.owner.request('POST', `/api/org/fundings/${f.body.id}`, { org: sup.id, body: { ...body, title: '고친 펀딩', expectedVersion: 3 } });
-    expect(edited.body).toMatchObject({ title: '고친 펀딩', version: 4 });
+    const edited = await sup.owner.request('POST', `/api/org/fundings/${f.body.id}`, { org: sup.id, body: { ...body, title: '고친 상품 런칭', expectedVersion: 3 } });
+    expect(edited.body).toMatchObject({ title: '고친 상품 런칭', version: 4 });
     await sup.owner.request('POST', `/api/org/fundings/${f.body.id}/submit`, { org: sup.id });
     // 입금 계좌를 운영자가 검토하기 전에는 열 수 없다
     expect((await admin.request('POST', `/api/admin/fundings/${f.body.id}/review`, { body: { decision: 'open' } })).body.error.code).toBe('FUNDING_ACCOUNT_REQUIRED');
@@ -207,7 +207,7 @@ describe('유통참여형 펀딩', () => {
       body: { participantId: j1.body.id, kind: 'refund', amountWon: 300_001, requestId: randomUUID() },
     });
     expect(over.body.error.code).toBe('REFUND_EXCEEDS');
-    // 다른 펀딩의 참여자 ID 로는 기록할 수 없다
+    // 다른 상품 런칭의 참여자 ID 로는 기록할 수 없다
     const g = await sup.owner.request('POST', '/api/org/fundings', { org: sup.id, body });
     expect((await admin.request('POST', `/api/admin/fundings/${g.body.id}/entries`, { body: { ...dep, requestId: randomUUID() } })).status).toBe(404);
 

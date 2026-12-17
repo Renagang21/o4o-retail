@@ -38,7 +38,7 @@ describe('brandIndexHtml', () => {
     }
   });
 
-  it('업무 공간 아이콘 9종(대표·매장·공급자·협업체·커뮤니티·펀딩·캠페인·공개 홈·관리자)이 모두 있다', () => {
+  it('업무 공간 아이콘 9종(대표·매장·공급자·협업체·커뮤니티·상품 런칭·캠페인·공개 홈·관리자)이 모두 있다', () => {
     for (const k of brandSpaceKeys) {
       for (const f of [`${k}.ico`, `${k}-32.png`, `${k}-180.png`]) {
         expect(() => readFileSync(new URL(`../../web/public/brand/retailtok/v1/space/${f}`, import.meta.url)), f).not.toThrow();

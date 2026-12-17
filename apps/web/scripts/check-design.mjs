@@ -38,6 +38,8 @@ for (const file of files) {
     // 한글 조합 중 Enter: Enter 로 처리하는 코드가 있으면 같은 파일에서 isImeComposing 으로 걸러야 한다
     const usesIme = lines.some((l) => /isImeComposing|isComposing/.test(l));
     lines.forEach((l, i) => {
+      // 사업 명칭: '펀딩' 대신 상품 런칭(기준서 13장)
+      if (l.includes('펀딩')) report(file, i + 1, "'펀딩' 대신 '상품 런칭'을 쓰세요(기준서 13장)");
       if (!usesIme && /key\s*===?\s*['"]Enter['"]|case\s+['"]Enter['"]/.test(l) && rel !== 'a11y.ts')
         report(file, i + 1, 'Enter 처리는 한글 조합 중 입력을 거르세요(a11y.ts 의 isImeComposing)');
       const code = l.replace(/\/\/.*$/, '');

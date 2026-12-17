@@ -122,7 +122,7 @@ describe('실제 회원에게 [심사용] 자료가 보이지 않는다', () => 
     expect(apply.status).toBe(404);
   });
 
-  it('판매 매장 모집·펀딩·크리에이터 캠페인·공급자 콘텐츠', async () => {
+  it('판매 매장 모집·상품 런칭·크리에이터 캠페인·공급자 콘텐츠', async () => {
     noReview((await realOwner.request('GET', '/api/org/recruitments?only=all', { org: realStore })).body);
     noReview((await realOwner.request('GET', '/api/org/recruitments', { org: realStore })).body);
     noReview((await realOwner.request('GET', '/api/org/fundings', { org: realStore })).body);

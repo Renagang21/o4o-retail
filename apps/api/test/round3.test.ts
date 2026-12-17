@@ -147,12 +147,12 @@ describe('발주 배송지와 상품 속성', () => {
 });
 
 describe('정확성', () => {
-  it('펀딩 참여 합계가 21억을 넘어도 맞게 더한다', async () => {
+  it('상품 런칭 참여 합계가 21억을 넘어도 맞게 더한다', async () => {
     const sup = await org('supplier', 'big-sup');
     const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
     const f = await sup.owner.request('POST', '/api/org/fundings', {
       org: sup.id,
-      body: { title: '큰 펀딩', summary: '요약', targetAmountWon: 1_000_000_000, minPledgeWon: 100_000, maxParticipants: 10, startsOn: today, endsOn: today, rewardText: '없음' },
+      body: { title: '큰 상품 런칭', summary: '요약', targetAmountWon: 1_000_000_000, minPledgeWon: 100_000, maxParticipants: 10, startsOn: today, endsOn: today, rewardText: '없음' },
     });
     expect(f.status).toBe(201);
     for (const i of [1, 2, 3]) {

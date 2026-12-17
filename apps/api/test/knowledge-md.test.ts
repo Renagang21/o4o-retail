@@ -69,7 +69,7 @@ describe('업무 지식 Markdown 원본', () => {
     for (const n of onlyOthers) expect(instructionsFor('chatgpt')).not.toContain(n);
     for (const n of onlyOthers) expect(instructionsFor('general')).toContain(n);
     for (const k of Object.keys(internalGuides)) expect(Object.keys(workGuides)).not.toContain(k);
-    expect(Object.keys(internalGuides)).toEqual(['funding']);
+    expect(Object.keys(internalGuides)).toEqual(['launch']);
   });
 
   it('형식에 맞지 않는 원본은 생성을 멈춘다', () => {
