@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { authClient, type Me } from '../api';
 import { BrandMark, MainHomeLink } from '../brand';
-import { apexHref, currentSpace, serviceName } from '../site';
+import { apexHref, currentSpace, serviceName, spacesOn } from '../site';
 import { placesOf, recordVisit, type Place } from './places';
 
 /*
@@ -171,7 +171,7 @@ export function UserMenus({ me }: { me: Me }) {
 export function TopBar({ me, spaceName }: { me: Me | null; spaceName?: string | undefined }) {
   return (
     <header className="topbar">
-      <a className="brand topbar-brand" href={currentSpace() === 'single' ? '/about' : apexHref('/')} aria-label={`${serviceName()} 대표 홈`}>
+      <a className="brand topbar-brand" href={currentSpace() === 'single' && !spacesOn() ? '/about' : apexHref('/')} aria-label={`${serviceName()} 대표 홈`}>
         <BrandMark />
       </a>
       <MainHomeLink />

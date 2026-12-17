@@ -19,7 +19,7 @@ import { ApiFailure, api, policyApi, type Me, type PolicyBrief } from '../api';
 import { DataTable, useLoad } from '../ui';
 import { ChatGptConnect } from '../parts/ChatGptConnect';
 import { HomeConnections } from '../parts/HomeConnections';
-import { apexHref, serviceName, subscriptionOffered } from '../site';
+import { adminOnly, apexHref, serviceName, subscriptionOffered } from '../site';
 import { PlaceLink, UserMenus } from '../shell/TopBar';
 import { placesOf, sharedHref } from '../shell/places';
 import { roles, workAreas, type RoleKey } from './content';
@@ -287,9 +287,16 @@ export function HomePage({ signedIn }: { signedIn: boolean }) {
         </p>
         <div className="row-actions">
           {signedIn ? (
-            <a className="btn btn-primary" href="/my">
-              My Home
-            </a>
+            <>
+              {adminOnly() && (
+                <a className="btn btn-primary" href="/work">
+                  내 매장
+                </a>
+              )}
+              <a className={adminOnly() ? 'btn' : 'btn btn-primary'} href="/my">
+                My Home
+              </a>
+            </>
           ) : (
             <>
               <a className="btn btn-primary" href="/signup">

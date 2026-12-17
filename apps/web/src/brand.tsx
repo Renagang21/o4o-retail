@@ -1,4 +1,4 @@
-import { apexHref, serviceKey, serviceName, splitSpaces } from './site';
+import { apexHref, serviceKey, serviceName, spacesOn } from './site';
 /**
  * O4O Retail 공식 로고 (WO-O4O-RETAIL-BRAND-ASSET-APPLICATION-V1).
  *
@@ -12,10 +12,10 @@ const at = (file: string) => (serviceKey() === 'retailtok' ? `/brand/retailtok/$
 export const logoSrc = () => at('logo-192.png');
 const logoSrcSet = () => `${at('logo-96.png')} 1x, ${at('logo-192.png')} 2x, ${at('logo-384.png')} 4x`;
 
-/** 한 주소 체계에서는 로그인 뒤 / 가 업무 화면이므로 공개 홈 /about 으로 돌아간다. */
+/** 대표 홈(/)으로. 개발용 한 주소 체계만 / 가 업무 화면이라 공개 홈 /about 으로 간다. */
 export function MainHomeLink() {
   return (
-    <a className="btn btn-sm main-home-link" href={apexHref(splitSpaces() ? '/' : '/about')} title={`${serviceName()} 메인으로 이동`}>
+    <a className="btn btn-sm main-home-link" href={apexHref(spacesOn() ? '/' : '/about')} title={`${serviceName()} 메인으로 이동`}>
       메인
     </a>
   );

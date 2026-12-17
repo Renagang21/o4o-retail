@@ -32,10 +32,15 @@ test('retailtok 회원의 메인은 소개 화면이고 My Home은 개인 공간
     expect(await top.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     if (process.env.CAPTURE_DIR) await page.screenshot({ path: `${process.env.CAPTURE_DIR}/main-return-${width}.png` });
     await back.click();
-    await expect(page).toHaveURL(`${at()}/about`);
+    await expect(page).toHaveURL(`${at()}/`);
     await expect(page.locator('.pub-hero')).toBeVisible();
     await expect(page.locator('.pub-head .main-home-link')).toHaveCount(0);
+    if (process.env.CAPTURE_DIR) await page.screenshot({ path: `${process.env.CAPTURE_DIR}/main-home-${width}.png` });
   }
+  // 로그인 뒤에도 / 는 대표 홈이고, '내 매장'으로 업무 화면(/work)에 간다
+  await page.locator('.pub-hero').getByRole('link', { name: '내 매장', exact: true }).click();
+  await expect(page).toHaveURL(`${at()}/work`);
+  await expect(page.locator('.topbar')).toBeVisible();
 });
 
 test('대표 주소에서 매장 업무 화면이 열리고, 운영 관리는 admin. 으로 보낸다', async ({ page }) => {
@@ -53,12 +58,13 @@ test('대표 주소에서 매장 업무 화면이 열리고, 운영 관리는 ad
   expect((await admin.post(`/api/admin/organizations/${orgId}/approve`, { headers: { origin: BASE } })).ok()).toBe(true);
   await admin.dispose();
 
+  // 옛 업무 주소(/?org=)는 업무 화면 주소(/work?org=)로 그대로 열린다
   await page.goto(`${at()}/?org=${orgId}`);
-  await expect(page).toHaveURL(new RegExp(`^${at()}/`));
+  await expect(page).toHaveURL(`${at()}/work?org=${orgId}`);
   await expect(page.getByRole('heading', { name: 'rt 시험 매장' })).toBeVisible();
   await expect(page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab', { name: '상품·거래' })).toBeVisible();
-  // 업무 화면 상단 바에도 '메인'(공개 홈 /about) 바로가기가 있고, 화면 글에 'O4O' 가 나오지 않는다
-  await expect(page.locator('.topbar').getByRole('link', { name: '메인', exact: true })).toHaveAttribute('href', /\/about$/);
+  // 업무 화면 상단 바에도 '메인'(대표 홈 /) 바로가기가 있고, 화면 글에 'O4O' 가 나오지 않는다
+  await expect(page.locator('.topbar').getByRole('link', { name: '메인', exact: true })).toHaveAttribute('href', `${at()}/`);
   await expect(page.locator('.work-main')).not.toContainText('O4O');
   // 구독이 없는 서비스: 업무 화면 바닥글에 해지·환불 정책이 없다
   await expect(page.getByRole('navigation', { name: '약관' }).getByRole('link', { name: '이용약관' })).toBeVisible();
@@ -209,8 +215,8 @@ test('retailtok 전체 서비스 공간: My Home·서비스 전환·공동 공�
   await expect(page.locator('.work-main')).toContainText('커뮤니티');
   await expect.poll(() => tab(page)).toEqual({ title: '커뮤니티 · retailtok', icon: '/brand/retailtok/v1/space/community.ico' });
 
-  // 로고: 대표 주소 하나 체계에서는 '/' 가 업무 공간이라 공개 홈페이지(/about)로 간다
-  await expect(page.locator('.topbar').getByRole('link', { name: 'retailtok 대표 홈' })).toHaveAttribute('href', '/about');
+  // 로고: 대표 홈(/)으로 간다
+  await expect(page.locator('.topbar').getByRole('link', { name: 'retailtok 대표 홈' })).toHaveAttribute('href', `${at()}/`);
   await page.goto(`${at()}/about`);
   await expect(page.locator('.pub-brand')).toBeVisible();
   // My Home 으로 돌아오기
@@ -236,7 +242,7 @@ test('retailtok 커뮤니티 글 링크(My Home 활동·알림 메일)는 대표
   await expect(link).toHaveAttribute('href', `/?go=community&post=${postId}&forum=${slug}`);
   await expect(page.getByRole('link', { name: '커뮤니티', exact: true })).toHaveAttribute('href', '/?go=community');
   await link.click();
-  await expect(page).toHaveURL(new RegExp(`^${at()}/\\?go=community`));
+  await expect(page).toHaveURL(new RegExp(`^${at()}/work\\?go=community`));
   await expect(page.getByRole('heading', { name: 'rt 글 링크 시험' })).toBeVisible();
 });
 
