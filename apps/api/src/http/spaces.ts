@@ -1,4 +1,4 @@
-import { legacySpaceHosts, spaceKeys, spaceOrigin, type SiteInfo, type SpaceKey } from '@o4o-retail/shared';
+import { spaceKeys, spaceOrigin, type SiteInfo, type SpaceKey } from '@o4o-retail/shared';
 import { publicOrigin, webOrigin, type Env } from '../env.js';
 
 /** 모두의 AI용 매장 서비스 출처(retailtok.co.kr). 설정하지 않으면 null */
@@ -33,14 +33,4 @@ export function spaceOfHost(site: SiteInfo, host: string): SpaceKey | 'apex' | n
   if (!site.spaces) return null;
   for (const k of spaceKeys) if (h === new URL(site.spaces[k]).host) return k;
   return null;
-}
-
-/** 옛 공간 주소(funding.<대표>)면 그 공간의 지금 주소. 공간을 나누지 않는 체계(retailtok)에서는 없다 */
-export function legacySpaceOrigin(site: SiteInfo, host: string): string | null {
-  if (!site.spaces) return null;
-  const h = host.toLowerCase();
-  const apexHost = new URL(site.apex).host;
-  if (!h.endsWith(`.${apexHost}`)) return null;
-  const key = legacySpaceHosts[h.slice(0, -apexHost.length - 1)];
-  return key && site.spaces[key] !== site.apex ? site.spaces[key] : null;
 }

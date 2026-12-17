@@ -1,6 +1,6 @@
 import type { SiteInfo } from '@o4o-retail/shared';
 import type { FastifyInstance } from 'fastify';
-import { legacySpaceOrigin, spaceOfHost } from './spaces.js';
+import { spaceOfHost } from './spaces.js';
 
 /*
  * 호스트별 요청 나누기 (ADR-0003 4장 + 서비스별 주소 공간).
@@ -57,12 +57,7 @@ export function hostRouting(app: FastifyInstance, site: SiteInfo, retailtok: str
       return;
     }
     const space = spaceOfHost(site, host);
-    if (!space) {
-      // 옛 공간 주소(funding.)는 같은 경로로 새 주소(launch.)에 보낸다
-      const moved = legacySpaceOrigin(site, host);
-      if (moved) return reply.redirect(`${moved}${request.url}`, request.method === 'GET' || request.method === 'HEAD' ? 301 : 308);
-      return notFound(reply);
-    }
+    if (!space) return notFound(reply);
     if (space === 'admin') {
       if (path.startsWith('/api/') && !ADMIN_API.test(path) && !ADMIN_SHARED.test(path)) return notFound(reply);
       if (/^\/(mcp|\.well-known)(\/|$)/.test(path)) return notFound(reply);
