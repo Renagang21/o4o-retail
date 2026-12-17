@@ -16,6 +16,8 @@ export async function loadSite() {
 }
 
 export const spacesOn = () => !!site?.spaces;
+/** 이 서비스가 열지 않는 공간(상품 런칭·캠페인을 약국 공동 공간으로 보내는 retailtok). 링크·메뉴를 내지 않는다 */
+export const spaceOff = (k: SpaceKey) => !!site?.offSpaces?.includes(k);
 /** 운영 관리만 admin. 으로 나누고 업무 공간은 대표 주소인 체계(retailtok) */
 export const adminOnly = () => !!site?.spaces && site.spaces.store === site.apex;
 /** 업무 공간마다 주소가 따로 있는지(SaaS 서브도메인 체계). 한 주소·관리자만 분리(retailtok)는 대표 주소 하나에서 진입 값(?go=·?org=)으로 고른다 */
@@ -34,7 +36,7 @@ export function currentSpace(): SpaceKey | 'apex' | 'single' {
   const origin = window.location.origin;
   // 관리자만 나누는 체계: admin. 밖은 한 주소 방식처럼 대표 주소가 모든 업무 공간을 겸한다
   if (adminOnly()) return origin === site.spaces.admin ? 'admin' : 'single';
-  for (const k of spaceKeys) if (site.spaces[k] === origin) return k;
+  for (const k of spaceKeys) if (!spaceOff(k) && site.spaces[k] === origin) return k;
   return 'apex';
 }
 
@@ -58,7 +60,7 @@ export function orgHref(kind: OrgKind, orgId: string) {
  * 검사는 공통 함수(safeRedirectTarget)가 하고, 받을 수 없으면 fallback(기본 '/')으로 보낸다.
  */
 export function safeNext(n: string | null, fallback = '/'): string {
-  const allowedOrigins = site?.spaces ? [...Object.values(site.spaces), site.apex] : [];
+  const allowedOrigins = site?.spaces ? [...spaceKeys.filter((k) => !spaceOff(k)).map((k) => site!.spaces![k]), site.apex] : [];
   return safeRedirectTarget(n, { origin: window.location.origin, allowedOrigins }, fallback);
 }
 

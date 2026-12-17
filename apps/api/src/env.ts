@@ -124,6 +124,15 @@ const schema = z.object({
    */
   SPACES_ENABLED: z.enum(['true', 'false', 'admin']).default('false'),
   /**
+   * 이 서비스가 열지 않는 업무 공간(쉼표나 공백 구분, 예: funding,campaign — 배포 명령에서는 공백). 하위 주소를 만들지 않고 화면 링크·메뉴도 내지 않는다.
+   * 상품 런칭·캠페인을 약국 공동 공간으로 보내는 서비스용(retailtok). 상품 런칭(funding)·캠페인(campaign)만 끌 수 있다.
+   */
+  SPACES_OFF: z
+    .string()
+    .optional()
+    .transform((v) => (v ?? '').split(/[\s,]+/).filter(Boolean))
+    .pipe(z.array(z.enum(['funding', 'campaign']))),
+  /**
    * 매장 구독 상태에 따른 업무 제한(미구독·만료 시 조회·내보내기·재구독 등만 허용).
    * 비우면 결제(토스)가 설정된 경우에만 켠다. 결제를 받을 수 없을 때 매장 업무가 막히지 않게 하기 위함이다.
    */

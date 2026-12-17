@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { api, kindLabel, roleLabel, type Me } from '../api';
 import { Link, WorkFooter } from '../public/PublicSite';
 import { PlaceLink, TopBar } from '../shell/TopBar';
-import { liveMemberships, loadPrefs, membershipStatus, placesOf, recordVisit, setPinned, sharedHelp, sharedHref, SHARED_SPACES, type HomePrefs, type Place } from '../shell/places';
+import { liveMemberships, loadPrefs, membershipStatus, placesOf, recordVisit, setPinned, sharedHelp, sharedHref, sharedSpacesFor, type HomePrefs, type Place } from '../shell/places';
 import { orgHref, serviceName, spaceHref, splitSpaces } from '../site';
 import { setTabIcon } from '../tabBrand';
 import { Badge, ConfirmHost, Empty, ErrorNote, Section, formatDate, useLoad } from '../ui';
@@ -259,7 +259,7 @@ function Services({ me, reload }: { me: Me; reload: () => Promise<void> }) {
       </Section>
       <Section title="함께 쓰는 서비스">
         <div className="place-grid">
-          {SHARED_SPACES.filter((s) => s !== 'funding' || canFund).map((s) => (
+          {sharedSpacesFor(canFund).map((s) => (
             <a key={s} className="place-card place-link" href={sharedHref(s, orgs)} onClick={() => recordVisit(`space:${s}`)}>
               <span className="dd-item-label">{spaceLabel[s]}</span>
               <span className="dd-item-meta">{sharedHelp[s]}</span>

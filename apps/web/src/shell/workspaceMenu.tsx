@@ -1,7 +1,7 @@
 import { hasPermission, type CoopFeatureKey, type OrgKind, type Permission, type SpaceKey, type WorkItemId } from '@o4o-retail/shared';
 import type { ReactNode } from 'react';
 import type { MembershipView } from '../api';
-import { subscriptionOffered } from '../site';
+import { spaceOff, subscriptionOffered } from '../site';
 import { Activity } from '../pages/Activity';
 import { Assistant } from '../pages/Assistant';
 import { Billing } from '../pages/Billing';
@@ -142,7 +142,7 @@ const byId = new Map(ITEMS.map((i) => [i.id, i]));
 export function menuFor(m: Pick<MembershipView, 'kind' | 'role' | 'coopFeatures'>) {
   const menu = MENUS[m.kind];
   const shown = (i: MenuItem) =>
-    hasPermission(m.kind, m.role, i.perm) && (!i.coopFeature || m.coopFeatures?.[i.coopFeature] !== false) && (i.id !== 'billing' || subscriptionOffered());
+    hasPermission(m.kind, m.role, i.perm) && (!i.coopFeature || m.coopFeatures?.[i.coopFeature] !== false) && (i.id !== 'billing' || subscriptionOffered()) && !(i.space && spaceOff(i.space));
   const pick = (ids: WorkItemId[]) => ids.map((id) => byId.get(id)).filter((i): i is MenuItem => !!i && shown(i));
   const areas = menu.areas.map((a) => ({ ...a, list: pick(a.items) })).filter((a) => a.list.length > 0);
   const manage = { ...menu.manage, list: pick(menu.manage.items) };

@@ -1,6 +1,6 @@
 import { permissions, spaceLabel } from '@o4o-retail/shared';
 import { api, kindLabel, orgStatusLabel, roleLabel, type Me, type MembershipView } from '../api';
-import { orgHref, spaceHref, splitSpaces } from '../site';
+import { orgHref, spaceHref, spaceOff, splitSpaces } from '../site';
 
 /*
  * My Home 과 상단 서비스 전환이 함께 쓰는 '갈 수 있는 업무 공간' 목록.
@@ -48,6 +48,9 @@ export function sharedHref(s: SharedSpace, orgs: MembershipView[] = []) {
   return m ? `/?org=${encodeURIComponent(m.orgId)}&item=${fundingItem[m.kind]}` : '/';
 }
 
+/** 이 서비스에서 보여 줄 공동 공간(꺼진 공간 제외), 상품 런칭은 참여할 수 있는 사업체가 있을 때만 */
+export const sharedSpacesFor = (canFund: boolean) => SHARED_SPACES.filter((s) => !spaceOff(s) && (s !== 'funding' || canFund));
+
 export const liveMemberships = (me: Me) => me.memberships.filter((m) => m.memberStatus !== 'revoked');
 
 export function membershipStatus(m: MembershipView): Place['status'] {
@@ -68,8 +71,7 @@ export function placesOf(me: Me): Place[] {
     status: membershipStatus(m),
   }));
   const canFund = orgs.some((m) => (permissions['fundings.read'].kinds as readonly string[]).includes(m.kind));
-  for (const s of SHARED_SPACES) {
-    if (s === 'funding' && !canFund) continue;
+  for (const s of sharedSpacesFor(canFund)) {
     places.push({ key: `space:${s}`, label: spaceLabel[s], meta: sharedHelp[s], href: sharedHref(s, orgs), group: '함께 쓰는 공간' });
   }
   return places;

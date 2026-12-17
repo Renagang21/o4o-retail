@@ -16,7 +16,7 @@ import { recordVisit } from './shell/places';
 import { Dropdown, TopBar, signOutToHome } from './shell/TopBar';
 import { useTabBrand, useTabBrandFirst } from './tabBrand';
 import { HomeConnections } from './parts/HomeConnections';
-import { serviceKey, adminOnly, apexHref, currentSpace, loginHref, orgHref, safeNext, spaceHref, spacesOn, subscriptionOffered } from './site';
+import { serviceKey, adminOnly, apexHref, currentSpace, loginHref, orgHref, safeNext, spaceHref, spaceOff, spacesOn, subscriptionOffered } from './site';
 import { Badge, ConfirmHost, ErrorNote, useLoad } from './ui';
 
 const ORG_KEY = 'o4o-retail.activeOrg';
@@ -62,6 +62,8 @@ export function App() {
  * 대표 주소·업무 공간 어디서 와도 같은 곳으로 보낸다. ?org= 는 소속을 알아야 해서 로그인 후 따로 처리한다.
  */
 function legacyTarget(space: ReturnType<typeof currentSpace>, path: string): string | null {
+  // 관리자만 나누던 때(retailtok)의 업무 주소 /work?org=… 는 공간 주소를 나눈 뒤 대표 주소의 같은 진입 값으로 받는다
+  if (path === '/work' && space === 'apex') return `/${window.location.search}`;
   if (path !== '/') return null;
   const q = new URLSearchParams(window.location.search);
   const go = q.get('go');
@@ -73,7 +75,7 @@ function legacyTarget(space: ReturnType<typeof currentSpace>, path: string): str
     const kind = q.get('apply');
     return apexHref(`/my/services${kind && kind !== '1' ? `?apply=${encodeURIComponent(kind)}` : ''}#apply`);
   }
-  if (space === 'apex' && go === 'creator') return spaceHref('campaign', '/');
+  if (space === 'apex' && go === 'creator') return spaceOff('campaign') ? apexHref('/my') : spaceHref('campaign', '/');
   if (space === 'apex' && go === 'community') return spaceHref('community', '/');
   return null;
 }
