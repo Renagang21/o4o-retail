@@ -52,8 +52,8 @@ export function AdminFundings() {
       ['stop', '중단'],
     ],
     recruiting: [
-      ['met', '목표 달성 기록'],
-      ['not_met', '미달 기록'],
+      ['met', '런칭 확정 기록'],
+      ['not_met', '런칭 미성립 기록'],
       ['stop', '중단'],
     ],
   };
@@ -117,7 +117,7 @@ export function AdminFundings() {
             ),
           },
           { key: 'supplier', header: '공급자', className: 'small', sort: (f) => f.supplierName, cell: (f) => f.supplierName },
-          { key: 'target', header: '목표', num: true, sort: (f) => f.targetAmountWon, cell: (f) => formatWon(f.targetAmountWon) },
+          { key: 'target', header: '목표 금액', num: true, sort: (f) => f.targetAmountWon, cell: (f) => formatWon(f.targetAmountWon) },
           { key: 'participants', header: '참여', num: true, sort: (f) => f.totals.participants, cell: (f) => `${f.totals.participants}곳` },
           { key: 'pledged', header: '의사', num: true, sort: (f) => f.totals.pledgedWon, cell: (f) => formatWon(f.totals.pledgedWon) },
           { key: 'deposited', header: '입금 / 환불', num: true, cell: (f) => `${formatWon(f.totals.depositedWon)} / ${formatWon(f.totals.refundedWon)}` },

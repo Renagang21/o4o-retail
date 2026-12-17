@@ -700,7 +700,7 @@ async function reviewFundingTx(db: DbOrTx, actor: Actor, id: string, input: z.in
   if (!row) throw stateError('상품 런칭');
   await audit(db, { actorUserId: actor.userId, orgId: row.supplierOrgId, action: `funding.${input.decision}`, targetType: 'funding', targetId: id, detail: 'note' in input && input.note ? { reason: input.note } : undefined });
   await finishAdminTask(db, 'funding', id);
-  const text = { open: '검토를 마쳐 모집을 시작했습니다', return: '운영자가 돌려보냈습니다. 메모를 확인해 고쳐 다시 내 주세요', met: '목표를 달성했습니다', not_met: '목표에 미달해 종료했습니다', stop: '운영자가 중단했습니다' }[input.decision];
+  const text = { open: '검토를 마쳐 참여 매장 모집을 시작했습니다', return: '운영자가 돌려보냈습니다. 메모를 확인해 고쳐 다시 내 주세요', met: '런칭이 확정되었습니다', not_met: '목표 금액에 미달해 런칭이 성립하지 않았습니다', stop: '운영자가 중단했습니다' }[input.decision];
   await notify(db, { orgId: row.supplierOrgId, kind: 'funding.reviewed', audience: 'managers', message: `상품 런칭 「${row.title}」: ${text}.`, targetType: 'funding', targetId: id });
   return { id: row.id, status: row.status };
 }
@@ -744,7 +744,7 @@ export async function withdrawFunding(db: Db, scope: OrgScope, id: string) {
       .where(and(eq(fundingParticipants.fundingId, id), eq(fundingParticipants.storeOrgId, scope.org.id), isNull(fundingParticipants.withdrawnAt)))
       .for('update');
     if (!p) throw notFound('참여');
-    if (p.status !== 'recruiting') throw conflict('FUNDING_NOT_OPEN', '모집 중인 상품 런칭만 참여를 취소할 수 있습니다.');
+    if (p.status !== 'recruiting') throw conflict('FUNDING_NOT_OPEN', '참여 매장 모집 중인 상품 런칭만 참여 신청을 취소할 수 있습니다.');
     const paid = await tx.query.fundingEntries.findFirst({ where: eq(fundingEntries.participantId, p.p.id) });
     if (paid) throw conflict('FUNDING_PAID', '입금 기록이 있어 직접 취소할 수 없습니다.', '운영자에게 환불을 요청하세요.');
     await tx.update(fundingParticipants).set({ withdrawnAt: new Date() }).where(eq(fundingParticipants.id, p.p.id));
