@@ -52,7 +52,7 @@ export function AdminFundings() {
       ['stop', '중단'],
     ],
     recruiting: [
-      ['met', '목표 달성 기록'],
+      ['met', '런칭 확정 기록'],
       ['not_met', '미달 기록'],
       ['stop', '중단'],
     ],

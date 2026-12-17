@@ -224,7 +224,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
   gcloud run jobs execute retailtok-ops --args dist/scripts/policy-rename-launch.js,--by,<운영자 이메일> --region asia-northeast3 --wait
   gcloud run jobs execute retailtok-ops --args dist/scripts/policy-rename-launch.js,--by,<운영자 이메일>,--apply --region asia-northeast3 --wait
   ```
-  2026-12-16 기준 대상: o4o-retail 이용약관·개인정보처리방침·참여약관, retailtok 이용약관·개인정보처리방침. 이미 시행 예정 판이 있으면 그 종류는 건너뛴다(`scheduled-exists`).
+  2026-12-16 기준 대상: o4o-retail 이용약관·개인정보처리방침·참여약관, retailtok 이용약관·개인정보처리방침. 이미 시행 예정 판이 있으면 그 종류는 건너뛴다(`scheduled-exists`). 같은 명령이 이미 저장된 알림과 보내기 전 메일의 옛 앞머리('펀딩 「…」')도 '상품 런칭 「…」'으로 바꾼다(미리보기에 건수, 「」 안 사용자 제목과 보낸 메일은 그대로).
 
 ### 5-1. 자료 이전·확인
 - **DB**: 운영 DB 는 새로 시작한다. 옮길 기존 운영 자료는 없다. 스키마는 마이그레이션 Job 이 만든다.

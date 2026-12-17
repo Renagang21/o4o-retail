@@ -68,7 +68,7 @@ import { kstToday } from '../time.js';
  * 협력 업무 (업무 02, 약국 O4O 계승).
  * - 판매 매장 모집: 공급자가 공급 상품의 취급 매장을 모집하고, 매장 경영자가 신청, 공급자가 승인·반려·종료한다.
  *   승인하면 매장 취급상품에 없을 때 넣어 준다(검수 상품만). 주문·결제는 만들지 않는다.
- * - 매장 참여형 상품 런칭: 참여 의사만 등록한다. 입금·환불·목표 달성 여부는 운영자가 확인해 기록한다.
+ * - 매장 참여형 상품 런칭: 참여 의사만 등록한다. 입금·환불·런칭 확정 여부는 운영자가 확인해 기록한다.
  * - 크리에이터 캠페인: 프로필을 만든 사용자가 크리에이터다. 보상은 글로만 적고 돈을 중개하지 않는다.
  * 상태 변경은 모두 "현재 상태 조건부 UPDATE" 로 처리해 동시 요청이 겹쳐도 한 번만 반영된다.
  */
@@ -619,7 +619,7 @@ export async function getSupplierFunding(db: Db, scope: OrgScope, id: string) {
 export async function saveFunding(db: Db, scope: OrgScope, input: SaveFundingInput, id?: string) {
   if (input.productId) await assertOfferedProduct(db, scope.org.id, input.productId);
   if (input.minPledgeWon > input.targetAmountWon) {
-    throw new AppError(400, 'FUNDING_AMOUNTS', '최소 참여금액이 목표 금액보다 큽니다.');
+    throw new AppError(400, 'FUNDING_AMOUNTS', '최소 참여금액이 목표 참여금액보다 큽니다.');
   }
   const values = {
     title: input.title,

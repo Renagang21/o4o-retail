@@ -135,7 +135,7 @@ const verbLabel: Record<string, string> = {
   hide: '숨김',
   unhide: '숨김 해제',
   return: '돌려보냄',
-  met: '목표 달성',
+  met: '런칭 확정',
   not_met: '목표 미달',
   deposit: '입금 기록',
   suspend: '정지',

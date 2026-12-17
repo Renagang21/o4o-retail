@@ -1,7 +1,7 @@
 import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { audit } from '../audit.js';
 import type { DbOrTx } from '../db/client.js';
-import { policyDocuments, user } from '../db/schema/index.js';
+import { mailOutbox, notifications, policyDocuments, user } from '../db/schema/index.js';
 import { addDays, contentHash, publishPolicy } from '../policy.js';
 
 /*
@@ -10,6 +10,7 @@ import { addDays, contentHash, publishPolicy } from '../policy.js';
  *   다시 동의를 받지 않는다: 시행일까지 거절하지 않으면 동의로 본다(관리자 화면 게시와 같은 규칙).
  * - 지금 시행 중인 판에 '펀딩'이 있을 때만 새 판을 만든다. 시행 예정 판이 이미 있으면 그 종류는 건너뛴다.
  * - o4o-retail·retailtok 두 서비스에서 같은 명령으로 실행한다(각 서비스의 DB).
+ * - 이미 저장된 알림·보내기 전 메일의 옛 이름 앞머리도 같은 명령에서 바꾼다(renameStoredMessages).
  * 실행: node dist/scripts/policy-rename-launch.js --by <운영자 이메일> [--apply]  (없으면 미리보기)
  */
 export const LAUNCH_TERMS: readonly (readonly [string, string])[] = [
@@ -63,6 +64,33 @@ export async function renamePolicies(db: DbOrTx, actorUserId: string, today: str
   return out;
 }
 
+/**
+ * 이미 저장된 알림·보내기 전 메일의 옛 이름. 서버가 만든 앞머리('펀딩 「', '참여한 펀딩 「', '매장이 펀딩 「')만 바꾸고
+ * 「」 안 제목(사용자가 쓴 글)은 건드리지 않는다. 지우지 않고 낱말만 바꾼다. 보낸 메일은 그대로 둔다.
+ */
+const STORED_PREFIX = '(^|참여한 |매장이 )펀딩 「';
+const renameStored = (col: unknown) => sql`regexp_replace(${col}, ${STORED_PREFIX}, '\\1상품 런칭 「')`;
+const hasStored = (col: unknown) => sql`${col} ~ ${STORED_PREFIX}`;
+
+export async function renameStoredMessages(db: DbOrTx, apply: boolean) {
+  const n = async (q: Promise<{ n: number }[]>) => (await q)[0]?.n ?? 0;
+  const pendingMail = and(eq(mailOutbox.status, 'pending'), or(hasStored(mailOutbox.subject), hasStored(mailOutbox.bodyText), hasStored(mailOutbox.bodyHtml)));
+  if (!apply) {
+    return {
+      notifications: await n(db.select({ n: sql<number>`count(*)::int` }).from(notifications).where(hasStored(notifications.message))),
+      pendingMails: await n(db.select({ n: sql<number>`count(*)::int` }).from(mailOutbox).where(pendingMail)),
+      applied: false,
+    };
+  }
+  const a = await db.update(notifications).set({ message: renameStored(notifications.message) }).where(hasStored(notifications.message)).returning({ id: notifications.id });
+  const b = await db
+    .update(mailOutbox)
+    .set({ subject: renameStored(mailOutbox.subject), bodyText: renameStored(mailOutbox.bodyText), bodyHtml: renameStored(mailOutbox.bodyHtml) })
+    .where(pendingMail)
+    .returning({ id: mailOutbox.id });
+  return { notifications: a.length, pendingMails: b.length, applied: true };
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const i = args.indexOf('--by');
@@ -85,7 +113,8 @@ async function main() {
     const actor = await db.query.user.findFirst({ where: eq(user.email, email), columns: { id: true } });
     const admin = actor && (await db.query.platformAdmins.findFirst({ where: (t, { eq: e }) => e(t.userId, actor.id) }));
     if (!actor || !admin) throw new Error('운영자로 지정된 계정이 아닙니다(grant-admin 으로 먼저 지정하세요).');
-    console.log(JSON.stringify(await renamePolicies(db, actor.id, kstToday(), args.includes('--apply')), null, 2));
+    const apply = args.includes('--apply');
+    console.log(JSON.stringify({ policies: await renamePolicies(db, actor.id, kstToday(), apply), stored: await renameStoredMessages(db, apply) }, null, 2));
   } finally {
     await pool.end();
   }

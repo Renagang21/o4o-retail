@@ -466,7 +466,7 @@ export function StoreFundings({ m }: { m: MembershipView }) {
               {f.summary && <p>{f.summary}</p>}
               {f.description && <p className="pre small">{f.description}</p>}
               <div className="small">
-                목표 {formatWon(f.targetAmountWon)} · 최소 참여금액 {formatWon(f.minPledgeWon)} · 참여 {f.totals.participants}/{f.maxParticipants}곳 · 의사 합계 {formatWon(f.totals.pledgedWon)}
+                목표 참여금액 {formatWon(f.targetAmountWon)} · 최소 참여금액 {formatWon(f.minPledgeWon)} · 참여 {f.totals.participants}/{f.maxParticipants}곳 · 의사 합계 {formatWon(f.totals.pledgedWon)}
               </div>
               {f.rewardText && <p className="small pre">공급 상품: {f.rewardText}</p>}
               {f.operatorNote && <p className="small text-warn">운영자 안내: {f.operatorNote}</p>}
@@ -677,7 +677,7 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
     ['title', '제목', 'text'],
     ['summary', '한 줄 소개', 'text'],
     ['description', '설명', 'area'],
-    ['targetAmountWon', '목표 금액(원)', 'num'],
+    ['targetAmountWon', '목표 참여금액(원)', 'num'],
     ['minPledgeWon', '최소 참여금액(원)', 'num'],
     ['maxParticipants', '최대 참여 매장 수', 'num'],
     ['startsOn', '시작일', 'date'],
@@ -697,7 +697,7 @@ export function SupplierFundings({ m }: { m: MembershipView }) {
         </button>
       }
     >
-      <p className="lead">매장의 참여 의사를 모읍니다. 작성 후 검토를 요청하면 운영자가 확인하고 엽니다. 입금·환불과 목표 달성 여부는 운영자가 기록합니다.</p>
+      <p className="lead">매장의 참여 의사를 모읍니다. 작성 후 검토를 요청하면 운영자가 확인하고 엽니다. 입금·환불과 런칭 확정 여부는 운영자가 기록합니다.</p>
       <ErrorNote error={action.error} />
       {editing && (
         <div className="review">

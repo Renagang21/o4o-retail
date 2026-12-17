@@ -42,11 +42,11 @@ export type DecideApplicationInput = z.infer<typeof decideApplicationInput>;
 
 // ── 매장 참여형 상품 런칭 ──────────────────────────────
 
-/** draft → submitted(운영자 검토) → recruiting → development(목표 달성 기록) | closed(미달·중단) */
+/** draft → submitted(운영자 검토) → recruiting → development(런칭 확정 기록) | closed(미달·중단) */
 export const fundingStatuses = ['draft', 'submitted', 'recruiting', 'development', 'closed'] as const;
 export type FundingStatus = (typeof fundingStatuses)[number];
 export const FUNDING_NOTICE =
-  '상품 런칭 참여는 결제가 아니라 참여 의사 등록입니다. 참여금은 안내된 계좌로 직접 입금하며, 입금·환불은 운영자가 확인해 기록합니다. 목표 달성 여부도 운영자가 확인해 알립니다.';
+  '상품 런칭 참여는 결제가 아니라 참여 의사 등록입니다. 참여금액은 안내된 계좌로 직접 입금하며, 입금·환불은 운영자가 확인해 기록합니다. 런칭 확정 여부도 운영자가 확인해 알립니다.';
 
 export const saveFundingInput = z
   .object({
