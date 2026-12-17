@@ -164,3 +164,58 @@ test('동의 화면: PlayMCP 연결이면 카카오 제3자 제공 고지를 보
     if (process.env.E2E_CAPTURE_DIR) await page.screenshot({ path: `${process.env.E2E_CAPTURE_DIR}/consent-playmcp-${width}.png`, fullPage: true });
   }
 });
+
+/**
+ * AI 연결 로그인 화면은 연 뒤 10분이 지나면 서명이 만료된다. 그때 로그인하면 '처리하지 못했습니다' 대신
+ * 만료 안내와 '연결 다시 시작' 단추가 보이고, 단추를 누르면 새 서명의 로그인 화면으로 돌아와 로그인이 이어진다.
+ */
+test('AI 연결 로그인 화면이 만료되면 안내하고 다시 시작할 수 있다', async ({ page }) => {
+  const me = await signUp(page.request, 'expired');
+  await page.context().clearCookies();
+  const reg = await page.request.post('/api/auth/oauth2/register', {
+    headers: { origin: BASE },
+    data: {
+      redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'],
+      token_endpoint_auth_method: 'none',
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      client_name: 'ChatGPT',
+    },
+  });
+  expect(reg.status(), await reg.text()).toBe(201);
+  const clientId = (await reg.json()).client_id as string;
+  const q = new URLSearchParams({
+    response_type: 'code',
+    client_id: clientId,
+    redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect',
+    scope: 'retail:read offline_access',
+    state: 'expired',
+    code_challenge: createHash('sha256').update(randomBytes(32).toString('base64url')).digest('base64url'),
+    code_challenge_method: 'S256',
+  });
+  await page.goto(`/api/auth/oauth2/authorize?${q}`);
+  await expect(page).toHaveURL(new RegExp(`/login\\?.*client_id=${clientId}`));
+  // 10분이 지난 화면처럼 만료 시각을 과거로 돌린다(서명이 맞지 않아도 서버는 같은 invalid_signature 로 거절한다)
+  const stale = new URL(page.url());
+  stale.searchParams.set('exp', String(Math.floor(Date.now() / 1000) - 60));
+  await page.goto(stale.pathname + stale.search);
+
+  await page.getByLabel(/이메일 \(Email\)/).fill(me.email);
+  await page.getByLabel(/비밀번호 \(Password\)/).fill(PASSWORD);
+  await page.getByRole('button', { name: '로그인 (Sign in)' }).click();
+  await expect(page.getByRole('alert')).toContainText('로그인 화면이 열린 지 10분이 지나 만료되었습니다');
+  if (process.env.E2E_CAPTURE_DIR) {
+    for (const [w, h, n] of [[1280, 900, 'pc'], [390, 844, 'phone']] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.screenshot({ path: `${process.env.E2E_CAPTURE_DIR}/login-expired-${n}.png`, fullPage: true });
+    }
+  }
+
+  await page.getByRole('link', { name: '연결 다시 시작 (Restart)' }).click();
+  await expect(page).toHaveURL(new RegExp(`/login\\?.*client_id=${clientId}`));
+  expect(Number(new URL(page.url()).searchParams.get('exp'))).toBeGreaterThan(Date.now() / 1000);
+  await page.getByLabel(/이메일 \(Email\)/).fill(me.email);
+  await page.getByLabel(/비밀번호 \(Password\)/).fill(PASSWORD);
+  await page.getByRole('button', { name: '로그인 (Sign in)' }).click();
+  await expect(page).toHaveURL(new RegExp(`/consent\\?.*client_id=${clientId}`));
+});
