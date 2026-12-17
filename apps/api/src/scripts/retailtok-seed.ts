@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { hashPassword, verifyPassword } from 'better-auth/crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { Db } from '../db/client.js';
-import { memberships, organizations, platformAdmins } from '../db/schema/index.js';
+import { account, memberships, organizations, platformAdmins, user } from '../db/schema/index.js';
 import { kstToday } from '../time.js';
 import { closeStoreMessage, replyStoreMessage, sendStoreMessage, setVisitReservation } from '../modules/store-messages.js';
 import { resolveOrgScope } from '../http/context.js';
@@ -161,6 +162,32 @@ async function demoProductIds(db: Db) {
   return new Map(rows.rows.map((r) => [r.name, r.id]));
 }
 
+/**
+ * 시범 계정 두 개의 비밀번호를 앞뒤 공백·줄바꿈을 뺀 값으로 맞춘다(2026-12-17: 비밀값 끝 줄바꿈이 비밀번호에 들어가 로그인이 안 되던 일).
+ * 지금 비밀번호가 받은 원래 값(raw, 다듬기 전)과 맞는 계정만 바꾼다. 그래야 이 비밀값으로 만든 시범 계정만 고치고 남의 계정은 건드리지 않는다.
+ * 결과는 계정별 상태만(ok: 이미 맞음, fix: 바꿀 것/바꿈, mismatch: 다른 비밀번호라 손대지 않음, missing: 계정·비밀번호 없음). 비밀번호는 내지 않는다.
+ */
+export async function fixDemoPasswords(db: Db, accounts: DemoAccounts, raw: string, apply: boolean) {
+  const password = raw.trim();
+  if (password.length < 10) throw new Error('RETAILTOK_SEED_PASSWORD 는 10자 이상이어야 합니다.');
+  const out: Record<keyof DemoAccounts, 'ok' | 'fix' | 'mismatch' | 'missing'> = { owner: 'missing', consumer: 'missing' };
+  for (const who of ['owner', 'consumer'] as const) {
+    const [row] = await db
+      .select({ id: account.id, hash: account.password })
+      .from(account)
+      .innerJoin(user, eq(user.id, account.userId))
+      .where(and(eq(user.email, accounts[who].trim().toLowerCase()), eq(account.providerId, 'credential')))
+      .limit(1);
+    if (!row?.hash) continue;
+    if (await verifyPassword({ hash: row.hash, password })) out[who] = 'ok';
+    else if (raw !== password && (await verifyPassword({ hash: row.hash, password: raw }))) {
+      out[who] = 'fix';
+      if (apply) await db.update(account).set({ password: await hashPassword(password), updatedAt: new Date() }).where(eq(account.id, row.id));
+    } else out[who] = 'mismatch';
+  }
+  return { accounts: out, applied: apply };
+}
+
 function argValue(args: string[], name: string) {
   const at = args.indexOf(name);
   return at >= 0 ? args[at + 1] : undefined;
@@ -171,17 +198,31 @@ async function main() {
   const accounts = { owner: argValue(args, '--owner'), consumer: argValue(args, '--consumer') };
   const emailOk = (e?: string) => !!e && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
   if (!emailOk(accounts.owner) || !emailOk(accounts.consumer)) {
-    console.error('사용법: RETAILTOK_SEED_PASSWORD=... node dist/scripts/retailtok-seed.js --owner <이메일> --consumer <이메일> [--apply]');
+    console.error('사용법: RETAILTOK_SEED_PASSWORD=... node dist/scripts/retailtok-seed.js --owner <이메일> --consumer <이메일> [--fix-passwords] [--apply]');
     process.exit(1);
   }
   const { loadEnv } = await import('../env.js');
   const env = loadEnv({ ...process.env, SPACES_ENABLED: 'false', RATE_LIMITS: 'off' });
   if (env.APP_SERVICE !== 'retailtok') throw new Error('retailtok 서비스(APP_SERVICE=retailtok)의 DB 에서만 실행합니다.');
+  if (args.includes('--fix-passwords')) {
+    const raw = process.env.RETAILTOK_SEED_PASSWORD;
+    if (!raw) throw new Error('RETAILTOK_SEED_PASSWORD 가 없습니다(Secret Manager 로 넘기세요).');
+    const { createDb } = await import('../db/client.js');
+    const { db, pool } = createDb(env.DATABASE_URL);
+    try {
+      const result = await fixDemoPasswords(db, accounts as DemoAccounts, raw, args.includes('--apply'));
+      console.log(JSON.stringify(result.applied ? result : { ...result, note: '--apply 를 붙이면 fix 인 계정만 바꿉니다' }, null, 2));
+    } finally {
+      await pool.end();
+    }
+    return;
+  }
   if (!args.includes('--apply')) {
     console.log(JSON.stringify({ preview: true, create: { ...DEMO_NAMES, products: DEMO_PRODUCTS.length, messages: DEMO_MESSAGES.length }, note: '--apply 를 붙이면 만듭니다(있는 계정·사업체는 그대로 씁니다)' }, null, 2));
     return;
   }
-  const password = process.env.RETAILTOK_SEED_PASSWORD;
+  // 비밀값을 echo 로 만들면 끝에 줄바꿈이 붙는다. 사람이 입력하는 값과 같도록 다듬어 쓴다
+  const password = process.env.RETAILTOK_SEED_PASSWORD?.trim();
   if (!password) throw new Error('RETAILTOK_SEED_PASSWORD 가 없습니다(Secret Manager 로 넘기세요).');
   const { buildApp } = await import('../app.js');
   const { siteInfo } = await import('../http/spaces.js');
