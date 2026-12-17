@@ -131,6 +131,31 @@ const rt = await buildApp(
   { files: createMemoryStore(), gemini: null, voice: null, mailer, adminGoogle: e2eAdminGoogle },
 );
 await rt.app.listen({ port: rtPort, host: '127.0.0.1' });
+/*
+ * retailtok 의 하위 주소 체계(SPACES_ENABLED=true, 상품 런칭·캠페인은 끔) 시험용 네 번째 서버: 대표 주소 http://rt.test:{port+3}.
+ * O4O Retail 과 같은 store.·supplier.·coop.·community.·pub.·admin., launch.·campaign. 은 없다(대표자 결정 2026-12-17).
+ */
+const rtsPort = port + 3;
+const rtsApex = `http://rt.test:${rtsPort}`;
+const rts = await buildApp(
+  loadEnv({
+    NODE_ENV: 'test',
+    PORT: String(rtsPort),
+    DATABASE_URL: dbUrl,
+    BETTER_AUTH_SECRET: env.BETTER_AUTH_SECRET,
+    BETTER_AUTH_URL: rtsApex,
+    WEB_ORIGINS: rtsApex,
+    PUBLIC_ORIGIN: `http://pub.rt.test:${rtsPort}`,
+    APP_SERVICE: 'retailtok',
+    SPACES_ENABLED: 'true',
+    SPACES_OFF: 'funding campaign',
+    GOOGLE_CLIENT_ID: 'e2e-google-client-id',
+    GOOGLE_CLIENT_SECRET: 'e2e-google-client-secret',
+    WEB_DIST_DIR: env.WEB_DIST_DIR!,
+  }),
+  { files: createMemoryStore(), gemini: null, voice: null, mailer, adminGoogle: e2eAdminGoogle },
+);
+await rts.app.listen({ port: rtsPort, host: '127.0.0.1' });
 // 시험 운영자 계정에 Google 연결(가짜 계정 번호)
 await db.insert(account).values({ id: randomUUID(), accountId: 'e2e-google-admin', providerId: 'google', userId: adminId, createdAt: new Date(), updatedAt: new Date() });
 console.log(`e2e server ready ${origin}`);

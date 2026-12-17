@@ -9,7 +9,7 @@ import { createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
  */
 let t: Awaited<ReturnType<typeof createTestApp>>;
 let admin: Client;
-const single: SiteInfo = { service: 'retailtok', apex: 'https://rt.test', publicOrigin: 'https://rt.test', spaces: null };
+const single: SiteInfo = { service: 'retailtok', apex: 'https://rt.test', publicOrigin: 'https://rt.test', spaces: null, offSpaces: [] };
 
 beforeAll(async () => {
   t = await createTestApp();

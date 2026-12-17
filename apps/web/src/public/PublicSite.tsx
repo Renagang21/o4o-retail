@@ -19,7 +19,7 @@ import { ApiFailure, api, policyApi, type Me, type PolicyBrief } from '../api';
 import { DataTable, useLoad } from '../ui';
 import { ChatGptConnect } from '../parts/ChatGptConnect';
 import { HomeConnections } from '../parts/HomeConnections';
-import { adminOnly, apexHref, serviceName, subscriptionOffered } from '../site';
+import { adminOnly, apexHref, serviceName, spaceOff, subscriptionOffered } from '../site';
 import { PlaceLink, UserMenus } from '../shell/TopBar';
 import { placesOf, sharedHref } from '../shell/places';
 import { roles, workAreas, type RoleKey } from './content';
@@ -372,7 +372,7 @@ export function HomePage({ signedIn }: { signedIn: boolean }) {
 
 export function RoleStartPage({ role, signedIn }: { role: RoleKey; signedIn: boolean }) {
   const r = roles.find((x) => x.key === role) ?? roles[0]!;
-  const target = role === 'creator' ? sharedHref('campaign') : `/my/services?apply=${role}#apply`;
+  const target = role === 'creator' ? (spaceOff('campaign') ? '/my' : sharedHref('campaign')) : `/my/services?apply=${role}#apply`;
   return (
     <PublicLayout signedIn={signedIn}>
       <section className="pub-hero pub-hero-sm">

@@ -67,6 +67,11 @@ export interface SiteInfo {
   apex: string;
   publicOrigin: string;
   spaces: Record<SpaceKey, string> | null;
+  /**
+   * 이 서비스가 열지 않는 업무 공간(SPACES_OFF). 화면은 이 공간의 링크·메뉴를 내지 않는다.
+   * 상품 런칭·캠페인을 약국 공동 공간(neture)으로 옮기는 서비스(retailtok, 대표자 결정 2026-12-17)가 쓴다.
+   */
+  offSpaces: SpaceKey[];
 }
 
 /**

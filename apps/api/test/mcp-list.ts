@@ -6,7 +6,7 @@ import { buildServer, type McpToolset } from '../src/mcp.js';
 
 /** 연결 종류·묶음별 tools/list·instructions(실제 등록 그대로). DB 를 쓰지 않는다 */
 export async function toolList(aiChannel: AiChannel, toolset: McpToolset) {
-  const site = { service: 'o4o-retail' as const, apex: 'example.test', publicOrigin: 'https://example.test', spaces: null };
+  const site = { service: 'o4o-retail' as const, apex: 'example.test', publicOrigin: 'https://example.test', spaces: null, offSpaces: [] };
   const server = buildServer({} as Db, { userId: 'u', email: 'u@example.test', name: 'u' }, new Set(MCP_SCOPES), 'mcp:test', site, 'https://example.test/.well-known/oauth-protected-resource', aiChannel, undefined, toolset);
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'snapshot', version: '1' });

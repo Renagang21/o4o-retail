@@ -16,14 +16,15 @@ export function siteInfo(env: Env): SiteInfo {
       : (Object.fromEntries(
           spaceKeys.map((k) => [k, env.SPACES_ENABLED === 'true' || k === 'admin' ? spaceOrigin(apex, k) : apex]),
         ) as Record<SpaceKey, string>);
-  return { service: env.APP_SERVICE, apex, publicOrigin: publicOrigin(env), spaces };
+  return { service: env.APP_SERVICE, apex, publicOrigin: publicOrigin(env), spaces, offSpaces: spaces ? [...env.SPACES_OFF] : [] };
 }
 
 /** 화면·인증이 받아들이는 출처 전체(대표 주소 + WEB_ORIGINS 나머지 + 공간 주소) */
 export function appOrigins(env: Env): string[] {
   const site = siteInfo(env);
   const base = env.WEB_ORIGINS.split(',').map((s) => s.trim().replace(/\/$/, ''));
-  return [...new Set([...base, ...(site.spaces ? Object.values(site.spaces) : [])])];
+  const spaceOrigins = site.spaces ? spaceKeys.filter((k) => !site.offSpaces.includes(k)).map((k) => site.spaces![k]) : [];
+  return [...new Set([...base, ...spaceOrigins])];
 }
 
 /** 요청 호스트가 어느 공간인지. 대표 주소는 'apex', 알 수 없으면 null */
@@ -31,7 +32,7 @@ export function spaceOfHost(site: SiteInfo, host: string): SpaceKey | 'apex' | n
   const h = host.toLowerCase();
   if (h === new URL(site.apex).host) return 'apex';
   if (!site.spaces) return null;
-  for (const k of spaceKeys) if (h === new URL(site.spaces[k]).host) return k;
+  for (const k of spaceKeys) if (!site.offSpaces.includes(k) && h === new URL(site.spaces[k]).host) return k;
   return null;
 }
 
@@ -42,5 +43,5 @@ export function legacySpaceOrigin(site: SiteInfo, host: string): string | null {
   const apexHost = new URL(site.apex).host;
   if (!h.endsWith(`.${apexHost}`)) return null;
   const key = legacySpaceHosts[h.slice(0, -apexHost.length - 1)];
-  return key && site.spaces[key] !== site.apex ? site.spaces[key] : null;
+  return key && !site.offSpaces.includes(key) && site.spaces[key] !== site.apex ? site.spaces[key] : null;
 }

@@ -22,7 +22,7 @@
   - 회원 DB 를 합치지 않는다.
   - 비밀번호를 새로 만들지 않는다.
   - 넘기는 정보는 이름·이메일·사업체 종류 정도로 최소화한다.
-- **retailtok 은 대표 주소 하나(+ 관리자 admin.)만 유지한다.** 공동 공간용 하위 주소를 retailtok 에 새로 만들지 않는다.
+- **retailtok 도 O4O Retail 과 같은 하위 주소 구조로 맞춘다(대표자 확정 2026-12-17).** store.·supplier.·coop.·community.·pub.·admin. 을 쓰고, 공동 공간(강의·상품 런칭·캠페인)용 하위 주소(study.·launch.·campaign.)는 retailtok 에 만들지 않는다.
 - O4O Retail 의 상품 런칭·캠페인 하위 주소(launch.·campaign.)는 공동 공간이 열리면 그쪽으로 보내고 정리한다. community. 는 그대로 둔다.
 - 정식 서비스 전이라 옮길 실제 자료가 거의 없다. 지금 정하는 것이 가장 싸다.
 
@@ -77,7 +77,7 @@ C 를 권하는 이유: 약국이 이미 '공동 공간은 하나, 회원은 서
 
 | 서비스 | 주소 | 바꿀 것 |
 | --- | --- | --- |
-| retailtok | `retailtok.co.kr` 하나 + `admin.` | 그대로. 커뮤니티는 자체 유지. 메뉴의 상품 런칭·캠페인은 공동 공간 주소로 연결(새 창), 강의 링크 추가 |
+| retailtok | `retailtok.co.kr` + 업무 하위 주소(store·supplier·coop·community·pub·admin) | O4O Retail 과 같은 구조(대표자 확정 2026-12-17). launch.·campaign.·study. 는 만들지 않는다(`SPACES_OFF=funding campaign`). 커뮤니티는 자체 유지. 메뉴의 상품 런칭·캠페인은 공동 공간 주소로 연결(새 창), 강의 링크 추가. 전환: DNS 5개(store·supplier·coop·community·pub) → 인증서·부하분산기 → 저장소 변수 `RETAILTOK_SPACES_ENABLED=true` → 배포 |
 | O4O Retail | `o4o-retail.co.kr` + 업무 하위 주소(store·supplier·coop·community·admin) | launch.·campaign. 은 공동 공간이 열리면 공동 공간으로 보내고(옛 주소 이동), 그 뒤 DNS 에서 뺀다. community. 는 그대로 |
 | 공동 공간 | `study.`·`launch.`·`campaign.neture.co.kr`(상품 런칭은 옛 funding. 에서 launch. 로 바뀜) | 그대로(약국 운영) |
 
@@ -106,7 +106,7 @@ C 를 권하는 이유: 약국이 이미 '공동 공간은 하나, 회원은 서
 
 - 회원 DB 통합, 비밀번호 공유, 공용 쿠키 도메인
 - Retail 에 강의 새로 만들기
-- retailtok 에 공동 공간용 하위 주소 새로 만들기
+- retailtok 에 공동 공간용 하위 주소(study.·launch.·campaign.) 만들기
 
 ## 8. 약국 개발 세션 작업 요청(C 확정, 2026-12-17)
 

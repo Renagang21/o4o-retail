@@ -72,6 +72,7 @@ describe('주소 공간', () => {
       service: 'o4o-retail',
       apex: APEX,
       publicOrigin: 'http://pub.retail.test',
+      offSpaces: [],
       spaces: {
         admin: origin('admin'),
         store: origin('store'),
