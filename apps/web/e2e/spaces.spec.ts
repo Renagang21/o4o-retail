@@ -497,3 +497,22 @@ test('대표 홈·로그인·My Home·업무 공간·운영 관리 화면에 공
   await page.goto(`${at('community')}/`);
   await loaded('.topbar img.brand-mark');
 });
+
+test('대표 홈 첫 연결: 비회원 안내, 회원 PC 진입, 승인 전 모두의 AI 비활성', async ({ page }) => {
+  await page.goto(`${at()}/`);
+  const panel = page.getByRole('region', { name: 'PC·외부 AI 연결' });
+  await expect(panel.getByRole('link', { name: 'PC 연결·설정' })).toHaveAttribute('href', '/login?next=%2Fmy%2Fstart');
+  await expect(panel.getByRole('link', { name: 'ChatGPT 연결 안내' })).toHaveAttribute('href', '/ai');
+  await expect(panel.getByRole('button', { name: '승인 요청 중' })).toBeDisabled();
+
+  await signUpAt(page, 'home-connect-store');
+  const created = await post(page, '/api/organizations', { kind: 'store', name: '홈 연결 시험 매장' });
+  expect(created.status, created.body).toBe(201);
+  const id = JSON.parse(created.body).id as string;
+  await approve(id);
+  await page.goto(`${at()}/`);
+  await expect(panel.getByRole('link', { name: 'PC 연결·설정' })).toHaveAttribute('href', `${at('store')}/?org=${id}&item=pc`);
+  await expect(panel.getByRole('link', { name: 'ChatGPT 연결 안내' })).toHaveAttribute('href', '/my/ai');
+  await panel.getByRole('link', { name: 'PC 연결·설정' }).click();
+  await expect(page).toHaveURL(/item=pc/);
+});
