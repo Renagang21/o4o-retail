@@ -20,6 +20,9 @@ afterAll(async () => {
   await retail.app.close();
 });
 
+/** 토큰 응답의 접근 토큰 수명(초). resource 없이 받는 토큰은 불투명 토큰이라 expires_in 으로 본다 */
+const ttlOf = (body: Record<string, unknown>) => Number(body.expires_in);
+
 const basic = (id: string, secret: string) => `Basic ${Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(secret)}`).toString('base64')}`;
 
 async function codeFor(method: 'client_secret_post' | 'client_secret_basic', label: string, app = t) {
@@ -53,6 +56,8 @@ describe('OAuth 클라이언트 비밀값 전달 방식', () => {
     const tok = await token({ grant_type: 'authorization_code', code: c.code, redirect_uri: CALLBACK, code_verifier: c.verifier }, basic(c.id, c.secret));
     expect(tok.status, JSON.stringify(tok.body)).toBe(200);
     expect(tok.body.access_token).toBeTruthy();
+    // retailtok(PlayMCP)는 접근 토큰 30일(PlayMCP 가 갱신하지 않음, 운영 시험 2026-12-17)
+    expect(ttlOf(tok.body)).toBeGreaterThan(29 * 24 * 3600);
     const refreshed = await token({ grant_type: 'refresh_token', refresh_token: tok.body.refresh_token! }, basic(c.id, c.secret));
     expect(refreshed.status, JSON.stringify(refreshed.body)).toBe(200);
   });
@@ -78,5 +83,12 @@ describe('OAuth 클라이언트 비밀값 전달 방식', () => {
     const tok = await token({ grant_type: 'authorization_code', code: c.code, redirect_uri: CALLBACK, code_verifier: c.verifier }, basic(c.id, c.secret), retail);
     expect(tok.status).toBe(401);
     expect(tok.body.error).toBe('invalid_client');
+  });
+
+  it('o4o-retail(ChatGPT 쪽) 접근 토큰은 1시간 그대로', async () => {
+    const c = await codeFor('client_secret_post', 'auth-o4o-ttl', retail);
+    const tok = await token({ grant_type: 'authorization_code', code: c.code, redirect_uri: CALLBACK, code_verifier: c.verifier, client_id: c.id, client_secret: c.secret }, undefined, retail);
+    expect(tok.status, JSON.stringify(tok.body)).toBe(200);
+    expect(ttlOf(tok.body)).toBeLessThanOrEqual(3600);
   });
 });
