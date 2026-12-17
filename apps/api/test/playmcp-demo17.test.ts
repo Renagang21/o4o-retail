@@ -80,6 +80,9 @@ describe('PlayMCP 4장 문장 리허설(시범 매장, 17개 도구)', () => {
     expect((await call(null, 'get_store_homepage', { slug })).ok).toBe(true);
     const products = await call(null, 'search_public_products', { slug, query: '차' });
     expect(products.text).toContain('보리차 1L');
+    // "어떤 상품이 있어?"를 AI 가 query '상품'으로 넘겨도 공개 상품이 나온다(운영 비공개 시험 2026-12-17)
+    const all = await call(null, 'search_public_products', { slug, query: '상품' });
+    expect(all.text).toContain('보리차 1L');
   });
 
   it('3·4 소비자: 상품 구비 요청 → 내 문의(시범 답 포함)', async () => {
