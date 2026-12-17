@@ -26,7 +26,7 @@ export type SharedSpace = (typeof SHARED_SPACES)[number];
 
 export const sharedHelp: Record<SharedSpace, string> = {
   community: '포럼·공지·자료. 사업체 없이도 참여합니다.',
-  funding: '매장 참여형 상품 런칭. 매장·공급자 사업체로 참여합니다.',
+  funding: '매장 참여형 상품 런칭. 공급업체가 상품 정보와 참여 조건을 제안하고 매장이 검토해 참여합니다.',
   campaign: '크리에이터 캠페인 지원·납품. 개인도 프로필만 만들면 참여합니다.',
 };
 

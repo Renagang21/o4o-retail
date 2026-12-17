@@ -218,7 +218,7 @@ export async function fundingsCsv(db: DbOrTx, scope: OrgScope) {
   if (scope.org.kind === 'supplier') {
     const rows = await db.select().from(fundings).where(eq(fundings.supplierOrgId, scope.org.id)).orderBy(desc(fundings.createdAt)).limit(10_000);
     return csvRows(
-      ['제목', '상태', '목표 참여금액', '최소 참여금액', '최대 참여 매장', '시작일', '종료일', '공급 상품', '만든 시각'],
+      ['제목', '상태', '목표 금액', '최소 참여금액', '최대 참여 매장', '시작일', '종료일', '공급 상품', '만든 시각'],
       rows.map((f) => [f.title, f.status, f.targetAmountWon, f.minPledgeWon, f.maxParticipants, f.startsOn, f.endsOn, f.rewardText, kstText(f.createdAt)]),
     );
   }
