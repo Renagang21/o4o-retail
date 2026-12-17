@@ -42,6 +42,9 @@ jobs:
       APP_ORIGIN: https://retailtok.co.kr
       # 공개 페이지(홈페이지·QR)도 대표 주소에서 낸다. 하위 주소는 관리자(admin.)만(SPACES_ENABLED=admin)
       PUBLIC_ORIGIN: https://retailtok.co.kr
+      # 승인·게시된 해당 서비스의 앱 상세 링크만 저장소 변수로 설정한다
+      CHATGPT_APP_URL: ${{ vars.RETAILTOK_CHATGPT_APP_URL }}
+      PLAYMCP_APP_URL: ${{ vars.RETAILTOK_PLAYMCP_APP_URL }}
       SERVICE: retailtok
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,6 +81,14 @@ jobs:
           ENV_VARS="NODE_ENV=production,APP_SERVICE=retailtok,SPACES_ENABLED=admin,BETTER_AUTH_URL=${APP_ORIGIN},WEB_ORIGINS=${APP_ORIGIN},PUBLIC_ORIGIN=${PUBLIC_ORIGIN}"
           ENV_VARS="${ENV_VARS},TRUST_PROXY_HOPS=2,DB_POOL_MAX=5,GOOGLE_CLOUD_PROJECT=${PROJECT}"
           ENV_VARS="${ENV_VARS},GCS_PRIVATE_BUCKET=${GCS_PRIVATE_BUCKET},GCS_PUBLIC_BUCKET=${GCS_PUBLIC_BUCKET}"
+          if [ -n "$CHATGPT_APP_URL" ]; then
+            if ! printf '%s' "$CHATGPT_APP_URL" | grep -Eq '^https://(chatgpt\.com|chat\.openai\.com)/[^[:space:],]+$'; then echo "CHATGPT_APP_URL 형식이 맞지 않습니다" >&2; exit 1; fi
+            ENV_VARS="${ENV_VARS},CHATGPT_APP_URL=${CHATGPT_APP_URL}"
+          fi
+          if [ -n "$PLAYMCP_APP_URL" ]; then
+            if ! printf '%s' "$PLAYMCP_APP_URL" | grep -Eq '^https://playmcp\.kakao\.com/[^[:space:],]+$'; then echo "PLAYMCP_APP_URL 형식이 맞지 않습니다" >&2; exit 1; fi
+            ENV_VARS="${ENV_VARS},PLAYMCP_APP_URL=${PLAYMCP_APP_URL}"
+          fi
           ENV_VARS="${ENV_VARS},GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}"
           SECRETS="DATABASE_URL=retailtok-database-url:latest,BETTER_AUTH_SECRET=retailtok-auth-secret:latest,GOOGLE_CLIENT_SECRET=retailtok-google-client-secret:latest"
           if [ -n "$OPTIONAL_SECRETS" ]; then SECRETS="${SECRETS},${OPTIONAL_SECRETS}"; fi

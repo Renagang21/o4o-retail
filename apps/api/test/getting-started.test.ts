@@ -283,15 +283,28 @@ describe('ChatGPT 안내 설정·운영자 연결 현황', () => {
   it('공개 설정은 로그인 없이 앱 주소·MCP 주소만', async () => {
     const r = await t.app.inject({ method: 'GET', url: '/api/public/ai-connect' });
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toEqual({ chatgptAppUrl: 'https://chatgpt.com/apps/o4o-retail-test', mcpUrl: expect.stringMatching(/\/mcp$/) });
+    expect(r.json()).toEqual({ chatgptAppUrl: 'https://chatgpt.com/apps/o4o-retail-test', playmcpAppUrl: null, mcpUrl: expect.stringMatching(/\/mcp$/) });
   });
 
   it('공개 전(설정 없음)이면 앱 주소가 없다', async () => {
     const t2 = await createTestApp();
     try {
-      expect((await t2.app.inject({ method: 'GET', url: '/api/public/ai-connect' })).json().chatgptAppUrl).toBeNull();
+      const config = (await t2.app.inject({ method: 'GET', url: '/api/public/ai-connect' })).json();
+      expect(config.chatgptAppUrl).toBeNull();
+      expect(config.playmcpAppUrl).toBeNull();
     } finally {
       await t2.app.close();
+    }
+  });
+
+  it('PlayMCP 공개 주소는 서비스 설정을 사용한다', async () => {
+    const rt = await createTestApp({ env: { APP_SERVICE: 'retailtok', PLAYMCP_APP_URL: 'https://playmcp.kakao.com/mcp/example' } });
+    try {
+      const config = (await rt.app.inject({ method: 'GET', url: '/api/public/ai-connect' })).json();
+      expect(config.playmcpAppUrl).toBe('https://playmcp.kakao.com/mcp/example');
+      expect(config.chatgptAppUrl).toBeNull();
+    } finally {
+      await rt.app.close();
     }
   });
 

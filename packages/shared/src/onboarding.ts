@@ -91,6 +91,8 @@ export type StartMarkInput = z.infer<typeof startMarkInput>;
 /** ChatGPT 연결 안내 설정(공개). 앱 목록 공개 주소가 정해지기 전에는 null */
 export interface AiConnectConfig {
   chatgptAppUrl: string | null;
+  /** 승인된 이 서비스의 PlayMCP 공개 도구 상세 주소. 공개 전에는 null. */
+  playmcpAppUrl?: string | null;
   mcpUrl: string;
 }
 

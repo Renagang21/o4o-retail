@@ -4,7 +4,8 @@ import { revealSelectedTabs } from '../a11y';
 import { kindLabel, roleLabel, type MembershipView } from '../api';
 import { Dropdown } from '../shell/TopBar';
 import { HOME, MANAGE, areaOf, menuFor, spaceItems, type Menu, type MenuItem } from '../shell/workspaceMenu';
-import { spaceHref } from '../site';
+import { HomeConnections } from '../parts/HomeConnections';
+import { serviceKey, spaceHref } from '../site';
 import { useTabBrand } from '../tabBrand';
 import { Badge } from '../ui';
 import { HomeSignals } from './Activity';
@@ -184,6 +185,7 @@ function OrgHome({ m, menu, space, open, inline }: { m: MembershipView; menu: Me
         <h2 className="h-sub">처리할 일</h2>
         <HomeSignals m={m} tabs={inline} onOpen={open} empty={<p className="muted small">지금 바로 처리할 일이 없습니다.</p>} />
       </section>
+      {serviceKey() === 'retailtok' && <HomeConnections signedIn me={{ memberships: [m] }} />}
       <OrgStartCard m={m} tabs={inline} onOpen={open} />
       <section aria-label="업무 바로 가기">
         <h2 className="h-sub">업무 바로 가기</h2>
@@ -207,7 +209,7 @@ function OrgHome({ m, menu, space, open, inline }: { m: MembershipView; menu: Me
             </div>
           ))}
         </div>
-        <ChatGptConnect variant="brief" signedIn />
+        {serviceKey() !== 'retailtok' && <ChatGptConnect variant="brief" signedIn />}
       </section>
     </div>
   );
