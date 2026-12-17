@@ -210,8 +210,9 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
         allowUnauthenticatedClientRegistration: true,
         scopes: ['openid', 'profile', 'email', 'offline_access', ...MCP_SCOPES],
         /*
-         * retailtok(PlayMCP)는 접근 토큰 30일. PlayMCP 는 1시간 토큰이 끝나도 갱신 토큰으로 새로 받지 않아 회원 도구가 401 로 끊겼다
-         * (운영 비공개 시험 2026-12-17, /oauth2/token 갱신 요청 없음). 연결 해제는 /mcp 가 호출마다 동의를 다시 보므로 바로 끊긴다.
+         * retailtok(PlayMCP)는 접근 토큰 1년. PlayMCP 는 토큰이 끝나도 갱신 토큰으로 새로 받지 않고 재인증도 띄우지 않아 회원 도구가 401 로 끊겼다
+         * (운영 비공개 시험 2026-12-17, /oauth2/token 갱신 요청 없음). 며칠·몇 주 쓰지 않은 사용자도 끊기지 않게 길게 둔다.
+         * 연결 해제·탈퇴·클라이언트 정지는 /mcp 가 호출마다 동의를 다시 보므로 바로 끊긴다(시험 oauth-client-auth).
          * o4o-retail(ChatGPT)은 1시간 그대로(계약 보류).
          */
         resources: [{ identifier: mcpResource(env), name: 'O4O Retail MCP', accessTokenTtl: env.APP_SERVICE === 'retailtok' ? RETAILTOK_ACCESS_TOKEN_TTL : 60 * 60 }],
@@ -248,7 +249,7 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
 export type Auth = ReturnType<typeof createAuth>;
 
 /** retailtok(PlayMCP) 접근 토큰 수명(초) — createAuth 주석 참고 */
-export const RETAILTOK_ACCESS_TOKEN_TTL = 30 * 24 * 60 * 60;
+export const RETAILTOK_ACCESS_TOKEN_TTL = 365 * 24 * 60 * 60;
 
 /** OAuth 제공자 플러그인의 인스턴스·IP 기준 한도(운영에서 켜짐). 기본값(토큰 20/분·등록 5/분)보다 넉넉히 — createAuth 주석 참고 */
 export const OAUTH_PROVIDER_RATE_LIMIT = {
