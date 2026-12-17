@@ -271,7 +271,7 @@ function LoadRetry({ what, load }: { what: string; load: { loading: boolean; rel
 }
 
 export function HomePage({ signedIn }: { signedIn: boolean }) {
-  const me = useLoad(() => signedIn ? api<Me>('/api/me') : Promise.resolve(null), [signedIn]);
+  const me = useLoad<Me | null>(() => signedIn ? api<Me>('/api/me') : Promise.resolve(null), [signedIn]);
   return (
     <PublicLayout signedIn={signedIn}>
       <section className="pub-hero">
