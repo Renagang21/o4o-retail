@@ -33,6 +33,8 @@ jobs:
       GOOGLE_CLIENT_ID: ${{ vars.RETAILTOK_GOOGLE_CLIENT_ID }}
       # 있으면 켠다: 카카오 로그인(비밀키 retailtok-kakao-client-secret), 메일(앱 비밀번호 retailtok-smtp-pass)
       KAKAO_CLIENT_ID: ${{ vars.RETAILTOK_KAKAO_CLIENT_ID }}
+      # 있으면 카카오 연결 해제 웹훅을 켠다(숫자 앱 ID, 공개 값). 대표 어드민 키는 retailtok-kakao-admin-key
+      KAKAO_APP_ID: ${{ vars.RETAILTOK_KAKAO_APP_ID }}
       SMTP_USER: ${{ secrets.RETAILTOK_SMTP_USER }}
       # 그 밖에 붙일 비밀값(예: GEMINI_API_KEY=retailtok-gemini-api-key:latest)
       OPTIONAL_SECRETS: ${{ vars.RETAILTOK_RUN_OPTIONAL_SECRETS }}
@@ -99,6 +101,12 @@ jobs:
           if [ -n "$KAKAO_CLIENT_ID" ]; then
             ENV_VARS="${ENV_VARS},KAKAO_CLIENT_ID=${KAKAO_CLIENT_ID}"
             SECRETS="${SECRETS},KAKAO_CLIENT_SECRET=retailtok-kakao-client-secret:latest"
+          fi
+          # 카카오 연결 해제 웹훅: 앱 ID(공개 값)가 있으면 대표 어드민 키 비밀을 붙인다(비밀을 먼저 만들어야 한다)
+          if [ -n "$KAKAO_APP_ID" ]; then
+            case "$KAKAO_APP_ID" in *[!0-9]*) echo "KAKAO_APP_ID 는 숫자만 됩니다" >&2; exit 1 ;; esac
+            ENV_VARS="${ENV_VARS},KAKAO_APP_ID=${KAKAO_APP_ID}"
+            SECRETS="${SECRETS},KAKAO_ADMIN_KEY=retailtok-kakao-admin-key:latest"
           fi
           {
             echo "RUN_SA=$RUN_SA"
