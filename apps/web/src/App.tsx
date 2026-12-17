@@ -15,7 +15,8 @@ import { AiGuidePage, HomePage, PartnersPage, PolicyPage, PricingPage, RoleStart
 import { recordVisit } from './shell/places';
 import { Dropdown, TopBar, signOutToHome } from './shell/TopBar';
 import { useTabBrand, useTabBrandFirst } from './tabBrand';
-import { apexHref, currentSpace, loginHref, orgHref, safeNext, spaceHref, spacesOn, subscriptionOffered } from './site';
+import { HomeConnections } from './parts/HomeConnections';
+import { serviceKey, apexHref, currentSpace, loginHref, orgHref, safeNext, spaceHref, spacesOn, subscriptionOffered } from './site';
 import { Badge, ConfirmHost, ErrorNote, useLoad } from './ui';
 
 const ORG_KEY = 'o4o-retail.activeOrg';
@@ -261,6 +262,7 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
         {missingOrg && !elsewhere && me.data && <OrgNotMine email={me.data.user.email} />}
         <ErrorNote error={me.error} loads={[me]} />
         {me.data && <PolicyChangeBanner changes={me.data.policyChanges ?? []} onDone={me.reload} />}
+        {single && serviceKey() === 'retailtok' && me.data && !memberships.length && !personal(active) && <HomeConnections signedIn me={me.data} />}
         {active === COMMUNITY ? (
           <CommunityPage />
         ) : active === CREATOR ? (

@@ -21,6 +21,18 @@ async function post(page: Page, path: string, data: unknown) {
   );
 }
 
+test('비회원도 모바일 안내·로그인 화면에서 메뉴를 펼치지 않고 메인으로 복귀', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ['/ai', '/login']) {
+    await page.goto(at() + path);
+    const back = page.getByRole('link', { name: '메인', exact: true });
+    await expect(back).toBeVisible();
+    await back.click();
+    await expect(page).toHaveURL(`${at()}/`);
+    await expect(page.locator('.pub-hero')).toBeVisible();
+  }
+});
+
 test('대표 주소 로그인 → 내 홈 → 매장 공간, 안내 화면은 대표 주소로, 하단 사업자 표기', async ({ page }) => {
   const email = `space-${randomUUID().slice(0, 8)}@example.test`;
   await page.goto(`${at()}/about`);
@@ -48,6 +60,11 @@ test('대표 주소 로그인 → 내 홈 → 매장 공간, 안내 화면은 �
   await expect(page.locator('.topbar').getByRole('link', { name: 'My Home' })).toHaveAttribute('href', `${at()}/my`);
   await expect(page.locator('.topbar').getByRole('link', { name: 'O4O Retail 대표 홈' })).toHaveAttribute('href', `${at()}/`);
   await expect(page.locator('.work-foot').getByRole('link', { name: '이용약관' })).toHaveAttribute('href', `${at()}/terms`);
+
+  await page.locator('.topbar').getByRole('link', { name: '메인', exact: true }).click();
+  await expect(page).toHaveURL(`${at()}/`);
+  await expect(page.locator('.pub-head .my-home-btn')).toBeVisible();
+  await expect(page.locator('.pub-head .main-home-link')).toHaveCount(0);
 
   // 업무 공간 주소의 안내 화면은 대표 주소로 간다
   await page.goto(`${at('store')}/pricing`);
@@ -496,4 +513,23 @@ test('대표 홈·로그인·My Home·업무 공간·운영 관리 화면에 공
   await loaded('.topbar img.brand-mark');
   await page.goto(`${at('community')}/`);
   await loaded('.topbar img.brand-mark');
+});
+
+test('대표 홈 첫 연결: 비회원 안내, 회원 PC 진입, 승인 전 모두의 AI 비활성', async ({ page }) => {
+  await page.goto(`${at()}/`);
+  const panel = page.getByRole('region', { name: 'PC·외부 AI 연결' });
+  await expect(panel.getByRole('link', { name: 'PC 연결·설정' })).toHaveAttribute('href', '/login?next=%2Fmy%2Fstart');
+  await expect(panel.getByRole('link', { name: 'ChatGPT 연결 안내' })).toHaveAttribute('href', '/ai');
+  await expect(panel.getByRole('button', { name: '승인 요청 중' })).toBeDisabled();
+
+  await signUpAt(page, 'home-connect-store');
+  const created = await post(page, '/api/organizations', { kind: 'store', name: '홈 연결 시험 매장' });
+  expect(created.status, created.body).toBe(201);
+  const id = JSON.parse(created.body).id as string;
+  await approve(id);
+  await page.goto(`${at()}/`);
+  await expect(panel.getByRole('link', { name: 'PC 연결·설정' })).toHaveAttribute('href', `${at('store')}/?org=${id}&item=pc`);
+  await expect(panel.getByRole('link', { name: 'ChatGPT 연결 안내' })).toHaveAttribute('href', '/my/ai');
+  await panel.getByRole('link', { name: 'PC 연결·설정' }).click();
+  await expect(page).toHaveURL(/item=pc/);
 });

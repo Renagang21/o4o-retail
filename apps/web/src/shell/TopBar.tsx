@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { authClient, type Me } from '../api';
-import { BrandMark } from '../brand';
+import { BrandMark, MainHomeLink } from '../brand';
 import { apexHref, currentSpace, serviceName } from '../site';
 import { placesOf, recordVisit, type Place } from './places';
 
@@ -174,6 +174,7 @@ export function TopBar({ me, spaceName }: { me: Me | null; spaceName?: string | 
       <a className="brand topbar-brand" href={currentSpace() === 'single' ? '/about' : apexHref('/')} aria-label={`${serviceName()} 대표 홈`}>
         <BrandMark />
       </a>
+      <MainHomeLink />
       {spaceName && <span className="topbar-space">{spaceName}</span>}
       <span className="topbar-gap" />
       {me && <UserMenus me={me} />}

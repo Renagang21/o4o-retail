@@ -20,6 +20,24 @@ async function post(page: Page, path: string, data: unknown) {
   );
 }
 
+test('retailtok 회원의 메인은 소개 화면이고 My Home은 개인 공간이다', async ({ page }) => {
+  await rtMember(page, 'return-home');
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 880 });
+    await page.goto(`${at()}/my`);
+    const top = page.locator('.topbar');
+    await expect(top.locator('.my-home-btn')).toBeVisible();
+    const back = top.getByRole('link', { name: '메인', exact: true });
+    await expect(back).toBeVisible();
+    expect(await top.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    if (process.env.CAPTURE_DIR) await page.screenshot({ path: `${process.env.CAPTURE_DIR}/main-return-${width}.png` });
+    await back.click();
+    await expect(page).toHaveURL(`${at()}/about`);
+    await expect(page.locator('.pub-hero')).toBeVisible();
+    await expect(page.locator('.pub-head .main-home-link')).toHaveCount(0);
+  }
+});
+
 test('대표 주소에서 매장 업무 화면이 열리고, 운영 관리는 admin. 으로 보낸다', async ({ page }) => {
   const email = `rt-${randomUUID().slice(0, 8)}@example.test`;
   const made = await fetch(`${BASE}/__e2e/users`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD, name: 'rt 시험' }) });
@@ -272,4 +290,32 @@ test('retailtok 운영 관리: 구독·이용료 화면과 PG 점검·환불정�
   // 없는 화면 주소는 관리자 첫 화면으로
   await page.goto(`${at('admin')}/admin/billing`);
   await expect(page).not.toHaveURL(/\/admin\/billing/);
+});
+
+test('retailtok 대표 홈 연결 입구: 서비스별 공개 링크와 PC 업무, 모바일 폭', async ({ page }) => {
+  await rtMember(page, 'home-connect');
+  await page.goto(`${at()}/`);
+  await expect(page.getByRole('region', { name: 'PC·외부 AI 연결' }).getByRole('link', { name: 'PC 연결·설정' })).toHaveAttribute('href', '/my/start');
+  const store = await rtOrg(page, 'store', 'rt 홈 연결 매장');
+  await page.goto(`${at()}/`);
+  const panel = page.getByRole('region', { name: 'PC·외부 AI 연결' });
+  await expect(panel.getByRole('link', { name: 'PC 연결·설정' })).toHaveAttribute('href', `${at()}/?org=${store}&item=pc`);
+  await expect(panel.getByRole('button', { name: '승인 요청 중' })).toBeDisabled();
+
+  // 승인 후 각 서비스에 실제 공개 URL을 설정하면 자동으로 활성화된다(외부 서비스에는 접속하지 않음).
+  await page.route('**/api/public/ai-connect', (r) => r.fulfill({ json: {
+    mcpUrl: `${at()}/mcp`,
+    chatgptAppUrl: 'https://chatgpt.com/apps/retailtok-test',
+    playmcpAppUrl: 'https://playmcp.kakao.com/mcp/retailtok-test',
+  } }));
+  await page.route('**/api/me/ai-connections', (r) => r.fulfill({ json: [
+    { channel: 'play', clientDisabled: false, tokenState: 'active' },
+  ] }));
+  await page.reload();
+  await expect(panel.getByRole('link', { name: 'ChatGPT 연결' })).toHaveAttribute('href', 'https://chatgpt.com/apps/retailtok-test');
+  await expect(panel.getByRole('link', { name: '모두의 AI 열기' })).toHaveAttribute('href', 'https://playmcp.kakao.com/mcp/retailtok-test');
+  await expect(panel.getByText('계정 미연결')).toBeVisible();
+  await expect(panel.getByText('계정 연결됨 · 실제 이용은 AI에서 확인')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 900 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 });

@@ -102,6 +102,7 @@ const schema = z.object({
    * 비어 있으면 화면은 '심사·공개 전' 안내를 보인다. 공개되면 이 값만 넣으면 안내가 바뀐다.
    */
   CHATGPT_APP_URL: z.url({ protocol: /^https$/, hostname: /^(chatgpt\.com|chat\.openai\.com)$/ }).optional(),
+  PLAYMCP_APP_URL: z.url({ protocol: /^https$/, hostname: /^playmcp\.kakao\.com$/ }).optional(),
   OPENAI_APPS_CHALLENGE: z.string().regex(/^[A-Za-z0-9._~+\/=-]{8,512}$/).optional(),
   PLAYMCP_KAKAO_MEMO_TOOL: z.string().min(1).optional(),
   /**

@@ -1,4 +1,4 @@
-import { BrandMark } from '../brand';
+import { BrandMark, MainHomeLink } from '../brand';
 import {
   PUBLIC_INQUIRY_PRIVACY_NOTICE,
   publicInquiryKindLabel,
@@ -18,6 +18,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ApiFailure, api, policyApi, type Me, type PolicyBrief } from '../api';
 import { DataTable, useLoad } from '../ui';
 import { ChatGptConnect } from '../parts/ChatGptConnect';
+import { HomeConnections } from '../parts/HomeConnections';
 import { apexHref, serviceName, subscriptionOffered } from '../site';
 import { PlaceLink, UserMenus } from '../shell/TopBar';
 import { placesOf, sharedHref } from '../shell/places';
@@ -53,10 +54,9 @@ function SignedMenus() {
 }
 
 /** 로그인 후 대표 홈 본문: 내 업무 공간 바로 가기(가입한 사업체 먼저). 개인 기능은 My Home 에서 */
-function MyEntryPanel() {
-  const me = useLoad(() => api<Me>('/api/me'), []);
-  if (!me.data) return null;
-  const places = placesOf(me.data);
+function MyEntryPanel({ me }: { me: Me | null }) {
+  if (!me) return null;
+  const places = placesOf(me);
   const orgs = places.filter((p) => p.group === '내 사업체');
   return (
     <section className="pub-section my-entry" aria-label="내 업무 공간">
@@ -94,6 +94,7 @@ export function PublicLayout({ signedIn, children }: { signedIn: boolean; childr
         <Link href="/about" className="brand pub-brand" aria-label={serviceName()}>
           <BrandMark />
         </Link>
+        {!['/', '/about'].includes(window.location.pathname) && <MainHomeLink />}
         <button className="pub-menu-btn" aria-expanded={open} aria-label="메뉴" onClick={() => setOpen(!open)}>
           ☰
         </button>
@@ -271,6 +272,7 @@ function LoadRetry({ what, load }: { what: string; load: { loading: boolean; rel
 }
 
 export function HomePage({ signedIn }: { signedIn: boolean }) {
+  const me = useLoad<Me | null>(() => signedIn ? api<Me>('/api/me') : Promise.resolve(null), [signedIn]);
   return (
     <PublicLayout signedIn={signedIn}>
       <section className="pub-hero">
@@ -301,7 +303,9 @@ export function HomePage({ signedIn }: { signedIn: boolean }) {
         </div>
       </section>
 
-      {signedIn && <MyEntryPanel />}
+      <HomeConnections signedIn={signedIn} me={signedIn && !me.error ? me.data : null} />
+
+      {signedIn && <MyEntryPanel me={me.data} />}
 
       <section className="pub-section">
         <h2>어떤 일로 오셨나요?</h2>

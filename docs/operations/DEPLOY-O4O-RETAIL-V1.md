@@ -217,6 +217,12 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 ```
 
 - `o4o-retail-ops` 는 `deploy` 가 정의만 갱신하는 일회용 작업이다(기본 명령 `storage census`, 실행할 때 `--args` 로 바꾼다).
+- **서비스 전 약관 정리(2026-12-17, 대표자 지시)**: 약관·방침의 모든 판을 지우고 최신 글(초안 > 마지막 게시 판, 명칭 통일 적용)로 새 제1판을 오늘 시행으로 게시한다. 옛 판의 동의·통지 기록과 보내기 전 개정 안내 메일도 지운다. 서비스마다 한 번, 미리보기 뒤 `--apply`:
+  ```bash
+  gcloud run jobs execute o4o-retail-ops --args dist/scripts/policy-reset-v1.js,--by,<운영자 이메일> --region asia-northeast3 --wait
+  gcloud run jobs execute retailtok-ops --args dist/scripts/policy-reset-v1.js,--by,<운영자 이메일> --region asia-northeast3 --wait
+  ```
+  미리보기의 `source`(새 제1판에 쓸 판)·`removed`(지울 판)·`launchLeft`(남은 '펀딩', 0이어야 함)를 확인한 뒤 같은 명령에 `,--apply` 를 붙인다. 채우지 않은 자리(〔…〕)가 있는 초안은 건너뛴다(`blocked-placeholder`). 서비스 시작 뒤에는 쓰지 않는다.
 - **명칭 통일 약관 개정(상품 런칭, 2026-12-16)**: 배포 뒤 서비스마다 한 번, 게시 중인 약관·방침의 '펀딩'을 '상품 런칭'으로 바꾼 일반 개정판(시행 7일 뒤, 개별 통지·메일 대기열)을 게시한다. 다시 동의는 받지 않는다(시행일까지 거절하지 않으면 동의로 본다). 미리보기 → 게시 순서:
   ```bash
   gcloud run jobs execute o4o-retail-ops --args dist/scripts/policy-rename-launch.js,--by,<운영자 이메일> --region asia-northeast3 --wait
