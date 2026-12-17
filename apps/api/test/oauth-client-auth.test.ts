@@ -6,19 +6,24 @@ import { mcpClient } from './mcp-client.js';
 /**
  * 비밀값 있는 OAuth 클라이언트는 비밀값을 헤더(Basic)·본문 어느 쪽으로 보내도 토큰을 받는다(등록 방식과 달라도).
  * PlayMCP 연결(2026-12-17): 본문 방식으로 등록한 클라이언트에 헤더로 보내 토큰 교환이 401 로 끊겼다.
+ * retailtok(PlayMCP) 서비스에서만 켠다. o4o-retail(ChatGPT)의 OAuth 계약은 그대로(마지막 시험).
  */
 const CALLBACK = 'https://playmcp.kakao.com/api/v1/applied-mcps/auth-method/authorize/oauth:callback';
 let t: Awaited<ReturnType<typeof createTestApp>>;
+let retail: Awaited<ReturnType<typeof createTestApp>>;
 beforeAll(async () => {
-  t = await createTestApp();
+  t = await createTestApp({ env: { APP_SERVICE: 'retailtok' } });
+  retail = await createTestApp();
 });
 afterAll(async () => {
   await t.app.close();
+  await retail.app.close();
 });
 
 const basic = (id: string, secret: string) => `Basic ${Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(secret)}`).toString('base64')}`;
 
-async function codeFor(method: 'client_secret_post' | 'client_secret_basic', label: string) {
+async function codeFor(method: 'client_secret_post' | 'client_secret_basic', label: string, app = t) {
+  const t = app;
   const reg = await t.app.inject({ method: 'POST', url: '/api/auth/oauth2/register', payload: {
     client_name: 'auth-method', redirect_uris: [CALLBACK], token_endpoint_auth_method: method,
     grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] } });
@@ -33,8 +38,8 @@ async function codeFor(method: 'client_secret_post' | 'client_secret_basic', lab
   return { id, secret, verifier, code: back.searchParams.get('code')! };
 }
 
-async function token(form: Record<string, string>, authorization?: string) {
-  const res = await t.app.inject({
+async function token(form: Record<string, string>, authorization?: string, app = t) {
+  const res = await app.app.inject({
     method: 'POST', url: '/api/auth/oauth2/token',
     headers: { 'content-type': 'application/x-www-form-urlencoded', ...(authorization ? { authorization } : {}) },
     payload: new URLSearchParams(form).toString(),
@@ -66,5 +71,12 @@ describe('OAuth 클라이언트 비밀값 전달 방식', () => {
     const viaBody = await token({ grant_type: 'authorization_code', code: c.code, redirect_uri: CALLBACK, code_verifier: c.verifier, client_id: c.id, client_secret: 'wrong-secret' });
     expect([400, 401]).toContain(viaBody.status);
     expect(viaBody.body.error).toBe('invalid_client');
+  });
+
+  it('o4o-retail(ChatGPT 쪽)에서는 옮기지 않는다: 본문 방식 클라이언트에 헤더로 보내면 그대로 거절', async () => {
+    const c = await codeFor('client_secret_post', 'auth-o4o', retail);
+    const tok = await token({ grant_type: 'authorization_code', code: c.code, redirect_uri: CALLBACK, code_verifier: c.verifier }, basic(c.id, c.secret), retail);
+    expect(tok.status).toBe(401);
+    expect(tok.body.error).toBe('invalid_client');
   });
 });

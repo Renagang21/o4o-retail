@@ -162,8 +162,9 @@ export async function buildApp(
       handler: async (request, reply) => {
         const path = request.url.split('?')[0]!;
         const isToken = request.method === 'POST' && path === '/api/auth/oauth2/token';
-        // 비밀값을 헤더·본문 어느 쪽으로 보내도 받는다(등록한 방식으로 옮김, http/oauth-client-auth.ts)
-        if (request.method === 'POST' && CLIENT_AUTH_PATHS.has(path)) {
+        // retailtok(PlayMCP)만: 비밀값을 헤더·본문 어느 쪽으로 보내도 받는다(등록한 방식으로 옮김, http/oauth-client-auth.ts).
+        // o4o-retail(ChatGPT) OAuth 계약은 별도 지시 전까지 그대로 둔다
+        if (retailtokService && request.method === 'POST' && CLIENT_AUTH_PATHS.has(path)) {
           const aligned = await alignClientAuth(db, request.headers.authorization, request.body);
           if (aligned) {
             if (aligned.authorization) request.headers.authorization = aligned.authorization;
