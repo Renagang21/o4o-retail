@@ -31,7 +31,7 @@ export const sharedHelp: Record<SharedSpace, string> = {
 };
 
 /** 상품 런칭 업무 항목(workspaceMenu 의 space: 'funding' 항목과 같은 id, e2e 가 확인한다) */
-const fundingItem: Partial<Record<MembershipView['kind'], string>> = { store: 'fundings', supplier: 'supplier-fundings' };
+const fundingItem: Partial<Record<MembershipView['kind'], string>> = { store: 'launches', supplier: 'supplier-launches' };
 
 /**
  * 공동 공간 주소. 공간 주소가 나뉜 체계(SaaS)는 그 공간의 주소,

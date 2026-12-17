@@ -298,7 +298,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
   - `SPACES_ENABLED`: 운영은 **`true` 만**(2026-12-09 대표자 결정). `deploy.yml` 이 `true` 가 아니면 배포를 거부한다. 한 주소 체계(`false`)는 대표 주소에서 운영 관리를 일반 로그인으로 열게 되므로 개발·시험 전용이다. `true` 는 `GOOGLE_CLIENT_ID` 가 있어야 배포된다. 비상 복귀는 이 변수가 아니라 **직전 배포본(Cloud Run 리비전)으로 트래픽을 되돌린다**.
   - `SUBSCRIPTION_ENFORCEMENT`: `on`|`off`. 비우면 토스 키(`TOSS_CLIENT_KEY`)가 있을 때 켜진다.
 - **`SPACES_ENABLED=true` 로 바꾸기 전 확인 목록**
-  1. DNS A 7개(admin·store·supplier·coop·community·funding·campaign)와 인증서·URL 맵 호스트 규칙.
+  1. DNS A 7개(admin·store·supplier·coop·community·launch·campaign)와 인증서·URL 맵 호스트 규칙. 상품 런칭 공간은 2026-12-16 명칭 통일로 `launch.` 이다. 옛 `funding.` 은 서버가 같은 경로로 `launch.` 에 301 하므로, 옛 링크를 살리려면 `funding` A 레코드와 인증서 도메인을 함께 둔다.
   2. Google OAuth 리디렉션 URI `https://admin.o4o-retail.co.kr/api/admin-auth/callback/google`, 자바스크립트 원본에 공간 주소.
   3. **대표자 운영자 계정에 Google 연결 완료**(대표 주소 로그인 → 내 계정 → Google 연결). 안 하면 관리자 화면에 들어갈 수 없다.
   4. 바꾼 뒤 admin. 로그인·store. 업무 화면·대표 주소 로그인 유지 확인.

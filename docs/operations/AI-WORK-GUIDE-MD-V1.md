@@ -6,7 +6,7 @@
 
 | 구성 | 위치 | 내용 |
 |---|---|---|
-| 원본 | `apps/api/src/ai/guides/*.md` | 외부 AI 업무 13개, 내장 AI 전용 1개(`funding`), 공통 3개(`_mcp-instructions`·`_errors`·`_internal-ai`) |
+| 원본 | `apps/api/src/ai/guides/*.md` | 외부 AI 업무 13개, 내장 AI 전용 1개(`launch`, 상품 런칭), 공통 3개(`_mcp-instructions`·`_errors`·`_internal-ai`) |
 | 변환기 | `apps/api/src/ai/knowledge-md.ts` | 줄 단위로 읽습니다. 의존 패키지가 없습니다. 모르는 칸·빈 칸·틀린 줄이 있으면 멈춥니다 |
 | 생성 파일 | `apps/api/src/ai/knowledge.generated.ts` | `pnpm --filter @o4o-retail/api knowledge:gen` 으로 만듭니다. 직접 고치지 않습니다 |
 | 사용처 | `knowledge.ts`(묶음) → `get_work_guide`·내장 AI 시스템 안내·MCP instructions·오류 기본 안내 | 자료 모양과 도구는 그대로입니다 |

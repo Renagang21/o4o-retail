@@ -78,7 +78,7 @@ describe('주소 공간', () => {
         supplier: origin('supplier'),
         coop: origin('coop'),
         community: origin('community'),
-        funding: origin('funding'),
+        funding: origin('launch'),
         campaign: origin('campaign'),
       },
     });
@@ -87,10 +87,19 @@ describe('주소 공간', () => {
   it('대표 주소에서 한 번 로그인하면 모든 업무 공간에서 쓴다(쿠키는 대표 도메인 전체)', async () => {
     const u = await signUpAtApex('space');
     expect(String(u.setCookie)).toMatch(/Domain=retail\.test/i);
-    for (const s of ['store', 'supplier', 'coop', 'community', 'funding', 'campaign']) {
+    for (const s of ['store', 'supplier', 'coop', 'community', 'launch', 'campaign']) {
       const me = await get(s, '/api/me', u.cookies);
       expect(me.statusCode, s).toBe(200);
     }
+  });
+
+  it('상품 런칭 공간은 launch. 주소이고, 옛 funding. 주소는 같은 경로로 launch. 에 보낸다', async () => {
+    const page = await get('funding', '/?org=x&item=fundings');
+    expect(page.statusCode).toBe(301);
+    expect(page.headers.location).toBe(`${origin('launch')}/?org=x&item=fundings`);
+    const api = await t.app.inject({ method: 'POST', url: '/api/org/fundings', headers: { host: host('funding') }, payload: {} });
+    expect(api.statusCode).toBe(308);
+    expect((await get('launch', '/api/site')).statusCode).toBe(200);
   });
 
   it('가입·외부 AI 연결·결제 웹훅은 대표 주소에서만 받는다', async () => {

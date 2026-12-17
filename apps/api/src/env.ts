@@ -117,7 +117,7 @@ const schema = z.object({
   RATE_LIMIT_OVERRIDES: z.string().max(1000).optional(),
   ALIMTALK_PROVIDER: z.enum(['none']).default('none'),
   /**
-   * 서비스별 주소 공간(admin.·store.·supplier.·coop.·community.·funding.·campaign.).
+   * 서비스별 주소 공간(admin.·store.·supplier.·coop.·community.·launch.(상품 런칭)·campaign.).
    * true 면 대표 주소(WEB_ORIGINS 첫 값) 아래 서브도메인으로 화면을 나누고, 관리자는 admin. 에서 Google 로만 로그인한다.
    * DNS·인증서가 준비된 뒤 켠다. 문제가 생기면 false 로 되돌리면 한 주소 체계로 돌아간다.
    */

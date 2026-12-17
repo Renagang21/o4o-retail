@@ -138,7 +138,7 @@ test('retailtok 전체 서비스 공간: My Home·서비스 전환·공동 공�
   const shared = page.locator('.place-grid');
   await expect(shared.getByRole('link', { name: /커뮤니티/ })).toHaveAttribute('href', '/?go=community');
   await expect(shared.getByRole('link', { name: /크리에이터 캠페인/ })).toHaveAttribute('href', '/?go=creator');
-  await expect(shared.getByRole('link', { name: /상품 런칭/ })).toHaveAttribute('href', `/?org=${store}&item=fundings`);
+  await expect(shared.getByRole('link', { name: /상품 런칭/ })).toHaveAttribute('href', `/?org=${store}&item=launches`);
   expect(await page.content()).not.toMatch(/(community|funding|campaign|store|supplier|coop)\.rt\.test/);
 
   // 상단 서비스 전환: 같은 곳들
@@ -146,7 +146,7 @@ test('retailtok 전체 서비스 공간: My Home·서비스 전환·공동 공�
   const menu = page.getByRole('menu');
   await expect(menu.getByRole('menuitem', { name: /rt 공간 공급자/ })).toHaveAttribute('href', `${at()}/?org=${supplier}`);
   await expect(menu.getByRole('menuitem', { name: /커뮤니티/ })).toHaveAttribute('href', '/?go=community');
-  await expect(menu.getByRole('menuitem', { name: /상품 런칭/ })).toHaveAttribute('href', `/?org=${store}&item=fundings`);
+  await expect(menu.getByRole('menuitem', { name: /상품 런칭/ })).toHaveAttribute('href', `/?org=${store}&item=launches`);
   await page.keyboard.press('Escape');
 
   // My Home 탭: 대표 아이콘·'My Home · retailtok'
@@ -162,10 +162,14 @@ test('retailtok 전체 서비스 공간: My Home·서비스 전환·공동 공�
     await expect.poll(() => tab(page)).toEqual({ title: `${label} · retailtok`, icon: `/brand/retailtok/v1/space/${key}.ico` });
   }
   // 상품 런칭: 매장의 상품 런칭 업무가 바로 열린다(한 주소 체계에서는 상품 런칭·캠페인 업무도 사업체 화면 안에서)
-  await page.goto(`${at()}/?org=${store}&item=fundings`);
+  await page.goto(`${at()}/?org=${store}&item=launches`);
   await expect(page.getByRole('heading', { name: 'rt 공간 매장' })).toBeVisible();
   await expect(page.getByRole('tab', { name: '상품 런칭', selected: true })).toBeVisible();
   await expect.poll(() => tab(page)).toEqual({ title: '상품 런칭 · retailtok', icon: '/brand/retailtok/v1/space/funding.ico' });
+  // 옛 업무 항목 id(?item=fundings)도 같은 업무를 연다
+  await page.goto(`${at()}/?org=${store}&item=fundings`);
+  await expect(page.getByRole('tab', { name: '상품 런칭', selected: true })).toBeVisible();
+  await page.goto(`${at()}/?org=${store}&item=launches`);
   // 같은 매장에서 다른 업무로 옮기면 매장 아이콘으로 돌아온다
   await page.getByRole('tab', { name: '홈' }).first().click();
   await expect.poll(() => tab(page)).toEqual({ title: '매장 · retailtok', icon: '/brand/retailtok/v1/space/store.ico' });

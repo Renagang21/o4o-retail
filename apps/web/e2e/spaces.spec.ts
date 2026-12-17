@@ -320,7 +320,7 @@ test('매장이 하나면 다른 매장 선택이 없고, 둘이면 이름 옆�
   await expect(page.locator('.side')).toHaveCount(0);
   // 상품 런칭: 매장 업무 화면에 따로 두지 않고 상품 런칭 공간으로
   await page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab', { name: '사업 협력' }).click();
-  await expect(page.getByRole('link', { name: '상품 런칭 참여 →' })).toHaveAttribute('href', `${at('funding')}/?org=${a}`);
+  await expect(page.getByRole('link', { name: '상품 런칭 참여 →' })).toHaveAttribute('href', `${at('launch')}/?org=${a}`);
 
   const b = JSON.parse((await post(page, '/api/organizations', { kind: 'store', name: '선택시험 2호점' })).body).id as string;
   await approve(b);
@@ -331,7 +331,7 @@ test('매장이 하나면 다른 매장 선택이 없고, 둘이면 이름 옆�
   await expect(page.getByRole('tablist', { name: '업무 영역' }).getByRole('tab', { name: '매장 홈' })).toHaveAttribute('aria-selected', 'true');
   expect(new URL(page.url()).searchParams.get('org')).toBe(b);
   // 상품 런칭 공간에서는 그 사업체의 상품 런칭 업무만
-  await page.goto(`${at('funding')}/?org=${b}`);
+  await page.goto(`${at('launch')}/?org=${b}`);
   await expect(page.getByRole('heading', { name: '선택시험 2호점' })).toBeVisible();
   await expect(page.getByRole('tablist', { name: '업무 영역' })).toHaveCount(0);
   // My Home 으로 갔다가 다시 업무 공간으로

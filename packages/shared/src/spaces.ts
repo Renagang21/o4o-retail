@@ -5,7 +5,7 @@ import type { OrgKind } from './index.js';
  * - 대표 주소(apex): 서비스 소개·가입·로그인·내 홈(/mypage)·계정·외부 AI 연결(OAuth·MCP)
  * - admin.: 플랫폼 운영(Google 전용 로그인, 12시간 세션)
  * - store. · supplier. · coop.: 사업체 종류별 업무
- * - community.: 커뮤니티, funding.: 매장 참여형 상품 런칭, campaign.: 크리에이터 캠페인
+ * - community.: 커뮤니티, launch.: 매장 참여형 상품 런칭(내부 키 funding), campaign.: 크리에이터 캠페인
  * 공개 콘텐츠(pub.)는 별도 출처라 여기에 넣지 않는다.
  */
 /** 화면·메일에 쓰는 서비스 이름. 같은 서비스를 이름만 달리 낸다(대표자 결정 2026-12-16) */
@@ -42,10 +42,18 @@ export function brandTitle(service: string, space: BrandSpace, label?: string): 
 /** 사업체 종류별 업무 공간 */
 export const kindSpace: Record<OrgKind, SpaceKey> = { store: 'store', supplier: 'supplier', cooperative: 'coop' };
 
+/**
+ * 공간 주소의 앞이름. 내부 키는 그대로 두고 주소만 사업 명칭을 따른다(상품 런칭: funding → launch., 대표자 지시 2026-12-16).
+ * 옛 주소 funding. 으로 들어오면 서버가 같은 경로로 launch. 에 보낸다(legacySpaceHosts).
+ */
+export const spaceHostLabel: Record<SpaceKey, string> = { admin: 'admin', store: 'store', supplier: 'supplier', coop: 'coop', community: 'community', funding: 'launch', campaign: 'campaign' };
+/** 옛 공간 주소 앞이름 → 공간 */
+export const legacySpaceHosts: Record<string, SpaceKey> = { funding: 'funding' };
+
 /** 대표 주소에서 공간 주소를 만든다: https://o4o-retail.co.kr → https://store.o4o-retail.co.kr */
 export function spaceOrigin(apexOrigin: string, space: SpaceKey): string {
   const u = new URL(apexOrigin);
-  u.hostname = `${space}.${u.hostname}`;
+  u.hostname = `${spaceHostLabel[space]}.${u.hostname}`;
   return u.origin;
 }
 
@@ -80,7 +88,7 @@ export const workItemIds = [
   'channel-site',
   'coops',
   'recruitments',
-  'fundings',
+  'launches',
   'billing',
   'supplier-orders',
   'offers',
@@ -88,7 +96,7 @@ export const workItemIds = [
   'supplier-contents',
   'supply-proposals',
   'supplier-recruitments',
-  'supplier-fundings',
+  'supplier-launches',
   'campaigns',
   'coop-proposals',
   'coop-orders',
@@ -104,3 +112,6 @@ export const workItemIds = [
   'contract',
 ] as const;
 export type WorkItemId = (typeof workItemIds)[number];
+
+/** 옛 업무 항목 id → 지금 id(상품 런칭 명칭 통일 2026-12-16). 옛 주소·북마크(?item=fundings)도 그대로 열린다 */
+export const legacyWorkItemIds: Record<string, WorkItemId> = { fundings: 'launches', 'supplier-fundings': 'supplier-launches' };

@@ -1,4 +1,4 @@
-import { kindSpace, type SpaceKey } from '@o4o-retail/shared';
+import { kindSpace, legacyWorkItemIds, type SpaceKey } from '@o4o-retail/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { revealSelectedTabs } from '../a11y';
 import { kindLabel, roleLabel, type MembershipView } from '../api';
@@ -27,7 +27,8 @@ function writeUrl(area: string, item: string | null) {
 /** 처음 열 업무: ?item=·옛 ?tab=·카드 등록 뒤 ?billing → 그 항목, ?area= → 그 영역, 아니면 홈 */
 function initial(menu: Menu): { area: string; item: string | null } {
   const q = new URLSearchParams(window.location.search);
-  const want = q.has('billing') ? 'billing' : (q.get('item') ?? q.get('tab'));
+  const asked0 = q.has('billing') ? 'billing' : (q.get('item') ?? q.get('tab'));
+  const want = asked0 ? (legacyWorkItemIds[asked0] ?? asked0) : null;
   const area = want ? areaOf(menu, want) : null;
   if (want && area) return { area, item: want };
   const asked = q.get('area');

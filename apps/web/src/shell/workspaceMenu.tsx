@@ -58,7 +58,7 @@ const ITEMS: MenuItem[] = [
   { id: 'channel-site', label: '홈페이지', perm: 'channels.read', render: (m) => <Channels m={m} section="site" /> },
   { id: 'coops', label: '협업체', perm: 'coop_notices.read', render: (m) => <StoreCooperatives m={m} /> },
   { id: 'recruitments', label: '공급자 모집', perm: 'recruitments.read', render: (m) => <StoreRecruitments m={m} /> },
-  { id: 'fundings', label: '상품 런칭 참여', perm: 'fundings.read', space: 'funding', render: (m) => <StoreFundings m={m} /> },
+  { id: 'launches', label: '상품 런칭 참여', perm: 'fundings.read', space: 'funding', render: (m) => <StoreFundings m={m} /> },
   { id: 'billing', label: '구독·결제', perm: 'billing.read', render: (m) => <Billing m={m} /> },
   // 공급자
   { id: 'supplier-orders', label: '받은 발주', perm: 'supplier_orders.read', render: (m) => <SupplierOrders m={m} /> },
@@ -67,7 +67,7 @@ const ITEMS: MenuItem[] = [
   { id: 'supplier-contents', label: '콘텐츠', perm: 'content.read', render: (m) => <Contents m={m} /> },
   { id: 'supply-proposals', label: '협업체 공급 제안', perm: 'supply_proposals.read', render: (m) => <SupplierCoopProposals m={m} /> },
   { id: 'supplier-recruitments', label: '판매 매장 모집', perm: 'recruitments.read', render: (m) => <SupplierRecruitments m={m} /> },
-  { id: 'supplier-fundings', label: '상품 런칭 등록', perm: 'fundings.read', space: 'funding', render: (m) => <SupplierFundings m={m} /> },
+  { id: 'supplier-launches', label: '상품 런칭 등록', perm: 'fundings.read', space: 'funding', render: (m) => <SupplierFundings m={m} /> },
   { id: 'campaigns', label: '크리에이터 캠페인', perm: 'campaigns.manage', space: 'campaign', render: (m) => <SupplierCampaigns m={m} /> },
   // 협업체
   { id: 'coop-proposals', label: '공급 제안', perm: 'coop_proposals.read', render: (m) => <CoopProposals m={m} /> },
@@ -109,7 +109,7 @@ const MENUS: Record<OrgKind, KindMenu> = {
       { id: 'trade', label: '상품·거래', short: '상품·거래', items: ['products', 'excel', 'orders', 'ledger', 'sales'] },
       { id: 'content', label: '매장 콘텐츠', short: '콘텐츠', items: ['contents', 'contents-shared'] },
       { id: 'channel', label: '매장 운영·활용', short: '운영·활용', items: ['channels', 'channel-screen', 'channel-calls', 'customer-messages', 'channel-site'] },
-      { id: 'coop', label: '사업 협력', short: '협력', items: ['coops', 'recruitments', 'fundings'] },
+      { id: 'coop', label: '사업 협력', short: '협력', items: ['coops', 'recruitments', 'launches'] },
       { id: 'ai', label: 'AI·업무 자동화', short: 'AI·자동화', items: ['assistant', 'pc'] },
     ],
     manage: { label: '매장 관리', items: ['profile', 'members', 'activity', 'billing', 'contract'] },
@@ -119,7 +119,7 @@ const MENUS: Record<OrgKind, KindMenu> = {
     areas: [
       { id: 'trade', label: '상품·주문', short: '상품·주문', items: ['supplier-orders', 'offers', 'supplier-products'] },
       { id: 'content', label: '콘텐츠', short: '콘텐츠', items: ['supplier-contents'] },
-      { id: 'coop', label: '사업 협력', short: '협력', items: ['supply-proposals', 'supplier-recruitments', 'supplier-fundings', 'campaigns'] },
+      { id: 'coop', label: '사업 협력', short: '협력', items: ['supply-proposals', 'supplier-recruitments', 'supplier-launches', 'campaigns'] },
       { id: 'ai', label: 'AI·업무 자동화', short: 'AI·자동화', items: ['assistant', 'pc'] },
     ],
     manage: { label: '공급자 관리', items: ['profile', 'members', 'activity', 'contract'] },
