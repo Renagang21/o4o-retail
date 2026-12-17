@@ -25,6 +25,9 @@
 .topbar-brand span { color: var(--accent); }
 .topbar-space { font-weight: var(--weight-semibold); color: var(--muted); padding-left: var(--space-2h); border-left: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topbar-gap { flex: 1; }
+a.main-home-link { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 44px; min-height: 36px; color: var(--accent); white-space: nowrap; }
+.brand-logo .main-home-link { align-self: center; }
+.page-head .main-home-link { margin-left: auto; }
 .user-menus { display: flex; align-items: center; gap: var(--space-2); }
 .my-home-btn { position: relative; text-decoration: none; }
 .dot-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: var(--radius-full); background: var(--bad); color: var(--accent-ink); font-size: 0.72rem; font-weight: var(--weight-bold); }
@@ -168,6 +171,8 @@
 }
 @media (max-width: 639px) {
   .brand-mark { width: 30px; height: 30px; }
+  .topbar, .topbar .user-menus { gap: var(--space-1); }
+  .topbar .main-home-link, .topbar .dd-btn, .topbar .my-home-btn { padding-inline: var(--space-1); white-space: nowrap; }
   .topbar-brand .brand-word { display: none; }
   .topbar-brand .brand-wordmark { display: none; }
   .topbar-brand .brand-mark-compact { display: block; }

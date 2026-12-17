@@ -20,6 +20,24 @@ async function post(page: Page, path: string, data: unknown) {
   );
 }
 
+test('retailtok 회원의 메인은 소개 화면이고 My Home은 개인 공간이다', async ({ page }) => {
+  await rtMember(page, 'return-home');
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 880 });
+    await page.goto(`${at()}/my`);
+    const top = page.locator('.topbar');
+    await expect(top.locator('.my-home-btn')).toBeVisible();
+    const back = top.getByRole('link', { name: '메인', exact: true });
+    await expect(back).toBeVisible();
+    expect(await top.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    if (process.env.CAPTURE_DIR) await page.screenshot({ path: `${process.env.CAPTURE_DIR}/main-return-${width}.png` });
+    await back.click();
+    await expect(page).toHaveURL(`${at()}/about`);
+    await expect(page.locator('.pub-hero')).toBeVisible();
+    await expect(page.locator('.pub-head .main-home-link')).toHaveCount(0);
+  }
+});
+
 test('대표 주소에서 매장 업무 화면이 열리고, 운영 관리는 admin. 으로 보낸다', async ({ page }) => {
   const email = `rt-${randomUUID().slice(0, 8)}@example.test`;
   const made = await fetch(`${BASE}/__e2e/users`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD, name: 'rt 시험' }) });
