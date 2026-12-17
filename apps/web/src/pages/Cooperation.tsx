@@ -6,7 +6,7 @@ import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate,
 
 /*
  * 협력 업무 화면: 판매 매장 모집 · 매장 참여형 상품 런칭 · 크리에이터 캠페인.
- * 돈이 오가지 않는다. 상품 런칭 입금·환불은 운영자가 기록하고, 캠페인 보상은 글로만 적는다.
+ * 돈이 오가지 않는다. 상품 런칭 참여금액 입금·환불은 운영자가 기록하고, 캠페인 보상은 글로만 적는다.
  */
 
 interface Offer {
