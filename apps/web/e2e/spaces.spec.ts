@@ -399,7 +399,7 @@ async function applyApproveEnter(page: Page, kind: 'store' | 'supplier' | 'coope
   const orgId = JSON.parse(res.body).id as string;
   await approve(orgId);
   await page.goto(`${at()}/my/services`);
-  const row = page.locator('.notice-list > li', { hasText: name });
+  const row = page.getByRole('table', { name: '참여 중인 사업체' }).locator('tbody tr', { hasText: name });
   await expect(row.getByText('경영자')).toBeVisible();
   await expect(row.getByText('이용 중')).toBeVisible();
   await row.getByRole('link', { name: '업무 공간으로' }).click();

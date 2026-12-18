@@ -113,11 +113,11 @@ export function Channels({ m, section }: { m: MembershipView; section?: ChannelS
           </button>
         ))}
       </div>}
-      <ErrorNote error={contents.error} loads={[contents]} />
+      {tab !== 'site' && <ErrorNote error={contents.error} loads={[contents]} />}
       {tab === 'qr' && <QrCodes m={m} canManage={canManage} contents={usable} />}
       {tab === 'screen' && <Screens m={m} canManage={canManage} contents={usable} />}
       {tab === 'calls' && <ConsultRequests m={m} />}
-      {tab === 'site' && <Homepage m={m} canManage={canManage} contents={usable} reloadContents={contents.reload} />}
+      {tab === 'site' && <Homepage contentsState={listState(contents)} m={m} canManage={canManage} contents={usable} reloadContents={contents.reload} />}
     </div>
   );
 }
@@ -527,6 +527,7 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
 // ── 홈페이지 ─────────────────────────────────────
 
 function Homepage({
+  contentsState,
   m,
   canManage,
   contents,
@@ -535,6 +536,7 @@ function Homepage({
   m: MembershipView;
   canManage: boolean;
   contents: ContentSummary[];
+  contentsState: ReturnType<typeof listState>;
   reloadContents: () => Promise<void>;
 }) {
   const site = useLoad(() => api<{ site: Site | null; publicOrigin: string }>('/api/org/site', { org: m.orgId }), [m.orgId]);
@@ -553,7 +555,12 @@ function Homepage({
       await api(`/api/org/contents/${c.id}/homepage`, { method: 'POST', org: m.orgId, body: { onHomepage: !c.onHomepage } });
       await reloadContents();
     });
-  const on = contents.filter((c) => c.onHomepage);
+  const page = usePage(contents, m.orgId);
+  const publish = (c: ContentSummary) => canManage && (
+    <button className="btn btn-sm" type="button" disabled={action.busy} onClick={() => void toggle(c)}>
+      {c.onHomepage ? '홈페이지에서 내리기' : '홈페이지에 올리기'}
+    </button>
+  );
   return (
     <>
       <Section title="매장 홈페이지">
@@ -594,20 +601,16 @@ function Homepage({
       </Section>
       {current && <SiteDesigner m={m} canManage={canManage} />}
       <PublicStats m={m} />
-      <Section title="홈페이지에 올린 콘텐츠">
-        {!on.length && <Empty>콘텐츠 자료함에서 '홈페이지에 올리기'를 켜거나 아래 목록에서 고르세요.</Empty>}
-        <ul className="plain">
-          {contents.map((c) => (
-            <li key={c.id} className="row-actions">
-              <label className="check grow">
-                <input type="checkbox" checked={c.onHomepage} disabled={!canManage || action.busy} onChange={() => void toggle(c)} />
-                {c.title}
-              </label>
-              <Badge tone={statusLabel[c.status][1]}>{statusLabel[c.status][0]}</Badge>
-            </li>
-          ))}
-        </ul>
-      </Section>
+      <ListWorkspace {...contentsState} title="홈페이지에 올린 콘텐츠" isEmpty={!contents.length} pagination={page.pagination}
+        aside={`게시 중 ${contents.filter((c) => c.onHomepage).length}건`} emptyMessage="콘텐츠 자료함에 올릴 콘텐츠가 없습니다.">
+        <DataTable caption="홈페이지 콘텐츠" rows={page.rows} rowKey={(c) => c.id} itemName={(c) => c.title}
+          selectedAction={publish} columns={[
+            { key: 'title', header: '제목', cell: (c) => c.title },
+            { key: 'status', header: '상태', cell: (c) => <Badge tone={statusLabel[c.status][1]}>{statusLabel[c.status][0]}</Badge> },
+            { key: 'site', header: '홈페이지', cell: (c) => c.onHomepage ? '게시 중' : '미게시' },
+            ...(canManage ? [{ key: 'publish', header: '게시 설정', cell: publish }] : []),
+          ]} />
+      </ListWorkspace>
     </>
   );
 }

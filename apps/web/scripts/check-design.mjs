@@ -31,11 +31,26 @@ const BREAKPOINTS = new Set(['639px', '767px', '1023px']);
 const problems = [];
 const report = (file, line, msg) => problems.push(`${relative(root, file)}:${line} ${msg}`);
 
+// 반복 행으로 회귀하기 쉬운 회원·매장 업무 목록. 홈 요약, 알림, 편집표는 대상 밖이다.
+const requiredLists = new Map([
+  ['pages/MyHome.tsx', ['참여 중인 사업체', '내가 쓴 글', '내가 쓴 댓글']],
+  ['pages/Channels.tsx', ['홈페이지 콘텐츠']],
+  ['pages/Cooperatives.tsx', ['보낸 공지']],
+]);
+
 for (const file of files) {
   const rel = relative(root, file);
   const lines = readFileSync(file, 'utf8').split('\n');
   if (/\.(tsx|ts)$/.test(file)) {
     // 한글 조합 중 Enter: Enter 로 처리하는 코드가 있으면 같은 파일에서 isImeComposing 으로 걸러야 한다
+    const captions = requiredLists.get(rel.replaceAll('\\', '/'));
+    if (captions) {
+      const tables = lines.join('\n').split('<DataTable').slice(1);
+      for (const caption of captions) {
+        if (!tables.some((t) => t.split('/>')[0].includes('caption="' + caption + '"')))
+          report(file, 1, caption + ' 목록에 표준 DataTable이 필요합니다');
+      }
+    }
     const usesIme = lines.some((l) => /isImeComposing|isComposing/.test(l));
     lines.forEach((l, i) => {
       // 사업 명칭: '펀딩' 대신 상품 런칭(기준서 13장)

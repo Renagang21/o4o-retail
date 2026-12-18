@@ -118,7 +118,7 @@ test('공급자: 받은 발주를 여러 건 골라 한 번에 접수하고 재�
 
   await page.goto(`/?org=${supOrg}`);
   await openWork(page, '받은 발주');
-  await page.getByRole('checkbox', { name: '모두 고르기' }).check();
+  await page.getByRole('table', { name: '받은 발주', exact: true }).getByRole('checkbox', { name: '모두 고르기' }).check();
   await page.getByRole('button', { name: '고른 발주 접수 (2)' }).click();
   await expect(page.getByRole('status').filter({ hasText: '2건 처리했습니다.' })).toBeVisible();
 
@@ -397,7 +397,7 @@ test('매장: 취급상품 가격표를 골라 인쇄 주소를 만들고, 공�
   await page.goto(`/?org=${store}`);
   await openWork(page, '취급상품');
   // 가격표: 두 상품을 모두 고르면 인쇄 주소에 두 취급상품이 담긴다
-  await page.getByRole('checkbox', { name: '모두 고르기' }).check();
+  await page.getByRole('table', { name: '취급상품', exact: true }).getByRole('checkbox', { name: '모두 고르기' }).check();
   await expect(page.getByText('2개 고름')).toBeVisible();
   const big = page.getByRole('link', { name: /가격표 인쇄\(크게/ });
   const href = (await big.getAttribute('href'))!;

@@ -160,7 +160,7 @@ test('retailtok 전체 서비스 공간: My Home·서비스 전환·공동 공�
   // My Home: 사업체마다 대표 주소 ?org=, 함께 쓰는 서비스는 진입 값. 공간 하위 주소(community.·funding.·campaign.)로 가지 않는다
   await page.goto(`${at()}/my/services`);
   for (const [name, id] of [['rt 공간 매장', store], ['rt 공간 공급자', supplier], ['rt 공간 협업체', coop]] as const) {
-    await expect(page.locator('.notice-list li', { hasText: name }).getByRole('link', { name: '업무 공간으로' })).toHaveAttribute('href', `${at()}/?org=${id}`);
+    await expect(page.getByRole('table', { name: '참여 중인 사업체' }).locator('tbody tr', { hasText: name }).getByRole('link', { name: '업무 공간으로' })).toHaveAttribute('href', `${at()}/?org=${id}`);
   }
   const shared = page.locator('.place-grid');
   await expect(shared.getByRole('link', { name: /커뮤니티/ })).toHaveAttribute('href', '/?go=community');
