@@ -627,7 +627,7 @@ export function SupportPage({ signedIn }: { signedIn: boolean }) {
           </div>
           <div className="pub-card">
             <strong>작업공간 문의함</strong>
-            <span>로그인한 뒤 ‘내 계정 · 문의’ 메뉴로 문의하면 처리 상황을 화면에서 볼 수 있습니다.</span>
+            <span>로그인한 뒤 ‘My Home → 문의·개선 요청’에서 문의하면 처리 상황을 화면에서 볼 수 있습니다.</span>
             <a className="btn btn-sm" href={signedIn ? '/' : '/login'}>
               {signedIn ? '작업공간으로' : '로그인'}
             </a>
