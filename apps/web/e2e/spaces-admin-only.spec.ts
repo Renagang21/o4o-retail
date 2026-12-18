@@ -312,6 +312,13 @@ test('retailtok 운영 관리: 구독·이용료 화면과 PG 점검·환불정�
   await expect(page.locator('.side-nav').first().getByRole('button', { name: '구독·결제·이용실적' })).toHaveCount(0);
   await page.goto(`${at('admin')}/admin/system`);
   await expect(page.getByText('메일 발송').first()).toBeVisible();
+  await expect(page.getByText('연동 설정은 서버 배포 설정(비밀값)에서 바꿉니다')).toBeVisible();
+  // 감사 기록 거르기 칸은 한 줄 높이다(입력칸이 세로로 늘어나지 않는다)
+  await page.goto(`${at('admin')}/admin/audit`);
+  const actionInput = page.getByLabel('동작(앞부분)');
+  await expect(actionInput).toBeVisible();
+  expect((await actionInput.boundingBox())!.height).toBeLessThan(60);
+  if (process.env.CAPTURE_DIR) await page.screenshot({ path: `${process.env.CAPTURE_DIR}/admin-audit-1280.png` });
   await expect(page.getByText('결제(토스)')).toHaveCount(0);
   // 없는 화면 주소는 관리자 첫 화면으로
   await page.goto(`${at('admin')}/admin/billing`);

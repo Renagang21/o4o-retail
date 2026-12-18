@@ -250,6 +250,7 @@ export async function buildApp(
     box: env.BILLING_ENCRYPTION_KEY ? createGrantBox(env.BILLING_ENCRYPTION_KEY) : null,
     dailyLimit: env.OPS_KAKAO_DAILY_LIMIT,
     appOrigin: webOrigin(env),
+    systemUrl: `${site.spaces ? site.spaces.admin : webOrigin(env)}/admin/system`,
     // 시스템 상태 화면용: 연동이 켜졌는지만(값은 보이지 않는다)
     config: {
       mail: !!mailer,

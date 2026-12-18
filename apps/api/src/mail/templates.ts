@@ -144,6 +144,15 @@ export function opsAlertMail(to: string, title: string, lines: string[], url: st
   };
 }
 
+/** 관리자 시스템 상태의 시험 메일(메일 발송 설정 확인용) */
+export function systemTestMail(to: string, url: string): MailMessage {
+  return {
+    to,
+    subject: `[${serviceName()} 운영] 시험 메일입니다`,
+    ...layout('메일 발송 시험', ['이 메일이 보이면 메일 발송 설정이 정상입니다.'], { label: '시스템 상태 열기', url }, '관리자가 시스템 상태 화면에서 보낸 시험 메일입니다.'),
+  };
+}
+
 /** 관리자·운영자 초대(대표 주소에서 로그인 → 수락, Google 연결 필수) */
 export function staffInviteMail(to: string, roleLabel: string, duties: string[], url: string): MailMessage {
   return {

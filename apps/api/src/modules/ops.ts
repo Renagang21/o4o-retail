@@ -3,7 +3,9 @@ import { jobStatus } from '../jobs.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
-import { operatorKakaoConnections } from '../db/schema/index.js';
+import { operatorKakaoConnections, user } from '../db/schema/index.js';
+import { maskEmail, sendDirect } from '../mail/outbox.js';
+import { systemTestMail } from '../mail/templates.js';
 import { requireActor, requireAdminWork, type RequestContext } from '../http/context.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
 import { operatorAlerts, sendOperatorKakao } from './ops-alerts.js';
@@ -26,7 +28,7 @@ export interface SystemConfigFlags {
 export function opsRoutes(
   app: FastifyInstance,
   ctx: RequestContext,
-  kakao: { gateway: KakaoGateway | null; box: GrantBox | null; dailyLimit: number; appOrigin: string; config?: SystemConfigFlags },
+  kakao: { gateway: KakaoGateway | null; box: GrantBox | null; dailyLimit: number; appOrigin: string; systemUrl?: string; config?: SystemConfigFlags },
 ) {
   const { db } = ctx;
   const available = !!(kakao.gateway && kakao.box);
@@ -68,6 +70,17 @@ export function opsRoutes(
       config: kakao.config ?? null,
       kakaoAlerts: available,
     };
+  });
+
+  /** 메일 발송 시험: 요청한 관리자 본인 주소로 한 통 보낸다(설정은 서버 비밀값이라 화면에서 바꾸지 않는다) */
+  app.post('/api/admin/system/test-mail', async (request) => {
+    const worker = await requireAdminWork(ctx, request, 'admin.system');
+    if (!ctx.mailer) throw conflict('MAIL_OFF', '메일 발송이 꺼져 있습니다.', '배포 설정(메일 발신 계정·앱 비밀번호)을 넣은 뒤 다시 시도하세요.');
+    const [me] = await db.select({ email: user.email }).from(user).where(eq(user.id, worker.userId));
+    if (!me) throw notFound('관리자 계정');
+    const sent = await sendDirect(db, ctx.mailer, 'system.test', systemTestMail(me.email, kakao.systemUrl ?? `${kakao.appOrigin}/admin/system`), { userId: worker.userId });
+    await audit(db, { actorUserId: worker.userId, action: 'system.test_mail', targetType: 'user', targetId: worker.userId, detail: { sent } });
+    return { sent, to: maskEmail(me.email) };
   });
 
   // 카카오톡 알림 연결(나에게 보내기): 운영자는 관리자 홈에서, 회원은 My Home 계정 설정에서 같은 연결을 쓴다
