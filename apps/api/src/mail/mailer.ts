@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import type { Env } from '../env.js';
+import { serviceNames } from '@o4o-retail/shared';
 
 export interface MailMessage {
   to: string;
@@ -28,7 +29,7 @@ export function createSmtpMailer(env: Env): Mailer | null {
     greetingTimeout: 10_000,
     socketTimeout: 20_000,
   });
-  const from = { name: env.EMAIL_FROM_NAME, address: env.EMAIL_FROM ?? env.SMTP_USER };
+  const from = { name: env.EMAIL_FROM_NAME ?? serviceNames[env.APP_SERVICE], address: env.EMAIL_FROM ?? env.SMTP_USER };
   return {
     async send(m) {
       await transport.sendMail({ from, to: m.to, subject: m.subject, text: m.text, html: m.html });
