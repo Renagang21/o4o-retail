@@ -31,7 +31,13 @@ describe('PC 연결 프로그램 업데이트 알림', () => {
     expect(ok.body).toBe('PK-zip');
     expect(ok.headers['content-length']).toBeUndefined(); // Cloud Run 32MiB 제한을 피해 나눠 보냄
     expect((await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/o4o-pc-agent-9.9.9.zip' })).statusCode).toBe(404);
-    expect((await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/latest.json' })).statusCode).toBe(404);
+    // 저장소에 같은 이름의 파일이 있어도 서버 설정의 공개 배포 정보만 반환한다.
+    const meta = await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/latest.json' });
+    expect(meta.statusCode).toBe(200);
+    expect(meta.json()).toEqual({ version: '0.3.0', sha256: SHA, signature: SIG });
+    expect(meta.headers['cache-control']).toBe('no-store');
+    await files.put('public', 'agent/other.json', Buffer.from('{}'), { contentType: 'application/json', metadata: {} });
+    expect((await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/other.json' })).statusCode).toBe(404);
     expect((await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/..%2Forgs%2Fx' })).statusCode).toBe(404);
   });
 
