@@ -1,7 +1,7 @@
 import { consultTopicLabel, screenVideoEmbed, type ConsultStatus, type ConsultTopic, type QrTargetType } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, type MembershipView, type Product } from '../api';
-import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad, usePage, confirmDialog } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad, usePage, confirmDialog, useListQuery } from '../ui';
 import { statusLabel, type ContentSummary } from './Content';
 import { PublicStats, SiteDesigner } from './SiteDesigner';
 
@@ -628,7 +628,10 @@ interface Consult {
 
 /** 태블릿 화면에서 손님이 누른 직원 호출. 매장 누구나 처리할 수 있다 */
 function ConsultRequests({ m }: { m: MembershipView }) {
-  const [status, setStatus] = useState<ConsultStatus>('open');
+  // 처리 대기·처리함 탭은 주소(?consult.status=)에 남는다
+  const [lq, setLq] = useListQuery('consult', { status: 'open' });
+  const status = lq.status as ConsultStatus;
+  const setStatus = (s: ConsultStatus) => setLq({ status: s });
   const list = useLoad(() => api<Consult[]>(`/api/org/consult-requests?status=${status}`, { org: m.orgId }), [m.orgId, status]);
   const action = useAction();
   const page = usePage(list.data, [m.orgId, status]);

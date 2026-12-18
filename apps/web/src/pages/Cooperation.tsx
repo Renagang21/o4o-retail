@@ -2,7 +2,7 @@ import { CAMPAIGN_NOTICE, FUNDING_NOTICE } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, can, type MembershipView } from '../api';
 import { serviceName } from '../site';
-import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, formatWon, listState, promptDialog, useAction, useLoad, usePage } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, formatWon, listState, promptDialog, useAction, useListQuery, useLoad, usePage } from '../ui';
 
 /*
  * 협력 업무 화면: 판매 매장 모집 · 매장 참여형 상품 런칭 · 크리에이터 캠페인.
@@ -39,16 +39,18 @@ interface StoreRecruitment {
 }
 
 export function StoreRecruitments({ m }: { m: MembershipView }) {
-  const [filter, setFilter] = useState<{ q: string; only: '' | 'open' | 'applied' }>({ q: '', only: '' });
-  const [applied, setApplied] = useState(filter);
+  // 검색어·거르기는 주소(?recruit.q=·recruit.only=)에 남는다
+  const [filter, setFilter] = useListQuery('recruit', { q: '', only: '' });
+  const [q, setQ] = useState(filter.q);
   const list = useLoad(() => {
     const qs = new URLSearchParams();
-    if (applied.q.trim()) qs.set('q', applied.q.trim());
-    if (applied.only) qs.set('only', applied.only);
+    if (filter.q) qs.set('q', filter.q);
+    if (filter.only) qs.set('only', filter.only);
     return api<StoreRecruitment[]>(`/api/org/recruitments${qs.size ? `?${qs}` : ''}`, { org: m.orgId });
-  }, [m.orgId, applied]);
+  }, [m.orgId, filter.q, filter.only]);
+  const page = usePage(list.data, [m.orgId, filter.q, filter.only]);
   const action = useAction();
-  const [applying, setApplying] = useState<{ id: string; message: string } | null>(null);
+  const [applying, setApplying] = useState<{ id: string; title: string; message: string } | null>(null);
   const isOwner = can(m, 'recruitments.apply');
   const apply = () =>
     action.run(async () => {
@@ -62,77 +64,118 @@ export function StoreRecruitments({ m }: { m: MembershipView }) {
       await api(`/api/org/recruitment-applications/${id}/cancel`, { method: 'POST', org: m.orgId });
       await list.reload();
     });
+  const canApply = (r: StoreRecruitment) =>
+    isOwner && r.status === 'recruiting' && (!r.myApplication || ['rejected', 'cancelled', 'terminated'].includes(r.myApplication.status));
   return (
-    <Section title="판매 매장 모집">
+    <div className="stack">
       <p className="lead">공급자가 상품을 취급할 매장을 모집합니다. 승인되면 그 상품이 취급상품에 들어갑니다. 신청은 경영자만 할 수 있고, 주문·결제는 생기지 않습니다.</p>
-      <form
-        className="form-inline"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setApplied(filter);
-        }}
+      <ListWorkspace
+        title="판매 매장 모집"
+        level={2}
+        {...listState(list)}
+        isEmpty={!list.data?.length}
+        filterActive={!!(filter.q || filter.only)}
+        emptyMessage="지금 모집 중인 공급자가 없습니다."
+        noResultsMessage="조건에 맞는 모집이 없습니다."
+        filters={
+          <form
+            className="form-inline"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setFilter({ q: q.trim() });
+            }}
+          >
+            <input aria-label="모집 검색(제목·상품·공급자)" placeholder="제목·상품·공급자" value={q} onChange={(e) => setQ(e.target.value)} />
+            <select aria-label="모집 거르기" value={filter.only} onChange={(e) => setFilter({ only: e.target.value })}>
+              <option value="">모집 중 + 신청한 것</option>
+              <option value="open">모집 중만</option>
+              <option value="applied">신청한 것만</option>
+            </select>
+            <button className="btn btn-sm">찾기</button>
+          </form>
+        }
+        pagination={page.pagination}
       >
-        <input aria-label="모집 검색(제목·상품·공급자)" placeholder="제목·상품·공급자" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
-        <select aria-label="모집 거르기" value={filter.only} onChange={(e) => setFilter({ ...filter, only: e.target.value as typeof filter.only })}>
-          <option value="">모집 중 + 신청한 것</option>
-          <option value="open">모집 중만</option>
-          <option value="applied">신청한 것만</option>
-        </select>
-        <button className="btn btn-sm">찾기</button>
-      </form>
-      <ErrorNote error={list.error ?? action.error} loads={[list]} />
-      {list.data && !list.data.length && <Empty>{applied.q || applied.only ? '조건에 맞는 모집이 없습니다.' : '지금 모집 중인 공급자가 없습니다.'}</Empty>}
-      <div className="stack">
-        {list.data?.map((r) => (
-          <article key={r.id} className="review">
+        <ErrorNote error={action.error} />
+        <DataTable
+          caption="판매 매장 모집"
+          rows={page.rows}
+          rowKey={(r) => r.id}
+          columns={[
+            {
+              key: 'title',
+              header: '모집',
+              cell: (r) => (
+                <>
+                  <strong>{r.title}</strong>
+                  <div className="small muted">
+                    {r.product.name} {r.product.barcode && `(${r.product.barcode})`}
+                  </div>
+                </>
+              ),
+            },
+            { key: 'supplier', header: '공급자', className: 'small', cell: (r) => r.supplierName },
+            {
+              key: 'price',
+              header: '공급가',
+              num: true,
+              sort: (r) => r.supplyPriceWon,
+              cell: (r) => (
+                <>
+                  {formatWon(r.supplyPriceWon)}
+                  {r.consumerPriceWon !== null && <div className="small muted">권장 {formatWon(r.consumerPriceWon)}</div>}
+                </>
+              ),
+            },
+            {
+              key: 'status',
+              header: '상태',
+              cell: (r) => (r.myApplication ? <AppBadge s={r.myApplication.status} /> : r.status === 'closed' ? <Badge>마감</Badge> : <Badge tone="ok">모집 중</Badge>),
+            },
+          ]}
+          expand={(r) =>
+            r.description || r.conditions || r.myApplication?.decisionReason ? (
+              <div className="stack-sm">
+                {r.description && <p className="pre small">{r.description}</p>}
+                {r.conditions && <p className="small pre">조건: {r.conditions}</p>}
+                {r.myApplication?.decisionReason && <p className="small text-warn">공급자 메모: {r.myApplication.decisionReason}</p>}
+              </div>
+            ) : null
+          }
+          menu={(r) => ({
+            name: r.title,
+            actions: [
+              { label: '신청하기', hidden: !canApply(r), onClick: () => setApplying({ id: r.id, title: r.title, message: '' }) },
+              {
+                label: '신청 취소',
+                danger: true,
+                hidden: !isOwner || r.myApplication?.status !== 'pending',
+                confirm: `「${r.title}」 신청을 취소할까요?`,
+                onClick: () => void cancel(r.myApplication!.id),
+              },
+            ],
+          })}
+        />
+      </ListWorkspace>
+      {applying && (
+        <Section title={`「${applying.title}」 신청`}>
+          <div className="form">
+            <label>
+              공급자에게 남길 말 <small>선택</small>
+              <textarea rows={2} maxLength={500} value={applying.message} onChange={(e) => setApplying({ ...applying, message: e.target.value })} />
+            </label>
             <div className="row-actions">
-              <h3>{r.title}</h3>
-              {r.status === 'closed' && <Badge>마감</Badge>}
-              {r.myApplication && <AppBadge s={r.myApplication.status} />}
+              <button className="btn btn-primary" disabled={action.busy} onClick={() => void apply()}>
+                신청
+              </button>
+              <button className="btn" onClick={() => setApplying(null)}>
+                취소
+              </button>
             </div>
-            <div className="small muted">
-              {r.supplierName} · {r.product.name} {r.product.barcode && `(${r.product.barcode})`}
-            </div>
-            <div className="small">
-              공급가 <strong>{formatWon(r.supplyPriceWon)}</strong> · 권장 소비자가 {formatWon(r.consumerPriceWon)}
-            </div>
-            {r.description && <p className="pre">{r.description}</p>}
-            {r.conditions && <p className="small pre">조건: {r.conditions}</p>}
-            {r.myApplication?.decisionReason && <p className="small text-warn">공급자 메모: {r.myApplication.decisionReason}</p>}
-            {isOwner && (
-              <div className="row-actions">
-                {r.status === 'recruiting' && (!r.myApplication || ['rejected', 'cancelled', 'terminated'].includes(r.myApplication.status)) && (
-                  <button className="btn btn-primary btn-sm" onClick={() => setApplying({ id: r.id, message: '' })}>
-                    신청하기
-                  </button>
-                )}
-                {r.myApplication?.status === 'pending' && (
-                  <button className="btn btn-sm" disabled={action.busy} onClick={() => void cancel(r.myApplication!.id)}>
-                    신청 취소
-                  </button>
-                )}
-              </div>
-            )}
-            {applying?.id === r.id && (
-              <div className="form">
-                <label>
-                  공급자에게 남길 말 <small>선택</small>
-                  <textarea rows={2} maxLength={500} value={applying.message} onChange={(e) => setApplying({ ...applying, message: e.target.value })} />
-                </label>
-                <div className="row-actions">
-                  <button className="btn btn-primary" disabled={action.busy} onClick={() => void apply()}>
-                    신청
-                  </button>
-                  <button className="btn" onClick={() => setApplying(null)}>
-                    취소
-                  </button>
-                </div>
-              </div>
-            )}
-          </article>
-        ))}
-      </div>
-    </Section>
+          </div>
+        </Section>
+      )}
+    </div>
   );
 }
 

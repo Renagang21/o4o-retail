@@ -1,7 +1,7 @@
 import { CONTENT_HTML_RULES, contentTemplatesFor, type ContentOrigin, type ContentStatus, type ContentTemplate } from '@o4o-retail/shared';
 import { useRef, useState } from 'react';
 import { api, type MembershipView, type Product } from '../api';
-import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad, usePage, confirmDialog } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad, usePage, confirmDialog, useListQuery } from '../ui';
 import { toUploadBase64 } from './Ledger';
 import { Field } from '../parts/Field';
 
@@ -90,7 +90,10 @@ export function Contents({ m, view: fixed }: { m: MembershipView; view?: 'librar
 }
 
 function Library({ m, canWrite, onOpen }: { m: MembershipView; canWrite: boolean; onOpen: (id: string) => void }) {
-  const [status, setStatus] = useState<ContentStatus | ''>('');
+  // 상태 거르기는 주소(?contents.status=)에 남는다
+  const [lq, setLq] = useListQuery('contents', { status: '' });
+  const status = lq.status as ContentStatus | '';
+  const setStatus = (s: ContentStatus | '') => setLq({ status: s });
   const list = useLoad(
     () => api<{ items: ContentSummary[] }>(`/api/org/contents${status ? `?status=${status}` : ''}`, { org: m.orgId }),
     [m.orgId, status],

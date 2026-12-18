@@ -367,24 +367,22 @@ interface StoreNotice {
 /** 매장: 참여 중인 협동조합의 공지(전달만, 확인 여부는 추적하지 않는다) */
 function StoreCoopNotices({ m }: { m: MembershipView }) {
   const list = useLoad(() => api<StoreNotice[]>('/api/org/cooperative-notices', { org: m.orgId }), [m.orgId]);
+  const page = usePage(list.data, m.orgId);
   if (!list.data?.length && !list.error) return null;
   return (
-    <Section title="협업체 공지">
-      <ErrorNote error={list.error} loads={[list]} />
-      <ul className="plain notice-list">
-        {list.data?.map((n) => (
-          <li key={n.id}>
-            <div className="notice-head">
-              <strong>{n.title}</strong>
-              <span className="muted small">
-                {n.cooperativeName} · {formatDate(n.createdAt)}
-              </span>
-            </div>
-            <p className="pre">{n.body}</p>
-          </li>
-        ))}
-      </ul>
-    </Section>
+    <ListWorkspace title="협업체 공지" level={2} {...listState(list)} isEmpty={!list.data?.length} emptyMessage="받은 공지가 없습니다." pagination={page.pagination}>
+      <DataTable
+        caption="협업체 공지"
+        rows={page.rows}
+        rowKey={(n) => n.id}
+        columns={[
+          { key: 'title', header: '제목', cell: (n) => <strong>{n.title}</strong> },
+          { key: 'coop', header: '협업체', className: 'small', cell: (n) => n.cooperativeName },
+          { key: 'createdAt', header: '보낸 날', className: 'small muted', sort: (n) => n.createdAt, cell: (n) => formatDate(n.createdAt) },
+        ]}
+        expand={(n) => <p className="pre">{n.body}</p>}
+      />
+    </ListWorkspace>
   );
 }
 
