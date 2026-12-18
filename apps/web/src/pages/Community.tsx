@@ -146,6 +146,7 @@ export function CommunityPage() {
 
 function Home({ go }: { go: (v: View) => void }) {
   const forums = useLoad(() => api<ForumView[]>("/api/community/forums"), []);
+  const forumPage = usePage(forums.data);
   const [kind, setKind] = useState<ArticleKind | "">("");
   const articles = useLoad(
     () =>
@@ -193,13 +194,16 @@ function Home({ go }: { go: (v: View) => void }) {
       </Section>
       <ListWorkspace
         title="포럼"
+        pagination={forumPage.pagination}
         {...listState(forums)}
         isEmpty={!forums.data?.length}
         emptyMessage="들어갈 수 있는 포럼이 없습니다."
       >
         <DataTable
           caption="포럼"
-          rows={forums.data ?? []}
+          rows={forumPage.rows}
+          itemName={(f) => f.name}
+          selectedAction={(f) => <button type="button" className="btn btn-sm" onClick={() => go({ at: "forum", slug: f.slug })}>포럼 열기</button>}
           rowKey={(f) => f.id}
           columns={[
             {
@@ -382,6 +386,8 @@ function ForumPosts({ slug, go }: { slug: string; go: (v: View) => void }) {
         <ErrorNote error={action.error} />
         <DataTable
           caption="포럼 글"
+          itemName={(p) => p.title}
+          selectedAction={(p) => <button type="button" className="btn btn-sm" onClick={() => go({ at: "post", id: p.id, slug })}>글 열기</button>}
           rows={list.data?.items ?? []}
           rowKey={(p) => p.id}
           rowClassName={(p) => (p.status === "hidden" ? "is-dim" : undefined)}

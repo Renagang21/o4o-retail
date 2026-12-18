@@ -403,6 +403,14 @@ export function CoopNotices({ m }: { m: MembershipView }) {
   const [body, setBody] = useState('');
   const action = useAction();
 
+  const sent = usePage(list.data?.notices, m.orgId);
+  const archive = (n: CoopNotice) => !n.archivedAt && (
+    <button type="button" className="btn btn-sm" disabled={action.busy}
+      onClick={() => void action.run(async () => {
+        await api(`/api/org/coop-notices/${n.id}/archive`, { method: 'POST', org: m.orgId });
+        await list.reload();
+      })}>내리기</button>
+  );
   return (
     <div className="stack">
       <Section title="공지 보내기" aside={<span className="muted">참여 매장 {list.data?.members ?? 0}곳</span>}>
@@ -426,36 +434,17 @@ export function CoopNotices({ m }: { m: MembershipView }) {
           </div>
         </form>
       </Section>
-      <Section title="보낸 공지">
-        <ErrorNote error={action.error ?? list.error} loads={[list]} />
-        {list.data?.notices.length === 0 && <Empty>보낸 공지가 없습니다.</Empty>}
-        <ul className="plain notice-list">
-          {list.data?.notices.map((n) => (
-            <li key={n.id} className={n.archivedAt ? 'is-dim' : ''}>
-              <div className="notice-head">
-                <strong>{n.title}</strong>
-                <span className="muted small">{formatDate(n.createdAt)}</span>
-                {n.archivedAt && <Badge>내림</Badge>}
-                {!n.archivedAt && (
-                  <button
-                    className="link"
-                    disabled={action.busy}
-                    onClick={() =>
-                      action.run(async () => {
-                        await api(`/api/org/coop-notices/${n.id}/archive`, { method: 'POST', org: m.orgId });
-                        await list.reload();
-                      })
-                    }
-                  >
-                    내리기
-                  </button>
-                )}
-              </div>
-              <p className="pre">{n.body}</p>
-            </li>
-          ))}
-        </ul>
-      </Section>
+      <ListWorkspace title="보낸 공지" {...listState(list)} isEmpty={!sent.rows.length}
+        emptyMessage="보낸 공지가 없습니다." pagination={sent.pagination}>
+        <ErrorNote error={action.error} />
+        <DataTable caption="보낸 공지" rows={sent.rows} rowKey={(n) => n.id} itemName={(n) => n.title}
+          selectedAction={archive} rowClassName={(n) => n.archivedAt ? 'is-dim' : undefined}
+          columns={[
+            { key: 'title', header: '제목', cell: (n) => <strong>{n.title}</strong> },
+            { key: 'date', header: '보낸 날', cell: (n) => formatDate(n.createdAt) },
+            { key: 'state', header: '상태', cell: (n) => n.archivedAt ? <Badge>내림</Badge> : archive(n) },
+          ]} expand={(n) => <p className="pre">{n.body}</p>} />
+      </ListWorkspace>
     </div>
   );
 }
