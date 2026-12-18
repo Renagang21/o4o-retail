@@ -1,6 +1,7 @@
 import { pcJobStatusLabel, pcRunStatusLabel, type PcJobStatus, type PcRunStatus, type PcTaskKind } from '@o4o-retail/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type MembershipView } from '../api';
+import { pairLocalAgent, probeLocalAgent } from '../pcAgent';
 import { download, handOffPcSheet, type Cell } from '../sheet';
 import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad } from '../ui';
 import { PcCheck, ProgramManuals } from './PcSupport';
@@ -25,6 +26,8 @@ interface Overview {
   guide: string;
   latestAgentVersion: string | null;
   agentDownloadUrl: string | null;
+  /** 한 번 실행하는 설치 파일(.cmd). 0.6.0 부터 */
+  agentSetupUrl: string | null;
 }
 
 /** a 가 b 보다 옛 버전인가 (x.y.z) */
@@ -282,84 +285,219 @@ export function PcWork({ m }: { m: MembershipView }) {
   );
 }
 
-/** 설치 파일(install.cmd)이 기본으로 연결하는 서버. 다른 서버(시험 환경)는 화면에 명령을 보여 준다 */
-const DEFAULT_SERVER = 'https://o4o-retail.co.kr';
+/** 설치를 기다리며 이 PC 연결 프로그램을 찾는 시간·간격(약국 방식: 2초마다, 10분까지) */
+const WAIT_MS = 10 * 60_000;
+const WAIT_EVERY_MS = 2000;
+const mmss = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}분 ${String(sec % 60).padStart(2, '0')}초`;
 
-function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null | undefined; reload: () => Promise<void> }) {
-  const action = useAction();
-  const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
+/** 남은 초. 1초마다 다시 그린다 */
+function useSecondsLeft(until: string | number | null) {
   const [left, setLeft] = useState(0);
   useEffect(() => {
-    if (!code) return;
-    const tick = () => setLeft(Math.max(0, Math.round((new Date(code.expiresAt).getTime() - Date.now()) / 1000)));
+    if (until === null) return;
+    const end = new Date(until).getTime();
+    const tick = () => setLeft(Math.max(0, Math.round((end - Date.now()) / 1000)));
     tick();
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
-  }, [code]);
-  const server = window.location.origin;
+  }, [until]);
+  return left;
+}
+
+type Phase = 'idle' | 'checking' | 'install' | 'pairing' | 'done' | 'already';
+
+/**
+ * PC 연결: [PC 연결] → (이 PC 에 연결 프로그램이 있으면 바로 연결) → 없으면 설치 파일 받기 → 한 번 실행 → 화면이 알아서 연결 → 완료.
+ * 자동 연결이 안 될 때(브라우저가 막음·다른 PC 에서 설치)는 화면의 연결 코드를 설치 창에 넣는다.
+ */
+function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null | undefined; reload: () => Promise<void> }) {
+  const action = useAction();
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [blocked, setBlocked] = useState(false);
+  const [autoFailed, setAutoFailed] = useState(false);
+  const [autoError, setAutoError] = useState<unknown>(null);
+  const [waitUntil, setWaitUntil] = useState<number | null>(null);
+  const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
+  const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
+  const codeLeft = useSecondsLeft(code?.expiresAt ?? null);
+  const waitLeft = useSecondsLeft(waitUntil);
+  const known = useRef<Set<string>>(new Set());
+  const busy = useRef(false);
+
+  const newCode = async () => {
+    setCopied(null);
+    setCode(await api('/api/org/pc/pairing-codes', { method: 'POST', org: m.orgId }));
+  };
+  /** 이 사업체에 내가 새로 연결한 PC 가 생겼는가(설치 창에 코드를 넣은 경우 포함) */
+  const newDeviceAppeared = async () => {
+    const now = await api<Overview>('/api/org/pc', { org: m.orgId });
+    return now.devices.some((d) => d.mine && d.status === 'active' && !known.current.has(d.id));
+  };
+  const finish = async (p: Phase) => {
+    setPhase(p);
+    setWaitUntil(null);
+    setCode(null);
+    await reload();
+  };
+  /** 한 번 살펴본다: 프로그램이 있으면 연결, 없으면 그대로 기다린다 */
+  const look = async (first: boolean) => {
+    const p = await probeLocalAgent();
+    // 로컬 네트워크 접근 권한은 https 화면에서만 묻는다(개발·시험 http 화면에서는 안내하지 않음)
+    setBlocked(p.state === 'blocked' && window.location.protocol === 'https:');
+    if (p.state === 'found') {
+      const id = p.health.deviceId;
+      if (id && (ov?.devices.some((d) => d.id === id && d.status === 'active') || (await newDeviceAppeared()))) return finish(first ? 'already' : 'done');
+      if (!autoFailed) {
+        setPhase('pairing');
+        try {
+          await pairLocalAgent(m.orgId, p.health.nonce);
+          return finish('done');
+        } catch (e) {
+          // 한 번 실패하면 다시 건네지 않고, 설치 창에 코드를 넣어 연결되기를 기다린다
+          setAutoError(e);
+          setAutoFailed(true);
+          setPhase('install');
+          return null;
+        }
+      }
+    }
+    if (!first && (await newDeviceAppeared())) return finish('done');
+    return null;
+  };
+
+  const start = () =>
+    void action.run(async () => {
+      known.current = new Set((ov?.devices ?? []).map((d) => d.id));
+      setAutoFailed(false);
+      setAutoError(null);
+      setPhase('checking');
+      if ((await look(true)) !== null) return;
+      setPhase('install');
+      setWaitUntil(Date.now() + WAIT_MS);
+      await newCode();
+    });
+
+  // 설치를 기다리는 동안 2초마다 살핀다(10분까지)
+  useEffect(() => {
+    if (phase !== 'install' || waitUntil === null) return;
+    const t = setInterval(() => {
+      if (busy.current) return;
+      if (Date.now() > waitUntil) return setWaitUntil(null);
+      busy.current = true;
+      // 잠깐 끊긴 조회는 다음 차례에 다시 본다
+      void look(false)
+        .catch(() => null)
+        .finally(() => (busy.current = false));
+    }, WAIT_EVERY_MS);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, waitUntil, autoFailed]);
+
+  const setupUrl = ov?.agentSetupUrl ?? null;
+  const zipUrl = ov?.agentDownloadUrl ?? null;
+  const open = phase === 'install' || phase === 'pairing';
   return (
     <>
       <Section
         title="매장 PC 연결"
         aside={
-          <button
-            className="btn btn-sm btn-primary"
-            disabled={action.busy}
-            onClick={() =>
-              void action.run(async () => {
-                setCode(await api('/api/org/pc/pairing-codes', { method: 'POST', org: m.orgId }));
-              })
-            }
-          >
-            PC 연결 코드 받기
-          </button>
+          !open && (
+            <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={start}>
+              PC 연결
+            </button>
+          )
         }
       >
         <p className="lead">{ov?.guide ?? '불러오는 중…'}</p>
-        {code && (
-          <div className="review">
-            {left > 0 ? (
-              <>
-                <div>
-                  연결 코드 <strong className="mono pc-code">{code.code}</strong> <span className="small muted">{left}초 남음 · 한 번만 쓸 수 있습니다</span>
-                </div>
-                <ol className="small">
-                  <li>
-                    매장 PC(Windows)에서 PC 연결 프로그램
-                    {ov?.agentDownloadUrl ? (
-                      <>
-                        {' '}
-                        <a href={ov.agentDownloadUrl} target="_blank" rel="noopener noreferrer">
-                          설치 파일(v{ov.latestAgentVersion})
-                        </a>
-                      </>
-                    ) : (
-                      ' 설치 파일'
-                    )}
-                    을 받아 압축을 풉니다. 필요한 프로그램(Node.js)이 들어 있어 따로 설치할 것이 없습니다.
-                  </li>
-                  <li>
-                    압축을 푼 폴더의 <code className="mono">install.cmd</code> 를 두 번 누르고, 위 연결 코드를 넣습니다.
-                    {server !== DEFAULT_SERVER && (
-                      <div className="muted">
-                        이 서버로 연결할 때는 PowerShell 에서:{' '}
-                        <code className="mono">
-                          powershell -ExecutionPolicy Bypass -File windows\install.ps1 -Server {server} -Code {code.code}
-                        </code>
-                      </div>
-                    )}
-                  </li>
-                  <li>이 화면에 ‘연결됨’으로 보이면 끝입니다. PC 를 켜면 자동으로 시작하고, 새 판은 업무가 없을 때 자동으로 바뀝니다.</li>
-                  <li>
-                    엑셀 자료를 읽을 폴더가 있으면 PC 에서 등록합니다:{' '}
-                    <code className="mono">%LOCALAPPDATA%\O4ORetailAgent\o4o-agent.cmd folder add 거래처엑셀 "C:\…\폴더"</code>
-                  </li>
-                </ol>
-                <p className="small muted">폴더는 PC 에서만 등록합니다(서버와 AI 는 폴더 별칭만 쓰고 다른 경로는 보낼 수 없습니다). 업무 프로그램은 등록하지 않습니다. PC 에서 실행 중인 프로그램을 이름으로 찾아 쓰며, O4O 와 AI 는 프로그램을 실행하지 않습니다.</p>
-              </>
-            ) : (
-              <span className="small muted">코드가 만료되었습니다. 다시 받으세요.</span>
+        {phase === 'checking' && <p className="small muted">이 PC 의 연결 프로그램을 찾고 있습니다…</p>}
+        {phase === 'done' && <div className="note note-ok">이 PC 를 연결했습니다. 아래 ‘연결한 PC’에서 확인하세요.</div>}
+        {phase === 'already' && <div className="note note-ok">이 PC 는 이미 이 사업체에 연결되어 있습니다.</div>}
+        {open && (
+          <div className="review pc-connect">
+            <h3>PC 연결을 진행하고 있습니다</h3>
+            <ol className="steps pc-steps">
+              <li>
+                <strong>설치 파일 받기</strong>
+                {setupUrl ? (
+                  <a className="btn btn-sm btn-primary" href={setupUrl} download>
+                    설치 파일 받기(v{ov?.latestAgentVersion})
+                  </a>
+                ) : zipUrl ? (
+                  <span className="small">
+                    <a href={zipUrl} download>
+                      설치 파일(v{ov?.latestAgentVersion}, 압축 파일)
+                    </a>{' '}
+                    을 받아 압축을 풀고 <code className="mono">install.cmd</code> 를 실행합니다.
+                  </span>
+                ) : (
+                  <div className="note note-warn">설치 파일을 준비하고 있습니다. 잠시 뒤 다시 열거나 고객 문의로 알려 주세요.</div>
+                )}
+              </li>
+              <li>
+                <strong>받은 파일을 한 번 실행</strong>
+                <span className="small muted">
+                  매장 PC(Windows)에서 실행합니다. ‘Windows의 PC 보호’ 창이 뜨면 ‘추가 정보 → 실행’을, 브라우저가 이 PC 의 다른 프로그램 접근을 물으면 ‘허용’을 누릅니다. 필요한 프로그램이 모두 들어 있어 따로 설치할 것이 없습니다.
+                </span>
+              </li>
+              <li>
+                <strong>자동 연결</strong>
+                <span className="small muted">
+                  {phase === 'pairing'
+                    ? 'PC 를 연결하고 있습니다…'
+                    : waitUntil !== null
+                      ? `설치가 끝나면 이 화면이 자동으로 연결합니다(확인 중 · ${mmss(waitLeft)} 남음).`
+                      : '자동 확인을 멈췄습니다.'}
+                </span>
+                {phase === 'install' && waitUntil === null && (
+                  <button className="btn btn-sm" disabled={action.busy} onClick={start}>
+                    다시 확인
+                  </button>
+                )}
+              </li>
+            </ol>
+            <ErrorNote error={autoError} />
+            {blocked && (
+              <div className="note note-warn">
+                브라우저가 이 PC 의 연결 프로그램 접근을 막고 있습니다. 주소창 왼쪽의 사이트 정보에서 ‘로컬 네트워크 접근’을 허용하거나, 아래 연결 코드를 설치 창에 넣으세요.
+              </div>
             )}
+            {code && (
+              <div className="pc-code-box">
+                {codeLeft > 0 ? (
+                  <>
+                    <div className="pc-code-row">
+                      <span>연결 코드</span>
+                      <strong className="mono pc-code">{`${code.code.slice(0, 4)} ${code.code.slice(4)}`}</strong>
+                      <button
+                        className="btn btn-sm"
+                        onClick={() =>
+                          navigator.clipboard
+                            .writeText(code.code)
+                            .then(() => setCopied('ok'))
+                            .catch(() => setCopied('fail'))
+                        }
+                      >
+                        코드 복사
+                      </button>
+                      {copied === 'ok' && <span className="small muted">복사했습니다</span>}
+                      {copied === 'fail' && <span className="small muted">복사하지 못했습니다. 직접 적어 두세요</span>}
+                    </div>
+                    <p className="small muted">자동 연결이 되지 않을 때 설치 창에 넣을 수 있도록 연결 코드를 복사하여 별도로 잠시 보관하세요. 한 번만 쓸 수 있습니다.</p>
+                  </>
+                ) : (
+                  <p className="small muted">연결 코드 시간이 지났습니다. 필요하면 새 코드를 받으세요.</p>
+                )}
+                <div className="pc-code-row small">
+                  {codeLeft > 0 && <span className="muted">남은 시간 {mmss(codeLeft)}</span>}
+                  <button className="btn btn-sm" disabled={action.busy} onClick={() => void action.run(newCode)}>
+                    새 코드 받기
+                  </button>
+                </div>
+              </div>
+            )}
+            <p className="small muted">
+              연결 뒤 엑셀 자료를 읽을 폴더는 PC 에서 등록합니다: <code className="mono">%LOCALAPPDATA%\O4ORetailAgent\o4o-agent.cmd folder add 거래처엑셀 "C:\…\폴더"</code>. 서버와 AI 는 폴더 별칭만 쓰고, 업무 프로그램은 PC 에서 실행 중인 것을 이름으로 찾아 씁니다(O4O 와 AI 는 프로그램을 실행하지 않습니다).
+            </p>
           </div>
         )}
         <ErrorNote error={action.error} />

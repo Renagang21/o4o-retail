@@ -2,8 +2,11 @@
 /*
  * O4O Retail 매장 PC 연결 프로그램 (약국 O4O local-agent 방식 계승, 단순화).
  *
- * - 바깥으로만 접속한다(HTTPS 폴링). PC 에 열리는 포트가 없다.
+ * - 업무는 바깥으로만 접속해 받는다(HTTPS 폴링). 이 PC 연결 창구(local.mjs)만 127.0.0.1 에 열어 같은 PC 의 웹 화면이
+ *   설치를 확인하고 연결 코드를 건네게 한다(사람이 코드를 입력하지 않아도 됨).
  * - 화면에서 받은 일회용 연결 코드(2분)로 PC 자격증명을 받는다. 자격증명은 이 PC 의 사용자 폴더에만 둔다(권한 600).
+ * - 한 PC 가 O4O Retail·retailtok 에 함께 연결될 수 있다: 서버마다 연결을 하나씩 두고 함께 폴링한다
+ *   (다른 서비스를 연결해도 앞의 연결을 덮지 않음).
  * - 서버·AI 는 정해진 업무 종류만 요청할 수 있다. 폴더는 이 PC 에서 사용자가 등록한 별칭으로만 가리킨다.
  *   서버가 경로·명령줄·인자를 보내지 못한다. 프로그램을 실행하는 업무는 없다.
  * - 웹 열기는 서버에서 사람이 확인한 업무만 내려온다.
@@ -16,7 +19,8 @@
  *   -File 로 실행하고, 값은 환경변수로만 넘긴다(명령줄 조립·셸 없음).
  *
  * 사용법:
- *   node agent.mjs pair --server https://api.example --code ABCD2345 --name "카운터 PC"
+ *   node agent.mjs pair --code ABCD2345 [--server https://o4o-retail.co.kr] [--name "카운터 PC"]
+ *                                    서버를 안 주면 O4O Retail·retailtok 에 차례로 맞춰 본다
  *   node agent.mjs folder add 거래처엑셀 "C:\\Users\\me\\Documents\\거래처"
  *   node agent.mjs status
  *   node agent.mjs run
@@ -30,11 +34,12 @@
 import { execFile } from 'node:child_process';
 import { createHash, createPublicKey, verify as verifySignature } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile, chmod } from 'node:fs/promises';
-import { homedir, platform as osPlatform, release, arch } from 'node:os';
+import { homedir, hostname, platform as osPlatform, release, arch } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SERVICE_DOMAINS, serviceOf, startLocalWindow } from './local.mjs';
 
-export const AGENT_VERSION = '0.5.0';
+export const AGENT_VERSION = '0.6.0';
 const WINDOW_TASKS = ['window.check', 'window.focus', 'window.input', 'window.elements', 'window.invoke'];
 export const TASKS = ['system.info', 'files.list', 'excel.read', 'web.open', ...(process.platform === 'win32' ? WINDOW_TASKS : [])];
 const ALIAS = /^[\p{L}\p{N}_-]{1,40}$/u;
@@ -45,7 +50,9 @@ export function configDir() {
   return join(homedir(), '.o4o-retail-agent');
 }
 const configPath = () => join(configDir(), 'config.json');
-const credentialPath = () => join(configDir(), 'credential');
+// 0.5 까지: 서버 하나(config.server) + credential 파일. 0.6 부터: 서버마다 연결(config.connections) + credentials.json
+const legacyCredentialPath = () => join(configDir(), 'credential');
+const credentialsPath = () => join(configDir(), 'credentials.json');
 
 export async function loadConfig() {
   try {
@@ -58,12 +65,48 @@ async function saveConfig(c) {
   await mkdir(configDir(), { recursive: true, mode: 0o700 });
   await writeFile(configPath(), JSON.stringify(c, null, 2));
 }
-async function loadCredential() {
+async function loadCredentials() {
   try {
-    return (await readFile(credentialPath(), 'utf8')).trim();
+    return JSON.parse(await readFile(credentialsPath(), 'utf8'));
   } catch {
-    return null;
+    return {};
   }
+}
+async function saveCredentials(c) {
+  await mkdir(configDir(), { recursive: true, mode: 0o700 });
+  await writeFile(credentialsPath(), JSON.stringify(c), { mode: 0o600 });
+  await chmod(credentialsPath(), 0o600).catch(() => undefined);
+}
+const originOf = (server) => new URL(server).origin;
+
+/** 연결 목록(서버마다 하나, 자격증명 포함). 0.5 까지의 한 서버 설정은 여기서 옮긴다 */
+export async function loadConnections() {
+  const config = await loadConfig();
+  const creds = await loadCredentials();
+  if (config.server) {
+    const server = originOf(config.server);
+    const legacy = await readFile(legacyCredentialPath(), 'utf8').then((t) => t.trim(), () => null);
+    if (legacy) {
+      creds[server] = legacy;
+      await saveCredentials(creds);
+    }
+    config.connections = [...(config.connections ?? []).filter((c) => c.server !== server), { server, deviceId: config.deviceId ?? null }];
+    delete config.server;
+    delete config.deviceId;
+    await saveConfig(config);
+    await rm(legacyCredentialPath(), { force: true });
+  }
+  return (config.connections ?? []).filter((c) => creds[c.server]).map((c) => ({ ...c, credential: creds[c.server] }));
+}
+
+/** 서버가 자격증명을 거절하면(연결 해제 등) 그 연결만 지운다. 다른 서비스 연결은 그대로 */
+export async function dropConnection(server) {
+  const config = await loadConfig();
+  config.connections = (config.connections ?? []).filter((c) => c.server !== server);
+  await saveConfig(config);
+  const creds = await loadCredentials();
+  delete creds[server];
+  await saveCredentials(creds);
 }
 
 const platformName = () => ({ win32: 'windows', darwin: 'macos' })[process.platform] ?? 'linux';
@@ -564,16 +607,33 @@ async function call(server, credential, path, body) {
   return json;
 }
 
-export async function pair({ server, code, name }) {
-  if (!server || !code || !name) throw new Error('pair --server <주소> --code <연결코드> --name <PC 이름> 이 필요합니다.');
-  const { deviceId, credential } = await call(server, null, '/api/pc-agent/pair', { code, name, platform: platformName(), agentVersion: AGENT_VERSION });
+/** 연결 코드로 이 서버에 연결한다. 같은 서버의 이전 연결은 바꾸고, 다른 서버 연결은 그대로 둔다 */
+export async function pair({ server, code, name = hostname() }) {
+  if (!server || !code) throw new Error('pair --code <연결코드> [--server <주소>] 가 필요합니다.');
+  server = originOf(server);
+  const { deviceId, credential } = await call(server, null, '/api/pc-agent/pair', { code, name: String(name).slice(0, 60) || 'PC', platform: platformName(), agentVersion: AGENT_VERSION });
+  await loadConnections();
   const config = await loadConfig();
-  config.server = server;
-  config.deviceId = deviceId;
+  config.connections = [...(config.connections ?? []).filter((c) => c.server !== server), { server, deviceId }];
   await saveConfig(config);
-  await writeFile(credentialPath(), credential, { mode: 0o600 });
-  await chmod(credentialPath(), 0o600).catch(() => undefined);
-  return { deviceId };
+  const creds = await loadCredentials();
+  creds[server] = credential;
+  await saveCredentials(creds);
+  return { deviceId, server };
+}
+
+/** 서버를 모를 때(설치 창에 코드만 넣은 경우): 서비스 주소에 차례로 맞춰 본다. 코드는 한 서버에서만 맞는다 */
+export async function pairAnyService({ code, name }) {
+  let last;
+  for (const d of SERVICE_DOMAINS) {
+    try {
+      return await pair({ server: `https://${d}`, code, name });
+    } catch (e) {
+      last = e;
+      if (e.code !== 'PC_CODE_INVALID' && e.code !== 'VALIDATION_FAILED') throw e;
+    }
+  }
+  throw last;
 }
 
 /** 마지막 업무를 받은 때(업무 중 업데이트 방지). 0 이면 시작 뒤 업무가 없었다 */
@@ -628,41 +688,64 @@ export async function pollOnce(config, credential, log = () => {}, root = instal
 }
 
 async function runLoop() {
-  const config = await loadConfig();
-  const credential = await loadCredential();
-  if (!config.server || !credential) throw new Error('아직 연결되지 않았습니다. 먼저 pair 를 실행하세요.');
   const log = (m) => console.log(`[${new Date().toLocaleString('ko-KR')}] ${m}`);
+  const config = await loadConfig();
   // 0.3 까지의 프로그램 별칭 등록은 더 쓰지 않는다(실행 중인 프로그램에서 찾는다). 남은 설정은 지운다
   if (config.programs) {
     delete config.programs;
     await saveConfig(config);
   }
   log(`O4O Retail PC 연결 프로그램 ${AGENT_VERSION} 시작 — 폴더 ${Object.keys(config.folders ?? {}).length}개`);
-  let wait = 1000;
+  // 같은 PC 의 웹 화면이 설치를 확인하고 연결 코드를 건네는 창구(연결 전에도 연다)
+  await startLocalWindow({
+    agentVersion: AGENT_VERSION,
+    deviceOf: async (service) => (await loadConnections()).find((c) => serviceOf(c.server) === service)?.deviceId ?? null,
+    onPair: ({ server, code }) => pair({ server, code }),
+    log,
+  });
+  const next = new Map(); // 서버 → 다음 폴링 시각
+  const backoff = new Map(); // 서버 → 실패 뒤 기다림
+  let idleNoted = false;
   for (;;) {
-    try {
-      const r = await pollOnce(await loadConfig(), credential, log);
-      if (r.update) {
-        // 자동 업데이트: 새 판을 따로 풀어 두고 종료(코드 3) → 실행기가 바로 새 판을 띄운다
-        try {
-          await applyUpdate(r.update, log);
-          process.exit(UPDATE_EXIT_CODE);
-        } catch (e) {
-          recordUpdateFailure(r.update.latestVersion, e);
-          log(`자동 업데이트 실패: ${e.message} 6시간 뒤 다시 시도합니다.`);
-          r.pollAfterMs = 1000;
-        }
-      }
-      wait = r.pollAfterMs;
-    } catch (e) {
-      if (e.status === 401 || e.status === 403) {
-        log(`연결이 끊겼습니다: ${e.message} ${e.nextAction ?? ''}`);
-        process.exit(2);
-      }
-      wait = Math.min(wait * 2, 60_000);
-      log(`서버에 연결하지 못했습니다 (${e.message}). ${Math.round(wait / 1000)}초 뒤 다시 시도합니다.`);
+    const conns = await loadConnections();
+    if (!conns.length) {
+      if (!idleNoted) log('아직 연결된 서비스가 없습니다. 웹 화면의 ‘매장 PC 연결’에서 연결하세요.');
+      idleNoted = true;
+      await new Promise((r) => setTimeout(r, 2000));
+      continue;
     }
-    await new Promise((r) => setTimeout(r, wait));
+    idleNoted = false;
+    for (const c of conns) {
+      if ((next.get(c.server) ?? 0) > Date.now()) continue;
+      try {
+        const r = await pollOnce({ ...(await loadConfig()), server: c.server }, c.credential, log);
+        if (r.update) {
+          // 자동 업데이트: 새 판을 따로 풀어 두고 종료(코드 3) → 실행기가 바로 새 판을 띄운다
+          try {
+            await applyUpdate(r.update, log);
+            process.exit(UPDATE_EXIT_CODE);
+          } catch (e) {
+            recordUpdateFailure(r.update.latestVersion, e);
+            log(`자동 업데이트 실패: ${e.message} 6시간 뒤 다시 시도합니다.`);
+            r.pollAfterMs = 1000;
+          }
+        }
+        backoff.delete(c.server);
+        next.set(c.server, Date.now() + r.pollAfterMs);
+      } catch (e) {
+        if (e.status === 401 || e.status === 403) {
+          log(`${c.server} 연결이 끊겼습니다: ${e.message} ${e.nextAction ?? ''} 화면에서 다시 연결하세요.`);
+          await dropConnection(c.server);
+          continue;
+        }
+        const wait = Math.min((backoff.get(c.server) ?? 1000) * 2, 60_000);
+        backoff.set(c.server, wait);
+        next.set(c.server, Date.now() + wait);
+        log(`${c.server} 에 연결하지 못했습니다 (${e.message}). ${Math.round(wait / 1000)}초 뒤 다시 시도합니다.`);
+      }
+    }
+    const soonest = Math.min(...[...next.values()]);
+    await new Promise((r) => setTimeout(r, Math.max(200, Math.min(5000, soonest - Date.now()))));
   }
 }
 
@@ -675,8 +758,10 @@ async function main(argv) {
   const [cmd, sub, ...rest] = argv;
   if (cmd === 'pair') {
     const args = [sub, ...rest];
-    const r = await pair({ server: arg(args, 'server'), code: arg(args, 'code'), name: arg(args, 'name') });
-    console.log(`연결했습니다 (PC ID ${r.deviceId}). 'node agent.mjs run' 으로 시작하세요.`);
+    const code = arg(args, 'code')?.trim().toUpperCase();
+    const server = arg(args, 'server');
+    const r = server ? await pair({ server, code, name: arg(args, 'name') }) : await pairAnyService({ code, name: arg(args, 'name') });
+    console.log(`연결했습니다 (${r.server}, PC ID ${r.deviceId}).`);
   } else if (cmd === 'folder') {
     const [alias, path] = rest;
     const config = await loadConfig();
@@ -693,7 +778,8 @@ async function main(argv) {
   } else if (cmd === 'status') {
     const config = await loadConfig();
     const root = installRoot();
-    console.log(JSON.stringify({ version: AGENT_VERSION, autoUpdate: config.autoUpdate !== false, installRoot: root, install: root ? await readState(root) : null, server: config.server, deviceId: config.deviceId, paired: !!(await loadCredential()), folders: config.folders, configDir: configDir() }, null, 2));
+    const connections = (await loadConnections()).map(({ server, deviceId }) => ({ server, deviceId }));
+    console.log(JSON.stringify({ version: AGENT_VERSION, autoUpdate: config.autoUpdate !== false, installRoot: root, install: root ? await readState(root) : null, connections, folders: config.folders, configDir: configDir() }, null, 2));
   } else if (cmd === 'run') {
     await runLoop();
   } else if (cmd === 'auto-update') {
@@ -703,9 +789,9 @@ async function main(argv) {
     console.log(`자동 업데이트: ${config.autoUpdate ? '켬' : '끔'}`);
   } else if (cmd === 'update') {
     const config = await loadConfig();
-    const credential = await loadCredential();
-    if (!config.server || !credential) throw new Error('아직 연결되지 않았습니다. 먼저 pair 를 실행하세요.');
-    const beat = await call(config.server, credential, '/api/pc-agent/heartbeat', { agentVersion: AGENT_VERSION, folders: Object.keys(config.folders ?? {}), tasks: TASKS });
+    const [conn] = await loadConnections();
+    if (!conn) throw new Error('아직 연결되지 않았습니다. 웹 화면의 ‘매장 PC 연결’에서 연결하세요.');
+    const beat = await call(conn.server, conn.credential, '/api/pc-agent/heartbeat', { agentVersion: AGENT_VERSION, folders: Object.keys(config.folders ?? {}), tasks: TASKS });
     if (!beat.update || !isOlder(AGENT_VERSION, beat.update.latestVersion)) console.log(`최신 버전(${AGENT_VERSION})입니다.`);
     else if (!signatureValid(beat.update)) throw new Error('새 판의 서명을 확인할 수 없습니다. 설치 파일을 새로 받아 설치하세요.');
     else {
