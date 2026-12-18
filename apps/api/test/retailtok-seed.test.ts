@@ -109,7 +109,8 @@ describe('시범 자료 처음부터 다시(--reset)', () => {
 
     const plan = await planDemoReset(t.db, emails);
     expect(plan.blocks).toEqual([]);
-    expect(plan.orgs.map((o) => o.id).sort()).toEqual([seeded.orgs.store, seeded.orgs.supplier].sort());
+    // 같은 이름의 시범 사업체는 모두 대상(다른 시험 파일이 만든 것이 같은 DB 에 있을 수 있다)
+    expect(plan.orgs.map((o) => o.id)).toEqual(expect.arrayContaining([seeded.orgs.store, seeded.orgs.supplier]));
     expect(plan.users).toEqual(expect.arrayContaining([seeded.accounts.owner.userId, seeded.accounts.consumer.userId, old.userId]));
     expect(plan.users).not.toContain(admin.userId);
     expect(plan.kept).toContainEqual({ id: admin.userId, reason: '운영자 계정' });
