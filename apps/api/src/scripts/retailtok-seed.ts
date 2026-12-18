@@ -21,7 +21,37 @@ import { accountSession, REVIEW_INTERNAL_DOMAIN, reviewGtin, type Session } from
  * 상품 이름·가격은 시범용 일반 상품이다(브랜드·실존 인물 없음). 대표자가 정한 값이 있으면 DEMO_PRODUCTS 를 바꾼다.
  */
 
-export const DEMO_NAMES = { store: 'O4O 시범매장', supplier: 'O4O 시범 공급자', slug: 'o4o-demo' } as const;
+export const DEMO_NAMES = { store: 'retailtok 시범매장', supplier: 'retailtok 시범 공급자', slug: 'retailtok-demo' } as const;
+/** 2026-12-18 전 이름. 남아 있으면 새 이름으로 바꿔 그대로 쓴다(대표자 결정: 자료는 그대로, 이름만 retailtok) */
+export const LEGACY_DEMO_NAMES = { store: 'O4O 시범매장', supplier: 'O4O 시범 공급자', slug: 'o4o-demo' } as const;
+
+/**
+ * 옛 이름(O4O 시범매장·O4O 시범 공급자·o4o-demo)의 시범 자료를 새 이름으로 바꾼다. 사업체·계정·자료는 그대로다.
+ * 새 이름이 이미 있으면 바꾸지 않고 알린다. 결과는 바꿀(바꾼) 건수만.
+ */
+export async function renameLegacyDemo(db: Db, apply: boolean) {
+  const rows = (
+    await db.execute<{ id: string; name: string }>(
+      sql`select id, name from organizations where not sandbox and ((kind = 'store' and name = ${LEGACY_DEMO_NAMES.store}) or (kind = 'supplier' and name = ${LEGACY_DEMO_NAMES.supplier}))`,
+    )
+  ).rows;
+  const legacy = rows;
+  // 운영에는 한 벌만 있다. 새 이름이 이미 있으면 알리기만 한다(사업체 이름은 겹쳐도 되지만 홈페이지 주소는 하나여야 한다)
+  const conflicts: string[] = [];
+  const [site] = (await db.execute<{ n: number }>(sql`select count(*)::int as n from store_sites where slug = ${LEGACY_DEMO_NAMES.slug}`)).rows;
+  const [slugTaken] = (await db.execute<{ n: number }>(sql`select count(*)::int as n from store_sites where slug = ${DEMO_NAMES.slug}`)).rows;
+  const plan = { orgs: legacy.length, site: Number(site?.n ?? 0), conflicts: [...conflicts, ...(Number(slugTaken?.n ?? 0) && Number(site?.n ?? 0) ? ['slug'] : [])] };
+  if (!apply || plan.conflicts.length) return { ...plan, renamed: false };
+  await db.transaction(async (tx) => {
+    for (const kind of ['store', 'supplier'] as const) {
+      await tx.update(organizations).set({ name: DEMO_NAMES[kind] }).where(and(eq(organizations.kind, kind), eq(organizations.name, LEGACY_DEMO_NAMES[kind]), eq(organizations.sandbox, false)));
+    }
+    await tx.execute(
+      sql`update store_sites set slug = ${DEMO_NAMES.slug}, title = replace(title, ${LEGACY_DEMO_NAMES.store}, ${DEMO_NAMES.store}), updated_at = now() where slug = ${LEGACY_DEMO_NAMES.slug}`,
+    );
+  });
+  return { ...plan, renamed: plan.orgs + plan.site > 0 };
+}
 
 export const DEMO_PRODUCTS = [
   { name: '국산 현미 누룽지 200g', supplyPriceWon: 2800, priceWon: 4500 },
@@ -68,6 +98,9 @@ export async function seedRetailtokDemo(
   const owner = await login(opts.accounts.owner, opts.password, '시범매장 경영자');
   const consumer = await login(opts.accounts.consumer, opts.password, '시범 소비자');
 
+  // 옛 이름으로 만든 시범 자료가 있으면 새 이름으로 바꿔 그대로 쓴다(새로 만들지 않게)
+  const renamed = await renameLegacyDemo(db, true);
+  if (renamed.conflicts.length) throw new Error(`옛 이름과 새 이름의 시범 자료가 함께 있습니다(${renamed.conflicts.join(', ')}). 하나만 남긴 뒤 다시 실행하세요.`);
   // 매장은 이 경영자가 가진 시범매장, 공급자는 이름으로 찾는다(공급자 계정은 내부 계정이라 매번 다르다)
   const owned = async (kind: 'store' | 'supplier', name: string, userId?: string) => {
     const [row] = await db
@@ -197,8 +230,8 @@ async function main() {
   const args = process.argv.slice(2);
   const accounts = { owner: argValue(args, '--owner'), consumer: argValue(args, '--consumer') };
   const emailOk = (e?: string) => !!e && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
-  if (!emailOk(accounts.owner) || !emailOk(accounts.consumer)) {
-    console.error('사용법: RETAILTOK_SEED_PASSWORD=... node dist/scripts/retailtok-seed.js --owner <이메일> --consumer <이메일> [--fix-passwords] [--apply]');
+  if (!args.includes('--rename') && (!emailOk(accounts.owner) || !emailOk(accounts.consumer))) {
+    console.error('사용법: RETAILTOK_SEED_PASSWORD=... node dist/scripts/retailtok-seed.js --owner <이메일> --consumer <이메일> [--fix-passwords | --rename] [--apply]');
     process.exit(1);
   }
   const { loadEnv } = await import('../env.js');
@@ -212,6 +245,18 @@ async function main() {
     try {
       const result = await fixDemoPasswords(db, accounts as DemoAccounts, raw, args.includes('--apply'));
       console.log(JSON.stringify(result.applied ? result : { ...result, note: '--apply 를 붙이면 fix 인 계정만 바꿉니다' }, null, 2));
+    } finally {
+      await pool.end();
+    }
+    return;
+  }
+  if (args.includes('--rename')) {
+    const { createDb } = await import('../db/client.js');
+    const { db, pool } = createDb(env.DATABASE_URL);
+    try {
+      const result = await renameLegacyDemo(db, args.includes('--apply'));
+      console.log(JSON.stringify(args.includes('--apply') ? result : { ...result, note: '--apply 를 붙이면 이름·홈페이지 주소만 바꿉니다' }, null, 2));
+      if (result.conflicts.length) process.exitCode = 2;
     } finally {
       await pool.end();
     }
