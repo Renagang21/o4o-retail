@@ -285,6 +285,23 @@ test('retailtok 운영 관리: 구독·이용료 화면과 PG 점검·환불정�
   await expect(page.getByRole('heading', { name: '약관·사업자 정보' }).first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'PG 신청 전 점검' })).toHaveCount(0);
   await expect(page.getByRole('option', { name: /환불/ })).toHaveCount(0);
+  // 약관 이름을 누르면 원문이 열린다(시험용 초안을 만들어 확인하고 지운다)
+  const draft = await post(page, '/api/admin/policies', { kind: 'terms', audience: 'all', title: '이용약관', content: '원문 보기 시험 본문입니다.', effectiveDate: '2099-01-01', changeType: 'initial', changeReason: '', comparison: '' });
+  expect(draft.status, draft.body).toBe(201);
+  await page.reload();
+  await page.getByRole('table', { name: '약관 판' }).getByRole('row', { name: /초안/ }).getByRole('button', { name: /^이용약관 · / }).first().click();
+  const doc = page.getByRole('region', { name: '약관 원문' });
+  await expect(doc).toContainText('원문 보기 시험 본문입니다.');
+  if (process.env.CAPTURE_DIR) {
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 880 });
+      await page.screenshot({ path: `${process.env.CAPTURE_DIR}/legal-view-${width}.png` });
+    }
+    await page.setViewportSize({ width: 1280, height: 880 });
+  }
+  await doc.getByRole('button', { name: '닫기' }).click();
+  const draftId = JSON.parse(draft.body).id as string;
+  expect(await page.evaluate(async (id) => (await fetch(`/api/admin/policies/${id}`, { method: 'DELETE', credentials: 'include' })).status, draftId)).toBeLessThan(300);
   const menu = page.locator('.side-nav').first();
   await expect(menu.getByRole('button', { name: '이용료·환불' })).toHaveCount(0);
   await page.goto(`${at('admin')}/operations`);

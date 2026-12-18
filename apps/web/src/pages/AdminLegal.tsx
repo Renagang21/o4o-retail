@@ -17,7 +17,7 @@ import {
   type PolicyPhase,
   type PolicyResponseState,
 } from '@o4o-retail/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type PolicyBrief } from '../api';
 import { subscriptionOffered } from '../site';
 import { Badge, DataTable, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad, usePage, confirmDialog } from '../ui';
@@ -97,6 +97,11 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
       setForm(null);
       setDetail(await api<PolicyDetail>(`/api/admin/policies/${id}`));
     });
+  // 원문은 목록 위에 열리므로 그 자리로 옮긴다
+  const detailRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (detail) detailRef.current?.scrollIntoView({ block: 'start' });
+  }, [detail?.id]);
   const save = () =>
     action.run(async () => {
       if (!form) return;
@@ -215,7 +220,7 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
         </section>
       )}
       {detail && (
-        <section className="card review">
+        <section className="card review" ref={detailRef} aria-label="약관 원문">
           <h3>
             {policyKindLabel[detail.kind]} · {policyAudienceLabel[detail.audience]} 제{detail.version}판 <Badge tone={phaseTone[detail.phase]}>{policyPhaseLabel[detail.phase]}</Badge>
           </h3>
@@ -224,14 +229,20 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
             {detail.changeReason && ` · 사유: ${detail.changeReason}`} · 통지 {detail.responses.noticed}명 · 동의 {detail.responses.accepted} · 거절 {detail.responses.rejected}
           </p>
           {detail.comparison && <div className="pre small">{detail.comparison}</div>}
-          <p className="small muted">{detail.diff.from ? `제${detail.diff.from.version}판과 비교` : '이전 판 없음(전체 본문)'}</p>
-          <div className="diff">
-            {detail.diff.lines.map((l, i) => (
-              <div key={i} className={`d-${l.op}`}>
-                {l.text || ' '}
+          <h4>{detail.title}</h4>
+          <div className="pre">{detail.content}</div>
+          {detail.diff.from && (
+            <>
+              <p className="small muted">제{detail.diff.from.version}판과 비교(바뀐 줄 표시)</p>
+              <div className="diff">
+                {detail.diff.lines.map((l, i) => (
+                  <div key={i} className={`d-${l.op}`}>
+                    {l.text || ' '}
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            </>
+          )}
           <div className="row-actions">
             <button className="btn" onClick={() => setDetail(null)}>
               닫기
@@ -262,7 +273,9 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
               header: '약관',
               cell: (d) => (
                 <>
-                  {policyKindLabel[d.kind]} · {policyAudienceLabel[d.audience]} 제{d.version}판
+                  <button type="button" className="btn-link" onClick={() => show(d.id)}>
+                    {policyKindLabel[d.kind]} · {policyAudienceLabel[d.audience]} 제{d.version}판
+                  </button>
                   <div className="small muted">
                     {policyChangeTypeLabel[d.changeType]}
                     {d.changeReason && ` · ${d.changeReason}`}
@@ -279,7 +292,7 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
             name: `${policyKindLabel[d.kind]} 제${d.version}판`,
             inline: { label: '게시', hidden: d.phase !== 'draft', onClick: () => publish(d) },
             actions: [
-              { label: '비교·집계', onClick: () => show(d.id) },
+              { label: '원문 보기', onClick: () => show(d.id) },
               { label: '고치기', hidden: d.phase !== 'draft', onClick: () => edit(d.id) },
               { label: '게시 취소', hidden: !(d.phase === 'scheduled' && !d.effectiveTo), onClick: () => withdraw(d) },
               { label: '삭제', danger: true, hidden: d.phase !== 'draft', onClick: () => remove(d) },
