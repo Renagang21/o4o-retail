@@ -285,7 +285,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
      - 등록됨: 스케줄러 `o4o-retail-mail-10min`, `*/10 * * * *`, Asia/Seoul. 스케줄러 서비스 계정에 run.invoker.
   4. 실제 도착 확인(가입 인증·비밀번호 재설정·초대). 운영자 화면 '메일 발송 기록'에서 실패 확인.
   5. 이메일 가입은 항상 메일 인증을 마쳐야 끝난다(2026-12-14, 켜고 끄는 설정 없음). 메일 발송이 꺼져 있으면 이메일 가입을 받지 않는다(소셜 로그인은 그대로).
-- 발신 표시 이름은 `EMAIL_FROM_NAME`(기본 `O4O Retail`). 보내는 주소는 Gmail 계정 주소로 표시된다.
+- 발신 표시 이름은 `EMAIL_FROM_NAME`(비우면 서비스 이름: `O4O Retail`·`retailtok`). 보내는 주소는 Gmail 계정 주소로 표시된다.
 
 ### 6-2. 상용화 준비 설정 (2026-12-08, 마이그레이션 0021)
 

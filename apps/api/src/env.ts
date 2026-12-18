@@ -61,7 +61,8 @@ const schema = z.object({
   SMTP_PASS: z.string().min(1).optional(),
   /** 보내는 주소. 비우면 SMTP_USER */
   EMAIL_FROM: z.email().optional(),
-  EMAIL_FROM_NAME: z.string().min(1).max(60).default('O4O Retail'),
+  /** 보내는 사람 이름. 비우면 서비스 이름(O4O Retail·retailtok) */
+  EMAIL_FROM_NAME: z.string().min(1).max(60).optional(),
   /** 매장 PC 연결 프로그램 최신 배포판(없으면 업데이트 안내를 하지 않는다). 내려받기 주소는 https, sha256 은 64자 16진수 */
   PC_AGENT_LATEST_VERSION: z.string().regex(/^\d+\.\d+\.\d+$/).optional(),
   PC_AGENT_DOWNLOAD_URL: z.url({ protocol: /^https$/ }).optional(),
