@@ -1,7 +1,7 @@
 import { useCan } from './adminNav';
 import { useState } from 'react';
 import { api } from '../api';
-import { Badge, DataTable, ErrorNote, ListWorkspace, formatDate, listState, promptDialog, useAction, useListQuery, useLoad, usePage } from '../ui';
+import { Badge, DataTable, ErrorNote, ListWorkspace, formatDate, listState, useAction, useListQuery, useLoad, usePage } from '../ui';
 
 interface AdminUser {
   id: string;
@@ -31,14 +31,8 @@ export function AdminUsers() {
   const list = useLoad(() => api<AdminUser[]>(`/api/admin/users?withdrawn=${withdrawn}${query ? `&q=${encodeURIComponent(query)}` : ''}`), [query, withdrawn]);
   const page = usePage(list.data, filter);
   const action = useAction();
-  // 탈퇴 처리는 사유를 받아 처리 기록에 남긴다(API 필수). 창을 닫으면 아무것도 하지 않는다
   const withdraw = async (u: AdminUser) => {
-    const reason = await promptDialog(
-      `${u.name} (${u.email}) 회원을 탈퇴 처리합니다. 로그인·세션·외부 AI 연결이 끊기고 이름·이메일이 지워집니다. 되돌릴 수 없습니다. 혼자 경영자인 사업체가 있으면 거절됩니다.`,
-      { label: '처리 사유', required: true, minLength: 1, maxLength: 500, multiline: true, confirmLabel: '탈퇴 처리', danger: true },
-    );
-    if (reason === null) return;
-    if (await action.run(() => api(`/api/admin/users/${u.id}/withdraw`, { method: 'POST', body: { reason } }))) await list.reload();
+    if (await action.run(() => api(`/api/admin/users/${u.id}/withdraw`, { method: 'POST' }))) await list.reload();
   };
 
   return (
@@ -98,6 +92,7 @@ export function AdminUsers() {
               label: '탈퇴 처리',
               danger: true,
               hidden: !can('admin.users.withdraw') || !!u.withdrawnAt || u.isAdmin,
+              confirm: `${u.name} (${u.email}) 회원을 탈퇴 처리할까요? 로그인·세션·외부 AI 연결이 끊기고 이름·이메일이 지워집니다. 되돌릴 수 없습니다. 혼자 경영자인 사업체가 있으면 거절됩니다.`,
               onClick: () => withdraw(u),
             },
           ],

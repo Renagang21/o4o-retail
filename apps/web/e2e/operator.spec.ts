@@ -99,9 +99,9 @@ test('운영 커뮤니티: 포럼 보관·되살리기', async ({ browser }) => 
 });
 
 /*
- * 회원 탈퇴 처리: 행 메뉴 → 처리 사유 입력 창(사유 없이는 처리 단추가 눌리지 않고, 취소하면 아무것도 하지 않음) → 탈퇴
+ * 회원 탈퇴 처리: 행 메뉴 → 확인 창 한 번(사유는 받지 않음, 취소하면 그대로) → 탈퇴되어 목록에서 빠진다
  */
-test('관리자 회원 탈퇴 처리: 처리 사유를 받아 보낸다', async ({ browser }) => {
+test('관리자 회원 탈퇴 처리: 확인 한 번으로 처리한다', async ({ browser }) => {
   const member = await browser.newContext({ baseURL: BASE });
   const { email } = await signUp(member.request, 'withdraw-me');
   await member.close();
@@ -114,13 +114,13 @@ test('관리자 회원 탈퇴 처리: 처리 사유를 받아 보낸다', async 
   const dlg = page.getByRole('dialog');
   await row.getByRole('button', { name: /업무/ }).click();
   await page.getByRole('menuitem', { name: '탈퇴 처리' }).click();
-  await expect(dlg.getByRole('button', { name: '탈퇴 처리' })).toBeDisabled();
+  await expect(dlg).toContainText('되돌릴 수 없습니다');
+  await expect(dlg.getByRole('textbox')).toHaveCount(0);
   await dlg.getByRole('button', { name: '취소' }).click();
   await expect(dlg).toHaveCount(0);
   await expect(row).toContainText('이용 중');
   await row.getByRole('button', { name: /업무/ }).click();
   await page.getByRole('menuitem', { name: '탈퇴 처리' }).click();
-  await dlg.getByLabel(/처리 사유/).fill('로그인 수단이 없어 다시 가입하려는 본인 요청');
   if (process.env.E2E_CAPTURE_DIR) {
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
