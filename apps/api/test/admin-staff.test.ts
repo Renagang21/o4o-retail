@@ -229,7 +229,7 @@ describe('보호 규칙', () => {
   it('관리자·운영자 계정은 회원 탈퇴 처리를 할 수 없다', async () => {
     const op = await signUp(t, 'op-withdraw');
     await inviteAndAccept(op, 'operator', ['members']);
-    const res = await boss.request('POST', `/api/admin/users/${op.userId}/withdraw`, { body: { reason: '시험' } });
+    const res = await boss.request('POST', `/api/admin/users/${op.userId}/withdraw`);
     expect(res.status).toBe(409);
   });
 });

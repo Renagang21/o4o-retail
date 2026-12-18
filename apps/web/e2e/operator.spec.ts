@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { adminDuties, adminDutyLabel, adminScreens, allowedAdminWorks } from '@o4o-retail/shared';
-import { ADMIN, BASE, call, signIn } from './helpers';
+import { ADMIN, BASE, call, signIn, signUp } from './helpers';
 
 /*
  * A5 화면 권한 점검: 담당 업무를 하나만 맡은 운영자가 볼 수 있는 화면을 모두 열어,
@@ -95,5 +95,41 @@ test('운영 커뮤니티: 포럼 보관·되살리기', async ({ browser }) => 
   await page.getByRole('menuitem', { name: '되살리기' }).click();
   await expect(row).toContainText('운영 중');
   expect((await call<{ slug: string }[]>(ctx.request, 'GET', '/api/community/forums')).some((f) => f.slug === slug)).toBe(true);
+  await ctx.close();
+});
+
+/*
+ * 회원 탈퇴 처리: 행 메뉴 → 확인 창 한 번(사유는 받지 않음, 취소하면 그대로) → 탈퇴되어 목록에서 빠진다
+ */
+test('관리자 회원 탈퇴 처리: 확인 한 번으로 처리한다', async ({ browser }) => {
+  const member = await browser.newContext({ baseURL: BASE });
+  const { email } = await signUp(member.request, 'withdraw-me');
+  await member.close();
+  const ctx = await browser.newContext({ baseURL: BASE, viewport: { width: 1280, height: 900 } });
+  await signIn(ctx.request, ADMIN.email, ADMIN.password);
+  const page = await ctx.newPage();
+  await page.goto(`/admin/users?users.q=${encodeURIComponent(email)}`);
+  const row = page.getByRole('row').filter({ hasText: email });
+  await expect(row).toContainText('이용 중');
+  const dlg = page.getByRole('dialog');
+  await row.getByRole('button', { name: /업무/ }).click();
+  await page.getByRole('menuitem', { name: '탈퇴 처리' }).click();
+  await expect(dlg).toContainText('되돌릴 수 없습니다');
+  await expect(dlg.getByRole('textbox')).toHaveCount(0);
+  await dlg.getByRole('button', { name: '취소' }).click();
+  await expect(dlg).toHaveCount(0);
+  await expect(row).toContainText('이용 중');
+  await row.getByRole('button', { name: /업무/ }).click();
+  await page.getByRole('menuitem', { name: '탈퇴 처리' }).click();
+  if (process.env.E2E_CAPTURE_DIR) {
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.screenshot({ path: `${process.env.E2E_CAPTURE_DIR}/withdraw-${width}.png` });
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+  }
+  await dlg.getByRole('button', { name: '탈퇴 처리' }).click();
+  await expect(page.getByText(email)).toHaveCount(0);
+  await expect(page.locator('.note-error')).toHaveCount(0);
   await ctx.close();
 });

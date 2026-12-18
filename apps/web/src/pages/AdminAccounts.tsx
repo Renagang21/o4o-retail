@@ -32,7 +32,7 @@ export function AdminUsers() {
   const page = usePage(list.data, filter);
   const action = useAction();
   const withdraw = async (u: AdminUser) => {
-    if (await action.run(() => api(`/api/admin/users/${u.id}/withdraw`, { method: 'POST', body: {} }))) await list.reload();
+    if (await action.run(() => api(`/api/admin/users/${u.id}/withdraw`, { method: 'POST' }))) await list.reload();
   };
 
   return (

@@ -1,4 +1,4 @@
-import { adminUserQuery, adminWithdrawInput, withdrawAccountInput } from '@o4o-retail/shared';
+import { adminUserQuery, withdrawAccountInput } from '@o4o-retail/shared';
 import { and, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -53,8 +53,8 @@ export function accountRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
   app.post('/api/admin/users/:id/withdraw', async (request) => {
     const admin = await requireAdminWork(ctx, request, 'admin.users.withdraw');
     const { id } = z.object({ id: z.string().min(1).max(100) }).parse(request.params);
-    const input = adminWithdrawInput.parse(request.body);
-    return withdrawAccount(db, id, { reason: input.reason, processedBy: 'admin', actorUserId: admin.userId, kakaoAdminKey: opts.kakaoAdminKey }, now());
+    // 관리자 탈퇴 처리는 사유를 받지 않는다(관리자 결정, 처리 기록에는 처리자만). 사유는 본인 탈퇴의 것
+    return withdrawAccount(db, id, { processedBy: 'admin', actorUserId: admin.userId, kakaoAdminKey: opts.kakaoAdminKey }, now());
   });
 
   /**

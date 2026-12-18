@@ -51,7 +51,6 @@ export type TransferOwnerInput = z.infer<typeof transferOwnerInput>;
 export const withdrawAccountInput = z.object({
   confirm: z.literal('탈퇴', { error: '확인란에 ‘탈퇴’ 라고 입력하세요.' }),
 });
-export const adminWithdrawInput = z.object({ reason: z.string().trim().min(1, '처리 사유를 적어 주세요.').max(500) });
 export const adminUserQuery = z.object({ q: z.string().trim().max(120).default(''), withdrawn: z.enum(['include', 'only', 'exclude']).default('exclude') });
 
 // ── 로그인 전 공개 문의(도입·제휴) ──
