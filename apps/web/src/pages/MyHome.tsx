@@ -2,15 +2,15 @@ import { StaffInviteAccept } from './StaffInviteAccept';
 import { ReviewRequests } from './ReviewRequests';
 import { useEffect, useState } from 'react';
 import { api, kindLabel, roleLabel, type Me } from '../api';
-import { Link, WorkFooter } from '../public/PublicSite';
-import { PlaceLink, TopBar } from '../shell/TopBar';
-import { liveMemberships, loadPrefs, membershipStatus, placesOf, recordVisit, setPinned, sharedHelp, sharedHref, sharedSpacesFor, type HomePrefs, type Place } from '../shell/places';
+import { WorkFooter } from '../public/PublicSite';
+import { TopBar } from '../shell/TopBar';
+import { liveMemberships, membershipStatus, recordVisit, sharedHelp, sharedHref, sharedSpacesFor } from '../shell/places';
 import { orgHref, serviceName, spaceHref, splitSpaces } from '../site';
 import { setTabIcon } from '../tabBrand';
 import { Badge, ConfirmHost, Empty, ErrorNote, Section, formatDate, useLoad } from '../ui';
 import { AccountInfo, AccountSettings, InquiriesSection, MyNotices } from './Account';
 import { AiConnections } from './AiConnections';
-import { GettingStartedPage, StartSummaryCard } from './GettingStarted';
+import { GettingStartedPage } from './GettingStarted';
 import { InviteAccept } from './InviteAccept';
 import { MyStoreMessages } from './MyStoreMessages';
 import { NewOrgForm } from './NewOrgForm';
@@ -23,20 +23,9 @@ import { permissions, spaceLabel } from '@o4o-retail/shared';
  * 사업체 업무는 각 업무 공간에서 하고, 여기서는 들어가는 길과 내 상태만 보인다. 관리자 링크는 없다.
  */
 
-export const MY_VIEWS = [
-  { path: '/my', label: '홈' },
-  { path: '/my/start', label: '처음 시작하기' },
-  { path: '/my/notifications', label: '알림' },
-  { path: '/my/messages', label: '내 문의' },
-  { path: '/my/services', label: '서비스 이용·신청' },
-  { path: '/my/activity', label: '커뮤니티 활동' },
-  { path: '/my/profile', label: '내 정보' },
-  { path: '/my/ai', label: 'AI 연결' },
-  { path: '/my/settings', label: '계정 설정' },
-  { path: '/my/support', label: '문의·개선 요청' },
-] as const;
-export type MyPath = (typeof MY_VIEWS)[number]['path'];
-export const isMyPath = (p: string): p is MyPath => MY_VIEWS.some((v) => v.path === p);
+import { MyNavigation, MY_VIEWS, type MyPath } from './MyNavigation';
+import { Overview } from './MyOverview';
+export { isMyPath, MY_VIEWS, type MyPath } from './MyNavigation';
 
 export function MyHome({ path }: { path: MyPath }) {
   const me = useLoad(() => api<Me>('/api/me'), []);
@@ -56,18 +45,12 @@ export function MyHome({ path }: { path: MyPath }) {
     <div className="my">
       <TopBar me={me.data} spaceName="My Home" />
       <div className="my-body">
-        <nav className="my-nav" aria-label="My Home 메뉴">
-          {MY_VIEWS.map((v) => (
-            <Link key={v.path} href={v.path} className={`my-nav-item ${v.path === path ? 'is-active' : ''}`}>
-              {v.label}
-              {v.path === '/my/notifications' && !!me.data?.noticesUnread && <span className="dot-count">{me.data.noticesUnread}</span>}
-            </Link>
-          ))}
-        </nav>
+        <MyNavigation path={path} me={me.data} />
         <main className="my-main">
           <ConfirmHost />
           <header className="page-head">
-            <h1>{title}</h1>
+            <h1>{path === '/my' ? 'My Home' : title}</h1>
+            {path === '/my' && me.data && <span className="muted small">{me.data.user.name}님의 개인 공간</span>}
           </header>
           <ErrorNote error={me.error} loads={[me]} />
           {me.data && staffInvite && <StaffInviteAccept token={staffInvite} email={me.data.user.email} onClose={() => setStaffInvite(null)} />}
@@ -85,7 +68,7 @@ export function MyHome({ path }: { path: MyPath }) {
 function MyView({ path, me, reload }: { path: MyPath; me: Me; reload: () => Promise<void> }) {
   switch (path) {
     case '/my':
-      return <Overview me={me} />;
+      return <Overview key={me.user.userId} me={me} />;
     case '/my/start':
       return <GettingStartedPage me={me} />;
     case '/my/notifications':
@@ -105,122 +88,6 @@ function MyView({ path, me, reload }: { path: MyPath; me: Me; reload: () => Prom
     case '/my/support':
       return <InquiriesSection memberships={me.memberships} />;
   }
-}
-
-/** 즐겨찾기·최근 이동(서버 저장)을 읽고, 즐겨찾기를 켜고 끈다 */
-function usePrefs() {
-  const prefs = useLoad(loadPrefs, []);
-  const [local, setLocal] = useState<HomePrefs | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const now = local ?? prefs.data ?? { pinned: [], recent: [] };
-  const toggle = async (key: string) => {
-    const on = !now.pinned.includes(key);
-    setLocal({ ...now, pinned: on ? [...now.pinned, key] : now.pinned.filter((k) => k !== key) });
-    try {
-      setLocal(await setPinned(key, on));
-      setError(null);
-    } catch (e) {
-      setLocal(now);
-      setError(e);
-    }
-  };
-  return { now, toggle, error: error ?? prefs.error, prefs };
-}
-
-function PlaceCard({ p, pinned, onPin }: { p: Place; pinned: boolean; onPin: () => void }) {
-  return (
-    <div className="place-card">
-      <PlaceLink p={p} className="place-link" />
-      {p.status && <Badge tone={p.status.tone}>{p.status.label}</Badge>}
-      <button type="button" className={`pin ${pinned ? 'is-on' : ''}`} aria-pressed={pinned} aria-label={`${p.label} 즐겨찾기${pinned ? ' 해제' : ''}`} title={pinned ? '즐겨찾기 해제' : '즐겨찾기'} onClick={onPin}>
-        {pinned ? '★' : '☆'}
-      </button>
-    </div>
-  );
-}
-
-function Overview({ me }: { me: Me }) {
-  const places = placesOf(me);
-  const byKey = new Map(places.map((p) => [p.key, p]));
-  const { now, toggle, error, prefs } = usePrefs();
-  const pinned = now.pinned.map((k) => byKey.get(k)).filter((p): p is Place => !!p);
-  const recent = now.recent.map((k) => byKey.get(k)).filter((p): p is Place => !!p);
-  const orgs = liveMemberships(me);
-  const waiting = orgs.filter((m) => membershipStatus(m)).length;
-  const activity = useLoad(() => api<{ posts: unknown[]; comments: unknown[] }>('/api/community/me'), []);
-
-  return (
-    <div className="stack">
-      <p className="lead">{me.user.name}님의 개인 공간입니다. 필요한 업무 공간으로 이동하고 내 소식을 확인하세요.</p>
-      <StartSummaryCard />
-      <section className="card" aria-label="내 업무 공간">
-        <header className="card-head">
-          <h2>내 업무 공간</h2>
-          <span className="muted small">☆ 를 누르면 즐겨찾기에 올라갑니다. 다른 PC·휴대폰에서도 같습니다.</span>
-        </header>
-        <ErrorNote error={error} loads={[prefs]} />
-        {pinned.length > 0 && (
-          <div className="place-block">
-            <h3>즐겨찾기</h3>
-            <div className="place-grid">
-              {pinned.map((p) => (
-                <PlaceCard key={p.key} p={p} pinned onPin={() => void toggle(p.key)} />
-              ))}
-            </div>
-          </div>
-        )}
-        {recent.length > 0 && (
-          <div className="place-block">
-            <h3>최근 이동</h3>
-            <div className="chips">
-              {recent.map((p) => (
-                <a key={p.key} className="chip" href={p.href} onClick={() => recordVisit(p.key)}>
-                  {p.label}
-                </a>
-              ))}
-            </div>
-          </div>
-        )}
-        {(['내 사업체', '함께 쓰는 공간'] as const).map((g) => {
-          const list = places.filter((p) => p.group === g);
-          return (
-            <div key={g} className="place-block">
-              <h3>{g}</h3>
-              {list.length ? (
-                <div className="place-grid">
-                  {list.map((p) => (
-                    <PlaceCard key={p.key} p={p} pinned={now.pinned.includes(p.key)} onPin={() => void toggle(p.key)} />
-                  ))}
-                </div>
-              ) : (
-                <Empty>
-                  참여 중인 사업체가 없습니다. <Link href="/my/services">서비스 이용·신청</Link>에서 사업 참여를 신청하거나 초대를 받아 시작하세요. 커뮤니티와 크리에이터 캠페인은
-                  사업체 없이도 씁니다.
-                </Empty>
-              )}
-            </div>
-          );
-        })}
-      </section>
-      <nav className="card" aria-label="내 현황 요약">
-        <h2>내 현황 요약</h2>
-        <div className="summary-grid">
-          <Link href="/my/notifications" className="summary-item">
-            <span className="summary-title">알림 →</span>
-            <span>{me.noticesUnread ? `새 알림 ${me.noticesUnread}건` : '새 알림 없음'}</span>
-          </Link>
-          <Link href="/my/services" className="summary-item">
-            <span className="summary-title">서비스 이용·신청 →</span>
-            <span>{orgs.length ? `참여 사업체 ${orgs.length}곳${waiting ? ` · 확인 필요 ${waiting}곳` : ''}` : '참여 사업체 없음'}</span>
-          </Link>
-          <Link href="/my/activity" className="summary-item">
-            <span className="summary-title">커뮤니티 활동 →</span>
-            <span>{activity.data ? `내 글 ${activity.data.posts.length} · 댓글 ${activity.data.comments.length}` : activity.error ? '불러오지 못했습니다' : '확인 중…'}</span>
-          </Link>
-        </div>
-      </nav>
-    </div>
-  );
 }
 
 function Services({ me, reload }: { me: Me; reload: () => Promise<void> }) {
