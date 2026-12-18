@@ -69,3 +69,6 @@ export function loginHref() {
   if (currentSpace() === 'apex' || currentSpace() === 'single') return '/login';
   return `${site!.apex}/login?next=${encodeURIComponent(window.location.href)}`;
 }
+
+/** 이 서비스의 서버 주소(대표 주소). PC 연결 프로그램은 이 주소로 연결한다 */
+export const serviceOrigin = () => site?.apex ?? window.location.origin;

@@ -40,6 +40,11 @@
 .invite { margin-bottom: 20px; gap: 10px; }
 .copy { display: block; word-break: break-all; background: var(--surface); padding: var(--space-2); border-radius: var(--radius-sm); font-size: 0.8rem; color: var(--text); }
 .pc-code { font-size: 1.4rem; letter-spacing: 0.15em; }
+/* PC 연결: 설치 파일 받기 → 한 번 실행 → 자동 연결, 그리고 직접 넣을 연결 코드 */
+.pc-steps li { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+.pc-code-box { background: var(--bg); border-radius: var(--radius-md); padding: var(--space-2h); display: flex; flex-direction: column; gap: var(--space-2); }
+.pc-code-box p { margin: 0; }
+.pc-code-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 
 /* 상품 자료(엑셀 대조 · AI 자료 · 공급자 일괄 등록) */
 .info { display: flex; flex-direction: column; gap: 10px; }

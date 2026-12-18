@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { olderVersion } from '../src/modules/pc.js';
+import { olderVersion, setupUrlOf } from '../src/modules/pc.js';
 import { createMemoryStore } from '../src/storage.js';
 import { activeOrg, createTestApp, makeAdmin, signUp } from './helpers.js';
 
@@ -33,6 +33,21 @@ describe('PC 연결 프로그램 업데이트 알림', () => {
     expect((await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/o4o-pc-agent-9.9.9.zip' })).statusCode).toBe(404);
     expect((await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/latest.json' })).statusCode).toBe(404);
     expect((await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/..%2Forgs%2Fx' })).statusCode).toBe(404);
+
+    // 한 번 실행하는 설치 파일(.cmd)도 같은 길로 받는다
+    await files.put('public', 'agent/o4o-pc-agent-0.6.0-setup.cmd', Buffer.from('@echo off'), { contentType: 'application/octet-stream', metadata: {} });
+    const setup = await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/o4o-pc-agent-0.6.0-setup.cmd' });
+    expect(setup.statusCode).toBe(200);
+    expect(setup.headers['content-type']).toBe('application/octet-stream');
+    expect(setup.headers['content-disposition']).toContain('o4o-pc-agent-0.6.0-setup.cmd');
+    expect((await t.app.inject({ method: 'GET', url: '/api/public/pc-agent/o4o-pc-agent-0.6.0-setup.bat' })).statusCode).toBe(404);
+  });
+
+  it('설치 파일 주소는 설치 파일을 싣기 시작한 판(0.6.0)부터 배포판 옆 주소로 알린다', () => {
+    const r = { sha256: SHA, signature: SIG };
+    expect(setupUrlOf({ ...r, latestVersion: '0.6.0', downloadUrl: 'https://x.example/api/public/pc-agent/o4o-pc-agent-0.6.0.zip' })).toBe('https://x.example/api/public/pc-agent/o4o-pc-agent-0.6.0-setup.cmd');
+    expect(setupUrlOf({ ...r, latestVersion: '0.5.2', downloadUrl: 'https://x.example/o4o-pc-agent-0.5.2.zip' })).toBeNull();
+    expect(setupUrlOf({ ...r, latestVersion: null, downloadUrl: null })).toBeNull();
   });
 
   it('버전 비교', () => {
@@ -50,6 +65,7 @@ describe('PC 연결 프로그램 업데이트 알림', () => {
     const view = await owner.request('GET', '/api/org/pc', { org });
     expect(view.body.latestAgentVersion).toBe('0.3.0');
     expect(view.body.agentDownloadUrl).toContain('https://');
+    expect(view.body.agentSetupUrl).toBeNull(); // 0.3.0 은 설치 파일이 없는 판
 
     const code = await owner.request('POST', '/api/org/pc/pairing-codes', { org });
     const pair = await t.app.inject({ method: 'POST', url: '/api/pc-agent/pair', payload: { code: code.body.code, name: '카운터', platform: 'windows', agentVersion: '0.2.0' } });

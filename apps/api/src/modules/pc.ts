@@ -591,6 +591,15 @@ export interface PcAgentRelease {
   signature: string | null;
 }
 
+/** 한 번 실행하는 설치 파일(.cmd)을 싣기 시작한 판. 그 전 판은 zip 만 있다 */
+export const PC_SETUP_SINCE = '0.6.0';
+
+/** 설치 파일 주소: 배포판(zip) 옆의 <이름>-setup.cmd */
+export const setupUrlOf = (release: PcAgentRelease) =>
+  release.latestVersion && release.downloadUrl?.endsWith('.zip') && !olderVersion(release.latestVersion, PC_SETUP_SINCE)
+    ? release.downloadUrl.replace(/\.zip$/, '-setup.cmd')
+    : null;
+
 /** a < b (x.y.z) */
 export const olderVersion = (a: string | null | undefined, b: string) => {
   if (!a || !/^\d+\.\d+\.\d+$/.test(a)) return true;
@@ -626,10 +635,10 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
 
   /**
    * 연결 프로그램 배포 파일: 공개 버킷 agent/ 를 앱 주소로 내려준다(버킷 익명 공개 없이).
-   * 서명·sha256 은 연결 프로그램이 확인한다. _check-*.txt 는 pc-agent-release 점검용.
+   * 서명·sha256 은 연결 프로그램이 확인한다. -setup.cmd 는 한 번 실행하는 설치 파일, _check-*.txt 는 pc-agent-release 점검용.
    */
   app.get('/api/public/pc-agent/:file', async (request, reply) => {
-    const parsed = z.object({ file: z.string().regex(/^(o4o-pc-agent-\d+\.\d+\.\d+\.zip|_check-\d+\.txt)$/) }).safeParse(request.params);
+    const parsed = z.object({ file: z.string().regex(/^(o4o-pc-agent-\d+\.\d+\.\d+(\.zip|-setup\.cmd)|_check-\d+\.txt)$/) }).safeParse(request.params);
     if (!parsed.success || !ctx.files) throw notFound('파일');
     const { file } = parsed.data;
     // 35MB 배포판을 요청마다 메모리에 올리지 않도록 흘려보낸다(여러 매장이 한꺼번에 받아도 서버 메모리가 늘지 않음).
@@ -637,10 +646,10 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
     // 받은 파일이 온전한지는 연결 프로그램이 서명·SHA-256 으로 확인한다
     const found = await ctx.files.open('public', `agent/${file}`);
     if (!found) throw notFound('파일');
-    const zip = file.endsWith('.zip');
+    const release = !file.startsWith('_check-');
     return reply
-      .header('content-type', zip ? 'application/zip' : 'text/plain; charset=utf-8')
-      .header('cache-control', zip ? 'public, max-age=31536000, immutable' : 'no-store')
+      .header('content-type', file.endsWith('.zip') ? 'application/zip' : release ? 'application/octet-stream' : 'text/plain; charset=utf-8')
+      .header('cache-control', release ? 'public, max-age=31536000, immutable' : 'no-store')
       .header('content-disposition', `attachment; filename="${file}"`)
       .send(found.stream);
   });
@@ -650,6 +659,7 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
     ...(await pcOverview(db, await requireOrg(ctx, request, 'pc.use'))),
     latestAgentVersion: release.latestVersion,
     agentDownloadUrl: release.downloadUrl,
+    agentSetupUrl: setupUrlOf(release),
   }));
   app.post('/api/org/pc/pairing-codes', async (request) => createPairingCode(db, await requireOrg(ctx, request, 'pc.use')));
   app.post('/api/org/pc/devices/:id/designate', async (request) => {
