@@ -35,6 +35,19 @@ const migratedAt = (v: string | null) => {
 export function AdminSystem() {
   const sys = useLoad(() => api<SystemView>('/api/admin/system'), []);
   const s = sys.data;
+  const mailTest = useAction();
+  const sendTestMail = async () => {
+    let to = '';
+    const ok = await mailTest.run(async () => {
+      const r = await api<{ sent: boolean; to: string }>('/api/admin/system/test-mail', { method: 'POST' });
+      if (!r.sent) throw new Error('메일을 보내지 못했습니다. 발신 계정·앱 비밀번호를 확인하세요(메일 7일 집계의 실패에 남습니다).');
+      to = r.to;
+    });
+    if (ok) {
+      await noticeDialog(`${to} 로 시험 메일을 보냈습니다. 받은편지함(스팸함 포함)을 확인하세요.`);
+      await sys.reload();
+    }
+  };
   return (
     <Section title="시스템 상태" aside={s && <span className="muted small">확인 {formatDate(s.checkedAt)}</span>}>
       <ErrorNote error={sys.error} loads={[sys]} />
@@ -61,7 +74,15 @@ export function AdminSystem() {
           {s.config && (
             <dl className="kv">
               <dt>메일 발송</dt>
-              <dd>{onOff(s.config.mail)}</dd>
+              <dd>
+                {onOff(s.config.mail)}{' '}
+                {s.config.mail && (
+                  <button type="button" className="btn btn-sm" disabled={mailTest.busy} onClick={() => void sendTestMail()}>
+                    시험 메일 보내기
+                  </button>
+                )}
+                <ErrorNote error={mailTest.error} />
+              </dd>
               <dt>파일 저장</dt>
               <dd>{s.config.fileStorage === 'cloud' ? <Badge tone="ok">클라우드</Badge> : <Badge tone="warn">DB 임시 저장</Badge>}</dd>
               {subscriptionOffered() && (
@@ -80,6 +101,7 @@ export function AdminSystem() {
               <dd>{onOff(s.kakaoAlerts)}</dd>
             </dl>
           )}
+          <div className="note note-info">메일·로그인·파일 저장 같은 연동 설정은 서버 배포 설정(비밀값)에서 바꿉니다. 이 화면에서는 켜짐 여부를 보고 메일은 시험으로 보내 확인합니다.</div>
           <h3>확인할 알림 {s.alerts.total}건</h3>
           {s.alerts.items.length === 0 ? (
             <Empty>확인할 알림이 없습니다.</Empty>

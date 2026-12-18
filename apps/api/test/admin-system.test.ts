@@ -39,6 +39,26 @@ describe('시스템 상태', () => {
   });
 });
 
+describe('시험 메일', () => {
+  it('메일이 꺼져 있으면 알리고, 켜져 있으면 요청한 관리자 본인에게 한 통 보낸다', async () => {
+    expect((await boss.request('POST', '/api/admin/system/test-mail')).body.error.code).toBe('MAIL_OFF');
+    expect((await op.request('POST', '/api/admin/system/test-mail')).status).toBe(403);
+    const sent: { to: string; subject: string }[] = [];
+    const m = await createTestApp({ mailer: { send: async (x) => void sent.push(x) } });
+    try {
+      const admin = await signUp(m, 'sys-mail');
+      await makeAdmin(m, admin);
+      const r = await admin.request('POST', '/api/admin/system/test-mail');
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.sent).toBe(true);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.subject).toContain('시험 메일');
+    } finally {
+      await m.app.close();
+    }
+  });
+});
+
 describe('할 일 요약', () => {
   it('정정 요청·신고·포럼 요청·결제 실패·계약 종료 임박을 세고, 등록부의 항목과 같다', async () => {
     const store = await activeOrg(boss, owner, 'store', '요약 시험 매장');
