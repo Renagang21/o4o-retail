@@ -54,7 +54,7 @@ export function MyNavigation({ me, path }: { me: Me | null; path: MyPath }) {
     if (el) el.scrollTop = 0;
   }, [sheet]);
   useEffect(() => { dialog.current?.close(); }, [path]);
-  const count = !!me?.noticesUnread && <span className="dot-count" aria-hidden="true">{me.noticesUnread}</span>;
+  const count = !!me?.noticesUnread && <span className="dot-count">{me.noticesUnread}</span>;
   const jump = (m: MembershipView, pc: boolean, label: string) => (
     <a key={m.orgId} className="my-nav-item" href={orgHref(m.kind, m.orgId) + (pc ? '&item=pc' : '')}
        onClick={() => recordVisit('org:' + m.orgId)}>{label}</a>
