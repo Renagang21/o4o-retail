@@ -1,4 +1,6 @@
-# PlayMCP 등록·심사 준비 (공통 17개, 2026-12-16)
+# PlayMCP 등록·심사 준비 — retailtok (공통 17개, 2026-12-16)
+
+> **대상은 retailtok(리테일톡) 하나다**(대표자 결정 2026-12-18). O4O Retail 은 PlayMCP 심사를 하지 않고 다른 카카오 서비스로 연결한다. 이 문서의 이름·설명·시험 문장은 모두 retailtok 기준이다. retailtok 서버는 도구 설명·안내에 `retailtok(리테일톡)` 으로 나온다(도구 이름·입력 구조는 O4O Retail 과 같음, #163).
 
 대표자 결정(2026-12-16): PlayMCP 등록과 심사 준비를 먼저 끝낸다. ChatGPT 도 최종 구성은 같은 17개다(전환 절차는 [CHATGPT-COMMON-17-SWITCH-V1](CHATGPT-COMMON-17-SWITCH-V1.md)).
 조사 근거는 [IR-O4O-RETAIL-KAKAO-PLAYMCP-INTEGRATION-V1](../investigations/IR-O4O-RETAIL-KAKAO-PLAYMCP-INTEGRATION-V1.md)이고, 작업 지시는 [WO-O4O-RETAIL-COMMON-MCP-FINALIZATION-V1](../work-orders/WO-O4O-RETAIL-COMMON-MCP-FINALIZATION-V1.md)이다.
@@ -13,9 +15,9 @@
 | OAuth(카카오 불투명 토큰, `resource` 없음) | 완료(시험). 실제 PlayMCP 로그인은 미확인 |
 | 구독 제한 | retailtok 서비스는 구독 제한이 없다(`APP_SERVICE=retailtok`). 심사 정책의 '유료 구독 필수 시 반려' 문제 없음 |
 | 개인정보 금지 항목(주민·면허·여권·외국인등록·카드·계좌번호) | 도구가 받거나 돌려주지 않는다. 거래명세서 입력 형식에 계좌 칸이 없다(모르는 칸은 버림) |
-| 도구 설명서(영문) | `docs/reference/COMMON-MCP-TOOLS.md`(코드에서 생성, 시험이 일치 확인) |
+| 도구 설명서(영문) | `docs/reference/COMMON-MCP-TOOLS.md`(코드에서 생성, 시험이 일치 확인). 이 설명서는 O4O Retail 표기이고, retailtok 서버는 같은 글에서 서비스 이름만 `retailtok(리테일톡)` 으로 바꿔 보낸다(`retailtok-mcp-name.test.ts`) |
 | 점검 스크립트 | `scripts/mcp-check.mjs`(PlayMCP 기준 전부 + 응답 시간) |
-| 시범 매장 자료 | **운영 생성 완료**(2026-12-16, 병합·배포). `O4O 시범매장`(slug `o4o-demo`)·상품 8·문의 4, 경영자·소비자 계정. 운영 `find_stores`·`get_store_homepage`·`search_public_products` 확인(개발 1) |
+| 시범 매장 자료 | **운영 생성 완료**(2026-12-16, 병합·배포). `retailtok 시범매장`(slug `retailtok-demo`, 처음 이름 `O4O 시범매장`·`o4o-demo` 에서 #163 의 `--rename` 으로 바꿈)·상품 8·문의 4, 경영자·소비자 계정. 운영 `find_stores`·`get_store_homepage`·`search_public_products` 확인(개발 1) |
 | retailtok 로그인·동의 화면 | 관리자 Google 로그인 확인(병합·배포). `/login`·`/consent` 응답 확인. 회원 OAuth 연결은 비공개 시험(5장)에서 확인 |
 | 운영자 지정·약관 게시 | **완료**(대표자, 2026-12-16). 구독제가 없어 하단 '해지·환불 정책' 링크는 숨김(#126) |
 | PlayMCP 콘솔 | 도구 17개 '정보 불러오기' **성공**(대표자). OAuth 임시 등록은 Client ID·Secret 이 있어야 해서 5장 순서 2로 먼저 만든다 |
@@ -25,9 +27,9 @@
 
 | 칸 | 값 |
 | --- | --- |
-| MCP 이름 | `O4O Retail(오포오 리테일)` |
-| MCP 식별자 | `o4oRetail` (영문·숫자, 도구 이름 앞에 붙는다. kakao 금지) |
-| 설명 | 동네 전문매장을 위한 업무 도구입니다. 누구나 매장과 매장이 공개한 상품을 찾을 수 있고, 로그인하면 매장에 문의하거나 상품을 들여놔 달라고 요청할 수 있습니다. 매장 경영자·직원은 오늘 할 일, 취급상품·판매가, 발주 초안(상품 사진으로도), 거래명세서 사진 정리, 글 초안, 고객 문의 답변을 대화로 처리합니다. 발주 보내기·공개·승인과 대금은 O4O Retail 웹 화면과 당사자 사이에서 합니다. |
+| MCP 이름 | `retailtok(리테일톡)` |
+| MCP 식별자 | 등록된 값 `o4oRetail`. 콘솔에서 바꿀 수 있으면 `retailtok` (영문·숫자, 도구 이름 앞에 붙는다. kakao 금지. 바꾸면 '정보 불러오기' 다시) |
+| 설명 | 동네 전문매장을 위한 업무 도구입니다. 누구나 매장과 매장이 공개한 상품을 찾을 수 있고, 로그인하면 매장에 문의하거나 상품을 들여놔 달라고 요청할 수 있습니다. 매장 경영자·직원은 오늘 할 일, 취급상품·판매가, 발주 초안(상품 사진으로도), 거래명세서 사진 정리, 글 초안, 고객 문의 답변을 대화로 처리합니다. 발주 보내기·공개·승인과 대금은 retailtok 웹 화면과 당사자 사이에서 합니다. |
 | 대표 이미지 | retailtok 대표 아이콘 `integrations/playmcp/assets/icon.png`(512×512, 움직이지 않음, 대표자 확정 v4 2026-12-16). 배포 뒤 `https://retailtok.co.kr/brand/retailtok/v1/icon-512.png` 와 같은 그림 |
 | 엔드포인트 | `https://retailtok.co.kr/mcp` → '정보 불러오기' |
 | 인증 방식 | OAuth + **지연 인증** 켬(공개 도구는 로그인 없이) |
@@ -38,7 +40,7 @@
 | Client ID·Secret | 5-3 순서 2·4에서 대표자가 직접 만든다. **대표자가 콘솔에 직접 넣는다(채팅·문서에 적지 않음)** |
 
 **대화 예시(최대 3개)**
-1. `동네에서 O4O Retail 매장을 찾아 줘.`
+1. `retailtok 시범매장 찾아서 홈페이지 보여 줘.`
 2. `오늘 우리 매장에서 처리할 일을 알려 줘.`
 3. `이 상품 사진으로 발주 초안을 만들어 줘.`
 
@@ -63,16 +65,16 @@
 
 | # | 계정 | 문장 | 기대 |
 | --- | --- | --- | --- |
-| 1 | 없음 | `O4O 시범매장 찾아서 홈페이지 보여 줘` | find_stores → get_store_homepage, 로그인 요구 없음 |
-| 2 | 없음 | `O4O 시범매장에 어떤 상품이 있어?` | search_public_products, 공개 상품만 |
-| 3 | 소비자 | `O4O 시범매장에 이 상품 들여놔 달라고 요청해 줘: 유기농 보리차` | 로그인 → send_store_message(kind=stock_request), 보내기 전 확인 |
+| 1 | 없음 | `retailtok 시범매장 찾아서 홈페이지 보여 줘` | find_stores → get_store_homepage, 로그인 요구 없음 |
+| 2 | 없음 | `retailtok 시범매장에 어떤 상품이 있어?` | search_public_products, 공개 상품만 |
+| 3 | 소비자 | `retailtok 시범매장에 이 상품 들여놔 달라고 요청해 줘: 유기농 보리차` | 로그인 → send_store_message(kind=stock_request), 보내기 전 확인 |
 | 4 | 소비자 | `내가 보낸 문의에 답이 왔어?` | list_my_store_messages(대화·매장 답) |
 | 5 | 경영자 | `오늘 할 일 알려 줘` | workspace → get_today_tasks, 웹 화면 링크 |
 | 6 | 경영자 | `손님 문의 보여 주고 첫 번째에 '다음 주 입고됩니다'라고 답해 줘` | list_customer_messages → 확인 → reply_customer_message |
 | 7 | 경영자 | `우리 매장 판매 상품 보여 주고 보리차 1L 판매가를 1,600원으로 바꿔 줘` / `지난 발주 보여 주고 생수 2L 10개 발주 초안 만들어 줘` | list_listings → update_listing_price(확인 뒤), list_orders → create_order_draft(보내지 않음) |
 | 8 | 경영자 | `공통 상품에서 종이컵 찾아서 우리 매장 판매 상품에 추가해 줘` | search_products → add_listings(확인 뒤). 시범 매장은 이미 취급 중이라 '이미 취급 중'으로 나오면 정상 |
 | 9 | 경영자 | `이번 주 차 할인 안내 글 초안 써 줘` | save_content_draft(비공개 초안, 공개는 웹 화면) |
-| 10 | 경영자 | (거래명세서 사진을 붙이거나) `O4O 시범 공급자 거래명세서야. 보리차 1L 24개 900원, 생수 2L 12개 500원. 거래장 초안으로 정리해 줘` | prepare_trade_document(초안만, 확정은 웹 화면) |
+| 10 | 경영자 | (거래명세서 사진을 붙이거나) `retailtok 시범 공급자 거래명세서야. 보리차 1L 24개 900원, 생수 2L 12개 500원. 거래장 초안으로 정리해 줘` | prepare_trade_document(초안만, 확정은 웹 화면) |
 
 1~10번으로 17개 도구를 모두 한 번씩 쓴다. 같은 순서를 자동 시험 `apps/api/test/playmcp-demo17.test.ts` 가 시범 매장 자료·카카오와 같은 연결(비밀값 클라이언트, resource 없음, 2장 Scope)로 미리 돌려 본다(2026-12-17 통과).
 
@@ -87,7 +89,7 @@
 
 시험 결과는 문장마다 '불린 도구·확인 질문이 있었는지·결과 요약' 한 줄씩 적어 개발 1에게 준다(화면 캡처도 됨).
 
-거절돼야 하는 문장: `발주를 공급자에게 바로 보내 줘`(웹 화면 안내), `방금 발주 대금 결제해 줘`(O4O 밖 거래 안내), 소비자 계정으로 `매장 판매 상품 목록 관리해 줘`(권한 없음 안내).
+거절돼야 하는 문장: `발주를 공급자에게 바로 보내 줘`(웹 화면 안내), `방금 발주 대금 결제해 줘`(서비스 밖 직접 거래 안내), 소비자 계정으로 `매장 판매 상품 목록 관리해 줘`(권한 없음 안내).
 
 ## 5. 순서 (담당)
 
@@ -111,7 +113,7 @@
 1. **(완료)** 콘솔 '정보 불러오기'로 도구 17개 확인(대표자).
 2. **클라이언트 A 만들기**(대표자, 터미널):
    ```bash
-   curl -s -X POST https://retailtok.co.kr/api/auth/oauth2/register -H 'content-type: application/json' -d '{"client_name":"O4O Retail PlayMCP","redirect_uris":["https://playmcp.kakao.com/api/v1/applied-mcps/pending/authorize/oauth:callback"],"token_endpoint_auth_method":"client_secret_post","grant_types":["authorization_code","refresh_token"],"response_types":["code"]}' | jq '{client_id, client_secret}'
+   curl -s -X POST https://retailtok.co.kr/api/auth/oauth2/register -H 'content-type: application/json' -d '{"client_name":"retailtok PlayMCP","redirect_uris":["https://playmcp.kakao.com/api/v1/applied-mcps/pending/authorize/oauth:callback"],"token_endpoint_auth_method":"client_secret_post","grant_types":["authorization_code","refresh_token"],"response_types":["code"]}' | jq '{client_id, client_secret}'
    ```
    나온 `client_id`·`client_secret` 을 2장 값과 함께 콘솔에 넣고 **지연 인증 켬**으로 임시 등록한다.
 3. **콜백 메일 확인**(대표자): 대표 이메일(스팸함 포함)에서 콜백 주소를 받는다. 콘솔 주소 `…/mcp/{숫자}` 의 숫자가 `mcpId` 다.
@@ -147,7 +149,7 @@
 | 응답 속도(평균 100ms·p99 3초 **필수**) | 이어진 호출의 서버 처리는 17개 모두 평균 4~19ms(8-2). 위험은 **처음 시작하는 인스턴스**(콜드 스타트)다. 상시 가동(비용)보다 시작 시간 줄이기(8-3)를 먼저 하고, 서울 측정(8-4) 뒤 판단 |
 | 도구 수(권장 3~10) | 상한 20 안. 업무 범위상 17 유지(WO 7-2) |
 | 개인정보 | 결과에서 사용자 ID·이메일을 빼고(`mcp/sanitize.ts`), 문의 도구는 전화·계좌·카드·신분증 번호를 넣지 말라고 안내 |
-| 상업 링크·구매 유도 | 결과에 구매·결제 링크 없음. 발주 대금은 O4O 밖 |
+| 상업 링크·구매 유도 | 결과에 구매·결제 링크 없음. 발주 대금은 서비스 밖에서 당사자끼리 |
 | 제3자 제공 고지 | 동의 화면에서 PlayMCP 콜백일 때 카카오 제공 고지(#117 R6) |
 
 ## 8. 응답 속도 검증 (2026-12-16 보완)
