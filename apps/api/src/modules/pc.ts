@@ -23,7 +23,7 @@ import { hasPermission } from '../http/permissions.js';
 
 /*
  * 매장 PC 연결·업무자동화 (약국 O4O local-agent 계승).
- * - 연결: 화면에서 일회용 코드(2분) → PC 연결 프로그램이 코드로 PC 자격증명을 받는다. 자격증명은 해시만 저장.
+ * - 연결: 화면에서 일회용 코드(10분) → PC 연결 프로그램이 코드로 PC 자격증명을 받는다. 자격증명은 해시만 저장.
  * - PC 자격증명은 사람 로그인과 별개다. 그래도 매 호출 "연결한 사람이 아직 그 사업체의 구성원인지·사업체가 이용 중인지·
  *   PC 가 해제되지 않았는지"를 확인하므로 해제·권한 변경이 바로 반영된다.
  * - 업무는 정해진 종류만(shared/pc.ts). 위험 업무는 사람이 화면에서 확인해야 대기열에 들어간다.
@@ -33,7 +33,7 @@ import { hasPermission } from '../http/permissions.js';
  *   실패·취소·확인 필요가 되면 거기서 멈춘다(다음 단계로 넘어가지 않는다).
  */
 
-export const PC_PAIRING_TTL_MS = 2 * 60_000;
+export const PC_PAIRING_TTL_MS = 10 * 60_000;
 export const PC_LEASE_MS = 120_000;
 export const PC_ONLINE_MS = 45_000;
 const PC_ACTIVE_JOBS_MAX = 100;
@@ -167,9 +167,19 @@ export async function pcOverview(db: Db, scope: OrgScope) {
 export async function createPairingCode(db: Db, scope: OrgScope) {
   const code = Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
   const expiresAt = new Date(Date.now() + PC_PAIRING_TTL_MS);
-  await db.insert(pcPairingCodes).values({ orgId: scope.org.id, userId: scope.actor.userId, codeHash: sha(code), expiresAt });
+  const { id: orgId } = scope.org;
+  const userId = scope.actor.userId;
+  const id = await db.transaction(async (tx) => {
+    // 같은 회원·매장에 동시에 발급 요청이 와도 마지막 코드만 살린다.
+    await tx.select({ id: memberships.id }).from(memberships)
+      .where(and(eq(memberships.orgId, orgId), eq(memberships.userId, userId))).for('update');
+    await tx.update(pcPairingCodes).set({ expiresAt: new Date(0) })
+      .where(and(eq(pcPairingCodes.orgId, orgId), eq(pcPairingCodes.userId, userId), isNull(pcPairingCodes.usedAt), gte(pcPairingCodes.expiresAt, new Date())));
+    const [issued] = await tx.insert(pcPairingCodes).values({ orgId, userId, codeHash: sha(code), expiresAt }).returning({ id: pcPairingCodes.id });
+    return issued!.id;
+  });
   await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'pc.pairing_code', targetType: 'organization', targetId: scope.org.id });
-  return { code, expiresAt };
+  return { code, expiresAt, id };
 }
 
 async function resolveDevice(db: DbOrTx, scope: OrgScope, deviceId?: string) {
@@ -628,6 +638,12 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
    * 연결 프로그램 배포 파일: 공개 버킷 agent/ 를 앱 주소로 내려준다(버킷 익명 공개 없이).
    * 서명·sha256 은 연결 프로그램이 확인한다. _check-*.txt 는 pc-agent-release 점검용.
    */
+  app.get('/api/public/pc-agent/latest.json', async (_request, reply) => {
+    if (!release.latestVersion || !release.sha256 || !release.signature) throw notFound('서명된 PC 설치 파일');
+    return reply.header('cache-control', 'no-store').send({
+      version: release.latestVersion, sha256: release.sha256, signature: release.signature,
+    });
+  });
   app.get('/api/public/pc-agent/:file', async (request, reply) => {
     const parsed = z.object({ file: z.string().regex(/^(o4o-pc-agent-\d+\.\d+\.\d+\.zip|_check-\d+\.txt)$/) }).safeParse(request.params);
     if (!parsed.success || !ctx.files) throw notFound('파일');
@@ -651,7 +667,24 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
     latestAgentVersion: release.latestVersion,
     agentDownloadUrl: release.downloadUrl,
   }));
-  app.post('/api/org/pc/pairing-codes', async (request) => createPairingCode(db, await requireOrg(ctx, request, 'pc.use')));
+  app.post('/api/org/pc/pairing-codes', async (request, reply) => {
+    reply.header('cache-control', 'no-store');
+    return createPairingCode(db, await requireOrg(ctx, request, 'pc.use'));
+  });
+  // 코드는 주소에 싣지 않는다. 같은 사람의 다른 PC가 접속해도 이 설치가 끝났다고 표시하지 않는다.
+  app.get('/api/org/pc/pairing-codes/:id', async (request, reply) => {
+    const scope = await requireOrg(ctx, request, 'pc.use');
+    const { id } = idParam.parse(request.params);
+    const [row] = await db.select({
+      expires: pcPairingCodes.expiresAt, used: pcPairingCodes.usedAt, last: pcDevices.lastSeenAt, status: pcDevices.status,
+    }).from(pcPairingCodes).leftJoin(pcDevices, eq(pcPairingCodes.deviceId, pcDevices.id))
+      .where(and(eq(pcPairingCodes.id, id), eq(pcPairingCodes.orgId, scope.org.id), eq(pcPairingCodes.userId, scope.actor.userId)));
+    if (!row) throw notFound('연결 코드');
+    reply.header('cache-control', 'no-store');
+    if (!row.used) return { state: row.expires > new Date() ? 'waiting' : 'expired' };
+    if (row.status !== 'active') return { state: 'expired' };
+    return { state: online({ lastSeenAt: row.last }) ? 'online' : 'starting' };
+  });
   app.post('/api/org/pc/devices/:id/designate', async (request) => {
     const scope = await requireOrg(ctx, request, 'pc.use');
     const { id } = idParam.parse(request.params);
@@ -747,7 +780,7 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
         .set({ usedAt: new Date() })
         .where(and(eq(pcPairingCodes.codeHash, sha(input.code)), isNull(pcPairingCodes.usedAt), gte(pcPairingCodes.expiresAt, new Date())))
         .returning();
-      if (!grant) throw new AppError(400, 'PC_CODE_INVALID', '연결 코드가 맞지 않거나 만료되었습니다.', '화면에서 새 연결 코드를 받아 2분 안에 입력하세요.');
+      if (!grant) throw new AppError(400, 'PC_CODE_INVALID', '연결 코드가 맞지 않거나 만료되었습니다.', '화면에서 새 연결 코드를 받아 10분 안에 입력하세요.');
       const [member] = await tx
         .select({ id: memberships.id })
         .from(memberships)

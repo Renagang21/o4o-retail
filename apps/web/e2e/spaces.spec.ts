@@ -532,4 +532,10 @@ test('대표 홈 첫 연결: 비회원 안내, 회원 PC 진입, 승인 전 모�
   await expect(panel.getByRole('link', { name: 'ChatGPT 연결 안내' })).toHaveAttribute('href', '/my/ai');
   await panel.getByRole('link', { name: 'PC 연결·설정' }).click();
   await expect(page).toHaveURL(/item=pc/);
+  await page.getByRole('button', {name:'PC 연결 코드 받기'}).click();
+  await expect(page.getByText('연결 코드를 별도로 저장해 두세요.')).toBeVisible();
+  await expect(page.getByRole('link', {name:'Windows 설치 파일 다운로드'})).toHaveAttribute('href','/O4O-Retail-Setup.exe');
+  await expect(page.locator('.pc-code')).toHaveText(/^[A-Z2-9]{8}$/);
+  await page.getByRole('button', { name: '연결 코드 다시 받기' }).click();
+  await expect(page.getByRole('button', {name:'코드 복사', exact:true})).toBeVisible();
 });

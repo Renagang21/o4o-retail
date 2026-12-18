@@ -2,6 +2,14 @@
 # 같은 이미지로 Cloud Run Jobs(마이그레이션·구독 갱신·파일 정리)도 실행한다.
 # 비밀값은 이미지에 넣지 않는다. 실행 때 Secret Manager 에서 환경변수로 받는다.
 
+# 서명된 공용 zip을 확인하는 서비스별 Windows 첫 설치기. 빌드 도구는 운영 이미지에 넣지 않는다.
+FROM golang:1.25-bookworm AS pcsetup
+WORKDIR /setup
+COPY tools/pc-setup/ ./
+RUN gofmt -w *.go && GO111MODULE=off go test . \
+  && GO111MODULE=off GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H=windowsgui" -o /setup/O4O-Retail-Setup.exe . \
+  && GO111MODULE=off GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H=windowsgui -X main.service=retailtok" -o /setup/retailtok-Setup.exe .
+
 FROM node:22-bookworm-slim AS build
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true
 RUN corepack enable
@@ -28,6 +36,7 @@ COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /src/apps/api/dist ./dist
 COPY --from=build /src/apps/api/drizzle ./drizzle
 COPY --from=build /src/apps/web/dist ./web
+COPY --from=pcsetup /setup/*.exe ./web/
 # MCP 점검·응답 시간 측정(바깥 의존성 없는 한 파일). 서울 지역 작업에서 국내 응답 시간을 잴 때 쓴다:
 #   gcloud run jobs execute retailtok-ops --region asia-northeast3 --wait --args tools/mcp-check.mjs,https://retailtok.co.kr/mcp,--runs,200
 COPY scripts/mcp-check.mjs ./tools/mcp-check.mjs
