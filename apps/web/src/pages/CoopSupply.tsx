@@ -26,6 +26,7 @@ import {
   formatWon,
   useAction,
   useLoad,
+  useListQuery,
 } from "../ui";
 
 /*
@@ -142,8 +143,10 @@ export function CoopPicker({
   /** 고르기 대신 한 곳씩 열어 보는 방식(매장 가입) */
   onOpen?: (c: CoopCard) => void;
 }) {
-  const [draft, setDraft] = useState({ q: "", industry: "", region: "" });
-  const [query, setQuery] = useState(draft);
+  // 조합 찾기 조건은 주소(?coops.q=·industry=·region=)에 남는다
+  const [query, setQueryLq] = useListQuery("coops", { q: "", industry: "", region: "" });
+  const setQuery = (v: { q: string; industry: string; region: string }) => setQueryLq(v);
+  const [draft, setDraft] = useState(query);
   const [page, setPage] = useState(1);
   const size = 20;
   const list = useLoad(() => {
@@ -875,7 +878,10 @@ function ProposalTable({
 
 /** 조합 운영진: 받은 공급 조건 제안 */
 export function CoopProposals({ m }: { m: MembershipView }) {
-  const [status, setStatus] = useState<SupplyProposalStatus | "">("pending");
+  // 상태 거르기는 주소(?proposals.status=)에 남는다
+  const [lq, setLq] = useListQuery("proposals", { status: "pending" });
+  const status = lq.status as SupplyProposalStatus | "";
+  const setStatus = (s: SupplyProposalStatus | "") => setLq({ status: s });
   const list = useLoad(
     () =>
       api<Proposal[]>(
@@ -987,8 +993,12 @@ const byLabel: Record<CoopOrderSummaryBy, string> = { product: "상품별", stor
 /** 협업체 운영진: 우리 협업체 조건으로 들어온 회원 매장 발주 집계(다른 협업체 자료·연합 합산 없음) */
 export function CoopOrders({ m }: { m: MembershipView }) {
   const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
-  const [range, setRange] = useState({ from: `${today.slice(0, 8)}01`, to: today });
-  const [by, setBy] = useState<CoopOrderSummaryBy>("product");
+  // 기간·집계 기준은 주소(?coopsum.from=·to=·by=)에 남는다
+  const [lq, setLq] = useListQuery("coopsum", { from: `${today.slice(0, 8)}01`, to: today, by: "product" });
+  const range = { from: lq.from, to: lq.to };
+  const setRange = (r: { from: string; to: string }) => setLq(r);
+  const by = lq.by as CoopOrderSummaryBy;
+  const setBy = (v: CoopOrderSummaryBy) => setLq({ by: v });
   const qs = new URLSearchParams({ ...range, by }).toString();
   const data = useLoad(
     () => api<CoopOrderSummary>(`/api/org/coop-orders/summary?${qs}`, { org: m.orgId }),

@@ -25,6 +25,7 @@ import {
   noticeDialog,
   promptDialog,
   useAction,
+  useListQuery,
   useLoad,
 } from "../ui";
 
@@ -147,20 +148,29 @@ export function CommunityPage() {
 function Home({ go }: { go: (v: View) => void }) {
   const forums = useLoad(() => api<ForumView[]>("/api/community/forums"), []);
   const forumPage = usePage(forums.data);
-  const [kind, setKind] = useState<ArticleKind | "">("");
+  // 운영 글 종류는 주소(?articles.kind=)에 남는다
+  const [filter, setFilter] = useListQuery("articles", { kind: "" });
+  const kind = filter.kind as ArticleKind | "";
   const articles = useLoad(
     () =>
       api<Article[]>(`/api/community/articles${kind ? `?kind=${kind}` : ""}`),
     [kind],
   );
+  const articlePage = usePage(articles.data, filter);
   return (
     <>
-      <Section
+      <ListWorkspace
         title="공지·소식·자료"
-        aside={
+        {...listState(articles)}
+        isEmpty={!articles.data?.length}
+        filterActive={!!kind}
+        emptyMessage="아직 올라온 글이 없습니다."
+        noResultsMessage="이 종류의 글이 없습니다."
+        filters={
+          <div className="form-inline">
           <select
             value={kind}
-            onChange={(e) => setKind(e.target.value as ArticleKind | "")}
+            onChange={(e) => setFilter({ kind: e.target.value })}
             aria-label="운영 글 종류"
           >
             <option value="">전체</option>
@@ -170,28 +180,44 @@ function Home({ go }: { go: (v: View) => void }) {
               </option>
             ))}
           </select>
+          </div>
         }
+        pagination={articlePage.pagination}
       >
-        <ErrorNote error={articles.error} loads={[articles]} />
-        {articles.data?.length === 0 && (
-          <Empty>아직 올라온 글이 없습니다.</Empty>
-        )}
-        <ul className="plain notice-list">
-          {articles.data?.map((a) => (
-            <li key={a.id}>
-              <Badge>{articleKindLabel[a.kind]}</Badge>{" "}
-              <button
-                className="link"
-                onClick={() => go({ at: "article", id: a.id })}
-              >
-                {a.title}
-              </button>
-              <span className="muted small"> {formatDate(a.publishedAt)}</span>
-              {a.summary && <div className="muted small">{a.summary}</div>}
-            </li>
-          ))}
-        </ul>
-      </Section>
+        <DataTable
+          caption="공지·소식·자료"
+          rows={articlePage.rows}
+          rowKey={(a) => a.id}
+          columns={[
+            {
+              key: "title",
+              header: "제목",
+              cell: (a) => (
+                <>
+                  <button
+                    className="link"
+                    onClick={() => go({ at: "article", id: a.id })}
+                  >
+                    {a.title}
+                  </button>
+                  {a.summary && <div className="muted small">{a.summary}</div>}
+                </>
+              ),
+            },
+            {
+              key: "kind",
+              header: "종류",
+              cell: (a) => <Badge>{articleKindLabel[a.kind]}</Badge>,
+            },
+            {
+              key: "publishedAt",
+              header: "올린 날",
+              className: "small muted",
+              cell: (a) => formatDate(a.publishedAt),
+            },
+          ]}
+        />
+      </ListWorkspace>
       <ListWorkspace
         title="포럼"
         pagination={forumPage.pagination}
@@ -259,8 +285,10 @@ function Home({ go }: { go: (v: View) => void }) {
 
 function ForumPosts({ slug, go }: { slug: string; go: (v: View) => void }) {
   const [page, setPage] = useState(1);
-  const [q, setQ] = useState("");
-  const [query, setQuery] = useState("");
+  // 글 검색어는 주소(?posts.q=)에 남는다
+  const [filter, setFilter] = useListQuery("posts", { q: "" });
+  const query = filter.q;
+  const [q, setQ] = useState(query);
   const list = useLoad(
     () =>
       api<PostPage>(
@@ -291,7 +319,7 @@ function ForumPosts({ slug, go }: { slug: string; go: (v: View) => void }) {
             onSubmit={(e) => {
               e.preventDefault();
               setPage(1);
-              setQuery(q.trim());
+              setFilter({ q: q.trim() });
             }}
           >
             <input

@@ -2,7 +2,7 @@ import { KakaoConnect } from '../parts/KakaoConnect';
 import { inquiryCategories, inquiryCategoryLabel, inquiryStatusLabel, userNoticeKindLabel, type InquiryCategory, type InquiryStatus, type UserNoticeKind } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
 import { api, authClient, type MembershipView } from '../api';
-import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useListQuery, useLoad, usePage } from '../ui';
 import { MailSettingsSection } from './MailPages';
 import { MyPolicies } from './Policies';
 import { LinkedAccounts, useLinkedAccounts } from './SocialLogin';
@@ -132,33 +132,63 @@ export function InquiriesSection({ memberships }: { memberships: MembershipView[
         </form>
         <ErrorNote error={action.error} />
       </Section>
-      <Section title="내 문의">
-        <ErrorNote error={list.error} loads={[list]} />
-        {list.data?.length === 0 && <Empty>남긴 문의가 없습니다.</Empty>}
-        <ul className="plain notice-list">
-          {list.data?.map((q) => (
-            <li key={q.id}>
-              <div className="notice-head">
-                <Badge>{inquiryCategoryLabel[q.category]}</Badge>
-                <strong>{q.title}</strong>
-                <Badge tone={inquiryTone(q.status)}>{inquiryStatusLabel[q.status]}</Badge>
-                <span className="muted small">
-                  {formatDate(q.createdAt)}
-                  {q.orgName && ` · ${q.orgName}`}
-                </span>
-              </div>
-              <p className="pre">{q.body}</p>
-              {q.answer && (
-                <div className="note note-info">
-                  <strong>운영자 답변</strong> <span className="muted small">{q.answeredAt && formatDate(q.answeredAt)}</span>
-                  <p className="pre">{q.answer}</p>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      </Section>
+      <InquiryList list={list} />
     </div>
+  );
+}
+
+/** 운영자 문의 내역: 표준 목록. 상태로 거르고(주소에 남음), 행 아래에 문의 내용과 운영자 답변을 펼쳐 보인다 */
+function InquiryList({ list }: { list: ReturnType<typeof useLoad<Inquiry[]>> }) {
+  const [filter, setFilter] = useListQuery('inquiries', { status: '' });
+  const rows = (list.data ?? []).filter((q) => !filter.status || q.status === filter.status);
+  const page = usePage(rows, filter);
+  return (
+    <ListWorkspace
+      title="운영자 문의 내역"
+      level={2}
+      {...listState(list)}
+      isEmpty={!rows.length}
+      filterActive={!!filter.status}
+      emptyMessage="남긴 문의가 없습니다."
+      noResultsMessage="이 상태의 문의가 없습니다."
+      filters={
+        <div className="form-inline">
+        <select value={filter.status} onChange={(e) => setFilter({ status: e.target.value })} aria-label="문의 상태">
+          <option value="">모든 상태</option>
+          {(Object.keys(inquiryStatusLabel) as InquiryStatus[]).map((s) => (
+            <option key={s} value={s}>
+              {inquiryStatusLabel[s]}
+            </option>
+          ))}
+        </select>
+        </div>
+      }
+      pagination={page.pagination}
+    >
+      <DataTable
+        caption="운영자 문의 내역"
+        rows={page.rows}
+        rowKey={(q) => q.id}
+        columns={[
+          { key: 'title', header: '제목', cell: (q) => <strong>{q.title}</strong> },
+          { key: 'category', header: '종류', cell: (q) => <Badge>{inquiryCategoryLabel[q.category]}</Badge> },
+          { key: 'org', header: '사업체', className: 'small muted', cell: (q) => q.orgName ?? '—' },
+          { key: 'status', header: '상태', cell: (q) => <Badge tone={inquiryTone(q.status)}>{inquiryStatusLabel[q.status]}</Badge> },
+          { key: 'createdAt', header: '남긴 날', className: 'small muted', sort: (q) => q.createdAt, cell: (q) => formatDate(q.createdAt) },
+        ]}
+        expand={(q) => (
+          <div className="stack-sm">
+            <p className="pre">{q.body}</p>
+            {q.answer && (
+              <div className="note note-info">
+                <strong>운영자 답변</strong> <span className="muted small">{q.answeredAt && formatDate(q.answeredAt)}</span>
+                <p className="pre">{q.answer}</p>
+              </div>
+            )}
+          </div>
+        )}
+      />
+    </ListWorkspace>
   );
 }
 

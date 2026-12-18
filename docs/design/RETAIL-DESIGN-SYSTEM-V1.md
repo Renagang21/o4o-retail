@@ -191,7 +191,7 @@ N개 고름 [선택 항목 작업] [고르기 풀기]                  ← selec
 | 정렬 | 화면에 다 받은 목록에만 머리글 정렬(`sort`) |
 | 만들지 않는 것 | 실제 업무가 없는 고르기 칸·상태 바꾸기 단추·삭제 단추를 형식으로 넣지 않는다 |
 | 목록이 아닌 것 | 상품 진열·콘텐츠 갤러리·카드형 둘러보기·게시글 읽기·홈 요약·알림 흐름, 칸을 직접 고치는 작업 표(`match-table`·`ledger-rows`), 항목→값 상세(`dl.kv`). 입력칸이 있는 작은 표·미리보기 표도 `DataTable`(메뉴 없이)로 그린다 |
-| 자동 점검 | `check-design.mjs`: `<table>` 은 `parts/DataTable.tsx` 와 작업 표(`match-table`·`ledger-rows`)에서만(인쇄용 `print.ts` 제외) |
+| 자동 점검 | `check-design.mjs`: `<table>` 은 `parts/DataTable.tsx` 와 작업 표(`match-table`·`ledger-rows`)에서만(인쇄용 `print.ts` 제외). `filters` 가 있는 목록 화면은 `useListQuery` 를 써야 한다(찾아서 고르는 도구·안내만 둔 곳은 예외 파일) |
 
 ## 13. 사업 명칭: 상품 런칭 (대표자 지시 2026-12-16)
 

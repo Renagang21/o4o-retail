@@ -7,6 +7,8 @@
  *  5. 겹침 순서(z-index)는 토큰(var(--z-*))이나 같은 묶음 안의 1·2 만 쓴다.
  *  6. 표는 표준 목록 표 DataTable(parts/DataTable.tsx)로만 그린다(기준서 12장). 직접 <table> 은
  *     옆으로 넘겨 보는 편집 작업표 match-table·ledger-rows 만 예외(table-scroll 안에 둔다).
+ *  8. 목록 검색·거르기 조건(ListWorkspace filters)은 useListQuery 로 주소에 남긴다(기준서 12장).
+ *     찾아서 고르는 도구(상품 찾기·회원 약관 조회)와 안내만 둔 곳은 예외 파일로 둔다.
  *  7. 글자·배경 색 짝의 대비가 WCAG AA(본문 4.5:1, 선·아이콘 3:1)를 넘는다(tokens.css 값으로 계산).
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -35,8 +37,13 @@ const report = (file, line, msg) => problems.push(`${relative(root, file)}:${lin
 const requiredLists = new Map([
   ['pages/MyHome.tsx', ['참여 중인 사업체', '내가 쓴 글', '내가 쓴 댓글']],
   ['pages/Channels.tsx', ['홈페이지 콘텐츠']],
-  ['pages/Cooperatives.tsx', ['보낸 공지']],
+  ['pages/Cooperatives.tsx', ['보낸 공지', '협업체 공지']],
+  ['pages/Account.tsx', ['운영자 문의 내역']],
+  ['pages/Community.tsx', ['공지·소식·자료']],
+  ['pages/Cooperation.tsx', ['판매 매장 모집']],
 ]);
+// filters 가 있어도 목록 조건이 아닌 곳: 상품 찾기(등록할 상품 검색), 메일 발송(안내 문구), 약관 동의 조회(회원 한 명 찾기)
+const FILTER_NOT_LIST = new Set(['pages/Products.tsx', 'pages/MailPages.tsx', 'pages/AdminLegal.tsx']);
 
 for (const file of files) {
   const rel = relative(root, file);
@@ -51,6 +58,9 @@ for (const file of files) {
           report(file, 1, caption + ' 목록에 표준 DataTable이 필요합니다');
       }
     }
+    const text = lines.join('\n');
+    if (/<ListWorkspace\b/.test(text) && /\bfilters=\{/.test(text) && !text.includes('useListQuery') && !FILTER_NOT_LIST.has(rel.replaceAll('\\', '/')))
+      report(file, 1, '목록 검색·거르기 조건은 useListQuery 로 주소에 남기세요(기준서 12장)');
     const usesIme = lines.some((l) => /isImeComposing|isComposing/.test(l));
     lines.forEach((l, i) => {
       // 사업 명칭: '펀딩' 대신 상품 런칭(기준서 13장)

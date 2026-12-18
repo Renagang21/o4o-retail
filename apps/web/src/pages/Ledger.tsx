@@ -25,6 +25,7 @@ import {
   usePage,
   confirmDialog,
   noticeDialog,
+  useListQuery,
 } from '../ui';
 
 type State = "draft" | "confirmed" | "duplicate";
@@ -93,7 +94,10 @@ const monthStart = () => {
  */
 export function Ledger({ m }: { m: MembershipView }) {
   const [openId, setOpenId] = useState<string | null>(null);
-  const [filter, setFilter] = useState<State | "">("");
+  // 상태 탭은 주소(?ledger.state=)에 남는다
+  const [lq, setLq] = useListQuery("ledger", { state: "" });
+  const filter = lq.state as State | "";
+  const setFilter = (s: State | "") => setLq({ state: s });
   const list = useLoad(
     () =>
       api<ListItem[]>(

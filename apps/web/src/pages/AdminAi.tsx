@@ -1,7 +1,7 @@
 import type { AiSettings } from '@o4o-retail/shared';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { Badge, DataTable, ErrorNote, ListWorkspace, Section, formatWon, listState, useAction, useLoad, usePage } from '../ui';
+import { Badge, DataTable, ErrorNote, ListWorkspace, Section, formatWon, listState, useAction, useLoad, usePage, useListQuery } from '../ui';
 
 interface UsageRow {
   orgId: string;
@@ -25,7 +25,10 @@ export function AdminAi({ usageOnly = false }: { usageOnly?: boolean }) {
     () => (usageOnly ? Promise.resolve(null) : api<{ settings: AiSettings; keyConfigured: boolean; voiceConfigured: boolean }>('/api/admin/ai/settings')),
     [usageOnly],
   );
-  const [month, setMonth] = useState(() => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 7));
+  // 조회 월은 주소(?aiusage.month=)에 남는다(기본은 이번 달, 한국 시각)
+  const [lq, setLq] = useListQuery('aiusage', { month: new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 7) });
+  const month = lq.month;
+  const setMonth = (v: string) => setLq({ month: v });
   const usage = useLoad(() => api<{ month: string; rows: UsageRow[]; totals: { requests: number; costWon: number; unpriced: number } }>(`/api/admin/ai/usage?month=${month}`), [month]);
   const page = usePage(usage.data?.rows, month);
   const [form, setForm] = useState<AiSettings | null>(null);
