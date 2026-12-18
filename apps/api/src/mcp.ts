@@ -18,7 +18,7 @@ import { kindSpace, MCP_OFFLINE_SCOPE, type AiChannel, type MemberRole, type Org
 import { siteInfo } from './http/spaces.js';
 import type { SiteInfo } from '@o4o-retail/shared';
 import { sendWeb, toWebRequest } from './http/web.js';
-import type { AccountTool, McpScope, McpTool, ToolOutput } from './mcp/define.js';
+import { brandFor, type AccountTool, type McpScope, type McpTool, type ToolOutput } from './mcp/define.js';
 import { priorRequest, recordRequest, requestFingerprint } from './http/idempotency.js';
 import { mcpTools } from './mcp/tools/index.js';
 import { COMMON_WORKSPACE, commonToolOf } from './mcp/common-tools.js';
@@ -134,7 +134,7 @@ export function oauthMetadataRoutes(app: FastifyInstance, deps: { auth: Auth; en
         // offline_access: 갱신 토큰을 받아 1시간(접근 토큰 수명)마다 다시 로그인하지 않게 한다
         scopes_supported: [...MCP_SCOPES, MCP_OFFLINE_SCOPE],
         bearer_methods_supported: ['header'],
-        resource_name: 'O4O Retail',
+        resource_name: env.APP_SERVICE === 'retailtok' ? 'retailtok' : 'O4O Retail',
       }),
     );
   }
@@ -508,7 +508,25 @@ export function buildServer(
   const publicOrigin = site.publicOrigin;
   const common = toolset === 'common';
   const guides = scopedGuides(toolset, aiChannel);
-  const server = new McpServer({ name: 'o4o-retail', version: '1.1.0' }, { instructions: instructionsFor(aiChannel, toolset) });
+  const brand = brandFor(site.service);
+  const server = new McpServer({ name: site.service, version: '1.1.0' }, { instructions: brand(instructionsFor(aiChannel, toolset)) });
+  if (site.service === 'retailtok') {
+    // 도구 설명·제목의 서비스 이름만 바꾼다(이름·입력 구조는 그대로)
+    type Config = { title?: string; description?: string; annotations?: { title?: string } };
+    type Register = (name: unknown, config: Config, handler: unknown) => unknown;
+    const register = server.registerTool.bind(server) as unknown as Register;
+    (server as unknown as { registerTool: Register }).registerTool = (name, config, handler) =>
+      register(
+        name,
+        {
+          ...config,
+          ...(config.title ? { title: brand(config.title) } : {}),
+          ...(config.description ? { description: brand(config.description) } : {}),
+          ...(config.annotations?.title ? { annotations: { ...config.annotations, title: brand(config.annotations.title) } } : {}),
+        },
+        handler,
+      );
+  }
   /** 공통 묶음은 결과 글을 마크다운으로(구조화 결과는 JSON 그대로) */
   const finish = (res: ToolResult): ToolResult => (common ? markdownResult(res, maxChars) : res);
   if (onOutcome) {
@@ -614,7 +632,7 @@ export function buildServer(
             ? {
                 nextAction: memberships.length
                   ? '아직 쓸 수 있는 사업체가 없습니다(승인 대기 등). 각 사업체의 nextAction 을 사용자에게 안내하세요.'
-                  : `아직 소속 사업체가 없습니다. 사용자에게 O4O Retail 웹에서 사업 참여 신청을 하거나 사업체 경영자의 초대를 받도록 안내하세요: ${applyUrl}`,
+                  : brand(`아직 소속 사업체가 없습니다. 사용자에게 O4O Retail 웹에서 사업 참여 신청을 하거나 사업체 경영자의 초대를 받도록 안내하세요: ${applyUrl}`),
                 applyUrl,
               }
             : {}),
@@ -714,7 +732,7 @@ export function buildServer(
         let res: ToolResult;
         try {
           if (t.consent) {
-            if (!actor.userId) throw new AppError(401, 'UNAUTHORIZED', '로그인이 필요한 도구입니다.', 'O4O Retail 에 로그인해 연결한 뒤 다시 요청하세요.');
+            if (!actor.userId) throw new AppError(401, 'UNAUTHORIZED', '로그인이 필요한 도구입니다.', brand('O4O Retail 에 로그인해 연결한 뒤 다시 요청하세요.'));
             requireConsent(t.consent);
           }
           const out = await t.handle({ db, actor: actor.userId ? actor : null, aiChannel, publicOrigin }, input as never);

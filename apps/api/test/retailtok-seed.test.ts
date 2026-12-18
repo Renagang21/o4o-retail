@@ -1,9 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listMyStoreMessages } from '../src/modules/store-messages.js';
 import { publicDirectory, publicProductSearch } from '../src/modules/public-pages.js';
 import { ensureVerifiedEmailUser } from '../src/account.js';
-import { DEMO_PRODUCTS, fixDemoPasswords, seedRetailtokDemo } from '../src/scripts/retailtok-seed.js';
+import { DEMO_NAMES, DEMO_PRODUCTS, LEGACY_DEMO_NAMES, fixDemoPasswords, renameLegacyDemo, seedRetailtokDemo } from '../src/scripts/retailtok-seed.js';
 import { createTestApp } from './helpers.js';
 
 /** PlayMCP 심사용 시범 매장: 공개 조회에 나오고, 경영자 업무·소비자 문의 자료가 갖춰지며, 다시 실행해도 늘지 않는다 */
@@ -36,7 +37,7 @@ async function login(email: string) {
 describe('retailtok 시범 매장', () => {
   it('공개 조회에 나오고 진열 상품을 찾을 수 있다', async () => {
     expect(seeded).toMatchObject({ orgs: { created: true }, listings: DEMO_PRODUCTS.length, messages: 4 });
-    expect(await publicDirectory(t.db, ORIGIN, { slug })).toEqual([{ slug, title: 'O4O 시범매장 홈페이지', url: expect.stringContaining(slug) }]);
+    expect(await publicDirectory(t.db, ORIGIN, { slug })).toEqual([{ slug, title: 'retailtok 시범매장 홈페이지', url: expect.stringContaining(slug) }]);
     expect((await publicProductSearch(t.db, ORIGIN, slug, '보리차')).map((p) => p.name)).toEqual(['보리차 1L']);
   });
 
@@ -63,6 +64,21 @@ describe('retailtok 시범 매장', () => {
     const me = await get('/api/me');
     expect(me.status).toBe(200);
     expect(JSON.stringify(me.body.memberships ?? [])).toBe('[]');
+  });
+
+  it('옛 이름(O4O 시범매장·o4o-demo)의 시범 자료는 새로 만들지 않고 이름·홈페이지 주소만 바꿔 쓴다', async () => {
+    const legacySlug = LEGACY_DEMO_NAMES.slug;
+    await t.db.execute(sql`update organizations set name = ${LEGACY_DEMO_NAMES.store} where id = ${seeded.orgs.store}`);
+    await t.db.execute(sql`update organizations set name = ${LEGACY_DEMO_NAMES.supplier} where id = ${seeded.orgs.supplier}`);
+    await t.db.execute(sql`update store_sites set slug = ${legacySlug}, title = ${`${LEGACY_DEMO_NAMES.store} 홈페이지`} where org_id = ${seeded.orgs.store}`);
+    expect(await renameLegacyDemo(t.db, false)).toMatchObject({ orgs: 2, site: 1, conflicts: [], renamed: false });
+    const again = await seedRetailtokDemo(t.app, t.db, { accounts, password, origin: ORIGIN, slug });
+    expect(again).toMatchObject({ orgs: { store: seeded.orgs.store, supplier: seeded.orgs.supplier, created: false }, listings: 0 });
+    const names = (await t.db.execute<{ name: string }>(sql`select name from organizations where id in (${seeded.orgs.store}, ${seeded.orgs.supplier}) order by kind desc`)).rows.map((r) => r.name);
+    expect(names.sort()).toEqual([DEMO_NAMES.store, DEMO_NAMES.supplier].sort());
+    expect(await publicDirectory(t.db, ORIGIN, { slug: DEMO_NAMES.slug })).toEqual([{ slug: DEMO_NAMES.slug, title: 'retailtok 시범매장 홈페이지', url: expect.stringContaining(DEMO_NAMES.slug) }]);
+    // 시험 뒤 원래 주소로 돌려 둔다
+    await t.db.execute(sql`update store_sites set slug = ${slug} where org_id = ${seeded.orgs.store}`);
   });
 
   it('다시 실행해도 계정·매장·자료가 늘지 않는다', async () => {

@@ -12,6 +12,7 @@ import { siteInfo } from '../http/spaces.js';
 import { sendWeb, toWebRequest } from '../http/web.js';
 import { aiConnectionOf, buildServer } from '../mcp.js';
 import { aiChannelOf } from './channel.js';
+import { brandFor } from './define.js';
 import { accountTools } from './tools/account.js';
 
 /** 로그인 없이 쓰는 공개 조회 도구(공통 묶음의 동의 범위 없는 도구). 이 밖의 도구는 OAuth 로그인 뒤에만 실행된다(지연 인증) */
@@ -64,7 +65,7 @@ function register(app: FastifyInstance, deps: Deps, base: string, url: string, h
     return reply
       .status(401)
       .header('www-authenticate', `Bearer resource_metadata="${resourceMetadataUrl}"${error ? `, error="invalid_token", error_description="${error}"` : ''}`)
-      .send({ error: error ? 'invalid_token' : 'unauthorized', error_description: '로그인이 필요한 도구입니다. (Sign in to O4O Retail.)' });
+      .send({ error: error ? 'invalid_token' : 'unauthorized', error_description: brandFor(site.service)('로그인이 필요한 도구입니다. (Sign in to O4O Retail.)') });
   };
 
   /** 토큰이 가리키는 회원·연결. 받을 수 없는 토큰이면 사유 글 */

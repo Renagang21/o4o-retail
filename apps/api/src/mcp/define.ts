@@ -13,6 +13,20 @@ import type { Permission } from '../http/permissions.js';
  */
 /** 카카오 기준: 도구 설명에 서비스 이름을 영·국문으로 함께 적는다(공통 묶음 모든 채널) */
 export const SERVICE_NAME = 'O4O Retail(오포오 리테일)';
+/**
+ * retailtok 서비스(APP_SERVICE=retailtok, PlayMCP 등록)에서 외부 AI 에 보이는 서비스 이름을 retailtok 으로 바꾼다.
+ * 서버 이름·안내(instructions)·도구 설명·제목과 몇몇 안내 글에만 쓴다. 도구 이름·입력 구조는 그대로이고,
+ * o4o-retail 서비스(ChatGPT·일반 연결)의 글은 바뀌지 않는다(대표자 결정 2026-12-18).
+ */
+export const RETAILTOK_SERVICE_NAME = 'retailtok(리테일톡)';
+export const brandFor = (service: 'o4o-retail' | 'retailtok') => (text: string) =>
+  service !== 'retailtok'
+    ? text
+    : text
+        .replaceAll(SERVICE_NAME, RETAILTOK_SERVICE_NAME)
+        .replaceAll('O4O Retail', 'retailtok')
+        .replaceAll('O4O 운영자', 'retailtok 운영자')
+        .replaceAll('O4O 발주 화면', 'retailtok 발주 화면');
 
 export type McpScope = (typeof MCP_SCOPES)[number];
 
