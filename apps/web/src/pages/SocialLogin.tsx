@@ -26,7 +26,7 @@ export function socialErrorMessage(code: string | null): string | null {
   if (!code) return null;
   switch (code) {
     case 'account_not_linked':
-      return '이 이메일로 이미 가입한 회원이 있습니다. 보안을 위해 자동으로 합치지 않습니다. 이메일로 로그인한 뒤 ‘내 계정 · 문의 → 로그인 수단’에서 연결하세요.';
+      return '이 이메일로 이미 가입한 회원이 있습니다. 보안을 위해 자동으로 합치지 않습니다. 기존 방법(이메일 등)으로 로그인한 뒤 ‘My Home → 내 정보 → 로그인 수단’에서 연결하세요.';
     case 'email_not_found':
       return '이메일 제공에 동의해야 가입할 수 있습니다. 다시 시도하면서 이메일 제공에 동의해 주세요.';
     case 'email_not_verified':
@@ -139,7 +139,7 @@ interface LinkedAccount {
 }
 
 /**
- * 내 계정 → 로그인 수단: 연결된 카카오·Google·이메일 로그인 보기, 연결·해제.
+ * My Home → 내 정보 → 로그인 수단: 연결된 카카오·Google·이메일 로그인 보기, 연결·해제.
  * 연결·해제는 최근(10분 안)에 로그인한 경우만 된다(서버 REAUTH_REQUIRED). 마지막 로그인 수단은 서버가 해제를 거절한다.
  */
 export function LinkedAccounts() {

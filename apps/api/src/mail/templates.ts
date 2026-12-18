@@ -20,7 +20,7 @@ function layout(title: string, paragraphs: string[], action?: { label: string; u
 <h1 style="font-size:18px;margin:0 0 12px">${esc(title)}</h1>
 ${paragraphs.map((p) => `<p style="line-height:1.6;margin:0 0 12px">${esc(p)}</p>`).join('\n')}
 ${action ? `<p style="margin:20px 0"><a href="${esc(action.url)}" style="display:inline-block;background:${T.accent};color:${T['accent-ink']};text-decoration:none;padding:10px 18px;border-radius:6px">${esc(action.label)}</a></p><p style="font-size:12px;color:${T.muted};word-break:break-all">버튼이 열리지 않으면 이 주소를 복사해 여세요: ${esc(action.url)}</p>` : ''}
-<p style="font-size:12px;color:${T.muted};margin-top:24px">${esc(footer ?? `이 메일은 발신 전용입니다. 문의는 ${serviceName()} 의 내 계정 · 문의 화면을 이용해 주세요.`)}</p>
+<p style="font-size:12px;color:${T.muted};margin-top:24px">${esc(footer ?? `이 메일은 발신 전용입니다. 문의는 ${serviceName()} 의 My Home → 문의·개선 요청 화면을 이용해 주세요.`)}</p>
 </div></body></html>`;
   const text = [title, '', ...paragraphs, ...(action ? ['', `${action.label}: ${action.url}`] : []), '', footer ?? '이 메일은 발신 전용입니다.'].join('\n');
   return { html, text };
