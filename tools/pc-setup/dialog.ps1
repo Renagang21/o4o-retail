@@ -19,7 +19,7 @@ $box.CharacterCasing = 'Upper'
 $box.Font = New-Object Drawing.Font('Consolas',16)
 $hint = New-Object Windows.Forms.Label
 $hint.SetBounds(18,125,398,50)
-$hint.Text = "자동 입력이 안 되면 홈페이지의 8자리를 입력하세요.`n설치 후 Windows 로그인 시 자동으로 시작합니다."
+$hint.Text = "자동 입력이 안 되면 홈페이지의 8자리를 입력하세요.`n버튼을 누른 뒤 설치 결과가 나올 때까지 기다려 주세요."
 $ok = New-Object Windows.Forms.Button
 $ok.SetBounds(254,178,154,36)
 $ok.Text = '설치 및 연결'

@@ -79,18 +79,18 @@ export function PcSetup({ m, guide, reload }: { m: MembershipView; guide: string
         <p role="status">코드 확인 완료 · PC 연결 프로그램이 처음 통신하기를 기다리고 있습니다.</p>
       ) : ticket && left > 0 && state === 'waiting' ? (
         <div className="review stack-sm">
-          <div className="row wrap">
+          <div className="row-actions">
             <strong className="mono pc-code">{ticket.code}</strong>
             <button className="btn" onClick={() => void copy(false)}>코드 복사</button>
             <span className="small">{clock(left)} 남음 · 한 번만 사용</span>
           </div>
           <p><strong>연결 코드를 별도로 저장해 두세요.</strong> 자동 입력이 안 될 때만 사용하며 다른 사람과 공유하지 마세요.</p>
           <p>아래 버튼을 누르면 클립보드에 설치용 코드가 복사됩니다. 다른 내용을 복사하기 전에 이 PC에서 {file}을 실행하세요.</p>
-          <div className="row wrap">
+          <div className="row-actions">
             <a className="btn btn-primary" href={'/' + file} download={file} onClick={() => void copy(true)}>Windows 설치 파일 다운로드</a>
             <button className="btn" disabled={action.busy} onClick={() => void issue()}>연결 코드 다시 받기</button>
           </div>
-          <p className="small muted">새 코드를 받으면 이전 코드는 만료됩니다. 설치 화면에서 서비스와 코드를 확인하고 ‘설치 및 연결’을 누르세요.</p>
+          <p className="small muted">새 코드를 받으면 이전 코드는 만료됩니다. 설치 화면에서 서비스와 코드를 확인하고 ‘설치 및 연결’을 누르세요. 설치 후 Windows에 로그인하면 자동으로 시작합니다.</p>
           <div role="status">{message}</div>
         </div>
       ) : (
