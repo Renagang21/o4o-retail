@@ -193,7 +193,7 @@ export const firstTaskDefs: Record<'store' | 'supplier' | 'cooperative', (FirstT
     { key: 'today', label: '오늘 할 일 보기', tab: null, how: 'both', perm: 'org.read', ask: '오늘 우리 매장에서 처리할 일 알려 줘', finish: '처리는 각 업무 화면에서 합니다.' },
     { key: 'search', label: '상품 검색', tab: 'products', how: 'both', perm: 'listings.read', ask: '우리 매장 취급상품에서 수분크림 찾아 줘', finish: '취급상품 추가·가격 확정은 웹 취급상품 화면에서 확인합니다.' },
     { key: 'order-draft', label: '발주 초안 만들기', tab: 'orders', how: 'both', perm: 'orders.write', ask: '지난달 많이 팔린 상품으로 발주 초안 만들어 줘', finish: '공급자에게 보내기는 경영자·관리자가 웹 발주 화면에서 합니다. 대금은 공급자와 직접 주고받습니다.' },
-    { key: 'guide', label: '상품 안내 콘텐츠', tab: 'contents', how: 'both', perm: 'content.write', ask: '이 상품 매장 안내문 초안을 써서 O4O 에 저장해 줘', finish: '공개·QR 연결은 웹 콘텐츠·QR 화면에서 합니다.' },
+    { key: 'guide', label: '상품 안내 콘텐츠', tab: 'contents', how: 'both', perm: 'content.write', ask: '이 상품 매장 안내문 초안을 써서 우리 자료함에 저장해 줘', finish: '공개·QR 연결은 웹 콘텐츠·QR 화면에서 합니다.' },
     { key: 'qr-tv', label: 'QR·TV 화면 활용', tab: 'channels', how: 'web', perm: 'channels.manage', ask: null, finish: 'QR 만들기·TV 화면 구성·켜기는 웹에서 합니다.' },
     { key: 'pc', label: '매장 PC 연결', tab: 'pc', how: 'web', perm: 'pc.use', ask: null, finish: 'PC 연결 프로그램 설치·연결·업무 확인은 웹 매장 PC 화면에서 합니다. ChatGPT 연결에는 PC 업무가 들어 있지 않습니다.' },
   ],
