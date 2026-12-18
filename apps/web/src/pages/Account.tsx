@@ -5,7 +5,7 @@ import { api, authClient, type MembershipView } from '../api';
 import { Badge, Empty, ErrorNote, Section, formatDate, useAction, useLoad } from '../ui';
 import { MailSettingsSection } from './MailPages';
 import { MyPolicies } from './Policies';
-import { LinkedAccounts } from './SocialLogin';
+import { LinkedAccounts, useLinkedAccounts } from './SocialLogin';
 
 export interface Inquiry {
   id: string;
@@ -22,8 +22,11 @@ export interface Inquiry {
 
 export const inquiryTone = (s: InquiryStatus) => (s === 'open' ? 'warn' : 'ok');
 
-/** 내 정보: 이름·이메일, 이름·비밀번호 바꾸기, 연결된 로그인(Google·카카오) */
+/** 내 정보: 이름·이메일, 이름(비밀번호가 있으면 비밀번호도) 바꾸기, 연결된 로그인(Google·카카오) */
 export function AccountInfo({ user, onChanged }: { user: { name: string; email: string }; onChanged?: () => void | Promise<void> }) {
+  const accounts = useLinkedAccounts();
+  // 소셜 로그인으로만 가입한 회원은 비밀번호가 없으므로 비밀번호 바꾸기 칸을 보이지 않는다(만드는 방법은 로그인 수단 안내)
+  const hasPassword = !!accounts.data?.some((a) => a.providerId === 'credential');
   return (
     <div className="stack">
       <Section title="내 계정">
@@ -34,8 +37,8 @@ export function AccountInfo({ user, onChanged }: { user: { name: string; email: 
           사업체별 자료 내려받기: 취급상품(취급상품 화면), 확정 거래기록(거래장 화면), 발주 내역(발주 화면)에서 CSV 로 받을 수 있습니다.
         </p>
       </Section>
-      <ProfileForms name={user.name} onChanged={onChanged} />
-      <LinkedAccounts />
+      <ProfileForms name={user.name} hasPassword={hasPassword} onChanged={onChanged} />
+      <LinkedAccounts list={accounts} />
     </div>
   );
 }
@@ -265,7 +268,7 @@ const authError = (e: { code?: string; message?: string } | null) =>
   e ? (e.code && authMessage[e.code]) || e.message || '처리하지 못했습니다. 잠시 후 다시 시도하세요.' : null;
 
 /** 이름 바꾸기·비밀번호 바꾸기 (better-auth 기본 기능. 비밀번호를 바꾸면 다른 기기의 로그인은 끊는다) */
-function ProfileForms({ name, onChanged }: { name: string; onChanged?: () => void | Promise<void> }) {
+function ProfileForms({ name, hasPassword, onChanged }: { name: string; hasPassword: boolean; onChanged?: () => void | Promise<void> }) {
   const [newName, setNewName] = useState(name);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -283,7 +286,7 @@ function ProfileForms({ name, onChanged }: { name: string; onChanged?: () => voi
     }
   };
   return (
-    <Section title="이름 · 비밀번호">
+    <Section title={hasPassword ? '이름 · 비밀번호' : '이름'}>
       <form
         className="form-inline"
         onSubmit={async (e) => {
@@ -298,30 +301,32 @@ function ProfileForms({ name, onChanged }: { name: string; onChanged?: () => voi
           이름 저장
         </button>
       </form>
-      <form
-        className="form-inline"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const ok = await run(
-            () => authClient.changePassword({ currentPassword: current, newPassword: next, revokeOtherSessions: true }),
-            '비밀번호를 바꿨습니다. 다른 기기의 로그인은 끊었습니다.',
-          );
-          if (ok) {
-            setCurrent('');
-            setNext('');
-          }
-        }}
-      >
-        <label>
-          현재 비밀번호 <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
-        </label>
-        <label>
-          새 비밀번호 <input type="password" autoComplete="new-password" minLength={10} maxLength={128} value={next} onChange={(e) => setNext(e.target.value)} />
-        </label>
-        <button className="btn" disabled={busy || !current || next.length < 10}>
-          비밀번호 바꾸기
-        </button>
-      </form>
+      {hasPassword && (
+        <form
+          className="form-inline"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const ok = await run(
+              () => authClient.changePassword({ currentPassword: current, newPassword: next, revokeOtherSessions: true }),
+              '비밀번호를 바꿨습니다. 다른 기기의 로그인은 끊었습니다.',
+            );
+            if (ok) {
+              setCurrent('');
+              setNext('');
+            }
+          }}
+        >
+          <label>
+            현재 비밀번호 <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+          </label>
+          <label>
+            새 비밀번호 <input type="password" autoComplete="new-password" minLength={10} maxLength={128} value={next} onChange={(e) => setNext(e.target.value)} />
+          </label>
+          <button className="btn" disabled={busy || !current || next.length < 10}>
+            비밀번호 바꾸기
+          </button>
+        </form>
+      )}
       {msg && (
         <div className={`note ${msg.ok ? 'note-info' : 'note-error'}`} role={msg.ok ? 'status' : 'alert'}>
           {msg.text}

@@ -241,6 +241,15 @@ test('옛 주소는 새 주소로: 계정·AI 연결·사업 참여 신청·초�
   // 업무 공간 주소로 온 My Home 은 대표 주소로
   await page.goto(`${at('store')}/my/profile`);
   await expect(page).toHaveURL(`${at()}/my/profile`);
+  // 비밀번호가 있는 회원만 비밀번호 바꾸기 칸이 보인다(소셜 로그인으로만 가입한 회원은 숨김)
+  await expect(page.getByRole('button', { name: '비밀번호 바꾸기' })).toBeVisible();
+  await page.route('**/api/auth/list-accounts', (r) =>
+    r.fulfill({ json: [{ id: 'k1', providerId: 'kakao', accountId: '1', createdAt: new Date().toISOString(), scopes: [] }] }),
+  );
+  await page.reload();
+  await expect(page.getByText('유일한 로그인 수단')).toBeVisible();
+  await expect(page.getByRole('button', { name: '비밀번호 바꾸기' })).toHaveCount(0);
+  await expect(page.getByLabel('현재 비밀번호')).toHaveCount(0);
 });
 
 test('서비스 전환 후 상태 안내: 운영 승인 대기·구성원 최종 승인 대기·이용 정지는 업무 메뉴 대신 안내만 보인다', async ({ page }) => {
