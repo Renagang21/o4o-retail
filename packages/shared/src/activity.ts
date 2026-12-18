@@ -5,6 +5,7 @@ import { z } from 'zod';
  * 모르는 동작은 앞부분(대상)만 바꿔 보여 준다.
  */
 const targetLabel: Record<string, string> = {
+  system: '시스템',
   account: '회원 계정',
   task: '처리 업무',
   purge: '최종 삭제',
@@ -63,6 +64,7 @@ const targetLabel: Record<string, string> = {
   funding_notice: '상품 런칭 공지',
 };
 const verbLabel: Record<string, string> = {
+  test_mail: '시험 메일 보냄',
   login: '로그인',
   reply: '답변',
   login_denied: '로그인 거절',
