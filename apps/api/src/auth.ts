@@ -215,7 +215,7 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
          * 연결 해제·탈퇴·클라이언트 정지는 /mcp 가 호출마다 동의를 다시 보므로 바로 끊긴다(시험 oauth-client-auth).
          * o4o-retail(ChatGPT)은 1시간 그대로(계약 보류).
          */
-        resources: [{ identifier: mcpResource(env), name: 'O4O Retail MCP', accessTokenTtl: env.APP_SERVICE === 'retailtok' ? RETAILTOK_ACCESS_TOKEN_TTL : 60 * 60 }],
+        resources: [{ identifier: mcpResource(env), name: env.APP_SERVICE === 'retailtok' ? 'retailtok MCP' : 'O4O Retail MCP', accessTokenTtl: env.APP_SERVICE === 'retailtok' ? RETAILTOK_ACCESS_TOKEN_TTL : 60 * 60 }],
         clientRegistrationDefaultResources: [mcpResource(env)],
         // resource 없이 받는 토큰(PlayMCP)은 JWT 가 아닌 불투명 토큰이라 위 resource 수명이 아니라 이 값을 쓴다
         ...(env.APP_SERVICE === 'retailtok' ? { accessTokenExpiresIn: RETAILTOK_ACCESS_TOKEN_TTL } : {}),
