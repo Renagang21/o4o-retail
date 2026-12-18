@@ -3,7 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listMyStoreMessages } from '../src/modules/store-messages.js';
 import { publicDirectory, publicProductSearch } from '../src/modules/public-pages.js';
 import { ensureVerifiedEmailUser } from '../src/account.js';
-import { DEMO_PRODUCTS, fixDemoPasswords, seedRetailtokDemo } from '../src/scripts/retailtok-seed.js';
+import { eq } from 'drizzle-orm';
+import { organizations, platformAdmins, user } from '../src/db/schema/index.js';
+import { DEMO_PRODUCTS, applyDemoReset, fixDemoPasswords, planDemoReset, seedRetailtokDemo } from '../src/scripts/retailtok-seed.js';
 import { createTestApp } from './helpers.js';
 
 /** PlayMCP 심사용 시범 매장: 공개 조회에 나오고, 경영자 업무·소비자 문의 자료가 갖춰지며, 다시 실행해도 늘지 않는다 */
@@ -94,4 +96,40 @@ describe('시범 계정 비밀번호 맞추기(--fix-passwords)', () => {
     expect((await fixDemoPasswords(t.db, two, raw, true)).accounts.owner).toBe('ok');
     expect((await fixDemoPasswords(t.db, { owner: `none-${tag}@example.test`, consumer: two.consumer }, raw, false)).accounts.owner).toBe('missing');
   });
+});
+
+describe('시범 자료 처음부터 다시(--reset)', () => {
+  it('시범 사업체를 지우고 시범 계정·옛 소비자를 탈퇴 처리한 뒤 새로 만들고, 운영자·다른 계정은 남긴다', async () => {
+    const oldConsumer = `old-consumer-${tag}@example.test`;
+    const old = await ensureVerifiedEmailUser(t.db, { email: oldConsumer, password, name: '옛 시범 소비자' });
+    const admin = await ensureVerifiedEmailUser(t.db, { email: `admin-${tag}@example.test`, password, name: '운영자' });
+    await t.db.insert(platformAdmins).values({ userId: admin.userId });
+    const bystander = await ensureVerifiedEmailUser(t.db, { email: `other-${tag}@example.test`, password, name: '다른 회원' });
+    const emails = [accounts.owner, accounts.consumer, oldConsumer, `admin-${tag}@example.test`];
+
+    const plan = await planDemoReset(t.db, emails);
+    expect(plan.blocks).toEqual([]);
+    expect(plan.orgs.map((o) => o.id).sort()).toEqual([seeded.orgs.store, seeded.orgs.supplier].sort());
+    expect(plan.users).toEqual(expect.arrayContaining([seeded.accounts.owner.userId, seeded.accounts.consumer.userId, old.userId]));
+    expect(plan.users).not.toContain(admin.userId);
+    expect(plan.kept).toContainEqual({ id: admin.userId, reason: '운영자 계정' });
+    expect(JSON.stringify(plan)).not.toContain('@example.test');
+    // 미리보기는 아무것도 바꾸지 않는다
+    expect(await t.db.query.organizations.findFirst({ where: eq(organizations.id, seeded.orgs.store) })).toBeTruthy();
+
+    await applyDemoReset(t.db, emails);
+    expect(await t.db.query.organizations.findFirst({ where: eq(organizations.id, seeded.orgs.store) })).toBeUndefined();
+    const status = async (id: string) => (await t.db.query.user.findFirst({ where: eq(user.id, id) }))?.withdrawnAt;
+    expect(await status(seeded.accounts.owner.userId)).toBeTruthy();
+    expect(await status(old.userId)).toBeTruthy();
+    expect(await status(admin.userId)).toBeNull();
+    expect(await status(bystander.userId)).toBeNull();
+
+    // 같은 이메일로 새로 만든다(새 계정·새 매장)
+    const fresh = await seedRetailtokDemo(t.app, t.db, { accounts, password, origin: ORIGIN, slug });
+    expect(fresh).toMatchObject({ orgs: { created: true }, listings: DEMO_PRODUCTS.length, messages: 4 });
+    expect(fresh.accounts.owner.created).toBe(true);
+    expect(fresh.accounts.owner.userId).not.toBe(seeded.accounts.owner.userId);
+    expect(await publicDirectory(t.db, ORIGIN, { slug })).toHaveLength(1);
+  }, 60_000);
 });

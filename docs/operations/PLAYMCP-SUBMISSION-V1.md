@@ -61,6 +61,12 @@
 
 시범 매장 자료(`retailtok-demo-seed`)를 넣은 뒤, 경영자 계정과 소비자 계정으로 각각 로그인해 시험한다.
 
+시범 자료를 처음부터 다시 만들 때(대표자 결정 2026-12-18): `retailtok-demo-seed` 에 `--reset` 을 붙인다. 미리보기는 지울 사업체·탈퇴 처리할 계정 ID·건수만 내고, `--apply` 를 함께 붙이면 시범매장·시범 공급자와 그 자료를 지우고 시범 계정(구성원·내부 '시범 준비'·받은 이메일·`--remove <이메일>`)을 탈퇴 처리(로그인·외부 AI 동의·토큰 해제)한 뒤 RETAILTOK_DEMO_EMAILS 로 새로 만든다. 운영자 계정·다른 사업체 구성원·OAuth 클라이언트(PlayMCP 등록)는 건드리지 않는다.
+```
+gcloud run jobs execute retailtok-demo-seed --region asia-northeast3 --wait --args dist/scripts/retailtok-seed.js,--owner,<경영자>,--consumer,<소비자>,--reset,--remove,<옛 소비자>
+gcloud run jobs execute retailtok-demo-seed --region asia-northeast3 --wait --args dist/scripts/retailtok-seed.js,--owner,<경영자>,--consumer,<소비자>,--reset,--remove,<옛 소비자>,--apply
+```
+
 | # | 계정 | 문장 | 기대 |
 | --- | --- | --- | --- |
 | 1 | 없음 | `O4O 시범매장 찾아서 홈페이지 보여 줘` | find_stores → get_store_homepage, 로그인 요구 없음 |

@@ -3,7 +3,9 @@ import { hashPassword, verifyPassword } from 'better-auth/crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { Db } from '../db/client.js';
+import { withdrawAccount } from '../account.js';
 import { account, memberships, organizations, platformAdmins, user } from '../db/schema/index.js';
+import { deleteSandboxOrgs, planSandboxOrgs } from '../purge.js';
 import { kstToday } from '../time.js';
 import { closeStoreMessage, replyStoreMessage, sendStoreMessage, setVisitReservation } from '../modules/store-messages.js';
 import { resolveOrgScope } from '../http/context.js';
@@ -188,6 +190,54 @@ export async function fixDemoPasswords(db: Db, accounts: DemoAccounts, raw: stri
   return { accounts: out, applied: apply };
 }
 
+/**
+ * 시범 자료 처음부터 다시(--reset, 대표자 결정 2026-12-18: retailtok 심사를 새로 시작).
+ * 지우는 것: 이름이 시범매장·시범 공급자인 사업체와 그 자료(발주·상품·문의·홈페이지 등, purge.ts 의 시험 사업체 삭제와 같은 방식).
+ * 탈퇴 처리(익명화)하는 계정: 그 사업체 구성원, 내부 '시범 준비' 계정, 받은 이메일(경영자·소비자·--remove).
+ *   탈퇴 처리가 로그인·세션·외부 AI 동의·토큰을 지운다. 운영자 계정과 다른 사업체 구성원은 남긴다.
+ * OAuth 클라이언트(PlayMCP 등록)는 건드리지 않는다. 출력은 ID·건수만(이메일 없음).
+ */
+export async function planDemoReset(db: Db, emails: string[]) {
+  const orgs = (
+    await db.execute<{ id: string; name: string; kind: string }>(
+      sql`select id, name, kind::text from organizations where not sandbox and ((kind = 'store' and name = ${DEMO_NAMES.store}) or (kind = 'supplier' and name = ${DEMO_NAMES.supplier})) order by created_at`,
+    )
+  ).rows;
+  const ids = orgs.map((o) => o.id);
+  const plan = ids.length ? await planSandboxOrgs(db, ids) : { rows: {}, detached: {}, products: 0, blocks: [] };
+  const named = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+  const candidates = (
+    await db.execute<{ id: string }>(sql`
+      select u.id from auth_user u where u.withdrawn_at is null and (
+        (right(u.email, ${REVIEW_INTERNAL_DOMAIN.length + 1}) = ${`@${REVIEW_INTERNAL_DOMAIN}`} and u.name = '시범 준비')
+        ${named.length ? sql`or u.email in (${sql.join(named.map((e) => sql`${e}`), sql`, `)})` : sql``}
+        ${ids.length ? sql`or u.id in (select user_id from memberships where org_id in (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)}))` : sql``}
+      ) order by u.created_at`)
+  ).rows;
+  const users: string[] = [];
+  const kept: { id: string; reason: string }[] = [];
+  for (const { id } of candidates) {
+    if (await db.query.platformAdmins.findFirst({ where: eq(platformAdmins.userId, id), columns: { userId: true } })) {
+      kept.push({ id, reason: '운영자 계정' });
+      continue;
+    }
+    const elsewhere = await db.execute<{ n: number }>(
+      sql`select count(*)::int as n from memberships where user_id = ${id} and status = 'active' ${ids.length ? sql`and org_id not in (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})` : sql``}`,
+    );
+    if (Number(elsewhere.rows[0]?.n ?? 0) > 0) kept.push({ id, reason: '시범이 아닌 사업체의 구성원' });
+    else users.push(id);
+  }
+  return { orgs, rows: plan.rows, products: plan.products, users, kept, blocks: plan.blocks };
+}
+
+export async function applyDemoReset(db: Db, emails: string[]) {
+  const plan = await planDemoReset(db, emails);
+  if (plan.blocks.length) throw new Error(`지울 수 없는 사정이 있습니다:\n${plan.blocks.map((b) => `- ${b.message}`).join('\n')}`);
+  if (plan.orgs.length) await db.transaction((tx) => deleteSandboxOrgs(tx, plan.orgs.map((o) => o.id)));
+  for (const id of plan.users) await withdrawAccount(db, id, { reason: '시범 자료 다시 만들기', processedBy: 'retailtok-seed-reset', actorUserId: id });
+  return plan;
+}
+
 function argValue(args: string[], name: string) {
   const at = args.indexOf(name);
   return at >= 0 ? args[at + 1] : undefined;
@@ -198,7 +248,7 @@ async function main() {
   const accounts = { owner: argValue(args, '--owner'), consumer: argValue(args, '--consumer') };
   const emailOk = (e?: string) => !!e && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
   if (!emailOk(accounts.owner) || !emailOk(accounts.consumer)) {
-    console.error('사용법: RETAILTOK_SEED_PASSWORD=... node dist/scripts/retailtok-seed.js --owner <이메일> --consumer <이메일> [--fix-passwords] [--apply]');
+    console.error('사용법: RETAILTOK_SEED_PASSWORD=... node dist/scripts/retailtok-seed.js --owner <이메일> --consumer <이메일> [--fix-passwords | --reset [--remove <이메일> ...]] [--apply]');
     process.exit(1);
   }
   const { loadEnv } = await import('../env.js');
@@ -217,6 +267,20 @@ async function main() {
     }
     return;
   }
+  const reset = args.includes('--reset');
+  const removeEmails = args.flatMap((v, i) => (args[i - 1] === '--remove' ? [v] : []));
+  if (reset && !args.includes('--apply')) {
+    const { createDb } = await import('../db/client.js');
+    const { db, pool } = createDb(env.DATABASE_URL);
+    try {
+      const plan = await planDemoReset(db, [accounts.owner!, accounts.consumer!, ...removeEmails]);
+      console.log(JSON.stringify({ preview: true, reset: plan, note: '--apply 를 붙이면 위 사업체를 지우고 계정을 탈퇴 처리한 뒤 시범 자료를 새로 만듭니다' }, null, 2));
+      if (plan.blocks.length) process.exitCode = 2;
+    } finally {
+      await pool.end();
+    }
+    return;
+  }
   if (!args.includes('--apply')) {
     console.log(JSON.stringify({ preview: true, create: { ...DEMO_NAMES, products: DEMO_PRODUCTS.length, messages: DEMO_MESSAGES.length }, note: '--apply 를 붙이면 만듭니다(있는 계정·사업체는 그대로 씁니다)' }, null, 2));
     return;
@@ -230,9 +294,10 @@ async function main() {
   const built = await buildApp(env, { logger: false, mailer: null, kakao: null, gemini: null, voice: null, files: null });
   try {
     await built.app.ready();
+    const removed = reset ? await applyDemoReset(built.db, [accounts.owner!, accounts.consumer!, ...removeEmails]) : undefined;
     const result = await seedRetailtokDemo(built.app, built.db, { accounts: accounts as DemoAccounts, password, origin: siteInfo(env).apex });
     // 계정 ID·사업체 ID·건수만 출력한다(이메일·비밀번호 없음)
-    console.log(JSON.stringify(result, null, 2));
+    console.log(JSON.stringify(removed ? { reset: { orgs: removed.orgs.length, users: removed.users.length, kept: removed.kept }, ...result } : result, null, 2));
   } finally {
     await built.app.close();
   }
