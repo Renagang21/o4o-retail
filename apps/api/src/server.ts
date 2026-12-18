@@ -1,5 +1,8 @@
 import { buildApp } from './app.js';
 import { loadEnv } from './env.js';
+import { installOutboundRetry } from './http/outbound-retry.js';
+
+installOutboundRetry();
 
 const env = loadEnv();
 const { app } = await buildApp(env);
