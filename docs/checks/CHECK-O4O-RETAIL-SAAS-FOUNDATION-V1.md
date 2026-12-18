@@ -8,6 +8,7 @@
 
 | 날짜 | 범위 | 요약 |
 | --- | --- | --- |
+| 2026-12-18 | Windows PC 설치·연결(두 서비스) | **부분** · Core 계약 변경(추가): 코드 id·10분·재발급 무효화, 본인/매장별 연결 결과와 서명 배포 정보. 설치용 복사와 8자리 복사 구분. Windows 현장 시험 대기. 아래 4-2 및 [설치 검증](../operations/PC-SETUP-V2.md) |
 | 2026-12-17 | retailtok 하위 주소 구조(개발 1, 대표자 결정) | retailtok 도 O4O Retail 과 같은 하위 주소(store.·supplier.·coop.·community.·pub.·admin.). 상품 런칭·캠페인은 약국 공동 공간을 쓰므로 launch.·campaign. 은 만들지 않는다: 새 설정 `SPACES_OFF`(funding·campaign 만, 쉼표·공백 구분) — 그 공간의 하위 주소를 받지 않고(옛 funding. 이동 포함) 출처·로그인 뒤 돌아갈 곳에서 빼며, 화면은 My Home·서비스 전환·업무 메뉴·옛 진입 값(?go=creator)에서 그 공간을 내지 않는다. 관리자만 나누던 때의 업무 주소 /work?org= 는 맞는 공간으로 보낸다. 배포: 저장소 변수 `RETAILTOK_SPACES_ENABLED`(비우면 admin = 지금과 같음, true = 하위 주소 + PUBLIC_ORIGIN pub.retailtok.co.kr). 시험: API spaces-off.test.ts, e2e spaces-off.spec.ts(네 번째 시험 서버). **운영 미검증·미전환**: 가비아 DNS 5개 → 인증서·부하분산기(병합·배포) → 변수 true → 배포 → 로그인·카카오 로그인·PlayMCP 연결(대표 주소 그대로) 확인 |
 | 2026-12-17 | 도메인·공동 공간 조사(개발 1, 대표자 질문) | **조사·설계만.** [IR-O4O-SHARED-SPACES-AND-DOMAINS-V1](../investigations/IR-O4O-SHARED-SPACES-AND-DOMAINS-V1.md). 권장: 강의·상품 런칭(launch.)·캠페인은 약국 neture 공동 공간 하나를 쓰고, Retail·retailtok 회원은 자기 계정으로 로그인 연결(OAuth/OpenID, 회원 DB 통합 없음). retailtok 은 대표 주소 하나+admin. 유지. 커뮤니티는 공동 공간 아님·서비스별 유지. **대표자 확정 S1=C(약국 공동 공간 + 계정 연결).** 다음: 약국 개발 세션에 로그인 연결 요청(IR 8장), 약국 콜백 주소를 받으면 Retail 클라이언트 등록 |
 | 2026-12-17 | 대표 초기화면 PC·외부 AI 연결 | 두 서비스 공통 홈: 소개 바로 아래 PC 연결·설정(기존 매장 업무 경로/비회원 로그인/사업 참여 안내), ChatGPT 연결 안내·공개 앱 주소, 모두의 AI(PlayMCP) 승인 요청 중 버튼 및 공개 링크 전환, 공급자·매장 권한 검사와 서비스별 주소 유지. **Core 계약 넓히기**: 공개 GET /api/public/ai-connect 에 선택 playmcpAppUrl 추가(화면 HomeConnections, API getting-started.test), 기존 필드 유지. 배포 선택 변수 4개(미설정 기본 동작 유지), DB·인증·MCP 계약 변경 없음. 자동 시험/CI 및 실제 운영 검증 대기. [통합 TODO 및 약국 인계](../work-orders/WO-O4O-HOME-CONNECTION-ENTRY-V1.md) |
@@ -1064,6 +1065,14 @@ O4O 약국 표준 목록 계약을 Retail 부품으로 옮겨(약국 코드·의
 **업무환경 재정비(WO-O4O-RETAIL-WORKSPACE-ARCHITECTURE-V2) 화면 구조 개편은 완료 처리한다(대표자 결정 2026-12-10).** 추가 화면 개편은 중단하고 상용화 준비 작업으로 전환한다. 구독 만료 상태와 아직 검증하지 않은 개별 업무 기능은 4-2 에 운영 검증 항목으로 남긴다.
 
 ### 4-2. 구현했으나 실제 운영에서 검증하지 않음
+
+**PC 설치 TODO (12/18)** 두 서비스별 Windows 실기에서 다운로드·복사 거부·자동 입력·재발급·서명 검증·첫 통신·재부팅·기존 PC 보호와 관리자 권한 여부 확인. 운영 전 새 이미지의 실행 파일 두 개와 O4O Retail 배포 정보 주소를 확인한다.
+
+| Core 계약 변경 | 소비처 | 확인 |
+| --- | --- | --- |
+| POST /api/org/pc/pairing-codes 및 GET /api/org/pc/pairing-codes/:id | PcSetup.tsx | spaces 및 spaces-admin-only 브라우저 시험, pc.test.ts |
+| GET /api/public/pc-agent/latest.json | tools/pc-setup | Go 서명·변조 시험, 배포 후 Windows 실기 |
+
 | 항목 | 남은 확인 | 필요한 외부 준비 |
 | --- | --- | --- |
 | 두 서비스 메인 복귀 (2026-12-17) | 약국 공통 헤더처럼 메인과 My Home을 구분. 대표 소개 화면에서는 중복 버튼 숨김. SaaS는 대표 주소 /, retailtok은 /about. 공개 안내·업무·로그인·약관·관리 화면에서 PC/휴대폰 복귀 및 로그인 유지 확인. 인증·권한·도구 변경 없음 | 양쪽 배포 후 확인 |

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api, type MembershipView } from '../api';
 import { download, handOffPcSheet, type Cell } from '../sheet';
 import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad } from '../ui';
+import { PcSetup } from './PcSetup';
 import { PcCheck, ProgramManuals } from './PcSupport';
 
 interface Device {
@@ -282,88 +283,11 @@ export function PcWork({ m }: { m: MembershipView }) {
   );
 }
 
-/** 설치 파일(install.cmd)이 기본으로 연결하는 서버. 다른 서버(시험 환경)는 화면에 명령을 보여 준다 */
-const DEFAULT_SERVER = 'https://o4o-retail.co.kr';
-
 function Connection({ m, ov, reload }: { m: MembershipView; ov: Overview | null | undefined; reload: () => Promise<void> }) {
   const action = useAction();
-  const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
-  const [left, setLeft] = useState(0);
-  useEffect(() => {
-    if (!code) return;
-    const tick = () => setLeft(Math.max(0, Math.round((new Date(code.expiresAt).getTime() - Date.now()) / 1000)));
-    tick();
-    const t = setInterval(tick, 1000);
-    return () => clearInterval(t);
-  }, [code]);
-  const server = window.location.origin;
   return (
     <>
-      <Section
-        title="매장 PC 연결"
-        aside={
-          <button
-            className="btn btn-sm btn-primary"
-            disabled={action.busy}
-            onClick={() =>
-              void action.run(async () => {
-                setCode(await api('/api/org/pc/pairing-codes', { method: 'POST', org: m.orgId }));
-              })
-            }
-          >
-            PC 연결 코드 받기
-          </button>
-        }
-      >
-        <p className="lead">{ov?.guide ?? '불러오는 중…'}</p>
-        {code && (
-          <div className="review">
-            {left > 0 ? (
-              <>
-                <div>
-                  연결 코드 <strong className="mono pc-code">{code.code}</strong> <span className="small muted">{left}초 남음 · 한 번만 쓸 수 있습니다</span>
-                </div>
-                <ol className="small">
-                  <li>
-                    매장 PC(Windows)에서 PC 연결 프로그램
-                    {ov?.agentDownloadUrl ? (
-                      <>
-                        {' '}
-                        <a href={ov.agentDownloadUrl} target="_blank" rel="noopener noreferrer">
-                          설치 파일(v{ov.latestAgentVersion})
-                        </a>
-                      </>
-                    ) : (
-                      ' 설치 파일'
-                    )}
-                    을 받아 압축을 풉니다. 필요한 프로그램(Node.js)이 들어 있어 따로 설치할 것이 없습니다.
-                  </li>
-                  <li>
-                    압축을 푼 폴더의 <code className="mono">install.cmd</code> 를 두 번 누르고, 위 연결 코드를 넣습니다.
-                    {server !== DEFAULT_SERVER && (
-                      <div className="muted">
-                        이 서버로 연결할 때는 PowerShell 에서:{' '}
-                        <code className="mono">
-                          powershell -ExecutionPolicy Bypass -File windows\install.ps1 -Server {server} -Code {code.code}
-                        </code>
-                      </div>
-                    )}
-                  </li>
-                  <li>이 화면에 ‘연결됨’으로 보이면 끝입니다. PC 를 켜면 자동으로 시작하고, 새 판은 업무가 없을 때 자동으로 바뀝니다.</li>
-                  <li>
-                    엑셀 자료를 읽을 폴더가 있으면 PC 에서 등록합니다:{' '}
-                    <code className="mono">%LOCALAPPDATA%\O4ORetailAgent\o4o-agent.cmd folder add 거래처엑셀 "C:\…\폴더"</code>
-                  </li>
-                </ol>
-                <p className="small muted">폴더는 PC 에서만 등록합니다(서버와 AI 는 폴더 별칭만 쓰고 다른 경로는 보낼 수 없습니다). 업무 프로그램은 등록하지 않습니다. PC 에서 실행 중인 프로그램을 이름으로 찾아 쓰며, O4O 와 AI 는 프로그램을 실행하지 않습니다.</p>
-              </>
-            ) : (
-              <span className="small muted">코드가 만료되었습니다. 다시 받으세요.</span>
-            )}
-          </div>
-        )}
-        <ErrorNote error={action.error} />
-      </Section>
+      <PcSetup key={m.orgId} m={m} reload={reload} guide={ov?.guide} />
       <ListWorkspace title="연결한 PC" loading={!ov} isEmpty={!ov?.devices.length} emptyMessage="연결한 PC 가 없습니다.">
         <DataTable
           caption="연결한 PC"

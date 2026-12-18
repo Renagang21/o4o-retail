@@ -46,11 +46,18 @@ describe('매장 PC 연결과 업무', () => {
     expect(none.status).toBe(409);
     expect(none.body.error.code).toBe('PC_NOT_DESIGNATED');
 
+    const old = await s.owner.request('POST', '/api/org/pc/pairing-codes', { org: s.id });
+    const state = async (id: string) => (await s.owner.request('GET', '/api/org/pc/pairing-codes/' + id, { org: s.id })).body.state;
     const code = await s.owner.request('POST', '/api/org/pc/pairing-codes', { org: s.id });
+    expect(Date.parse(code.body.expiresAt) - Date.now()).toBeGreaterThan(590_000);
+    expect(await state(old.body.id)).toBe('expired');
+    await expect(agent.pair({ server, code: old.body.code, name: '이전 코드' })).rejects.toThrow();
+    expect(await state(code.body.id)).toBe('waiting');
     expect(code.body.code).toMatch(/^[A-Z0-9]{8}$/);
     // 틀린 코드
     await expect(agent.pair({ server, code: 'ZZZZZZZZ', name: '카운터' })).rejects.toThrow(/연결 코드/);
     const paired = await agent.pair({ server, code: code.body.code, name: '카운터 PC' });
+    expect(await state(code.body.id)).toBe('starting');
     // 같은 코드는 한 번만
     await expect(agent.pair({ server, code: code.body.code, name: '다른 PC' })).rejects.toThrow();
 
@@ -68,6 +75,7 @@ describe('매장 PC 연결과 업무', () => {
     // 첫 heartbeat 로 별칭·온라인 상태가 보인다
     expect((await agent.pollOnce(config, credential)).job).toBeNull();
     const ov = await s.owner.request('GET', '/api/org/pc', { org: s.id });
+    expect(await state(code.body.id)).toBe('online');
     expect(ov.body.designated).toMatchObject({ id: paired.deviceId, online: true, folders: ['거래처'], updateError: null });
 
     // 업데이트 실패(되돌림)는 PC 화면에 보이고, 성공한 다음 heartbeat 에서 지워진다

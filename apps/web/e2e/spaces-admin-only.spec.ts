@@ -345,3 +345,25 @@ test('retailtok 대표 홈 연결 입구: 서비스별 공개 링크와 PC 업�
   await page.setViewportSize({ width: 390, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 });
+
+test('retailtok 설치 파일과 코드 복사, 자동 연결 확인', async ({page}) => {
+  await rtMember(page, 'pc-setup');
+  const store = await rtOrg(page, 'store', '연결 시험 매장');
+  await page.goto(at() + '/?org=' + store + '&item=pc');
+  await page.route('**/api/org/pc/pairing-codes/*', route => route.fulfill({json:{state:'waiting'}}));
+  await page.getByRole('button', { name: 'PC 연결 코드 받기' }).click();
+  const setup = page.getByRole('link', {name:'Windows 설치 파일 다운로드'});
+  await expect(setup).toHaveAttribute('download','retailtok-Setup.exe');
+  await expect(page.getByText(/PowerShell|install\.cmd/)).toHaveCount(0);
+  for (const width of [1280,390]) {
+    await page.setViewportSize({width,height:920});
+    await setup.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    if (process.env.CAPTURE_DIR) await page.screenshot({path: process.env.CAPTURE_DIR + '/pc-setup-' + width + '.png'});
+  }
+  await page.getByRole('button', {name:'코드 복사',exact:true}).click();
+  await expect(page.getByText(/연결 코드가 복사되었습니다|자동 복사를 할 수 없습니다/)).toBeVisible();
+  await page.route('**/api/org/pc/pairing-codes/*', route => route.fulfill({json:{state:'online'}}));
+  await expect(page.getByText(/PC 연결이 완료되었습니다/)).toBeVisible({timeout:12000});
+  await expect(page.locator('.pc-code')).toHaveCount(0);
+});
