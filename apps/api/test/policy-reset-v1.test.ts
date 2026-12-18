@@ -1,6 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mailOutbox, policyDocuments, policyNotices } from '../src/db/schema/index.js';
+import { RETAILTOK_PRIVACY } from '../src/legal/retailtok-policies.js';
 import { contentHash, publishPolicy } from '../src/policy.js';
 import { resetPolicies } from '../src/scripts/policy-reset-v1.js';
 import { createTestApp, makeAdmin, signUp } from './helpers.js';
@@ -71,6 +72,34 @@ describe('약관 제1판으로 되돌리기', () => {
         const done = await resetPolicies(tx, admin.userId, '2026-12-17', true);
         expect(done.policies.find((r) => r.kind === 'participation' && r.audience === 'creator')).toMatchObject({ result: 'blocked-placeholder' });
         expect(await tx.select().from(policyDocuments).where(scope)).toHaveLength(2);
+        throw new Error('rollback');
+      })
+      .catch((e: Error) => expect(e.message, String((e as { cause?: unknown }).cause)).toBe('rollback'));
+  });
+
+  it('retailtok 개인정보처리방침: 저장소 원문(빈칸 채움)으로 새 제1판, [게시 전 …] 자리가 남은 글은 건너뛴다', async () => {
+    expect(RETAILTOK_PRIVACY).not.toMatch(/\[게시 전|〔|\{\{/);
+    expect(RETAILTOK_PRIVACY).toContain('개인정보 보호책임자: 서철환');
+    const admin = await signUp(t, 'reset-admin3');
+    await makeAdmin(t, admin);
+    const scope = and(eq(policyDocuments.kind, 'privacy'), eq(policyDocuments.audience, 'all'));
+    await t.db
+      .transaction(async (tx) => {
+        await tx.execute(sql`alter table policy_documents disable trigger policy_documents_guard`);
+        await tx.delete(policyNotices);
+        await tx.execute(sql`delete from policy_acceptances`);
+        await tx.delete(policyDocuments).where(scope);
+        await tx.execute(sql`alter table policy_documents enable trigger policy_documents_guard`);
+        const placeholder = '제9조\n[게시 전 국외 이전 기재]';
+        const [v1] = await tx.insert(policyDocuments).values({ kind: 'privacy', audience: 'all', version: 1, title: '개인정보처리방침', content: placeholder, contentHash: contentHash(placeholder), effectiveDate: '2026-12-01', createdBy: admin.userId }).returning();
+        await publishPolicy(tx, v1!.id, admin.userId, '2026-12-01');
+        const pick = (r: Awaited<ReturnType<typeof resetPolicies>>) => r.policies.find((x) => x.kind === 'privacy' && x.audience === 'all');
+        expect(pick(await resetPolicies(tx, admin.userId, '2026-12-18', true))).toMatchObject({ result: 'blocked-placeholder' });
+        const done = await resetPolicies(tx, admin.userId, '2026-12-18', true, { 'privacy:all': { title: '개인정보처리방침', content: RETAILTOK_PRIVACY } });
+        expect(pick(done)).toMatchObject({ result: 'reset', source: 'repo', removed: [1] });
+        const left = await tx.select().from(policyDocuments).where(scope);
+        expect(left).toHaveLength(1);
+        expect(left[0]).toMatchObject({ version: 1, effectiveDate: '2026-12-18', status: 'published', content: RETAILTOK_PRIVACY });
         throw new Error('rollback');
       })
       .catch((e: Error) => expect(e.message, String((e as { cause?: unknown }).cause)).toBe('rollback'));

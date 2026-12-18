@@ -223,6 +223,11 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
   gcloud run jobs execute retailtok-ops --args dist/scripts/policy-reset-v1.js,--by,<운영자 이메일> --region asia-northeast3 --wait
   ```
   미리보기의 `source`(새 제1판에 쓸 판)·`removed`(지울 판)·`launchLeft`(남은 '펀딩', 0이어야 함)를 확인한 뒤 같은 명령에 `,--apply` 를 붙인다. 채우지 않은 자리(〔…〕)가 있는 초안은 건너뛴다(`blocked-placeholder`). 서비스 시작 뒤에는 쓰지 않는다.
+- **retailtok 개인정보처리방침 빈칸 채움(2026-12-18, 대표자 지시)**: 수탁업체(제6조)·국외 이전(제9조)·보호책임자(제15조)를 저장소 원문(`legal/retailtok-policies.ts`)에 채웠다. retailtok 에서만, 미리보기 뒤 `--apply`. 이용약관은 본문이 같으면 `unchanged` 로 그대로 둔다(동의 기록 유지):
+  ```bash
+  gcloud run jobs execute retailtok-ops --args dist/scripts/policy-reset-v1.js,--by,<운영자 이메일>,--retailtok-privacy --region asia-northeast3 --wait
+  ```
+  미리보기에서 `privacy` 가 `would-reset`·`source: repo`, `terms` 가 `unchanged` 인지 확인한다. `[게시 전 …]` 자리가 남은 글도 이제 건너뛴다.
 - **명칭 통일 약관 개정(상품 런칭, 2026-12-16)**: 배포 뒤 서비스마다 한 번, 게시 중인 약관·방침의 '펀딩'을 '상품 런칭'으로 바꾼 일반 개정판(시행 7일 뒤, 개별 통지·메일 대기열)을 게시한다. 다시 동의는 받지 않는다(시행일까지 거절하지 않으면 동의로 본다). 미리보기 → 게시 순서:
   ```bash
   gcloud run jobs execute o4o-retail-ops --args dist/scripts/policy-rename-launch.js,--by,<운영자 이메일> --region asia-northeast3 --wait

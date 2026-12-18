@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { audit } from '../audit.js';
 import type { DbOrTx } from '../db/client.js';
 import { mailOutbox, policyAcceptances, policyDocuments, policyNotices, user } from '../db/schema/index.js';
+import { RETAILTOK_PRIVACY } from '../legal/retailtok-policies.js';
 import { contentHash } from '../policy.js';
 import { renameLaunch } from './policy-rename-launch.js';
 
@@ -13,8 +14,10 @@ import { renameLaunch } from './policy-rename-launch.js';
  * - 옛 판과 그 동의·통지 기록을 모두 지운다(아직 실제 이용자가 없다). 보내기 전 개정 안내 메일도 지운다.
  *   게시 판 삭제를 막는 트리거(policy_documents_guard)는 이 처리(트랜잭션) 안에서만 끄고 다시 켠다.
  * - 본문에 채우지 않은 자리(〔…〕·{{…}})가 있으면 그 범위는 건드리지 않는다.
+ * - --retailtok-privacy: retailtok 개인정보처리방침은 초안 대신 저장소 원문(legal/retailtok-policies.ts)으로 새 제1판을 만든다
+ *   (게시 전 빈칸을 개발이 채웠다, 대표자 지시 2026-12-18). retailtok DB 에서만 쓴다.
  * o4o-retail·retailtok 각 서비스 DB 에서 실행한다.
- * 실행: node dist/scripts/policy-reset-v1.js --by <운영자 이메일> [--apply]  (없으면 미리보기)
+ * 실행: node dist/scripts/policy-reset-v1.js --by <운영자 이메일> [--retailtok-privacy] [--apply]  (없으면 미리보기)
  */
 export type ResetRow = {
   kind: string;
@@ -25,9 +28,12 @@ export type ResetRow = {
   launchLeft: number;
 };
 
-const PLACEHOLDER = /〔|\{\{/;
+/** 채우지 않은 자리: 〔…〕·{{…}}·[게시 전 …] */
+const PLACEHOLDER = /〔|\{\{|\[게시 전/;
 
-export async function resetPolicies(db: DbOrTx, actorUserId: string, today: string, apply: boolean) {
+export type SourceOverride = Record<string, { title: string; content: string }>;
+
+export async function resetPolicies(db: DbOrTx, actorUserId: string, today: string, apply: boolean, overrides: SourceOverride = {}) {
   const all = await db.select().from(policyDocuments).orderBy(asc(policyDocuments.kind), asc(policyDocuments.audience), asc(policyDocuments.version));
   const groups = new Map<string, typeof all>();
   for (const d of all) groups.set(`${d.kind}:${d.audience}`, [...(groups.get(`${d.kind}:${d.audience}`) ?? []), d]);
@@ -35,11 +41,13 @@ export async function resetPolicies(db: DbOrTx, actorUserId: string, today: stri
   const rows: ResetRow[] = [];
   for (const docs of groups.values()) {
     const { kind, audience } = docs[0]!;
-    const source = docs.filter((d) => d.status === 'draft').at(-1) ?? docs.filter((d) => d.status === 'published').at(-1);
+    const latest = docs.filter((d) => d.status === 'draft').at(-1) ?? docs.filter((d) => d.status === 'published').at(-1);
+    const override = overrides[`${kind}:${audience}`];
+    const source = override ? { ...override, label: 'repo' } : latest && { title: latest.title, content: latest.content, label: `v${latest.version}(${latest.status})` };
     if (!source) continue;
     const content = renameLaunch(source.content);
     const title = renameLaunch(source.title);
-    const row = { kind, audience, source: `v${source.version}(${source.status})`, removed: docs.map((d) => d.version), launchLeft: content.split('펀딩').length - 1 };
+    const row = { kind, audience, source: source.label, removed: docs.map((d) => d.version), launchLeft: content.split('펀딩').length - 1 };
     if (PLACEHOLDER.test(content)) {
       rows.push({ ...row, result: 'blocked-placeholder' });
       continue;
@@ -80,7 +88,7 @@ async function main() {
   const i = args.indexOf('--by');
   const email = i >= 0 ? args[i + 1]?.toLowerCase() : undefined;
   if (!email) {
-    console.error('사용법: node dist/scripts/policy-reset-v1.js --by <운영자 이메일> [--apply]');
+    console.error('사용법: node dist/scripts/policy-reset-v1.js --by <운영자 이메일> [--retailtok-privacy] [--apply]');
     process.exit(1);
   }
   const { loadEnv } = await import('../env.js');
@@ -92,8 +100,10 @@ async function main() {
     const admin = actor && (await db.query.platformAdmins.findFirst({ where: (t, { eq: e }) => e(t.userId, actor.id) }));
     if (!actor || !admin) throw new Error('운영자로 지정된 계정이 아닙니다(grant-admin 으로 먼저 지정하세요).');
     const apply = args.includes('--apply');
+    if (args.includes('--retailtok-privacy') && env.APP_SERVICE !== 'retailtok') throw new Error('--retailtok-privacy 는 retailtok 서비스 DB 에서만 씁니다.');
+    const overrides: SourceOverride = args.includes('--retailtok-privacy') ? { 'privacy:all': { title: '개인정보처리방침', content: RETAILTOK_PRIVACY } } : {};
     const { kstToday } = await import('../time.js');
-    const result = await db.transaction((tx) => resetPolicies(tx, actor.id, kstToday(), apply));
+    const result = await db.transaction((tx) => resetPolicies(tx, actor.id, kstToday(), apply, overrides));
     console.log(JSON.stringify(result, null, 2));
   } finally {
     await pool.end();
