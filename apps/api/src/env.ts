@@ -36,6 +36,11 @@ const schema = z.object({
    */
   RETAILTOK_ORIGIN: z.url().optional(),
   /**
+   * 공동 매장 찾기의 상대 서비스 대표 출처(o4o-retail ↔ retailtok), 예: https://retailtok.co.kr.
+   * 이 서버의 /api/public/find 가 상대의 /api/public/stores 를 한 번 불러 결과를 합친다. 비우면 자기 서비스만 찾는다.
+   */
+  PEER_SERVICE_ORIGIN: z.url().optional(),
+  /**
    * 이 서버가 내는 서비스(대표자 지시 2026-12-15: 저장소·이미지는 하나, Cloud Run 서비스·DB 는 서비스별로 나눈다).
    * o4o-retail = 구독제 SaaS(기본). retailtok = 모두의 AI용 매장 서비스: 구독 제한·구독 메뉴 없음, /mcp 는 PlayMCP 연결.
    */
@@ -172,6 +177,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (d.PUBLIC_ORIGIN && new URL(d.PUBLIC_ORIGIN).origin !== d.PUBLIC_ORIGIN.replace(/\/$/, '')) {
     throw new Error('환경변수 설정 오류: PUBLIC_ORIGIN 은 경로 없는 출처(https://호스트)로 적습니다.');
   }
+  if (d.PEER_SERVICE_ORIGIN && new URL(d.PEER_SERVICE_ORIGIN).origin !== d.PEER_SERVICE_ORIGIN.replace(/\/$/, '')) {
+    throw new Error('환경변수 설정 오류: PEER_SERVICE_ORIGIN 은 경로 없는 출처(https://호스트)로 적습니다.');
+  }
   if (d.RETAILTOK_ORIGIN && new URL(d.RETAILTOK_ORIGIN).origin !== d.RETAILTOK_ORIGIN.replace(/\/$/, '')) {
     throw new Error('환경변수 설정 오류: RETAILTOK_ORIGIN 은 경로 없는 출처(https://호스트)로 적습니다.');
   }
@@ -181,8 +189,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     if (d.RETAILTOK_ORIGIN) throw new Error('환경변수 설정 오류: RETAILTOK_ORIGIN 은 o4o-retail 서비스에서만 씁니다.');
   }
   if (d.NODE_ENV === 'production') {
-    const insecure = [d.BETTER_AUTH_URL, ...d.WEB_ORIGINS.split(','), d.PUBLIC_ORIGIN ?? 'https://x', d.RETAILTOK_ORIGIN ?? 'https://x'].some((u) => !u.trim().startsWith('https://'));
-    if (insecure) throw new Error('환경변수 설정 오류: 운영(production)에서는 BETTER_AUTH_URL·WEB_ORIGINS·PUBLIC_ORIGIN·RETAILTOK_ORIGIN 을 https 로 둡니다.');
+    const insecure = [d.BETTER_AUTH_URL, ...d.WEB_ORIGINS.split(','), d.PUBLIC_ORIGIN ?? 'https://x', d.RETAILTOK_ORIGIN ?? 'https://x', d.PEER_SERVICE_ORIGIN ?? 'https://x'].some((u) => !u.trim().startsWith('https://'));
+    if (insecure) throw new Error('환경변수 설정 오류: 운영(production)에서는 BETTER_AUTH_URL·WEB_ORIGINS·PUBLIC_ORIGIN·RETAILTOK_ORIGIN·PEER_SERVICE_ORIGIN 을 https 로 둡니다.');
   }
   if (d.SPACES_ENABLED !== 'false' && !(d.GOOGLE_CLIENT_ID && d.GOOGLE_CLIENT_SECRET)) {
     throw new Error('환경변수 설정 오류: SPACES_ENABLED 를 켜려면 관리자 Google 로그인(GOOGLE_CLIENT_ID·GOOGLE_CLIENT_SECRET)이 필요합니다.');

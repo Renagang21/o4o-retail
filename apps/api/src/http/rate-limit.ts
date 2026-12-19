@@ -64,6 +64,8 @@ export const LIMIT_RULES: readonly LimitRule[] = [
   { name: 'public-inquiry', methods: ['POST'], path: /^\/api\/public\/inquiries$/, max: 5, windowSeconds: 3600, message: '문의 접수가 너무 많습니다.' },
   { name: 'tablet-call', methods: ['POST'], path: /^\/pub\/s\/[^/]+\/call$/, max: 20, windowSeconds: 600, message: '직원 호출이 너무 많습니다.' },
   // 공개 이미지(/pub/m)는 내용이 바뀌지 않아 오래 캐시되므로 세지 않는다(화면 이미지마다 DB 쓰기 방지)
+  // 공동 매장 찾기: 상대 서비스 서버도 한 IP 로 부르므로 넉넉히
+  { name: 'store-search', methods: ['GET'], path: /^\/api\/public\/(find|stores)$/, max: 300, windowSeconds: 60, message: '검색이 너무 많습니다. 잠시 뒤 다시 찾아 주세요.' },
   { name: 'public-pages', methods: ['GET'], path: /^\/pub\/(?!m\/)/, max: 600, windowSeconds: 60, message: '요청이 너무 많습니다.' },
 ];
 

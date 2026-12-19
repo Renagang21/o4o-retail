@@ -582,8 +582,16 @@ function Homepage({
               <input value={f.title} maxLength={80} disabled={!canManage} onChange={(e) => setForm({ ...f, title: e.target.value })} />
             </label>
             <label>
-              소개
-              <input value={f.intro} maxLength={500} disabled={!canManage} onChange={(e) => setForm({ ...f, intro: e.target.value })} />
+              소개 <small>{f.intro.length}/500자</small>
+              <textarea
+                rows={6}
+                value={f.intro}
+                maxLength={500}
+                disabled={!canManage}
+                placeholder={'예: 유기농 채소·제철 과일 전문\n보리차·곡물차 여러 종류\n동네 배달 상담'}
+                onChange={(e) => setForm({ ...f, intro: e.target.value })}
+              />
+              <small className="muted">고객이 매장을 쉽게 찾을 수 있도록 주요 취급 상품, 전문 분야, 제공 서비스 등을 자유롭게 작성해 주세요. 작성한 내용은 매장 검색에도 사용됩니다.</small>
             </label>
             <label className="check">
               <input type="checkbox" checked={f.enabled} disabled={!canManage} onChange={(e) => setForm({ ...f, enabled: e.target.checked })} />
