@@ -72,3 +72,6 @@
   .pub-foot-links { gap: 6px 14px; }
   .pub-foot-links a { font-size: var(--text-body-sm); }
 }
+/* 매장 찾기(/find): 여러 줄로 쓴 홈페이지 소개를 줄 그대로, 세 줄까지만 */
+.find-store { min-width: 0; }
+.find-intro { margin: var(--space-1) 0 0; white-space: pre-line; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

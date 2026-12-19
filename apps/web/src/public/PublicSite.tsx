@@ -308,6 +308,9 @@ export function HomePage({ signedIn }: { signedIn: boolean }) {
               </a>
             </>
           )}
+          <a className="btn" href="/find">
+            매장 찾기
+          </a>
         </div>
       </section>
 

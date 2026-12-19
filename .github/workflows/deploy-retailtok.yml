@@ -44,6 +44,8 @@ jobs:
       # 공개 저장소의 배포 기록에 찍히지 않게 저장소 비밀값(secrets)으로 둔다. 심사 전용 주소만 쓴다
       DEMO_EMAILS: ${{ secrets.RETAILTOK_DEMO_EMAILS }}
       APP_ORIGIN: https://retailtok.co.kr
+      # 공동 매장 찾기의 상대 서비스(O4O Retail) 대표 주소: /api/public/find 가 상대의 /api/public/stores 를 한 번 부른다
+      PEER_SERVICE_ORIGIN: https://o4o-retail.co.kr
       # 주소 체계. 저장소 변수 RETAILTOK_SPACES_ENABLED=true 이면 O4O Retail 과 같은 하위 주소(store.·supplier.·coop.·community.·pub.·admin.).
       # 상품 런칭·캠페인은 약국 공동 공간을 쓰므로 하위 주소를 열지 않는다(대표자 결정 2026-12-17).
       # 비우면 관리자(admin.)만 나누고 업무·공개 페이지는 대표 주소(DNS·인증서 준비 전, 되돌릴 때)
@@ -89,7 +91,7 @@ jobs:
             admin) PUBLIC_ORIGIN="$APP_ORIGIN"; SPACE_VARS="SPACES_ENABLED=admin" ;;
             *) echo "RETAILTOK_SPACES_ENABLED 는 true 또는 admin 만 됩니다" >&2; exit 1 ;;
           esac
-          ENV_VARS="NODE_ENV=production,APP_SERVICE=retailtok,${SPACE_VARS},BETTER_AUTH_URL=${APP_ORIGIN},WEB_ORIGINS=${APP_ORIGIN},PUBLIC_ORIGIN=${PUBLIC_ORIGIN}"
+          ENV_VARS="NODE_ENV=production,APP_SERVICE=retailtok,${SPACE_VARS},BETTER_AUTH_URL=${APP_ORIGIN},WEB_ORIGINS=${APP_ORIGIN},PUBLIC_ORIGIN=${PUBLIC_ORIGIN},PEER_SERVICE_ORIGIN=${PEER_SERVICE_ORIGIN}"
           ENV_VARS="${ENV_VARS},TRUST_PROXY_HOPS=2,DB_POOL_MAX=5,GOOGLE_CLOUD_PROJECT=${PROJECT}"
           ENV_VARS="${ENV_VARS},GCS_PRIVATE_BUCKET=${GCS_PRIVATE_BUCKET},GCS_PUBLIC_BUCKET=${GCS_PUBLIC_BUCKET}"
           if [ -n "$CHATGPT_APP_URL" ]; then

@@ -64,7 +64,7 @@ function csp(mode: Mode, allowForm = false, frameSrc?: string) {
 const STYLE = `${TOKEN_CSS}
 *{box-sizing:border-box}body{margin:0;font-family:var(--font-sans);color:var(--text);background:var(--surface);line-height:1.6;overflow-wrap:anywhere}
 main{max-width:720px;margin:0 auto;padding:20px 16px 48px}h1{font-size:1.5rem;line-height:1.3;margin:.2em 0 .4em}
-.summary{color:var(--muted);margin:0 0 1.2em}.body img{max-width:100%;height:auto}.body table{border-collapse:collapse;max-width:100%}
+.summary{color:var(--muted);margin:0 0 1.2em;white-space:pre-line}.body img{max-width:100%;height:auto}.body table{border-collapse:collapse;max-width:100%}
 .body td,.body th{border:1px solid var(--line);padding:4px 8px}a{color:var(--accent);text-underline-offset:2px}.store{font-size:.9rem;color:var(--muted)}
 a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .card{display:block;border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin:10px 0;text-decoration:none;color:inherit}
@@ -387,6 +387,130 @@ export async function publicProductSearch(db: Db, origin: string, slug: string, 
   return items.map((p) => ({ name: p.name.slice(0, 160), url: siteUrl(origin, slug, page.path) }));
 }
 
+/* ───────────── 공동 매장 찾기(O4O Retail·retailtok, IR-O4O-RETAIL-JOINT-STORE-SEARCH-V1 2안) ───────────── */
+
+/** 매장 찾기 결과 한 줄: 홈페이지에 이미 공개한 값만(내부 ID·전화·회원 정보 없음) */
+export interface StoreHit {
+  service: string;
+  name: string;
+  title: string;
+  intro: string;
+  address: string;
+  /** 검색어에 맞은 홈페이지 공개 상품 이름(재고 보유를 뜻하지 않는다) */
+  products: string[];
+  homeUrl: string;
+  inquiryUrl: string;
+}
+
+export const STORE_SEARCH_LIMIT = 20;
+const STORE_HIT_PRODUCTS = 3;
+const HAS_PRODUCTS_BLOCK = '\\{\\{\\s*block:products\\s*\\}\\}';
+
+/**
+ * 이 서비스의 공개 매장 찾기: 매장명·홈페이지 제목·소개·공개 주소·공개 상품명(상품 목록을 게시한 홈페이지만).
+ * 띄어 쓴 낱말은 모두 맞아야 한다. 공개 기준은 sitemap 의 listedSites 와 같다(켜짐·운영 중·시험 아님·이용 제한 아님).
+ * 상대 서비스를 부르지 않는다(공동 결과 합치기는 /api/public/find 만 한다: 서로 부르는 순환 없음).
+ */
+export async function publicStoreSearch(db: Db, opts: { publicOrigin: string; apexOrigin: string; service: string }, q: string): Promise<StoreHit[]> {
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 5);
+  if (!words.length) return [];
+  const listsProducts = sql`${storeSites.published}::text ~ ${HAS_PRODUCTS_BLOCK}`;
+  const productMatch = (w: string) =>
+    sql`exists (select 1 from store_listings sl join products p on p.id = sl.product_id where sl.store_org_id = ${storeSites.orgId} and strpos(lower(p.name), ${w}) > 0)`;
+  const wordMatch = (w: string) =>
+    sql`(strpos(lower(${organizations.name}), ${w}) > 0 or strpos(lower(${storeSites.title}), ${w}) > 0 or strpos(lower(${storeSites.intro}), ${w}) > 0 or strpos(lower(coalesce(${organizations.address}, '')), ${w}) > 0 or (${listsProducts} and ${productMatch(w)}))`;
+  const limited = serviceGateEnforced(db);
+  const rows = await db
+    .select({ orgId: storeSites.orgId, slug: storeSites.slug, title: storeSites.title, intro: storeSites.intro, name: organizations.name, address: organizations.address, listsProducts: sql<boolean>`${listsProducts}` })
+    .from(storeSites)
+    .innerJoin(organizations, eq(organizations.id, storeSites.orgId))
+    .where(
+      and(
+        eq(storeSites.enabled, true),
+        eq(organizations.status, 'active'),
+        eq(organizations.sandbox, false),
+        limited ? sql`exists (select 1 from subscriptions s where s.org_id = ${storeSites.orgId} and s.status in ('active','past_due','canceled'))` : undefined,
+        ...words.map(wordMatch),
+      ),
+    )
+    .orderBy(organizations.name, storeSites.slug)
+    .limit(STORE_SEARCH_LIMIT);
+  const hits: StoreHit[] = [];
+  for (const r of rows) {
+    // 검색어에 맞은 공개 상품 이름 몇 개(상품 목록을 게시한 홈페이지만)
+    const matched = r.listsProducts
+      ? await db
+          .select({ name: products.name })
+          .from(storeListings)
+          .innerJoin(products, eq(products.id, storeListings.productId))
+          .where(and(eq(storeListings.storeOrgId, r.orgId), sql`(${sql.join(words.map((w) => sql`strpos(lower(${products.name}), ${w}) > 0`), sql` or `)})`))
+          .orderBy(products.name)
+          .limit(STORE_HIT_PRODUCTS)
+      : [];
+    hits.push({
+      service: opts.service,
+      name: r.name.slice(0, 200),
+      title: r.title.slice(0, 200),
+      intro: r.intro.slice(0, 160),
+      address: (r.address ?? '').slice(0, 300),
+      products: matched.map((p) => p.name.slice(0, 160)),
+      homeUrl: siteUrl(opts.publicOrigin, r.slug, ''),
+      inquiryUrl: inquiryUrl(opts.apexOrigin, r.slug),
+    });
+  }
+  return hits;
+}
+
+const webUrl = z.url().max(500).refine((u) => /^https?:\/\//.test(u));
+const peerHit = z.object({
+  service: z.string().min(1).max(40),
+  name: z.string().max(200),
+  title: z.string().max(200),
+  intro: z.string().max(200),
+  address: z.string().max(300),
+  products: z.array(z.string().max(160)).max(STORE_HIT_PRODUCTS),
+  homeUrl: webUrl,
+  inquiryUrl: webUrl,
+});
+export const PEER_TIMEOUT_MS = 1500;
+
+/** 상대 서비스의 자기 매장 찾기(/api/public/stores)를 한 번 부른다. 늦거나 실패하면 null(이쪽 검색은 그대로) */
+async function peerStoreSearch(peerOrigin: string, q: string): Promise<StoreHit[] | null> {
+  try {
+    const res = await fetch(`${peerOrigin}/api/public/stores?q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(PEER_TIMEOUT_MS), headers: { accept: 'application/json' } });
+    if (!res.ok) return null;
+    const body = z.object({ stores: z.array(z.unknown()).max(STORE_SEARCH_LIMIT) }).safeParse(await res.json());
+    if (!body.success) return null;
+    return body.data.stores.flatMap((s) => {
+      const p = peerHit.safeParse(s);
+      return p.success ? [p.data] : [];
+    });
+  } catch {
+    return null;
+  }
+}
+
+const storeQuery = z.object({ q: z.string().trim().min(2).max(50) });
+
+function storeSearchRoutes(app: FastifyInstance, db: Db, opts: { publicOrigin: string; apexOrigin: string; peerOrigin?: string | undefined }) {
+  const service = (app as unknown as Record<string, string | undefined>)[SERVICE_KEY] ?? serviceName();
+  const search = (q: string) => publicStoreSearch(db, { ...opts, service }, q);
+  /** 이 서비스의 공개 매장만(상대 서비스가 부르는 주소). 상대를 다시 부르지 않는다 */
+  app.get('/api/public/stores', async (request, reply) => {
+    const parsed = storeQuery.safeParse(request.query);
+    if (!parsed.success) return reply.status(400).send({ error: { code: 'BAD_QUERY', message: '검색어는 2~50자로 적어 주세요.' } });
+    return reply.header('cache-control', 'public, max-age=60').send({ stores: await search(parsed.data.q) });
+  });
+  /** 공동 매장 찾기 화면용: 이 서비스 결과 + 상대 서비스 결과(1.5초 안에 온 것만). peerFailed 면 '일부를 불러오지 못함' 안내 */
+  app.get('/api/public/find', async (request, reply) => {
+    const parsed = storeQuery.safeParse(request.query);
+    if (!parsed.success) return reply.status(400).send({ error: { code: 'BAD_QUERY', message: '검색어는 2~50자로 적어 주세요.' } });
+    const [own, peer] = await Promise.all([search(parsed.data.q), opts.peerOrigin ? peerStoreSearch(opts.peerOrigin, parsed.data.q) : Promise.resolve([])]);
+    const stores = [...own, ...(peer ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'ko') || a.service.localeCompare(b.service));
+    return reply.header('cache-control', 'no-store').send({ stores, peerFailed: peer === null });
+  });
+}
+
 async function siteNews(db: Db, orgId: string) {
   return db
     .select({ title: contentItems.title, summary: contentItems.summary, publicKey: contentItems.publicKey })
@@ -431,6 +555,9 @@ export const inquiryUrl = (apexOrigin: string, slug: string, product?: string) =
   `${apexOrigin}/my/messages?store=${encodeURIComponent(slug)}${product ? `&product=${encodeURIComponent(product.slice(0, 100))}` : ''}`;
 
 const PLACEHOLDER = /\{\{\s*(block:[a-z]+|link:[a-z0-9-]*|[a-z]+\.[a-z]+)\s*\}\}/g;
+
+/** 공동 매장 찾기 화면(대표 주소) */
+export const findUrl = (apexOrigin: string) => `${apexOrigin}/find`;
 
 export const siteUrl = (origin: string, slug: string, path: string) => `${origin}/pub/h/${slug}${path ? `/${path}` : ''}`;
 
@@ -562,7 +689,7 @@ export async function renderSitePage(
     bodyClass: 'o4o-page',
     html: `<header class="o4o-head"><a class="o4o-brand" href="${esc(link(''))}">${esc(row.title)}</a>${nav ? `<nav aria-label="홈페이지 메뉴"><ul>${nav}</ul></nav>` : ''}</header><div class="o4o-frame"><main class="o4o-site" id="content">${html}</main></div><footer class="o4o-foot">${
       storeAsk ? `<p><a class="o4o-ask-store" href="${esc(storeAsk)}">이 매장에 문의하기</a><br>재고 확인·상품 구비 요청·방문 구매 예약</p>` : ''
-    }<p>${biz}</p>${contact ? `<p>${contact}</p>` : ''}<p>이 홈페이지는 ${esc(nameOf(reply))} 에서 운영합니다.</p></footer>`,
+    }<p>${biz}</p>${contact ? `<p>${contact}</p>` : ''}<p>이 홈페이지는 ${esc(nameOf(reply))} 에서 운영합니다.${mode === 'public' && opts.apexOrigin ? ` <a href="${esc(findUrl(opts.apexOrigin))}">다른 매장 찾기</a>` : ''}</p></footer>`,
   });
 }
 
@@ -605,7 +732,7 @@ async function mediaIsPublic(db: Db, id: string) {
 }
 
 /** 공개 경로의 오류는 JSON 대신 사람이 읽는 HTML 로(손님 휴대폰·매장 TV) */
-export function publicRoutes(app: FastifyInstance, ctx: RequestContext, opts: { publicOrigin: string; apexOrigin: string }) {
+export function publicRoutes(app: FastifyInstance, ctx: RequestContext, opts: { publicOrigin: string; apexOrigin: string; peerOrigin?: string | undefined }) {
   if (!app.hasDecorator(SERVICE_KEY)) app.decorate(SERVICE_KEY, serviceName());
   app.register(async (pub) => {
     pub.setErrorHandler((err, request, reply) => {
@@ -617,6 +744,7 @@ export function publicRoutes(app: FastifyInstance, ctx: RequestContext, opts: { 
     registerPublicRoutes(pub, ctx, opts);
   });
   searchRoutes(app, ctx.db, opts);
+  storeSearchRoutes(app, ctx.db, opts);
 }
 
 function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext, { publicOrigin, apexOrigin }: { publicOrigin: string; apexOrigin: string }) {
@@ -911,7 +1039,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext, { publi
         store.bizNo ? `사업자등록번호 ${esc(store.bizNo)}` : '',
       ]
         .filter(Boolean)
-        .join(' · ')}<br>${esc(nameOf(reply))}</footer>`,
+        .join(' · ')}<br>${esc(nameOf(reply))} · <a href="${esc(findUrl(apexOrigin))}">다른 매장 찾기</a></footer>`,
     });
   });
 

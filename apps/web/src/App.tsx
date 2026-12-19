@@ -12,6 +12,7 @@ import { OrgWorkspace } from './pages/OrgWorkspace';
 import { needsPolicyGate, PolicyChangeBanner, PolicyGate } from './pages/Policies';
 import type { RoleKey } from './public/content';
 import { AiGuidePage, HomePage, PartnersPage, PolicyPage, PricingPage, RoleStartPage, SupportPage, WorkFooter } from './public/PublicSite';
+import { FindStoresPage } from './public/FindStores';
 import { recordVisit } from './shell/places';
 import { Dropdown, TopBar, signOutToHome } from './shell/TopBar';
 import { useTabBrand, useTabBrandFirst } from './tabBrand';
@@ -39,7 +40,7 @@ function usePath() {
 /** 대표 주소에서만 내는 화면 경로 */
 const isApexPath = (path: string) =>
   isMyPath(path) ||
-  ['/about', '/ai', '/pricing', '/support', '/partners', '/login', '/signup', '/reset-password', '/consent'].includes(path) ||
+  ['/about', '/ai', '/pricing', '/support', '/partners', '/find', '/login', '/signup', '/reset-password', '/consent'].includes(path) ||
   path.startsWith('/start/') ||
   (Object.values(policyPath) as string[]).includes(path);
 
@@ -134,6 +135,7 @@ function MainApp({ space }: { space: ReturnType<typeof currentSpace> }) {
   if (path === '/pricing') return subscriptionOffered() ? <PricingPage signedIn={signedIn} /> : <Redirect to="/about" />;
   if (path === '/support') return <SupportPage signedIn={signedIn} />;
   if (path === '/partners') return <PartnersPage signedIn={signedIn} />;
+  if (path === '/find') return <FindStoresPage signedIn={signedIn} />;
   const start = path.match(/^\/start\/([a-z]+)$/)?.[1] as RoleKey | undefined;
   if (start && roleKeys.includes(start)) return <RoleStartPage role={start} signedIn={signedIn} />;
 
