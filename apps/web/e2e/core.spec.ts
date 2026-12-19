@@ -325,14 +325,15 @@ test('매장: 판매·재고 수집을 켜고 POS 판매·재고 CSV 를 가져�
   await expect(page.getByRole('status').filter({ hasText: '2개 상품 기록을 저장했습니다' })).toBeVisible();
   await expect(page.getByText('판매 금액 7,500원')).toBeVisible();
 
-  // 재고: 오늘 기준 1개 → 7일 평균 5/7 × 14일 − 1 = 9
+  // 재고: 오늘 기준 1개 → 판매 자료가 있는 2일의 평균 5/2 × 14일 − 1 = 34 (자료 없는 날을 판매 0으로 세지 않는다)
   await page.getByRole('tab', { name: '재고', exact: true }).click();
   await page.getByLabel('파일 열기').setInputFiles({ name: 'pos-stock.csv', mimeType: 'text/csv', buffer: Buffer.from('상품코드,상품명,재고수량\nP-100,가상 두유,1\n', 'utf8') });
   await page.getByRole('button', { name: '재고 기록 저장' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '확인' }).click();
   await page.getByLabel('평균 계산 기간(일)').fill('7');
   const row = page.locator('tr').filter({ hasText: '가상 두유' }).filter({ hasText: '공통 상품 미연결' });
-  await expect(row).toContainText('9');
+  await expect(row).toContainText('34');
+  await expect(page.getByText('판매 자료가 있는 날은 2일입니다')).toBeVisible();
   await expect(page.locator('tr').filter({ hasText: 'pos-stock.csv' })).toBeVisible();
 });
 

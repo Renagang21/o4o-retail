@@ -548,6 +548,12 @@ export function createBilling(deps: BillingDeps) {
 
     async setCancelAtPeriodEnd(orgId: string, actorUserId: string, cancel: boolean) {
       const sub = await ensureSubscription(orgId);
+      // 결제 실패(재시도 중)에 해지하면 결제되지 않은 기간이므로 바로 끝내고 재시도를 멈춘다(해지·환불 정책 제4조)
+      if (cancel && sub.status === 'past_due') {
+        await db.update(subscriptions).set({ status: 'expired', cancelAtPeriodEnd: false, updatedAt: now() }).where(eq(subscriptions.id, sub.id));
+        await audit(db, { actorUserId, orgId, action: 'billing.cancel', targetType: 'subscription', targetId: sub.id, detail: { from: 'past_due' } });
+        return;
+      }
       if (cancel && sub.status !== 'active') throw badRequest('INVALID_STATE', '이용 중인 구독만 해지 예약할 수 있습니다.');
       if (!cancel && sub.status !== 'canceled') throw badRequest('INVALID_STATE', '해지 예약된 구독이 아닙니다.');
       await db

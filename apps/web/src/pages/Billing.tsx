@@ -1,7 +1,7 @@
 import type { PaymentStatus, SubscriptionStatus } from '@o4o-retail/shared';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { api, can, type MembershipView } from '../api';
-import { Badge, DataTable, ErrorNote, ListWorkspace, Section, useAction, useLoad } from '../ui';
+import { Badge, confirmDialog, DataTable, ErrorNote, ListWorkspace, Section, useAction, useLoad } from '../ui';
 
 interface BillingView {
   configured: boolean;
@@ -233,9 +233,20 @@ export function Billing({ m }: { m: MembershipView }) {
               {sub.hasPaymentMethod ? '카드 변경' : '카드 등록'}
             </button>
             {sub.hasPaymentMethod &&
+              (sub.cancelAtPeriodEnd || sub.status === 'active' || sub.status === 'past_due') &&
               (sub.cancelAtPeriodEnd ? (
                 <button className="btn" disabled={action.busy} onClick={() => setCancel(false)}>
                   해지 예약 취소
+                </button>
+              ) : sub.status === 'past_due' ? (
+                <button
+                  className="btn"
+                  disabled={action.busy}
+                  onClick={async () => {
+                    if (await confirmDialog('결제되지 않은 기간이라 지금 바로 구독이 끝나고 다시 결제하지 않습니다. 자료는 그대로 남고, 카드를 등록하면 다시 이용할 수 있습니다.', { confirmLabel: '해지', danger: true })) setCancel(true);
+                  }}
+                >
+                  지금 해지(재시도 중단)
                 </button>
               ) : (
                 <button className="btn" disabled={action.busy} onClick={() => setCancel(true)}>

@@ -116,6 +116,20 @@ describe('이용계약 해지', () => {
     expect(c.body.termination).toBeNull();
   });
 
+  it('결제 실패로 재시도 중인 매장이 계약 해지를 신청하면 재시도 결제를 멈춘다', async () => {
+    const pdOwner = await signUp(t, 'cpastdue');
+    const pdStore = await activeOrg(admin, pdOwner, 'store', '재시도 중 매장');
+    myOrgs.push(pdStore);
+    const view = await pdOwner.request('GET', '/api/org/billing', { org: pdStore });
+    expect((await pdOwner.request('POST', '/api/org/billing/card', { org: pdStore, body: { authKey: 'cpd', customerKey: view.body.subscription.customerKey, agreeRecurring: true } })).status).toBe(200);
+    await t.db.update(subscriptions).set({ status: 'past_due', failedAttempts: 1 }).where(eq(subscriptions.orgId, pdStore));
+
+    const r = await pdOwner.request('POST', '/api/org/contract/termination', { org: pdStore, body: { reason: '폐업', acknowledged: true } });
+    expect(r.status).toBe(200);
+    const sub = (await t.db.query.subscriptions.findFirst({ where: eq(subscriptions.orgId, pdStore) }))!;
+    expect(sub).toMatchObject({ status: 'expired', cancelAtPeriodEnd: false });
+  });
+
   it('매일 작업: 종료 7일 전 알림, 종료일 다음 날 종료, 파기 예정일에 파일 파기', async () => {
     const r = await owner.request('POST', '/api/org/contract/termination', { org: store, body: { reason: '', acknowledged: true } });
     const endsOn: string = r.body.termination.endsOn;
