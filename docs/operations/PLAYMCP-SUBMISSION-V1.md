@@ -151,13 +151,19 @@
 | 5 | 경영자 | workspace → get_today_tasks | 성공(발주 초안·문의·알림, 3번 요청 알림 포함) |
 | 6 | 경영자 | list_customer_messages → reply_customer_message | 확인 뒤 성공 |
 | 7 | 경영자 | list_listings → update_listing_price / list_orders → create_order_draft | 확인 뒤 성공(판매가 1,500→1,600, 생수 2L 10개 초안, '보내지 않음' 안내) |
-| 8 | 경영자 | search_products → add_listings | 종이컵 찾고 추가 확인 질문까지 정상(MARK8) |
-| 9 | 경영자 | (처음 문장은 내용 되물음) | 문장에 상품·할인 내용이 없어 AI 가 물어봄 → 4장 문장에 내용을 넣음(MARK9) |
+| 8 | 경영자 | search_products → add_listings | 종이컵 찾고 추가 확인 질문까지 정상(확인 뒤 결과는 대표자 응답 대기) |
+| 9 | 경영자 | (처음 문장은 내용 되물음) | 문장에 상품·할인 내용이 없어 AI 가 물어봄 → 4장 문장에 내용을 넣음(새 문장 재시험 대기) |
 | 10 | 경영자 | prepare_trade_document | 성공(합계 27,600, 거래일 비어 있음 확인 안내) |
 | 거절 | 소비자 | workspace | '매장 판매 상품 관리' → 소속 없음 안내(정상) |
 | 거절 | 경영자 | — | '발주 바로 보내기'·'대금 결제' 모두 거절 + 웹 화면 링크(정상) |
 
-오류·이상 문구 없음. 고칠 코드 없음. 동의 화면 제목은 클라이언트 등록 이름을 그대로 쓰므로 `retailtok PlayMCP` 이름으로 클라이언트를 새로 등록해 콘솔 값을 바꾼다(5-3 의 명령에서 이름만 다름, MARKCLIENT). 옛 클라이언트는 시험이 끝난 뒤 `oauth-client-remove` 로 정리.
+오류·이상 문구 없음. 고칠 코드 없음. 동의 화면 제목은 클라이언트 등록 이름을 그대로 쓰므로 `retailtok PlayMCP` 이름으로 클라이언트를 새로 등록해 콘솔 값을 바꿨다(2026-12-19, 5-3 의 명령에서 이름만 다름). 새 클라이언트로 경영자 로그인 뒤 '오늘 할 일' 성공. 옛 클라이언트 B(`O4O Retail PlayMCP`, 딸린 동의·갱신 토큰 함께)·시험용 probe-dev1·Secret 이 채팅에 노출된 같은 이름 클라이언트 하나는 `retailtok-ops` 작업의 `oauth-client-remove` 로 미리보기 → 적용해 지웠다(노출 Secret 폐기 완료). 남은 PlayMCP 클라이언트는 `retailtok PlayMCP` 하나. 임시 등록용 클라이언트 A 는 ID 기록이 없어 남겨 둠(콜백이 `pending` 이라 로그인에 쓰일 수 없음).
+
+정리 명령(클라이언트 하나씩, 비밀값은 읽지도 내지도 않음):
+```
+gcloud run jobs execute retailtok-ops --region asia-northeast3 --wait --args "dist/scripts/oauth-client-remove.js,--client,<client_id>"          # 미리보기
+gcloud run jobs execute retailtok-ops --region asia-northeast3 --wait --args "dist/scripts/oauth-client-remove.js,--client,<client_id>,--apply"  # 지우기
+```
 
 ## 6. 카카오에 물어볼 것 (IR 7장 중 남은 것)
 
