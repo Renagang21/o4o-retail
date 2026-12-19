@@ -133,7 +133,7 @@ describe('PlayMCP 4장 문장 리허설(시범 매장, 17개 도구)', () => {
 
   it('10 경영자: 거래명세서 내용으로 거래장 초안(확정 안 함)', async () => {
     const document = {
-      sellerName: 'O4O 시범 공급자', issuedOn: '2026-12-16',
+      sellerName: 'retailtok 시범 공급자', issuedOn: '2026-12-16',
       rows: [
         { id: 'r1', productName: '보리차 1L', quantity: '24', unit: '개', unitPrice: '900', amount: '21600' },
         { id: 'r2', productName: '생수 2L', quantity: '12', unit: '개', unitPrice: '500', amount: '6000' },

@@ -176,7 +176,7 @@ O4O 약국 표준 목록 계약(O4O-STANDARD-LIST-WORKSPACE-CONTRACT-V1, 표 구
 ```text
 제목                         [상단 업무 버튼]      ← title · actions (하나가 원칙)
 검색·필터                                          ← filters (role=search, useListQuery 로 주소에)
-N개 고름 [일괄 작업] [고르기 풀기]                  ← selection (고른 것이 있을 때만)
+N개 고름 [선택 항목 작업] [고르기 풀기]                  ← selection (고른 것이 있을 때만)
 표: (고르기) 이름 · 보조 정보 · 상태 · 날짜 · ⋯     ← DataTable (select · menu)
 200건 중 1–20  [이전] 1 2 3 … [다음]               ← pagination (쪽이 둘 이상일 때만)
 ```
@@ -185,13 +185,13 @@ N개 고름 [일괄 작업] [고르기 풀기]                  ← selection (�
 | --- | --- |
 | 상태 | 처음 불러오는 중(`listState(useLoad)`), 불러오기 실패는 오류 + 다시 시도(빈 목록으로 보이지 않음), 빈 목록은 `emptyMessage`(+ 가운데 첫 등록 단추 `emptyAction`), 검색 결과 없음은 `noResultsMessage`(`filterActive`) |
 | 행 업무 | 마지막 열 ⋯ 메뉴(`menu` → `RowMenu`, 상단 메뉴와 같은 펼침 메뉴·키보드). 가장 자주 하는 일 하나만 `inline` 으로 밖에. 위험한 일은 `danger` + `confirm` 문구(확인창). 권한·상태로 못 하는 일은 `hidden`(눌러도 안 되는 단추를 두지 않음) |
-| 고르기 | 실제 일괄 작업이 있는 목록만 `select` + `selection`. `useListSelection(범위)` 는 사업체·탭·검색이 바뀌면 고른 것을 비운다. 고를 수 없는 행은 `select.disabled` |
+| 고르기 | 회원·조회 목록도 현재 쪽 전체 선택과 상단 작업을 제공한다. 기본은 한 건 선택 후 글 열기 등 실제 작업(`selectedAction` 또는 행 메뉴), 여러 건은 선택한 항목만 모아 본다. 일괄 처리는 기존 `select` + `selection`으로만 제공한다. 사업체·탭·검색·페이지 변경 시 수동 선택은 비운다. 송장 파일 일치와 실패 재시도는 별도 범위로 관리한다. 고를 수 없는 행은 `select.disabled` |
 | 상세·서랍 | 행을 열어 보는 상세 카드·서랍은 `ListWorkspace` 밖에 둔다(목록이 비어도 열린 상세가 사라지지 않게). 양식 안에 넣은 고르기 목록은 카드 테두리 없이 보인다 |
 | 쪽 이동 | 20건씩. 화면에 받은 목록은 `usePage(rows, 조건)`(조건이 바뀌면 1쪽), 서버가 나눠 주는 목록은 `Pagination` 에 쪽·전체 건수를 넘긴다 |
 | 정렬 | 화면에 다 받은 목록에만 머리글 정렬(`sort`) |
 | 만들지 않는 것 | 실제 업무가 없는 고르기 칸·상태 바꾸기 단추·삭제 단추를 형식으로 넣지 않는다 |
 | 목록이 아닌 것 | 상품 진열·콘텐츠 갤러리·카드형 둘러보기·게시글 읽기·홈 요약·알림 흐름, 칸을 직접 고치는 작업 표(`match-table`·`ledger-rows`), 항목→값 상세(`dl.kv`). 입력칸이 있는 작은 표·미리보기 표도 `DataTable`(메뉴 없이)로 그린다 |
-| 자동 점검 | `check-design.mjs`: `<table>` 은 `parts/DataTable.tsx` 와 작업 표(`match-table`·`ledger-rows`)에서만(인쇄용 `print.ts` 제외) |
+| 자동 점검 | `check-design.mjs`: `<table>` 은 `parts/DataTable.tsx` 와 작업 표(`match-table`·`ledger-rows`)에서만(인쇄용 `print.ts` 제외). `filters` 가 있는 목록 화면은 `useListQuery` 를 써야 한다(찾아서 고르는 도구·안내만 둔 곳은 예외 파일) |
 
 ## 13. 사업 명칭: 상품 런칭 (대표자 지시 2026-12-16)
 

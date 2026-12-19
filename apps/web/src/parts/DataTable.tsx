@@ -1,5 +1,5 @@
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
-import { RowMenu, type RowAction } from './ListWorkspace';
+import { Fragment, useContext, useMemo, useState, type ReactNode } from 'react';
+import { InList, useListSelection, RowMenu, type RowAction } from './ListWorkspace';
 
 /**
  * 표준 목록 표(디자인 기준서 5장). ListWorkspace 안에 넣는다. 열 정의로 표를 그린다.
@@ -38,7 +38,9 @@ export function DataTable<T>({
   rowKey,
   caption,
   defaultSort,
-  select,
+  select: controlled,
+  selectedAction,
+  itemName,
   menu,
   expand,
   rowClassName,
@@ -50,6 +52,9 @@ export function DataTable<T>({
   caption: string;
   defaultSort?: { key: string; dir: Dir };
   select?: Selection;
+  /** 조회 목록의 단건 작업. 링크는 원래 주소와 방문 기록을 그대로 사용한다. */
+  selectedAction?: (row: T) => ReactNode;
+  itemName?: (row: T) => string;
   /** 행 업무 메뉴: 행 이름(메뉴 이름에 씀)과 업무들. 업무가 없는 행은 빈 칸 */
   menu?: (row: T) => { name: string; actions: RowAction[]; inline?: RowAction };
   expand?: (row: T) => ReactNode | null;
@@ -73,10 +78,29 @@ export function DataTable<T>({
       .map((x) => x.row);
   }, [rows, columns, sort]);
 
+  const inList = useContext(InList);
+  const auto = inList && !controlled;
+  const indexes = new Map(rows.map((row, index) => [rowKey(row), index]));
+  const scope = auto ? [caption, window.location.pathname, window.location.search, [...indexes.keys()]] : null;
+  const selection = useListSelection(scope);
+  const [focused, setFocused] = useState<ReadonlySet<string> | null>(null);
+  const onlyPicked = auto && selection.count > 0 && focused === selection.selected;
+  const single = auto && selection.count === 1 ? rows.find((r) => selection.selected.has(rowKey(r))) : undefined;
+  const task = single && !selectedAction ? menu?.(single) : undefined;
+  const action = single && selectedAction?.(single);
+  const select: Selection | undefined = controlled ?? (auto ? {
+    selected: selection.selected,
+    onChange: selection.onChange,
+    label: (key: string) => {
+      const index = indexes.get(key)!;
+      const row = rows[index]!;
+      return (itemName?.(row) || menu?.(row).name || caption + ' ' + (index + 1) + '번째 항목') + ' 고르기';
+    },
+  } : undefined);
   if (rows.length === 0) return null;
 
   const keys = sorted.map(rowKey);
-  const pickable = keys.filter((k) => !select?.disabled?.(k));
+  const pickable = keys.filter((k) => (!onlyPicked || selection.selected.has(k)) && !select?.disabled?.(k));
   const allPicked = !!select && pickable.length > 0 && pickable.every((k) => select.selected.has(k));
   const span = columns.length + (select ? 1 : 0) + (menu ? 1 : 0);
   const labelOf = (c: Column<T>) => c.label ?? (typeof c.header === 'string' ? c.header : '');
@@ -90,6 +114,19 @@ export function DataTable<T>({
 
   return (
     <div className="data-table">
+      {auto && selection.count > 0 && (
+        <div className="bulk-bar" role="region" aria-label="고른 항목 작업">
+          <strong>{selection.count}개 고름</strong>
+          {action}
+          {task && <RowMenu {...task} name={'선택한 ' + task.name} />}
+          {(onlyPicked || (selection.count < rows.length && !action && !task?.inline)) && (
+            <button type="button" className="btn btn-sm" onClick={() => setFocused(onlyPicked ? null : selection.selected)}>
+              {onlyPicked ? '전체 보기' : '고른 항목만 보기'}
+            </button>
+          )}
+          <button type="button" className="btn btn-sm btn-ghost" onClick={selection.clear}>고르기 풀기</button>
+        </div>
+      )}
       <table className="table table-cards" data-dt="">
         <caption className="sr-only">{caption}</caption>
         <thead>
@@ -136,6 +173,7 @@ export function DataTable<T>({
         <tbody>
           {sorted.map((row, i) => {
             const k = keys[i]!;
+            if (onlyPicked && !selection.selected.has(k)) return null;
             const more = expand?.(row);
             return (
               <Fragment key={k}>

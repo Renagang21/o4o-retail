@@ -1,7 +1,7 @@
 import { useCan } from './adminNav';
 import { useState, type FormEvent } from 'react';
 import { api, downloadFile } from '../api';
-import { Badge, DataTable, ErrorNote, ListWorkspace, confirmDialog, formatDate, listState, useAction, useLoad, usePage } from '../ui';
+import { Badge, DataTable, ErrorNote, ListWorkspace, confirmDialog, formatDate, listState, useAction, useLoad, usePage, useListQuery } from '../ui';
 
 interface AdminBillingView {
   priceWon: number | null;
@@ -69,7 +69,10 @@ export function AdminBilling() {
       !canPrice ? [] : (await api<{ items: { id: string; kind: string; name: string }[] }>('/api/admin/organizations?status=active&kind=store&size=200')).items,
     [canPrice],
   );
-  const [period, setPeriod] = useState<{ days: number; from: string; to: string }>({ days: 30, from: '', to: '' });
+  // 조회 기간은 주소(?usage.days=·usage.from=·usage.to=)에 남는다
+  const [lq, setLq] = useListQuery('usage', { days: '30', from: '', to: '' });
+  const period = { days: Number(lq.days) || 30, from: lq.from, to: lq.to };
+  const setPeriod = (p: { days: number; from: string; to: string }) => setLq({ days: String(p.days), from: p.from, to: p.to });
   const usageQuery = period.from && period.to ? `from=${period.from}&to=${period.to}` : `days=${period.days}`;
   const canUsage = can('usage.report');
   const usage = useLoad(() => (canUsage ? api<Usage>(`/api/admin/usage?${usageQuery}`) : Promise.resolve(null)), [usageQuery, canUsage]);

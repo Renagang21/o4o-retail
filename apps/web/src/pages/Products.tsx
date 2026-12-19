@@ -11,6 +11,7 @@ import {
   useAction,
   useLoad,
   usePage,
+  useListSelection,
 } from '../ui';
 import { ProductInfoView, type ProductInfoData } from "./ProductInfo";
 import { ProductGuideEditor } from "./ProductGuide";
@@ -68,8 +69,8 @@ export function Products({ m }: { m: MembershipView }) {
     setFixVersion((v) => v + 1);
   };
   // 가격표 여러 장 인쇄용으로 고른 취급상품
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const listingPage = usePage(listings.data);
+  const listingPage = usePage(listings.data, m.orgId);
+  const { selected: picked, onChange: setPicked } = useListSelection([m.orgId, m.role, listingPage.rows.map((l) => l.id)]);
   const resultPage = usePage(results, results);
   const tagUrl = (size: "small" | "large") =>
     `/api/org/listings/tags?org=${m.orgId}&size=${size}&ids=${[...picked].slice(0, TAGS_MAX).join(",")}`;

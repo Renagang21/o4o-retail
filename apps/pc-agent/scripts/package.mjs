@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 배포판 zip 만들기 → dist/o4o-pc-agent-<판>.zip (+ .sha256, 서명하면 .sig, release.json)
 //   o4o-pc-agent-<판>/ agent.mjs · package.json · install.cmd · windows/ · node_modules/(운영 의존성) · node/node.exe(Windows용 Node.js)
-// 이 zip 하나가 첫 설치 파일이자 자동 업데이트 파일이다.
+// zip 은 자동 업데이트 파일(서명)이고, 같은 zip 을 붙인 o4o-pc-agent-<판>-setup.cmd 가 한 번 실행하는 첫 설치 파일이다(scripts/setup.mjs).
 //
 //   node scripts/package.mjs                         Node.js 포함(nodejs.org 에서 받아 node-runtime.json 의 sha256 확인)
 //   node scripts/package.mjs --no-node               Node.js 빼고(로컬 시험용, 설치에는 PC 의 node 필요)
@@ -15,6 +15,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RELEASE_PUBLIC_KEYS, signatureValid } from '../agent.mjs';
+import { buildSetup } from './setup.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -28,7 +29,7 @@ const dist = join(root, 'dist');
 const stage = join(dist, name);
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(stage, { recursive: true });
-for (const f of ['agent.mjs', 'package.json', 'install.cmd', 'windows']) cpSync(join(root, f), join(stage, f), { recursive: true });
+for (const f of ['agent.mjs', 'local.mjs', 'package.json', 'install.cmd', 'windows']) cpSync(join(root, f), join(stage, f), { recursive: true });
 execFileSync('npm', ['install', '--omit=dev', '--no-audit', '--no-fund', '--no-package-lock'], { cwd: stage, stdio: ['ignore', 2, 2] });
 
 if (!args.includes('--no-node')) {
@@ -49,6 +50,8 @@ const zip = join(dist, `${name}.zip`);
 execFileSync('zip', ['-qrX', zip, name], { cwd: dist });
 const sha256 = createHash('sha256').update(readFileSync(zip)).digest('hex');
 writeFileSync(`${zip}.sha256`, `${sha256}  ${name}.zip\n`);
+const setup = join(dist, `${name}-setup.cmd`);
+writeFileSync(setup, buildSetup(readFileSync(zip)));
 
 let signature = null;
 const keyPath = opt('key');
@@ -64,9 +67,10 @@ const baseUrl = opt('base-url');
 const release = {
   latestVersion: version,
   downloadUrl: baseUrl ? `${baseUrl.replace(/\/$/, '')}/${name}.zip` : null,
+  setupUrl: baseUrl ? `${baseUrl.replace(/\/$/, '')}/${name}-setup.cmd` : null,
   sha256,
   signature,
   withNode: existsSync(join(stage, 'node', 'node.exe')),
 };
 writeFileSync(join(dist, 'release.json'), `${JSON.stringify(release, null, 2)}\n`);
-console.log(JSON.stringify({ ...release, zip }, null, 2));
+console.log(JSON.stringify({ ...release, zip, setup }, null, 2));

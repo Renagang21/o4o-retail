@@ -1,7 +1,7 @@
 import { productCategories, productCategoryLabel, taxTypeLabel, taxTypes, type ProductCategory, type TaxType } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, type MembershipView, type Product } from '../api';
-import { Badge, DataTable, ErrorNote, Field, ListWorkspace, formatDate, listState, promptDialog, useAction, useLoad, usePage } from '../ui';
+import { Badge, DataTable, ErrorNote, Field, ListWorkspace, formatDate, listState, promptDialog, useAction, useLoad, usePage, useListQuery } from '../ui';
 
 /*
  * 공통 상품 정보 정정 요청(5차 보완).
@@ -158,7 +158,10 @@ interface AdminCorrection extends MyCorrection {
 
 /** 운영자: 검토 대기 정정 요청. 요청 값을 다듬어 반영하거나, 이유를 적어 반려한다 */
 export function AdminProductCorrections() {
-  const [status, setStatus] = useState<MyCorrection['status']>('pending');
+  // 상태 거르기는 주소(?corrections.status=)에 남는다
+  const [lq, setLq] = useListQuery('corrections', { status: 'pending' });
+  const status = lq.status as MyCorrection['status'];
+  const setStatus = (s: MyCorrection['status']) => setLq({ status: s });
   const list = useLoad(() => api<AdminCorrection[]>(`/api/admin/product-corrections?status=${status}`), [status]);
   const [edit, setEdit] = useState<Record<string, Fields>>({});
   const action = useAction();

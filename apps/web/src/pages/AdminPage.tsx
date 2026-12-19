@@ -9,7 +9,7 @@ import { AdminLegal, ContractsAdmin } from './AdminLegal';
 import { AdminProductEdit } from './AdminProductEdit';
 import { AdminProductCorrections } from './ProductCorrection';
 import { AdminProductInfo } from './AdminProductInfo';
-import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Pagination, Section, confirmDialog, formatDate, formatWon, listState, promptDialog, usePage, useAction, useListQuery, useLoad, type Column } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Pagination, Section, confirmDialog, formatDate, formatWon, listState, promptDialog, usePage, useListSelection, useAction, useListQuery, useLoad, type Column } from '../ui';
 import { DetailDrawer } from '../parts/DetailDrawer';
 import { ReviewButtons, TaskFilterSelect, TaskHistory, TaskMarkButtons, TaskStateBadge, matchesTaskFilter, runBulk, useDrawer, useTaskMarks, type TaskFilter } from '../parts/AdminTask';
 import { AdminInquiries, AdminOverview, AdminPublicInquiries } from './AdminSupport';
@@ -159,7 +159,6 @@ function OrgApprovals() {
   );
   const marks = useTaskMarks('organization');
   const drawer = useDrawer<AdminOrgRow>();
-  const [picked, setPicked] = useState<Set<string>>(new Set());
   const action = useAction();
   const refresh = async () => {
     await Promise.all([orgs.reload(), marks.reload()]);
@@ -205,6 +204,7 @@ function OrgApprovals() {
     { key: 'state', header: '업무 상태', cell: (o) => <TaskStateBadge mark={marks.byId.get(o.id)} /> },
     { key: 'createdAt', header: '신청', cell: (o) => <span className="muted">{formatDate(o.createdAt)}</span>, sort: (o) => o.createdAt },
   ];
+  const { selected: picked, onChange: setPicked } = useListSelection([q, canReview, rows.map((o) => o.id)]);
   const pickedRows = rows.filter((o) => picked.has(o.id));
   return (
     <>
@@ -397,7 +397,6 @@ function ProductReview() {
   const products = useLoad(() => api<ReviewProduct[]>('/api/admin/products?status=unverified'), []);
   const marks = useTaskMarks('product');
   const drawer = useDrawer<ReviewProduct>();
-  const [picked, setPicked] = useState<Set<string>>(new Set());
   const action = useAction();
   const refresh = async () => {
     await Promise.all([products.reload(), marks.reload()]);
@@ -411,8 +410,9 @@ function ProductReview() {
     });
   const canReview = can('products.review');
   const rows = (products.data ?? []).filter((p) => matchesTaskFilter(q.state as TaskFilter, marks.byId.get(p.id)));
-  const pickedRows = rows.filter((p) => picked.has(p.id));
   const page = usePage(rows, q.state);
+  const { selected: picked, onChange: setPicked } = useListSelection([q, canReview, page.rows.map((p) => p.id)]);
+  const pickedRows = page.rows.filter((p) => picked.has(p.id));
   return (
     <>
       <ListWorkspace

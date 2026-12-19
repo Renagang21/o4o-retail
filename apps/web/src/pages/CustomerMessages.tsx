@@ -56,6 +56,8 @@ export function CustomerMessages({ m }: { m: MembershipView }) {
       title="고객 문의"
       {...listState(list)}
       isEmpty={!list.data?.length}
+      filterActive={!!f.kind}
+      noResultsMessage="선택한 종류에 해당하는 문의가 없습니다."
       emptyMessage={f.view === 'open' ? '답할 문의가 없습니다.' : '받은 문의가 없습니다.'}
       filters={
         <>

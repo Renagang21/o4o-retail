@@ -102,7 +102,8 @@ test('글꼴·가입 확인 칸: Pretendard 를 불러오고 확인 칸이 기�
 test('운영 관리: 회원 표 정렬·검색 주소 유지·휴대폰 카드·서랍 메뉴', async ({ browser }) => {
   const ctx = await browser.newContext({ baseURL: BASE, viewport: { width: 1280, height: 900 } });
   await signIn(ctx.request, ADMIN.email, ADMIN.password);
-  for (const label of ['ds2sort-b', 'ds2sort-a']) {
+  const prefix = `ds2sort-${test.info().retry}-`;
+  for (const label of [prefix + 'b', prefix + 'a']) {
     const r = await request.newContext({ baseURL: BASE });
     await signUp(r, label);
     await r.dispose();
@@ -116,23 +117,26 @@ test('운영 관리: 회원 표 정렬·검색 주소 유지·휴대폰 카드·
   const nameHead = users.getByRole('columnheader', { name: /회원/ });
   await nameHead.getByRole('button').click();
   await expect(nameHead).toHaveAttribute('aria-sort', 'ascending');
-  const names = async () => (await users.locator('tbody tr td:first-child').allInnerTexts()).map((t) => t.split(/\s/)[0]!);
+  const names = async () => (await users.locator('tbody tr td[data-label="회원"]').allInnerTexts()).map((t) => t.split(/\s/)[0]!);
   const asc = await names();
+  expect(asc.length).toBeGreaterThan(1);
   expect(asc).toEqual([...asc].sort((a, b) => a.localeCompare(b, 'ko')));
   await nameHead.getByRole('button').click();
   await expect(nameHead).toHaveAttribute('aria-sort', 'descending');
 
   // 검색 조건은 주소에 남고, 새로 고쳐도 같은 조건으로 열린다
-  await page.getByLabel('회원 검색').fill('ds2sort-');
+  await page.getByLabel('회원 검색').fill(prefix);
   await page.getByLabel('회원 검색').press('Enter');
-  await expect(page).toHaveURL(/users\.q=ds2sort-/);
+  await expect(page).toHaveURL(new RegExp('users[.]q=' + prefix));
   await page.reload();
-  await expect(page.getByLabel('회원 검색')).toHaveValue('ds2sort-');
+  await expect(page.getByLabel('회원 검색')).toHaveValue(prefix);
   await expect(users.locator('tbody tr')).toHaveCount(2);
 
-  // 휴대폰: 카드 보기(머리글 숨김, 칸 이름표), 가로 넘침 없음
+  // 휴대폰: 카드 보기(전체 선택만 표시, 칸 이름표), 가로 넘침 없음
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(users.locator('thead')).toHaveCSS('position', 'absolute');
+  await expect(users.getByLabel('모두 고르기')).toBeVisible();
+  await expect(users.locator('thead th:not(.pick)').first()).toBeHidden();
+  await expect(users.locator('tbody tr').first()).toHaveCSS('display', 'block');
   await expect(users.locator('tbody td[data-label="로그인 수단"]').first()).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(1);
 

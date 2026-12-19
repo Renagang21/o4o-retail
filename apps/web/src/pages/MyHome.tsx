@@ -7,7 +7,7 @@ import { TopBar } from '../shell/TopBar';
 import { liveMemberships, membershipStatus, recordVisit, sharedHelp, sharedHref, sharedSpacesFor } from '../shell/places';
 import { orgHref, serviceName, spaceHref, splitSpaces } from '../site';
 import { setTabIcon } from '../tabBrand';
-import { Badge, ConfirmHost, Empty, ErrorNote, Section, formatDate, useLoad } from '../ui';
+import { Badge, ConfirmHost, DataTable, ListWorkspace, listState, usePage, Empty, ErrorNote, Section, formatDate, useLoad } from '../ui';
 import { AccountInfo, AccountSettings, InquiriesSection, MyNotices } from './Account';
 import { AiConnections } from './AiConnections';
 import { GettingStartedPage } from './GettingStarted';
@@ -93,6 +93,10 @@ function MyView({ path, me, reload }: { path: MyPath; me: Me; reload: () => Prom
 function Services({ me, reload }: { me: Me; reload: () => Promise<void> }) {
   const invite = new URLSearchParams(window.location.search).get('invite');
   const orgs = liveMemberships(me);
+  const page = usePage(orgs, me.user.userId);
+  const openOrg = (m: (typeof orgs)[number]) => (
+    <a className="btn btn-sm" href={orgHref(m.kind, m.orgId)} onClick={() => recordVisit(`org:${m.orgId}`)}>업무 공간으로</a>
+  );
   const [created, setCreated] = useState(false);
   const canFund = orgs.some((m) => (permissions['fundings.read'].kinds as readonly string[]).includes(m.kind));
   useEffect(() => {
@@ -101,29 +105,23 @@ function Services({ me, reload }: { me: Me; reload: () => Promise<void> }) {
   return (
     <div className="stack">
       {invite && <InviteAccept token={invite} onDone={() => void reload()} />}
-      <Section title="참여 중인 사업체">
-        {orgs.length === 0 && <Empty>참여 중인 사업체가 없습니다. 아래에서 사업 참여를 신청하거나, 사업체 경영자에게 초대를 받으세요.</Empty>}
-        <ul className="plain notice-list">
-          {orgs.map((m) => {
-            const st = membershipStatus(m);
-            return (
-              <li key={m.orgId}>
-                <div className="notice-head">
-                  <strong>{m.name}</strong>
-                  <Badge>{kindLabel[m.kind]}</Badge>
-                  <span className="muted small">{roleLabel[m.role]}</span>
-                  {st ? <Badge tone={st.tone}>{st.label}</Badge> : <Badge tone="ok">이용 중</Badge>}
-                  <a className="btn btn-sm" href={orgHref(m.kind, m.orgId)} onClick={() => recordVisit(`org:${m.orgId}`)}>
-                    업무 공간으로
-                  </a>
-                </div>
-                {m.memberStatus === 'pending_approval' && <span className="muted small">초대를 수락했습니다. 경영자가 최종 승인하면 업무를 시작합니다.</span>}
-                {m.memberStatus === 'active' && m.orgStatus === 'pending' && <span className="muted small">사업 참여 신청이 접수되었습니다. 운영자 승인 후 업무를 시작합니다.</span>}
-              </li>
-            );
-          })}
-        </ul>
-      </Section>
+      <ListWorkspace title="참여 중인 사업체" isEmpty={!orgs.length} pagination={page.pagination}
+        emptyMessage="참여 중인 사업체가 없습니다. 아래에서 사업 참여를 신청하거나, 사업체 경영자에게 초대를 받으세요.">
+        <DataTable caption="참여 중인 사업체" rows={page.rows} rowKey={(m) => m.orgId} itemName={(m) => m.name}
+          selectedAction={openOrg} columns={[
+            { key: 'name', header: '사업체', cell: (m) => <strong>{m.name}</strong> },
+            { key: 'kind', header: '구분', cell: (m) => kindLabel[m.kind] },
+            { key: 'role', header: '권한', cell: (m) => roleLabel[m.role] },
+            { key: 'status', header: '상태', cell: (m) => {
+              const st = membershipStatus(m);
+              return st ? <Badge tone={st.tone}>{st.label}</Badge> : <Badge tone="ok">이용 중</Badge>;
+            } },
+            { key: 'open', header: '이동', cell: openOrg },
+          ]}
+          expand={(m) => m.memberStatus === 'pending_approval' ? '초대를 수락했습니다. 경영자가 최종 승인하면 업무를 시작합니다.'
+            : m.memberStatus === 'active' && m.orgStatus === 'pending' ? '사업 참여 신청이 접수되었습니다. 운영자 승인 후 업무를 시작합니다.' : null}
+        />
+      </ListWorkspace>
       <Section title="함께 쓰는 서비스">
         <div className="place-grid">
           {sharedSpacesFor(canFund).map((s) => (
@@ -170,6 +168,8 @@ const postHref = (id: string, forum: string) => {
 
 function Activity() {
   const data = useLoad(() => api<MyActivity>('/api/community/me'), []);
+  const posts = usePage(data.data?.posts);
+  const comments = usePage(data.data?.comments);
   return (
     <div className="stack">
       <p className="lead">
@@ -179,43 +179,34 @@ function Activity() {
         </a>
         에서 합니다.
       </p>
-      <ErrorNote error={data.error} loads={[data]} />
-      <Section title={`내가 쓴 글${data.data ? ` (${data.data.posts.length})` : ''}`}>
-        {data.data?.posts.length === 0 && <Empty>아직 쓴 글이 없습니다.</Empty>}
-        <ul className="plain notice-list">
-          {data.data?.posts.map((p) => (
-            <li key={p.id}>
-              <div className="notice-head">
-                <a href={postHref(p.id, p.forumSlug)}>
-                  <strong>{p.title}</strong>
-                </a>
-                {p.status === 'hidden' && <Badge tone="warn">운영자가 가림</Badge>}
-                {p.status === 'draft' && <Badge>초안(게시 전)</Badge>}
-                <span className="muted small">
-                  {p.forumName} · 댓글 {p.commentCount} · 좋아요 {p.likeCount} · {formatDate(p.createdAt)}
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </Section>
-      <Section title={`내가 쓴 댓글${data.data ? ` (${data.data.comments.length})` : ''}`}>
-        {data.data?.comments.length === 0 && <Empty>아직 쓴 댓글이 없습니다.</Empty>}
-        <ul className="plain notice-list">
-          {data.data?.comments.map((c) => (
-            <li key={c.id}>
-              <div className="notice-head">
-                <a href={postHref(c.postId, c.forumSlug)}>{c.postTitle}</a>
-                {c.status === 'hidden' && <Badge tone="warn">운영자가 가림</Badge>}
-                <span className="muted small">
-                  {c.forumName} · {formatDate(c.createdAt)}
-                </span>
-              </div>
-              <p className="pre">{c.body}</p>
-            </li>
-          ))}
-        </ul>
-      </Section>
+      <ListWorkspace title="내가 쓴 글" aside={data.data && `${data.data.posts.length}건`} {...listState(data)}
+        isEmpty={!posts.rows.length} emptyMessage="아직 쓴 글이 없습니다." pagination={posts.pagination}>
+        <DataTable caption="내가 쓴 글" rows={posts.rows} rowKey={(p) => p.id} itemName={(p) => p.title}
+          selectedAction={(p) => <a className="btn btn-sm" href={postHref(p.id, p.forumSlug)}>글 열기</a>}
+          columns={[
+            { key: 'title', header: '제목', cell: (p) => <>
+              <a href={postHref(p.id, p.forumSlug)}>{p.title}</a>{' '}
+              {p.status === 'hidden' && <Badge tone="warn">운영자가 가림</Badge>}
+              {p.status === 'draft' && <Badge>초안(게시 전)</Badge>}
+            </> },
+            { key: 'forum', header: '포럼', cell: (p) => p.forumName },
+            { key: 'comments', header: '댓글', num: true, cell: (p) => p.commentCount },
+            { key: 'likes', header: '좋아요', num: true, cell: (p) => p.likeCount },
+            { key: 'created', header: '작성일', cell: (p) => formatDate(p.createdAt) },
+          ]} />
+      </ListWorkspace>
+      {!data.error && <ListWorkspace title="내가 쓴 댓글" aside={data.data && `${data.data.comments.length}건`}
+        {...listState(data)} isEmpty={!comments.rows.length}
+        emptyMessage="아직 쓴 댓글이 없습니다." pagination={comments.pagination}>
+        <DataTable caption="내가 쓴 댓글" rows={comments.rows} rowKey={(c) => c.id} itemName={(c) => c.postTitle + ' 댓글'}
+          selectedAction={(c) => <a className="btn btn-sm" href={postHref(c.postId, c.forumSlug)}>원문 열기</a>}
+          columns={[
+            { key: 'title', header: '원문', cell: (c) => <a href={postHref(c.postId, c.forumSlug)}>{c.postTitle}</a> },
+            { key: 'body', header: '댓글', cell: (c) => <div className="pre">{c.body} {c.status === 'hidden' && <Badge tone="warn">운영자가 가림</Badge>}</div> },
+            { key: 'forum', header: '포럼', cell: (c) => c.forumName },
+            { key: 'created', header: '작성일', cell: (c) => formatDate(c.createdAt) },
+          ]} />
+      </ListWorkspace>}
     </div>
   );
 }

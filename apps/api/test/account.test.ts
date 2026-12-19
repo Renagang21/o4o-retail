@@ -99,16 +99,16 @@ describe('회원 탈퇴', () => {
   it('운영자 탈퇴 처리·회원 목록', async () => {
     const member = await signUp(t, 'wmember');
     const other = await signUp(t, 'wother');
-    expect((await other.request('POST', `/api/admin/users/${member.userId}/withdraw`, { body: { reason: '요청' } })).status).toBe(403);
-    expect((await admin.request('POST', `/api/admin/users/${member.userId}/withdraw`, { body: { reason: '' } })).status).toBe(400);
+    expect((await other.request('POST', `/api/admin/users/${member.userId}/withdraw`)).status).toBe(403);
 
     const list = await admin.request('GET', `/api/admin/users?q=${encodeURIComponent(member.email)}`);
     expect(list.status, JSON.stringify(list.body)).toBe(200);
     expect(list.body.map((r: { id: string }) => r.id)).toEqual([member.userId]);
 
-    const done = await admin.request('POST', `/api/admin/users/${member.userId}/withdraw`, { body: { reason: '문의함 탈퇴 요청' } });
+    // 사유 없이(본문 없이) 처리한다. 처리 기록에는 처리자만 남는다
+    const done = await admin.request('POST', `/api/admin/users/${member.userId}/withdraw`);
     expect(done.status, JSON.stringify(done.body)).toBe(200);
-    expect((await admin.request('POST', `/api/admin/users/${member.userId}/withdraw`, { body: { reason: '두 번' } })).body.error.code).toBe('ALREADY_WITHDRAWN');
+    expect((await admin.request('POST', `/api/admin/users/${member.userId}/withdraw`, { body: {} })).body.error.code).toBe('ALREADY_WITHDRAWN');
 
     // 기본 목록에서는 빠지고, ‘탈퇴만’에서 보인다(익명 이름)
     expect((await admin.request('GET', `/api/admin/users?q=${encodeURIComponent(member.email)}`)).body).toHaveLength(0);

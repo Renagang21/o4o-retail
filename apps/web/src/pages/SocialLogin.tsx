@@ -142,13 +142,16 @@ interface LinkedAccount {
  * My Home → 내 정보 → 로그인 수단: 연결된 카카오·Google·이메일 로그인 보기, 연결·해제.
  * 연결·해제는 최근(10분 안)에 로그인한 경우만 된다(서버 REAUTH_REQUIRED). 마지막 로그인 수단은 서버가 해제를 거절한다.
  */
-export function LinkedAccounts() {
-  const { social, mail } = usePublicFeatures();
-  const list = useLoad(async () => {
+export function useLinkedAccounts() {
+  return useLoad(async () => {
     const res = await authClient.listAccounts();
     if (res.error) throw new Error(res.error.message ?? '로그인 수단을 불러오지 못했습니다.');
     return res.data as unknown as LinkedAccount[];
   }, []);
+}
+
+export function LinkedAccounts({ list }: { list: ReturnType<typeof useLinkedAccounts> }) {
+  const { social, mail } = usePublicFeatures();
   const action = useAction();
   const urlError = socialErrorMessage(useUrlError());
   const [reauth, setReauth] = useState(false);

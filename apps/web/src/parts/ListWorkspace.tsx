@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dropdown } from '../shell/TopBar';
 import { ApiFailure } from '../api';
 import { confirmDialog } from '../ui';
@@ -15,6 +15,9 @@ import { confirmDialog } from '../ui';
  * 상태: 처음 불러오는 중 / 불러오기 실패(다시 시도) / 빈 목록(첫 등록 버튼) / 검색 결과 없음 을 구분한다.
  * 실제 업무가 없는 고르기 칸·상태 버튼·삭제 버튼은 만들지 않는다(쓰는 화면만 selection·menu 를 준다).
  */
+
+// 작업 목록 안에서만 자동 선택을 제공한다. 미리보기·편집표는 그대로 둔다.
+export const InList = createContext(false);
 
 export interface ListError {
   error: unknown;
@@ -107,7 +110,7 @@ export function ListWorkspace({
           </button>
         </div>
       )}
-      {body}
+      <InList.Provider value={!selection}>{body}</InList.Provider>
       {!error?.error && !loading && !isEmpty && pagination}
     </section>
   );

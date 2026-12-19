@@ -29,6 +29,8 @@ jobs:
       # retailtok 전용 버킷(서울, 균일 권한, 공개 접근 차단)
       GCS_PRIVATE_BUCKET: ${{ vars.RETAILTOK_GCS_PRIVATE_BUCKET }}
       GCS_PUBLIC_BUCKET: ${{ vars.RETAILTOK_GCS_PUBLIC_BUCKET }}
+      # PC 연결 프로그램은 두 서비스가 같은 배포판을 쓴다: O4O Retail 공개 버킷 agent/latest.json(pc-agent-release 가 올림)
+      AGENT_BUCKET: ${{ vars.GCS_PUBLIC_BUCKET }}
       # 관리자 Google 로그인(admin.retailtok.co.kr) 클라이언트 ID(공개 값). 비밀키는 retailtok-google-client-secret
       GOOGLE_CLIENT_ID: ${{ vars.RETAILTOK_GOOGLE_CLIENT_ID }}
       # 있으면 켠다: 카카오 로그인(비밀키 retailtok-kakao-client-secret), 메일(앱 비밀번호 retailtok-smtp-pass)
@@ -97,6 +99,13 @@ jobs:
           if [ -n "$PLAYMCP_APP_URL" ]; then
             if ! printf '%s' "$PLAYMCP_APP_URL" | grep -Eq '^https://playmcp\.kakao\.com/[^[:space:],]+$'; then echo "PLAYMCP_APP_URL 형식이 맞지 않습니다" >&2; exit 1; fi
             ENV_VARS="${ENV_VARS},PLAYMCP_APP_URL=${PLAYMCP_APP_URL}"
+          fi
+          # PC 연결 프로그램 최신 판(설치 파일 주소·자동 업데이트). 없으면 화면은 '준비 중' 안내만 한다
+          if [ -n "$AGENT_BUCKET" ] && [ "$(curl -s -o /tmp/pc-agent-latest.json -w '%{http_code}' -H "Authorization: Bearer $(gcloud auth print-access-token)" "https://storage.googleapis.com/storage/v1/b/${AGENT_BUCKET}/o/agent%2Flatest.json?alt=media")" = "200" ]; then
+            PC_VARS=$(node -e "const r=JSON.parse(require('fs').readFileSync('/tmp/pc-agent-latest.json','utf8')); if(/^\d+\.\d+\.\d+$/.test(r.latestVersion)&&/^https:\/\//.test(r.downloadUrl)&&/^[0-9a-f]{64}$/.test(r.sha256)&&/^[A-Za-z0-9+\/]{86}==$/.test(r.signature)) console.log(['PC_AGENT_LATEST_VERSION='+r.latestVersion,'PC_AGENT_DOWNLOAD_URL='+r.downloadUrl,'PC_AGENT_DOWNLOAD_SHA256='+r.sha256,'PC_AGENT_DOWNLOAD_SIGNATURE='+r.signature].join(','))")
+            if [ -n "$PC_VARS" ]; then ENV_VARS="${ENV_VARS},${PC_VARS}"; else echo "PC 연결 프로그램 최신 판 정보 형식이 맞지 않아 건너뜁니다"; fi
+          else
+            echo "PC 연결 프로그램 최신 판 정보를 읽지 못해 건너뜁니다(화면은 설치 파일 준비 중으로 안내)"
           fi
           ENV_VARS="${ENV_VARS},GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}"
           SECRETS="DATABASE_URL=retailtok-database-url:latest,BETTER_AUTH_SECRET=retailtok-auth-secret:latest,GOOGLE_CLIENT_SECRET=retailtok-google-client-secret:latest"

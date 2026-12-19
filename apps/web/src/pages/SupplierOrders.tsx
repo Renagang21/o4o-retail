@@ -2,7 +2,7 @@ import { orderStatusLabel, type OrderStatus } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { OrderAnalysis } from './OrderAnalysis';
 import { api, can, downloadFile, type MembershipView } from '../api';
-import { Badge, DataTable, ErrorNote, ListWorkspace, Section, formatDate, formatWon, listState, useAction, useListQuery, useLoad, usePage } from '../ui';
+import { Badge, DataTable, ErrorNote, ListWorkspace, Section, formatDate, formatWon, listState, useAction, useListQuery, useLoad, usePage, useListSelection } from '../ui';
 import { orderTone } from './Orders';
 import { printOrderSheet } from '../print';
 import { guessColumn, readSpreadsheet, textOf, type SheetFile } from '../sheet';
@@ -127,7 +127,15 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
   const [reason, setReason] = useState('');
   const action = useAction();
   // 여러 건 처리: 고른 발주, 건별 송장 번호, 결과
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  // 수동 선택은 현재 쪽, 송장 파일과 부분 실패 재시도는 여러 쪽에 걸칠 수 있다.
+  const scope = [m.orgId, m.role, status, canManage];
+  const manual = useListSelection([...scope, orderPage.rows.map((o) => o.id)]);
+  const batch = useListSelection(scope);
+  const picked = new Set([...manual.selected, ...batch.selected]);
+  const setPicked = (next: Set<string>) => {
+    manual.onChange(new Set([...next].filter((id) => !batch.selected.has(id))));
+    batch.onChange(new Set([...next].filter((id) => batch.selected.has(id))));
+  };
   const [bulkCarrier, setBulkCarrier] = useState('');
   const [bulkTracking, setBulkTracking] = useState<Record<string, string>>({});
   const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);
@@ -138,7 +146,7 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
       const r = matchTrackingRows((list.data ?? []).map((o) => o.id), sheet);
       if ('error' in r) return setFileNote({ ok: 0, missed: [], error: r.error });
       setBulkTracking({ ...bulkTracking, ...r.tracking });
-      setPicked(new Set([...picked, ...Object.keys(r.tracking)]));
+      batch.onChange(new Set([...batch.selected, ...Object.keys(r.tracking)]));
       if (r.carrier && !bulkCarrier.trim()) setBulkCarrier(r.carrier.slice(0, 60));
       setFileNote({ ok: Object.keys(r.tracking).length, missed: r.missed });
     });
@@ -160,7 +168,8 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
       });
       setBulkResult(res);
       // 실패한 건만 고른 채로 남긴다
-      setPicked(new Set(res.results.filter((r) => !r.ok).map((r) => r.orderId)));
+      manual.clear();
+      batch.onChange(new Set(res.results.filter((r) => !r.ok).map((r) => r.orderId)));
       await Promise.all([list.reload(), summary.reload()]);
     });
   const [threshold, setThreshold] = useState('');

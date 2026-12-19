@@ -61,9 +61,9 @@ describe('매장 PC 연결과 업무', () => {
     const outside = await mkdtemp(join(tmpdir(), 'o4o-out-'));
     await writeFile(join(outside, 'secret.csv'), 'a,b\n1,2\n');
     await symlink(join(outside, 'secret.csv'), join(dir, 'link.csv'));
-    const config = { ...(await agent.loadConfig()), folders: { 거래처: dir } };
-    const { readFile } = await import('node:fs/promises');
-    const credential = (await readFile(join(process.env.O4O_AGENT_HOME!, 'credential'), 'utf8')).trim();
+    const config = { ...(await agent.loadConfig()), server, folders: { 거래처: dir } };
+    // 연결 프로그램은 서버마다 자격증명을 따로 둔다(O4O Retail·retailtok 을 한 PC 에서 함께 써도 서로 지우지 않음)
+    const credential = (await agent.loadConnections()).find((c: { server: string }) => c.server === new URL(server).origin)!.credential as string;
 
     // 첫 heartbeat 로 별칭·온라인 상태가 보인다
     expect((await agent.pollOnce(config, credential)).job).toBeNull();
@@ -149,8 +149,8 @@ describe('매장 PC 연결과 업무', () => {
     const other = await store('pc2-other');
     const code = await s.owner.request('POST', '/api/org/pc/pairing-codes', { org: s.id });
     const paired = await agent.pair({ server, code: code.body.code, name: '두 번째 PC' });
-    const { readFile } = await import('node:fs/promises');
-    const credential = (await readFile(join(process.env.O4O_AGENT_HOME!, 'credential'), 'utf8')).trim();
+    // 연결 프로그램은 서버마다 자격증명을 따로 둔다(O4O Retail·retailtok 을 한 PC 에서 함께 써도 서로 지우지 않음)
+    const credential = (await agent.loadConnections()).find((c: { server: string }) => c.server === new URL(server).origin)!.credential as string;
     const config = { server, folders: {} };
 
     expect((await job(other.owner, other.id, { kind: 'system.info', deviceId: paired.deviceId })).status).toBe(404);
@@ -178,8 +178,8 @@ describe('매장 PC 연결과 업무', () => {
     const s = await store('pc3');
     const code = await s.owner.request('POST', '/api/org/pc/pairing-codes', { org: s.id });
     await agent.pair({ server, code: code.body.code, name: '절차 PC' });
-    const { readFile } = await import('node:fs/promises');
-    const credential = (await readFile(join(process.env.O4O_AGENT_HOME!, 'credential'), 'utf8')).trim();
+    // 연결 프로그램은 서버마다 자격증명을 따로 둔다(O4O Retail·retailtok 을 한 PC 에서 함께 써도 서로 지우지 않음)
+    const credential = (await agent.loadConnections()).find((c: { server: string }) => c.server === new URL(server).origin)!.credential as string;
     const dir = await mkdtemp(join(tmpdir(), 'o4o-steps-'));
     await writeFile(join(dir, '입고.csv'), '상품명,수량\n수분크림,3\n');
     const config = { server, folders: { 입고: dir } };
