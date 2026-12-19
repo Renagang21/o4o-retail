@@ -17,6 +17,7 @@ const MAX_TOOLS = 20;
 const MAX_TEXT = 24_000;
 const AVG_MS = 100;
 const P99_MS = 3_000;
+const SERVICE_NAMES = [['O4O Retail', '오포오'], ['retailtok', '리테일톡']];
 const HINTS = ['title', 'readOnlyHint', 'destructiveHint', 'openWorldHint', 'idempotentHint'];
 
 /** JSON 또는 SSE(data: …) 응답에서 JSON-RPC 본문을 꺼낸다 */
@@ -72,7 +73,9 @@ export async function checkMcp(url, { runs = 30, query = '시범', token, public
   add(`도구 수 ${MAX_TOOLS}개 이하`, list.status === 200 && tools.length > 0 && tools.length <= MAX_TOOLS, `${tools.length}개`);
   const badName = tools.filter((t) => !/^[A-Za-z0-9_-]{1,128}$/.test(t.name) || /kakao/i.test(t.name)).map((t) => t.name);
   add('도구 이름(영문·숫자·_·-, kakao 없음)', badName.length === 0, badName.join(', '));
-  const badDesc = tools.filter((t) => !t.description || t.description.length > 1024 || !/O4O Retail/.test(t.description) || !/오포오/.test(t.description)).map((t) => t.name);
+  // 서비스 영·국문 이름: O4O Retail(오포오 리테일) 또는 retailtok(리테일톡). 한 설명 안에 같은 서비스의 두 이름이 함께 있어야 한다.
+  const named = (d) => SERVICE_NAMES.some(([en, ko]) => d.includes(en) && d.includes(ko));
+  const badDesc = tools.filter((t) => !t.description || t.description.length > 1024 || !named(t.description)).map((t) => t.name);
   add('설명 1,024자 이하·서비스 영·국문 이름', badDesc.length === 0, badDesc.join(', '));
   const badHints = tools.filter((t) => HINTS.some((h) => t.annotations?.[h] === undefined)).map((t) => t.name);
   add('표시 5종(title·readOnly·destructive·openWorld·idempotent)', badHints.length === 0, badHints.join(', '));
