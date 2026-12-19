@@ -79,28 +79,48 @@ async function saveCredentials(c) {
 }
 const originOf = (server) => new URL(server).origin;
 
-/** 연결 목록(서버마다 하나, 자격증명 포함). 0.5 까지의 한 서버 설정은 여기서 옮긴다 */
+/**
+ * 연결 목록(서버마다 하나, 자격증명 포함).
+ * 0.5 까지의 한 서버 설정(config.server·deviceId + credential 파일)은 새 목록에 **복사만** 한다.
+ * 원본은 이 판이 그 서버와 통신에 성공해 확정될 때까지 둔다(retireLegacy): 확정 전에 멈춰 실행기가 0.5 로
+ * 되돌려도 0.5 가 그대로 연결을 이어 간다. 원본이 남아 있으면 그것이 그 서버의 최신 연결이다
+ * (0.6 이 그 서버로 다시 연결·거절·확정하면 원본을 지우므로, 남은 원본은 되돌린 0.5 가 새로 연결한 것일 수 있다).
+ */
 export async function loadConnections() {
   const config = await loadConfig();
   const creds = await loadCredentials();
   if (config.server) {
     const server = originOf(config.server);
     const legacy = await readFile(legacyCredentialPath(), 'utf8').then((t) => t.trim(), () => null);
-    if (legacy) {
+    const deviceId = config.deviceId ?? null;
+    const copied = (config.connections ?? []).find((c) => c.server === server);
+    if (legacy && (creds[server] !== legacy || copied?.deviceId !== deviceId)) {
       creds[server] = legacy;
       await saveCredentials(creds);
+      config.connections = [...(config.connections ?? []).filter((c) => c.server !== server), { server, deviceId }];
+      await saveConfig(config);
     }
-    config.connections = [...(config.connections ?? []).filter((c) => c.server !== server), { server, deviceId: config.deviceId ?? null }];
-    delete config.server;
-    delete config.deviceId;
-    await saveConfig(config);
-    await rm(legacyCredentialPath(), { force: true });
   }
   return (config.connections ?? []).filter((c) => creds[c.server]).map((c) => ({ ...c, credential: creds[c.server] }));
 }
 
+/**
+ * 0.5 형식 원본 지우기: 이 서버와 통신에 성공했을 때(확정 뒤)·다시 연결했을 때·서버가 거절했을 때.
+ * 거절된 자격증명이 원본에서 다시 살아나지 않게 한다.
+ */
+export async function retireLegacy(server) {
+  const config = await loadConfig();
+  if (!config.server || originOf(config.server) !== server) return false;
+  delete config.server;
+  delete config.deviceId;
+  await saveConfig(config);
+  await rm(legacyCredentialPath(), { force: true });
+  return true;
+}
+
 /** 서버가 자격증명을 거절하면(연결 해제 등) 그 연결만 지운다. 다른 서비스 연결은 그대로 */
 export async function dropConnection(server) {
+  await retireLegacy(server);
   const config = await loadConfig();
   config.connections = (config.connections ?? []).filter((c) => c.server !== server);
   await saveConfig(config);
@@ -613,6 +633,7 @@ export async function pair({ server, code, name = hostname() }) {
   server = originOf(server);
   const { deviceId, credential } = await call(server, null, '/api/pc-agent/pair', { code, name: String(name).slice(0, 60) || 'PC', platform: platformName(), agentVersion: AGENT_VERSION });
   await loadConnections();
+  await retireLegacy(server);
   const config = await loadConfig();
   config.connections = [...(config.connections ?? []).filter((c) => c.server !== server), { server, deviceId }];
   await saveConfig(config);
@@ -732,6 +753,8 @@ async function runLoop() {
         }
         backoff.delete(c.server);
         next.set(c.server, Date.now() + r.pollAfterMs);
+        // 이 판이 그 서버와 통신에 성공했다(설치본이면 확정됨) → 0.5 형식 원본은 더 필요 없다
+        if (await retireLegacy(c.server)) log('예전 판 연결 설정을 정리했습니다.');
       } catch (e) {
         if (e.status === 401 || e.status === 403) {
           log(`${c.server} 연결이 끊겼습니다: ${e.message} ${e.nextAction ?? ''} 화면에서 다시 연결하세요.`);

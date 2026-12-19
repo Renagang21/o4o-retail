@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -8,7 +8,7 @@ const realFetch = globalThis.fetch;
 const home = await mkdtemp(join(tmpdir(), 'agent-connect-'));
 process.env.O4O_AGENT_HOME = home;
 process.env.O4O_AGENT_DEV_ORIGINS = 'http://127.0.0.1:4173';
-const { dropConnection, loadConnections, pair, pairAnyService } = await import('../agent.mjs');
+const { dropConnection, launchPlan, loadConnections, pair, pairAnyService, retireLegacy, writeState } = await import('../agent.mjs');
 const { serverAllowed, serviceOf, startLocalWindow } = await import('../local.mjs');
 const { buildSetup, extractSetup } = await import('../scripts/setup.mjs');
 
@@ -41,15 +41,16 @@ test('서비스 주소 판단: https 서비스 도메인(하위 포함)과 시�
   assert.equal(serverAllowed('https://evil.example', 'https://o4o-retail.co.kr'), false);
 });
 
-test('0.5 설치본의 한 서버 설정을 연결 목록으로 옮기고, 같은 서버 연결만 바꾼다(두 서비스가 서로 지우지 않음)', async () => {
+test('0.5 설치본의 한 서버 설정을 연결 목록에 복사하고, 같은 서버 연결만 바꾼다(두 서비스가 서로 지우지 않음)', async () => {
   await writeFile(join(home, 'config.json'), JSON.stringify({ server: 'https://o4o-retail.co.kr/', deviceId: 'old-dev', folders: { 상품: 'C:\\x' } }));
   await writeFile(join(home, 'credential'), 'old-cred\n');
   let list = await loadConnections();
   assert.deepEqual(list, [{ server: 'https://o4o-retail.co.kr', deviceId: 'old-dev', credential: 'old-cred' }]);
+  // 원본은 확정 전까지 남는다(0.5 로 되돌려도 연결 유지)
   const config = JSON.parse(await readFile(join(home, 'config.json'), 'utf8'));
-  assert.equal(config.server, undefined);
+  assert.equal(config.server, 'https://o4o-retail.co.kr/');
   assert.deepEqual(config.folders, { 상품: 'C:\\x' });
-  await assert.rejects(readFile(join(home, 'credential')));
+  assert.equal((await readFile(join(home, 'credential'), 'utf8')).trim(), 'old-cred');
 
   fakeServers({ 'https://retailtok.co.kr': 'RTOK2345' });
   await pair({ server: 'https://retailtok.co.kr', code: 'RTOK2345', name: '계산대' });
@@ -69,6 +70,67 @@ test('0.5 설치본의 한 서버 설정을 연결 목록으로 옮기고, 같�
 
   await dropConnection('https://o4o-retail.co.kr');
   assert.deepEqual((await loadConnections()).map((c) => c.server), ['https://retailtok.co.kr']);
+});
+
+/** 0.5 가 읽는 그대로: config.server + credential 파일 */
+async function v05Connection() {
+  const config = JSON.parse(await readFile(join(home, 'config.json'), 'utf8'));
+  const credential = await readFile(join(home, 'credential'), 'utf8').then((t) => t.trim(), () => null);
+  return config.server && credential ? { server: config.server, credential } : null;
+}
+async function reset05(server, deviceId, credential) {
+  await rm(join(home, 'credentials.json'), { force: true });
+  await writeFile(join(home, 'config.json'), JSON.stringify({ server, deviceId, folders: {} }));
+  await writeFile(join(home, 'credential'), `${credential}\n`);
+}
+
+test('자동 복구: 0.6 이 옮긴 뒤 서버와 통신 전에 멈춰 0.5 로 되돌아가도 매장 연결이 그대로다', async () => {
+  await reset05('https://o4o-retail.co.kr', 'dev-05', 'cred-05');
+  // 0.6 시작: 연결 목록으로 옮김 → 통신 전에 비정상 종료(확정 없음)
+  assert.equal((await loadConnections())[0].credential, 'cred-05');
+  // 실행기: 확정 안 된 새 판은 3번 뒤 이전 판으로
+  const root = await mkdtemp(join(tmpdir(), 'agent-root-'));
+  for (const v of ['0.5.0', '0.6.0']) {
+    await mkdir(join(root, 'versions', v), { recursive: true });
+    await writeFile(join(root, 'versions', v, 'agent.mjs'), '// fake');
+    await writeFile(join(root, 'versions', v, 'package.json'), JSON.stringify({ version: v }));
+  }
+  await writeState(root, { current: '0.5.0', previous: null, pending: '0.6.0', attempts: 3, failed: null });
+  assert.deepEqual(await launchPlan(root), { version: '0.5.0', trial: false });
+  // 0.5 는 다시 연결하지 않아도 같은 자격증명으로 이어 간다
+  assert.deepEqual(await v05Connection(), { server: 'https://o4o-retail.co.kr', credential: 'cred-05' });
+
+  // 되돌린 0.5 에서 다시 연결했다면(원본이 바뀜), 다음 0.6 시작은 그 새 연결을 쓴다
+  await writeFile(join(home, 'config.json'), JSON.stringify({ ...JSON.parse(await readFile(join(home, 'config.json'), 'utf8')), deviceId: 'dev-05b' }));
+  await writeFile(join(home, 'credential'), 'cred-05b\n');
+  assert.deepEqual((await loadConnections()).map((c) => [c.deviceId, c.credential]), [['dev-05b', 'cred-05b']]);
+});
+
+test('정상 확정(그 서버와 통신 성공) 뒤에는 0.5 원본을 정리하고, 다른 서버 성공으로는 지우지 않는다', async () => {
+  await reset05('https://o4o-retail.co.kr', 'dev-05', 'cred-05');
+  await loadConnections();
+  assert.equal(await retireLegacy('https://retailtok.co.kr'), false);
+  assert.ok(await v05Connection());
+  assert.equal(await retireLegacy('https://o4o-retail.co.kr'), true);
+  assert.equal(await v05Connection(), null);
+  await assert.rejects(readFile(join(home, 'credential')));
+  // 새 형식 연결은 그대로
+  assert.deepEqual((await loadConnections()).map((c) => c.credential), ['cred-05']);
+});
+
+test('연결 해제된 자격증명은 0.5 원본에서 다시 살아나지 않는다', async () => {
+  await reset05('https://o4o-retail.co.kr', 'dev-05', 'cred-05');
+  await loadConnections();
+  // 서버가 거절(해제) → 그 연결과 원본을 함께 지운다
+  await dropConnection('https://o4o-retail.co.kr');
+  assert.deepEqual(await loadConnections(), []);
+  assert.equal(await v05Connection(), null);
+  // 같은 서버로 다시 연결하면 원본은 지우고 새 연결만 남는다
+  await reset05('https://o4o-retail.co.kr', 'dev-05', 'cred-05');
+  fakeServers({ 'https://o4o-retail.co.kr': 'NEWC0DE1' });
+  await pair({ server: 'https://o4o-retail.co.kr', code: 'NEWC0DE1' });
+  assert.equal(await v05Connection(), null);
+  assert.deepEqual((await loadConnections()).map((c) => c.credential), ['cred-o4o-retail.co.kr']);
 });
 
 test('설치 창에서 코드만 넣으면 맞는 서비스를 찾아 연결한다', async () => {
