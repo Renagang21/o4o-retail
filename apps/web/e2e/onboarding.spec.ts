@@ -256,18 +256,20 @@ test('My Home 메뉴·바로가기는 화면을 새로 읽지 않고 이동한�
   }
 });
 
-test('AI 연결 화면의 업무별 예시는 지금 ChatGPT 도구 목록을 따른다(공통 17개 전환 준비)', async ({ page }) => {
+test('AI 연결 화면의 업무별 예시는 지금 ChatGPT 도구 목록을 따른다(공통 20개 전환 준비)', async ({ page }) => {
   await signUp(page.request, 'ob-ai-tools');
   const section = page.locator('section.card', { has: page.getByRole('heading', { name: '업무별로 이렇게 쓰세요' }) });
   // 지금(legacy 55개): 공급자 예시가 있고, ChatGPT 에 없는 고객 문의 예시는 없다
   await page.goto('/my/ai');
   await expect(section.getByText('공급자 업무')).toBeVisible();
   await expect(section.getByText('고객 문의', { exact: true })).toHaveCount(0);
-  // 전환 뒤(공통 17개)를 흉내: 공급자·협업체 예시는 빠지고 고객 문의·매장 찾기가 보인다. PC 예시는 늘 보인다
+  // PC 예시는 늘 보이고, 지금 ChatGPT 연결에 없다는 것을 제목에 적는다
+  await expect(section.getByText('매장 PC 업무(Claude 등, 지금 ChatGPT 연결에는 없음)')).toBeVisible();
+  // 전환 뒤(공통 20개 = 17개 + PC 3개)를 흉내: 공급자·협업체 예시는 빠지고 고객 문의·매장 찾기·PC 업무가 보인다
   await page.route('**/api/public/ai-connect', async (r) => {
     const res = await r.fetch();
     const body = await res.json();
-    const common = ['workspace', 'get_today_tasks', 'search_products', 'list_listings', 'add_listings', 'update_listing_price', 'list_orders', 'create_order_draft', 'prepare_trade_document', 'list_customer_messages', 'reply_customer_message', 'save_content_draft', 'find_stores', 'get_store_homepage', 'search_public_products', 'send_store_message', 'list_my_store_messages'];
+    const common = ['workspace', 'get_today_tasks', 'search_products', 'list_listings', 'add_listings', 'update_listing_price', 'list_orders', 'create_order_draft', 'prepare_trade_document', 'list_customer_messages', 'reply_customer_message', 'save_content_draft', 'find_stores', 'get_store_homepage', 'search_public_products', 'send_store_message', 'list_my_store_messages', 'get_pc_connection', 'request_pc_task', 'get_pc_task'];
     await r.fulfill({ response: res, json: { ...body, chatgptTools: common } });
   });
   await page.reload();
@@ -275,6 +277,6 @@ test('AI 연결 화면의 업무별 예시는 지금 ChatGPT 도구 목록을 �
   await expect(section.getByText('매장 찾기·문의')).toBeVisible();
   await expect(section.getByText('공급자 업무')).toHaveCount(0);
   await expect(section.getByText('협업체 운영')).toHaveCount(0);
-  await expect(section.getByText(/매장 PC 업무/)).toBeVisible();
+  await expect(section.getByText('매장 PC 업무', { exact: true })).toBeVisible();
   await expect(section.getByText('“이번 달 거래처별 매입 순위 알려 줘”')).toHaveCount(0);
 });

@@ -7,7 +7,7 @@ import { mcpClient } from './mcp-client.js';
 
 /**
  * 공통 MCP 17개(WO-O4O-RETAIL-COMMON-MCP-FINALIZATION-V1).
- * PlayMCP 와 ChatGPT(MCP_TOOLSET=common)가 같은 정의·업무 함수·권한·오류를 쓰고, 인증·연결 주소만 다르다.
+ * PlayMCP 와 ChatGPT(MCP_TOOLSET=unified 면 둘 다 공통 20개)가 같은 정의·업무 함수·권한·오류를 쓰고, 인증·연결 주소만 다르다.
  * 역할: 소비자(사업체 없음)·일반 회원(포럼 운영자·강사 포함, 사업체 없음)·경영자·초대 직원·공급자·협동조합.
  */
 const CHATGPT = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -17,6 +17,7 @@ const COMMON_17 = [
   'create_order_draft', 'prepare_trade_document', 'save_content_draft', 'list_customer_messages', 'reply_customer_message',
   'find_stores', 'get_store_homepage', 'search_public_products', 'send_store_message', 'list_my_store_messages',
 ].sort();
+const PC_3 = ['get_pc_connection', 'get_pc_task', 'request_pc_task'];
 
 const namesOf = (aiChannel: 'play' | 'chatgpt' | 'general') =>
   ['workspace', ...mcpToolsFor(aiChannel, 'common').map((t) => t.name), ...accountToolsFor('common').map((t) => t.name)].sort();
@@ -57,7 +58,7 @@ describe('공통 묶음 정의', () => {
   });
 });
 
-describe('ChatGPT 연결(MCP_TOOLSET=common) — PlayMCP 와 같은 도구·권한·결과', () => {
+describe('ChatGPT 연결(MCP_TOOLSET=unified) — PlayMCP 와 같은 도구·권한·결과', () => {
   let t: Awaited<ReturnType<typeof createTestApp>>;
   let admin: Client, owner: Client, staff: Client, supplier: Client, coop: Client, consumer: Client;
   let storeId: string, supplierId: string, coopId: string, otherStoreId: string;
@@ -82,7 +83,7 @@ describe('ChatGPT 연결(MCP_TOOLSET=common) — PlayMCP 와 같은 도구·권�
   }
 
   beforeAll(async () => {
-    t = await createTestApp({ env: { MCP_TOOLSET: 'common' } });
+    t = await createTestApp({ env: { MCP_TOOLSET: 'unified' } });
     admin = await signUp(t, 'cm-admin');
     await makeAdmin(t, admin);
     owner = await signUp(t, 'cm-owner');
@@ -105,9 +106,9 @@ describe('ChatGPT 연결(MCP_TOOLSET=common) — PlayMCP 와 같은 도구·권�
     await t.app.close();
   });
 
-  it('도구 목록은 PlayMCP 와 같은 17개다', async () => {
+  it('도구 목록은 공통 17개 + PC 3개(공통 20개)다', async () => {
     const list = await rpc(tokens.owner!, 'tools/list');
-    expect(list.body.result.tools.map((x: { name: string }) => x.name).sort()).toEqual(COMMON_17);
+    expect(list.body.result.tools.map((x: { name: string }) => x.name).sort()).toEqual([...COMMON_17, ...PC_3].sort());
   });
 
   it('역할별 workspace: 역할에 맞는 도구만 알려 주고, 사업체 없는 회원에게는 참여 안내를 준다', async () => {
@@ -119,7 +120,9 @@ describe('ChatGPT 연결(MCP_TOOLSET=common) — PlayMCP 와 같은 도구·권�
     expect(staffTools).toContain('get_today_tasks');
     expect(await toolsOf('supplier', supplierId)).toEqual(expect.arrayContaining(['save_content_draft', 'get_today_tasks']));
     expect(await toolsOf('coop', coopId)).toContain('get_today_tasks');
-    for (const tools of [ownerTools, staffTools]) for (const n of tools) expect(COMMON_17).toContain(n);
+    for (const tools of [ownerTools, staffTools]) for (const n of tools) expect([...COMMON_17, ...PC_3]).toContain(n);
+    // PC 도구는 매장 PC 권한(pc.use)이 있는 역할에만
+    expect(ownerTools).toEqual(expect.arrayContaining(PC_3));
 
     const none = await call('consumer', 'workspace');
     expect(none.data.memberships).toEqual([]);

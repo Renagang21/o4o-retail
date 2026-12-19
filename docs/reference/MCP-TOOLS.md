@@ -6,7 +6,7 @@
 
 도구 62개(ChatGPT 연결 55개) — 읽기 전용 42 · 작성·수정 17 · 위험(사람 확인 후 실행) 3. 지우기만 하는 도구는 없습니다(`save_product_guide` 에 빈 본문을 보내면 그 언어 안내가 지워지므로 덮어쓰기로 표시).
 
-공통 17개(PlayMCP 와 MCP_TOOLSET=common 인 ChatGPT): 아래 '공통' 칸이 '포함'인 12개 + 사업체 없이 쓰는 `find_stores`·`get_store_homepage`·`search_public_products`·`send_store_message`·`list_my_store_messages`(`mcp/tools/account.ts`). 공통 묶음에서는 설명 앞에 영문 설명이 붙고 결과 글이 마크다운입니다.
+공통 17개(지금 PlayMCP): 아래 '공통' 칸이 '포함'인 12개 + 사업체 없이 쓰는 `find_stores`·`get_store_homepage`·`search_public_products`·`send_store_message`·`list_my_store_messages`(`mcp/tools/account.ts`). 공통 묶음에서는 설명 앞에 영문 설명이 붙고 결과 글이 마크다운입니다. 공통 20개(MCP_TOOLSET=unified, 모든 외부 AI 연결)는 공통 17개 + PC 3개(`get_pc_connection`·`request_pc_task`·`get_pc_task`, `mcp/tools/pc-common.ts`)입니다(`docs/operations/MCP-COMMON-20-SWITCH-V1.md`).
 
 | 업무 영역 | 도구 수 |
 | --- | --- |

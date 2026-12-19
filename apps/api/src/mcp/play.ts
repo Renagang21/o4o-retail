@@ -10,7 +10,7 @@ import type { Env } from '../env.js';
 import { sendLimited, type Limiter } from '../http/rate-limit.js';
 import { siteInfo } from '../http/spaces.js';
 import { sendWeb, toWebRequest } from '../http/web.js';
-import { aiConnectionOf, buildServer } from '../mcp.js';
+import { aiConnectionOf, buildServer, toolsetOf } from '../mcp.js';
 import { aiChannelOf } from './channel.js';
 import { brandFor } from './define.js';
 import { accountTools } from './tools/account.js';
@@ -133,7 +133,7 @@ function register(app: FastifyInstance, deps: Deps, base: string, url: string, h
 
     // 회원 도구는 로그인하지 않아도 목록에는 보인다(지연 인증). 실행은 위에서 401 로 막고, 동의 범위가 비어 있어 등록 단계에서도 막힌다
     const actor = caller ? { userId: caller.userId, email: caller.email, name: caller.name } : { userId: '', email: '', name: '' };
-    const server = buildServer(db, actor, new Set(caller?.scopes ?? []), caller ? `mcp:${caller.clientId}` : 'mcp:play', site, resourceMetadataUrl, 'play');
+    const server = buildServer(db, actor, new Set(caller?.scopes ?? []), caller ? `mcp:${caller.clientId}` : 'mcp:play', site, resourceMetadataUrl, 'play', undefined, toolsetOf('play', env.MCP_TOOLSET));
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     try {
       await server.connect(transport);

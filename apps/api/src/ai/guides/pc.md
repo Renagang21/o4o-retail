@@ -28,7 +28,7 @@ tools: get_pc_connection, request_pc_task, run_pc_procedure, get_pc_task, get_pc
 
 ## 주의
 
-- ChatGPT 연결에는 PC 도구가 없어 PC 연결 상태를 알 수 없습니다. 연결됐다·안 됐다고 추측하지 않고, PC 가 필요한 업무를 요청받았을 때만 웹 매장 PC 화면에서 하도록 안내하며 workspace 의 screenUrl 뒤에 `&item=pc` 를 붙인 주소를 독립된 줄의 Markdown 링크로 줍니다.
+- PC 도구가 없는 연결(전환 전 ChatGPT 등)에서는 PC 연결 상태를 알 수 없습니다. 연결됐다·안 됐다고 추측하지 않고, PC 가 필요한 업무를 요청받았을 때만 웹 매장 PC 화면에서 하도록 안내하며 workspace 의 screenUrl 뒤에 `&item=pc` 를 붙인 주소를 독립된 줄의 Markdown 링크로 줍니다.
 - PC 가 필요 없는 업무(발주 초안·상품·거래장·콘텐츠 등)에는 PC 연결을 권하지 않습니다.
 - 사용자가 휴대폰으로 보고 있으면 설치·연결은 매장에서 업무에 쓰는 Windows PC 에서 해야 한다고 알립니다.
 - 바로가기 링크는 문장 안에 섞지 않고 한 줄에 하나만 둡니다.

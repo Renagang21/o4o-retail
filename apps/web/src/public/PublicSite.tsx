@@ -446,7 +446,7 @@ export function AiGuidePage({ signedIn }: { signedIn: boolean }) {
           </div>
           <div className="pub-card">
             <strong>AI 가 하지 않는 일</strong>
-            <span>발주 보내기·결제, 공개(QR·홈페이지), 거래장 확정, 승인·거절은 사람이 {serviceName()} 화면에서 합니다. 매장 PC 업무는 ChatGPT 연결에 들어 있지 않습니다.</span>
+            <span>발주 보내기·결제, 공개(QR·홈페이지), 거래장 확정, 승인·거절은 사람이 {serviceName()} 화면에서 합니다. 매장 PC 의 웹 열기·창 입력도 사람이 화면에서 확인해야 실행됩니다.</span>
           </div>
           <div className="pub-card">
             <strong>연결 해제</strong>
