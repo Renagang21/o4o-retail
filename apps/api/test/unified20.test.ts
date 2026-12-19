@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MCP_SCOPES } from '@o4o-retail/shared';
 import { instructionsFor, mcpToolCatalog, toolsetOf } from '../src/mcp.js';
+import { AI_FILES_MAX, AI_PC_TASKS, AI_ROWS_MAX, aiResult, maskPii } from '../src/mcp/tools/pc-common.js';
 import { brandFor } from '../src/mcp/define.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 import { mcpClient } from './mcp-client.js';
@@ -95,33 +96,90 @@ describe('공통 20개 실제 호출(MCP_TOOLSET=unified)', () => {
     expect((await init('/mcp', tokens.chatgpt!)).result.instructions).toBe((await init('/mcp/play', tokens.play!)).result.instructions);
   });
 
-  it('ChatGPT 연결도 pc:use 동의로 PC 도구를 쓴다: 한 업무·저장된 절차 요청, 결과 보기', async () => {
+  it('ChatGPT 연결도 pc:use 동의로 PC 도구를 쓴다: 정해진 업무·칸만, 저장된 절차, 결과 보기', async () => {
     const conn = await call('chatgpt', 'get_pc_connection', { orgId: storeId });
     expect(conn.ok && conn.data.designated).toBeNull();
     expect(conn.data.screenUrl).toContain('pc');
+    expect((conn.data.tasks as { kind: string }[]).map((x) => x.kind)).toEqual([...AI_PC_TASKS]);
     // kind 와 procedureId 는 하나만
     expect((await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID() })).code).toBe('PC_REQUEST_INVALID');
-    expect((await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'system.info', procedureId: randomUUID() })).code).toBe('PC_REQUEST_INVALID');
-    expect((await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'system.info' })).code).toBe('PC_NOT_DESIGNATED');
+    expect((await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'files.list', procedureId: randomUUID() })).code).toBe('PC_REQUEST_INVALID');
+    // 고정 목록 밖 업무·자유 입력 객체·업무에 없는 칸은 입력 오류
+    expect((await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'system.info' })).code).toBe('INVALID_TOOL_INPUT');
+    expect((await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'files.list', input: { folder: '거래처' } })).ok).toBe(false);
+    expect((await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'excel.read', folder: '거래처', file: 'a.csv', maxRows: 500 })).code).toBe('INVALID_TOOL_INPUT');
+    expect((await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'files.list', folder: '거래처' })).code).toBe('PC_NOT_DESIGNATED');
 
     const code = await owner.request('POST', '/api/org/pc/pairing-codes', { org: storeId });
     const pair = await t.app.inject({ method: 'POST', url: '/api/pc-agent/pair', payload: { code: code.body.code, name: '공통 20 시험 PC', platform: 'windows', agentVersion: '0.4.0' } });
     expect(pair.statusCode).toBe(200);
+    const agentAuth = { authorization: `Bearer ${pair.json().credential}` };
+    const heartbeat = async () => (await t.app.inject({ method: 'POST', url: '/api/pc-agent/heartbeat', headers: agentAuth, payload: { agentVersion: '0.4.0', folders: ['거래처'] } })).json().job as { id: string; input: Record<string, unknown> } | null;
+    const finish = (id: string, result: object) => t.app.inject({ method: 'POST', url: `/api/pc-agent/jobs/${id}/result`, headers: agentAuth, payload: { status: 'completed', result } });
+    expect(await heartbeat()).toBeNull();
+    // 업무에 없는 칸(웹 주소를 파일 목록에)은 업무별 규칙에서 거절
+    expect((await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'files.list', folder: '거래처', url: 'https://example.com/' })).ok).toBe(false);
+
+    // 파일 목록: 엑셀·CSV 이름·수정일만, 최근 20개
+    const list = await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'files.list', folder: '거래처' });
+    expect(list.ok && list.data).toMatchObject({ type: 'task', kind: 'files.list', status: 'queued' });
+    const lj = (await heartbeat())!;
+    const files = [{ name: '메모.txt', size: 10, modifiedAt: '2026-12-19T00:00:00Z' }, ...Array.from({ length: 30 }, (_, i) => ({ name: `발주${i}.xlsx`, size: 100, modifiedAt: `2026-12-${String(18 - (i % 9)).padStart(2, '0')}T00:00:00Z` }))];
+    expect((await finish(lj.id, { folder: '거래처', files, total: files.length })).statusCode).toBe(200);
+    const listed = await call('chatgpt', 'get_pc_task', { orgId: storeId, id: list.data.id });
+    expect(listed.data.result).toMatchObject({ total: 30, onlySpreadsheets: true });
+    expect(listed.data.result.files).toHaveLength(AI_FILES_MAX);
+    expect(JSON.stringify(listed.data.result)).not.toMatch(/메모\.txt|"size"/);
+
+    // 엑셀: 최대 100행(기본), 개인정보 모양은 가림
+    const read = await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'excel.read', folder: '거래처', file: '발주0.xlsx' });
+    const rj = (await heartbeat())!;
+    expect(rj.input).toMatchObject({ maxRows: AI_ROWS_MAX });
+    const rows = Array.from({ length: 150 }, (_, i) => [`상품${i}`, String(i), '010-1234-5678', 'kim@example.test']);
+    await finish(rj.id, { file: '발주0.xlsx', header: ['상품명', '수량', '연락처', '메일'], rows, totalRows: 150, truncated: false });
+    const table = (await call('chatgpt', 'get_pc_task', { orgId: storeId, id: read.data.id, type: 'task' })).data.result;
+    expect(table.rows).toHaveLength(AI_ROWS_MAX);
+    expect(table).toMatchObject({ truncated: true, totalRows: 150, personalInfoMasked: true });
+    expect(table.rows[0]).toEqual(['상품0', '0', '[가림]', '[가림]']);
+    // 웹 화면은 PC 결과 그대로(바뀌지 않음)
+    expect((await owner.request('GET', `/api/org/pc/jobs/${read.data.id}`, { org: storeId })).body.result.rows[0][2]).toBe('010-1234-5678');
 
     // 위험 업무는 사람 확인 대기로만 남는다
-    const web = await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'web.open', input: { url: 'https://example.com/' } });
+    const web = await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'web.open', url: 'https://example.com/' });
     expect(web.ok && web.data).toMatchObject({ type: 'task', status: 'waiting_for_user' });
     const got = await call('chatgpt', 'get_pc_task', { orgId: storeId, id: web.data.id });
     expect(got.ok && got.data).toMatchObject({ type: 'task', status: 'waiting_for_user' });
 
-    // 저장된 절차: 같은 도구로 요청하고, 같은 결과 도구로 본다(PlayMCP 에서도 같다)
+    // 저장된 절차: 같은 도구로 요청하고(procedureId 만), 같은 결과 도구로 본다(PlayMCP 에서도 같다)
     const saved = await owner.request('POST', '/api/org/pc/procedures', { org: storeId, body: { name: '공통 20 PC 정보', steps: [{ kind: 'system.info' }] } });
     expect(saved.status).toBe(200);
+    expect((await call('play', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), procedureId: saved.body.id, folder: '거래처' })).code).toBe('PC_REQUEST_INVALID');
     const run = await call('play', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), procedureId: saved.body.id });
     expect(run.ok && run.data).toMatchObject({ type: 'procedure', stepCount: 1 });
+    const sj = (await heartbeat())!;
+    await finish(sj.id, { agentVersion: '0.4.0', platform: 'windows', osRelease: '10.0.1', arch: 'x64', node: 'v22', folders: ['거래처'], tasks: [] });
     const seen = await call('chatgpt', 'get_pc_task', { orgId: storeId, id: run.data.id });
-    expect(seen.ok && seen.data).toMatchObject({ type: 'procedure', id: run.data.id });
+    expect(seen.ok && seen.data).toMatchObject({ type: 'procedure', id: run.data.id, status: 'completed' });
+    expect(seen.data.steps[0].result).toEqual({ agentVersion: '0.4.0', platform: 'windows', folders: ['거래처'] });
     expect((await call('chatgpt', 'get_pc_task', { orgId: storeId, id: run.data.id, type: 'task' })).ok).toBe(false);
     expect((await call('chatgpt', 'get_pc_task', { orgId: storeId, id: randomUUID() })).ok).toBe(false);
+  });
+
+  it('PC 동의(pc:use)는 따로: 빼고 연결하면 PC 도구만 막히고 나머지는 그대로', async () => {
+    const noPc = (await mcpClient(t, CHATGPT).connect(owner, ['openid', 'profile', ...MCP_SCOPES.filter((x) => x !== 'pc:use')].join(' '))).accessToken;
+    const body = await rpc('/mcp', noPc, 'tools/call', { name: 'get_pc_connection', arguments: { orgId: storeId } });
+    expect(body.result.structuredContent.error.code).toBe('SCOPE_REQUIRED');
+    const ws = await rpc('/mcp', noPc, 'tools/call', { name: 'workspace', arguments: {} });
+    expect(ws.result.isError).toBeFalsy();
+  });
+});
+
+describe('외부 AI 결과 줄이기(aiResult)', () => {
+  it('개인정보 모양을 가리고 업무별로 필요한 칸만 남긴다', () => {
+    expect(maskPii('주민 900101-1234567 카드 1234-5678-9012-3456 전화 02-123-4567 메일 a.b@shop.co.kr 수량 12')).toBe('주민 [가림] 카드 [가림] 전화 [가림] 메일 [가림] 수량 12');
+    expect(maskPii('8801234567893')).toBe('8801234567893'); // 바코드는 그대로
+    expect(maskPii(15000)).toBe(15000);
+    expect(aiResult('web.open', { opened: 'https://example.com' })).toEqual({ opened: 'https://example.com' });
+    expect(aiResult('unknown.kind', { a: 1 })).toBeNull();
   });
 });

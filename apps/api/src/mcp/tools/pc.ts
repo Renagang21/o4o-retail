@@ -1,6 +1,7 @@
 import { pcTaskKinds } from '@o4o-retail/shared';
 import { z } from 'zod';
 import { createPcJob, getPcJob, listPcProcedures, pcOverview, runPcProcedure } from '../../modules/pc.js';
+import { minimizePcJob } from './pc-common.js';
 import { OVERWRITE, READ, tool } from '../define.js';
 
 /**
@@ -53,7 +54,7 @@ export const pcTools = [
     input: { jobId: z.uuid() },
     hints: READ,
     output: { fields: { id: 'PC 업무 ID', status: '상태', result: '결과', error: '오류', nextAction: '다음에 할 일' } },
-    handle: ({ db, scope }, { jobId }) => getPcJob(db, scope, jobId),
+    handle: async ({ db, scope }, { jobId }) => minimizePcJob(await getPcJob(db, scope, jobId)),
   }),
   tool({
     name: 'run_pc_procedure',

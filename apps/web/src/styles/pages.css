@@ -26,6 +26,8 @@
 /* 외부 AI 연결 동의 */
 .consent-title { font-size: 1.2rem; margin: var(--space-2) 0 0; }
 .scope-list { margin: 0; padding-left: 20px; line-height: 1.7; }
+.consent-option { display: grid; gap: var(--space-1); margin: 0; padding: var(--space-2h); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.consent-option legend { font-weight: 600; padding: 0 var(--space-1); }
 .consent-actions { display: flex; gap: var(--space-2); }
 .consent-actions .btn { flex: 1; }
 .consent-target { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2h); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
