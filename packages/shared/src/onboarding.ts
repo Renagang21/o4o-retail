@@ -94,6 +94,11 @@ export interface AiConnectConfig {
   /** 승인된 이 서비스의 PlayMCP 공개 도구 상세 주소. 공개 전에는 null. */
   playmcpAppUrl?: string | null;
   mcpUrl: string;
+  /**
+   * 지금 ChatGPT 연결(/mcp)에 들어 있는 도구 이름(공개 정보). 화면의 'ChatGPT 에게' 예시를 이 목록으로 거른다.
+   * ChatGPT 공통 17개 전환(MCP_TOOLSET) 때 안내가 저절로 따라가게 한다.
+   */
+  chatgptTools: string[];
 }
 
 // ── 외부 AI 연결 상태 (GET /api/me/ai-connections, 운영자 집계) ──
@@ -187,26 +192,28 @@ export function manualSensitiveFindings(text: string): string[] {
   return out;
 }
 
-/** 첫 업무 안내 정의(사업체 종류별). 권한이 있는 것만 보인다. 실제 구현된 업무만 둔다 */
-export const firstTaskDefs: Record<'store' | 'supplier' | 'cooperative', (FirstTask & { perm: Permission })[]> = {
+/** 첫 업무 안내 정의(사업체 종류별). 권한이 있는 것만 보인다. 실제 구현된 업무만 둔다.
+ * tool: ask 를 처리하는 외부 AI 도구. 그 도구가 지금 ChatGPT 연결 묶음에 없으면 서버가 웹 업무(how=web·ask=null)로 바꿔 낸다
+ * (ChatGPT 공통 17개 전환 때 안내가 저절로 따라가게, docs/operations/CHATGPT-COMMON-17-SWITCH-V1.md) */
+export const firstTaskDefs: Record<'store' | 'supplier' | 'cooperative', (FirstTask & { perm: Permission; tool: string | null })[]> = {
   store: [
-    { key: 'today', label: '오늘 할 일 보기', tab: null, how: 'both', perm: 'org.read', ask: '오늘 우리 매장에서 처리할 일 알려 줘', finish: '처리는 각 업무 화면에서 합니다.' },
-    { key: 'search', label: '상품 검색', tab: 'products', how: 'both', perm: 'listings.read', ask: '우리 매장 취급상품에서 수분크림 찾아 줘', finish: '취급상품 추가·가격 확정은 웹 취급상품 화면에서 확인합니다.' },
-    { key: 'order-draft', label: '발주 초안 만들기', tab: 'orders', how: 'both', perm: 'orders.write', ask: '지난달 많이 팔린 상품으로 발주 초안 만들어 줘', finish: '공급자에게 보내기는 경영자·관리자가 웹 발주 화면에서 합니다. 대금은 공급자와 직접 주고받습니다.' },
-    { key: 'guide', label: '상품 안내 콘텐츠', tab: 'contents', how: 'both', perm: 'content.write', ask: '이 상품 매장 안내문 초안을 써서 우리 자료함에 저장해 줘', finish: '공개·QR 연결은 웹 콘텐츠·QR 화면에서 합니다.' },
-    { key: 'qr-tv', label: 'QR·TV 화면 활용', tab: 'channels', how: 'web', perm: 'channels.manage', ask: null, finish: 'QR 만들기·TV 화면 구성·켜기는 웹에서 합니다.' },
-    { key: 'pc', label: '매장 PC 연결', tab: 'pc', how: 'web', perm: 'pc.use', ask: null, finish: 'PC 연결 프로그램 설치·연결·업무 확인은 웹 매장 PC 화면에서 합니다. ChatGPT 연결에는 PC 업무가 들어 있지 않습니다.' },
+    { key: 'today', label: '오늘 할 일 보기', tab: null, how: 'both', perm: 'org.read', tool: 'get_today_tasks', ask: '오늘 우리 매장에서 처리할 일 알려 줘', finish: '처리는 각 업무 화면에서 합니다.' },
+    { key: 'search', label: '상품 검색', tab: 'products', how: 'both', perm: 'listings.read', tool: 'list_listings', ask: '우리 매장 취급상품에서 수분크림 찾아 줘', finish: '취급상품 추가·가격 확정은 웹 취급상품 화면에서 확인합니다.' },
+    { key: 'order-draft', label: '발주 초안 만들기', tab: 'orders', how: 'both', perm: 'orders.write', tool: 'create_order_draft', ask: '자주 주문하는 상품으로 발주 초안 만들어 줘', finish: '공급자에게 보내기는 경영자·관리자가 웹 발주 화면에서 합니다. 대금은 공급자와 직접 주고받습니다.' },
+    { key: 'guide', label: '상품 안내 콘텐츠', tab: 'contents', how: 'both', perm: 'content.write', tool: 'save_content_draft', ask: '이 상품 매장 안내문 초안을 써서 우리 자료함에 저장해 줘', finish: '공개·QR 연결은 웹 콘텐츠·QR 화면에서 합니다.' },
+    { key: 'qr-tv', label: 'QR·TV 화면 활용', tab: 'channels', how: 'web', perm: 'channels.manage', tool: null, ask: null, finish: 'QR 만들기·TV 화면 구성·켜기는 웹에서 합니다.' },
+    { key: 'pc', label: '매장 PC 연결', tab: 'pc', how: 'web', perm: 'pc.use', tool: null, ask: null, finish: 'PC 연결 프로그램 설치·연결·업무 확인은 웹 매장 PC 화면에서 합니다. ChatGPT 연결에는 PC 업무가 들어 있지 않습니다.' },
   ],
   supplier: [
-    { key: 'product-register', label: '상품 등록', tab: 'supplier-products', how: 'both', perm: 'products.submit', ask: '이 상품표를 O4O 상품 등록 전에 검사해 줘', finish: '운영자 검수 뒤 공통 상품이 됩니다. 결과는 웹 상품 등록 화면에서 봅니다.' },
-    { key: 'offers', label: '공급 상품 관리', tab: 'offers', how: 'both', perm: 'offers.write', ask: '품절인 공급 상품과 재고 적은 상품 보여 줘', finish: '공급가·재고 일괄 수정은 확인 단계를 거칩니다. 엑셀 일괄 등록은 웹에서 합니다.' },
-    { key: 'orders', label: '매장 발주 확인', tab: 'supplier-orders', how: 'both', perm: 'supplier_orders.read', ask: '접수 대기 중인 발주 보여 줘', finish: '발주 접수·출고 기록은 웹 받은 발주 화면에서 합니다.' },
-    { key: 'proposal', label: '협업체 공급 제안', tab: 'supply-proposals', how: 'both', perm: 'supply_proposals.manage', ask: '내 공급 제안 진행 상태 알려 줘', finish: '제안 작성·보내기·철회는 웹에서 합니다.' },
+    { key: 'product-register', label: '상품 등록', tab: 'supplier-products', how: 'both', perm: 'products.submit', tool: 'check_supplier_products', ask: '이 상품표를 O4O 상품 등록 전에 검사해 줘', finish: '운영자 검수 뒤 공통 상품이 됩니다. 결과는 웹 상품 등록 화면에서 봅니다.' },
+    { key: 'offers', label: '공급 상품 관리', tab: 'offers', how: 'both', perm: 'offers.write', tool: 'list_supplier_offers', ask: '품절인 공급 상품과 재고 적은 상품 보여 줘', finish: '공급가·재고 일괄 수정은 확인 단계를 거칩니다. 엑셀 일괄 등록은 웹에서 합니다.' },
+    { key: 'orders', label: '매장 발주 확인', tab: 'supplier-orders', how: 'both', perm: 'supplier_orders.read', tool: 'list_supplier_orders', ask: '접수 대기 중인 발주 보여 줘', finish: '발주 접수·출고 기록은 웹 받은 발주 화면에서 합니다.' },
+    { key: 'proposal', label: '협업체 공급 제안', tab: 'supply-proposals', how: 'both', perm: 'supply_proposals.manage', tool: 'list_my_supply_proposals', ask: '내 공급 제안 진행 상태 알려 줘', finish: '제안 작성·보내기·철회는 웹에서 합니다.' },
   ],
   cooperative: [
-    { key: 'members', label: '회원 매장 관리', tab: 'coop-members', how: 'both', perm: 'cooperatives.decide', ask: '우리 조합 참여 매장 목록 보여 줘', finish: '가입 승인·거절은 웹 참여 매장 화면에서 합니다.' },
-    { key: 'notices', label: '공지·자료', tab: 'coop-notices', how: 'both', perm: 'coop_notices.manage', ask: '최근에 보낸 조합 공지 보여 줘', finish: '공지 작성·보내기와 자료 올리기는 웹에서 합니다.' },
-    { key: 'supply', label: '공급 조건(공급 제안)', tab: 'coop-proposals', how: 'both', perm: 'coop_proposals.read', ask: '검토 대기 중인 공급 제안 보여 줘', finish: '제안 승인·거절은 웹 공급 제안 화면에서 합니다.' },
-    { key: 'joint', label: '공동 발주 집계', tab: 'coop-orders', how: 'both', perm: 'coop_orders.read', ask: '이번 달 조합 조건 발주를 매장별로 합계 내 줘', finish: '집계표 내려받기는 웹 발주 집계 화면에서 합니다.' },
+    { key: 'members', label: '회원 매장 관리', tab: 'coop-members', how: 'both', perm: 'cooperatives.decide', tool: 'list_coop_members', ask: '우리 조합 참여 매장 목록 보여 줘', finish: '가입 승인·거절은 웹 참여 매장 화면에서 합니다.' },
+    { key: 'notices', label: '공지·자료', tab: 'coop-notices', how: 'both', perm: 'coop_notices.manage', tool: 'list_coop_notices', ask: '최근에 보낸 조합 공지 보여 줘', finish: '공지 작성·보내기와 자료 올리기는 웹에서 합니다.' },
+    { key: 'supply', label: '공급 조건(공급 제안)', tab: 'coop-proposals', how: 'both', perm: 'coop_proposals.read', tool: 'list_coop_supply_proposals', ask: '검토 대기 중인 공급 제안 보여 줘', finish: '제안 승인·거절은 웹 공급 제안 화면에서 합니다.' },
+    { key: 'joint', label: '공동 발주 집계', tab: 'coop-orders', how: 'both', perm: 'coop_orders.read', tool: 'get_coop_order_summary', ask: '이번 달 조합 조건 발주를 매장별로 합계 내 줘', finish: '집계표 내려받기는 웹 발주 집계 화면에서 합니다.' },
   ],
 };

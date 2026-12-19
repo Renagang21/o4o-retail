@@ -142,7 +142,7 @@ describe('제출 ZIP 스크립트(scripts/build-chatgpt-plugin-zip.mjs)', () => 
 
 /**
  * 공통 17개 판(integrations/chatgpt-plugin-17, 전환 준비). ChatGPT 최종 구성은 PlayMCP 와 같은 17개(대표자 결정 2026-12-16).
- * 바뀌는 파일(plugin.json·SKILL.md)만 두고 나머지는 지금 심사본을 쓴다.
+ * 바뀌는 파일(plugin.json·SKILL.md·mcp.json)만 두고 나머지는 지금 심사본을 쓴다.
  */
 describe('ChatGPT 플러그인 제출 묶음 — 공통 17개 판', () => {
   const next = resolve(__dirname, '../../../integrations/chatgpt-plugin-17');
@@ -195,6 +195,18 @@ describe('ChatGPT 플러그인 제출 묶음 — 공통 17개 판', () => {
     const unnamed = [...common].filter((t) => !named.has(t)).sort();
     const quiet = ['add_listings', 'list_customer_messages', 'list_listings', 'list_orders', 'reply_customer_message'];
     for (const t of unnamed) expect(quiet, t).toContain(t);
+  });
+
+  it('mcp.json: 주소·OAuth 는 심사본과 같고, 동의 범위는 17개 도구가 실제로 쓰는 것과 offline_access 만', () => {
+    const base = JSON.parse(readFileSync(resolve(__dirname, '../../../integrations/chatgpt-plugin/mcp.json'), 'utf8'));
+    const m17 = JSON.parse(readFileSync(resolve(next, 'mcp.json'), 'utf8'));
+    const auth = (m: typeof base) => m.mcpServers['o4o-retail'].extensions['com.openai'].auth;
+    const { baseScopes, ...rest } = auth(m17);
+    const { baseScopes: _b, ...baseRest } = auth(base);
+    expect(rest).toEqual(baseRest);
+    expect(m17.mcpServers['o4o-retail'].url).toBe(base.mcpServers['o4o-retail'].url);
+    const used = new Set(mcpToolCatalog('chatgpt', 'common').map((t) => t.consent).filter(Boolean));
+    expect(baseScopes).toEqual([...MCP_SCOPES.filter((sc) => used.has(sc)), MCP_OFFLINE_SCOPE]);
   });
 
   it('--next ZIP: 17개 판 파일을 우선하고 나머지는 심사본에서 가져와 검사를 통과한다', async () => {

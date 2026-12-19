@@ -19,7 +19,7 @@ import { siteRoutes } from './modules/site.js';
 import { storeDataRoutes } from './modules/store-data.js';
 import { productDataRoutes } from './modules/product-data.js';
 import { sheetLayoutRoutes } from './modules/sheet-layouts.js';
-import { mcpRoutes, oauthMetadataRoutes } from './mcp.js';
+import { mcpRoutes, mcpToolCatalog, oauthMetadataRoutes, toolsetOf } from './mcp.js';
 import { sendWeb, toWebRequest } from './http/web.js';
 import cors from '@fastify/cors';
 import Fastify from 'fastify';
@@ -237,7 +237,18 @@ export async function buildApp(
   coopRoutes(app, ctx);
   communityRoutes(app, ctx);
   meRoutes(app, ctx);
-  gettingStartedRoutes(app, ctx, { chatgptAppUrl: env.CHATGPT_APP_URL ?? null, playmcpAppUrl: env.PLAYMCP_APP_URL ?? null, mcpUrl: mcpResource(env) }, { kakao: !!((opts.kakao !== undefined ? opts.kakao : kakaoFromEnv(env)) && env.BILLING_ENCRYPTION_KEY) });
+  gettingStartedRoutes(
+    app,
+    ctx,
+    {
+      chatgptAppUrl: env.CHATGPT_APP_URL ?? null,
+      playmcpAppUrl: env.PLAYMCP_APP_URL ?? null,
+      mcpUrl: mcpResource(env),
+      // 'ChatGPT 에게' 안내는 지금 ChatGPT 연결 묶음(MCP_TOOLSET)에 있는 도구만(공통 17개 전환 때 저절로 따라간다)
+      chatgptTools: mcpToolCatalog('chatgpt', toolsetOf('chatgpt', env.MCP_TOOLSET)).map((t) => t.name),
+    },
+    { kakao: !!((opts.kakao !== undefined ? opts.kakao : kakaoFromEnv(env)) && env.BILLING_ENCRYPTION_KEY) },
+  );
   aiConnectionRoutes(app, ctx);
   programManualRoutes(app, ctx);
   workspaceRoutes(app, ctx);

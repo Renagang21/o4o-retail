@@ -2,6 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { GettingStarted, StartOrg } from '@o4o-retail/shared';
 import { aiConnectionUsage, oauthClient, oauthConsent, oauthRefreshToken, organizations, pcDevices, platformAdmins } from '../src/db/schema/index.js';
+import { firstTaskDefs } from '@o4o-retail/shared';
+import { mcpToolCatalog } from '../src/mcp.js';
+import { firstTasksFor } from '../src/modules/getting-started.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /*
@@ -178,6 +181,8 @@ describe('처음 시작하기', () => {
     const g = await gs(owner);
     expect(orgOf(g, sup).firstTasks.map((x) => x.key)).toEqual(['product-register', 'offers', 'orders', 'proposal']);
     expect(orgOf(g, coop).firstTasks.map((x) => x.key)).toEqual(['members', 'notices', 'supply', 'joint']);
+    // 지금 ChatGPT 묶음(legacy)에서는 공급자·협업체 첫 업무도 ChatGPT 에게 물을 수 있다(전환 전 안내 그대로)
+    expect(orgOf(g, sup).firstTasks.every((x) => x.how === 'both' && x.ask)).toBe(true);
     if (pending.status === 200 || pending.status === 201) {
       expect(g.waiting.map((w) => w.reason)).toContain('운영자 승인 대기');
       expect(g.orgs.find((o) => o.orgId === pending.body.id)).toBeUndefined();
@@ -280,10 +285,28 @@ describe('PC 프로그램 매뉴얼: 사업체 자산 권한', () => {
 });
 
 describe('ChatGPT 안내 설정·운영자 연결 현황', () => {
-  it('공개 설정은 로그인 없이 앱 주소·MCP 주소만', async () => {
+  it('공개 설정은 로그인 없이 앱 주소·MCP 주소·지금 ChatGPT 도구 이름만', async () => {
     const r = await t.app.inject({ method: 'GET', url: '/api/public/ai-connect' });
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toEqual({ chatgptAppUrl: 'https://chatgpt.com/apps/o4o-retail-test', playmcpAppUrl: null, mcpUrl: expect.stringMatching(/\/mcp$/) });
+    expect(r.json()).toEqual({ chatgptAppUrl: 'https://chatgpt.com/apps/o4o-retail-test', playmcpAppUrl: null, mcpUrl: expect.stringMatching(/\/mcp$/), chatgptTools: expect.any(Array) });
+    // 지금 운영(legacy)은 55개
+    expect(r.json().chatgptTools).toEqual(mcpToolCatalog('chatgpt', 'legacy').map((x) => x.name));
+  });
+
+  it('MCP_TOOLSET=common 이면 공통 17개, 공급자 첫 업무는 웹 업무로', async () => {
+    const t2 = await createTestApp({ env: { MCP_TOOLSET: 'common' } });
+    try {
+      expect((await t2.app.inject({ method: 'GET', url: '/api/public/ai-connect' })).json().chatgptTools).toEqual(mcpToolCatalog('chatgpt', 'common').map((x) => x.name));
+      const a = await signUp(t2, 'gs-c-admin');
+      await makeAdmin(t2, a);
+      const owner = await signUp(t2, 'gs-c-sup');
+      const sup = await activeOrg(a, owner, 'supplier', '전환 시험 공급자');
+      const tasks = ((await owner.request('GET', '/api/me/getting-started')).body as GettingStarted).orgs.find((o) => o.orgId === sup)!.firstTasks;
+      expect(tasks.length).toBeGreaterThan(0);
+      expect(tasks.every((x) => x.how === 'web' && x.ask === null)).toBe(true);
+    } finally {
+      await t2.app.close();
+    }
   });
 
   it('공개 전(설정 없음)이면 앱 주소가 없다', async () => {
@@ -324,5 +347,46 @@ describe('ChatGPT 안내 설정·운영자 연결 현황', () => {
     const op = await signUp(t, 'cx-op');
     await t.db.insert(platformAdmins).values({ userId: op.userId, role: 'operator', duties: ['members'] });
     expect((await op.request('GET', '/api/admin/connections')).status).toBe(403);
+  });
+});
+
+describe('첫 업무의 ChatGPT 안내는 지금 ChatGPT 도구 묶음을 따른다(공통 17개 전환 준비)', () => {
+  const names = (toolset: 'legacy' | 'common') => new Set(mcpToolCatalog('chatgpt', toolset).map((t) => t.name));
+  const of = (kind: 'store' | 'supplier' | 'cooperative', toolset: 'legacy' | 'common') =>
+    firstTasksFor({ org: { kind } as never, role: 'owner' }, names(toolset));
+
+  it('정의의 도구는 모두 실제 도구이고, how=both 인 것만 도구를 가진다', () => {
+    const all = new Set(mcpToolCatalog('general', 'legacy').map((t) => t.name));
+    for (const t of Object.values(firstTaskDefs).flat()) {
+      if (t.how === 'both') expect(all.has(t.tool!), t.key).toBe(true);
+      else expect(t.tool, t.key).toBeNull();
+    }
+  });
+
+  it('legacy(지금 운영): 정의 그대로', () => {
+    for (const kind of ['store', 'supplier', 'cooperative'] as const) {
+      expect(of(kind, 'legacy').map((t) => [t.key, t.how, t.ask])).toEqual(firstTaskDefs[kind].map((t) => [t.key, t.how, t.ask]));
+    }
+  });
+
+  it('common(전환 뒤): 매장 4개는 ChatGPT 에, 공급자·협업체는 웹 업무로', () => {
+    expect(of('store', 'common').filter((t) => t.how === 'both').map((t) => t.key)).toEqual(['today', 'search', 'order-draft', 'guide']);
+    for (const kind of ['supplier', 'cooperative'] as const) {
+      expect(of(kind, 'common').every((t) => t.how === 'web' && t.ask === null), kind).toBe(true);
+    }
+  });
+});
+
+describe('ChatGPT 연결 안내 화면 예시의 도구 이름', () => {
+  it('AiConnections.tsx 예시의 tool 은 모두 실제 도구 이름', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../../web/src/pages/AiConnections.tsx', import.meta.url), 'utf8');
+    const used = [...src.matchAll(/tool: '([a-z_]+)'/g)].map((m) => m[1]);
+    expect(used.length).toBeGreaterThan(10);
+    const all = new Set([...mcpToolCatalog('general', 'legacy'), ...mcpToolCatalog('chatgpt', 'common')].map((t) => t.name));
+    expect(used.filter((n) => !all.has(n))).toEqual([]);
+    // 전환 뒤(공통 17개)에도 매장 예시가 남는다
+    const common = new Set(mcpToolCatalog('chatgpt', 'common').map((t) => t.name));
+    expect(used.filter((n) => common.has(n)).length).toBeGreaterThanOrEqual(8);
   });
 });

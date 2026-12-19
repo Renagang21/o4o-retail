@@ -48,6 +48,7 @@ const mcpServiceLimited = () =>
  * - common: 공통 MCP 17개(WO-O4O-RETAIL-COMMON-MCP-FINALIZATION-V1). PlayMCP 는 항상 이것. 일반 연결(Claude 등)은 PC 도구 5개를 더한다.
  * - legacy: 기존 묶음(ChatGPT 55개·일반 62개). ChatGPT 최종 구성은 공통 17개(대표자 결정 2026-12-16). 전환은 심사 담당과
  *   기존 심사 취소·변경·재신청 절차를 확인한 뒤 환경변수 MCP_TOOLSET=common 으로 한다(docs/operations/CHATGPT-COMMON-17-SWITCH-V1.md).
+ *   환경변수는 ChatGPT 와 일반 연결에 함께 걸린다(일반 연결은 공통 17 + PC 5). 웹 안내는 /api/public/ai-connect 의 chatgptTools 로 따라간다.
  */
 export type McpToolset = 'legacy' | 'common';
 export const toolsetOf = (aiChannel: AiChannel, configured?: McpToolset): McpToolset => (aiChannel === 'play' ? 'common' : (configured ?? 'legacy'));

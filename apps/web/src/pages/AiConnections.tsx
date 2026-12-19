@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import { api, authClient } from '../api';
-import { ChatGptConnect, connectionOf, lastUseOf, useAiConnections, type AiConsent } from '../parts/ChatGptConnect';
+import { ChatGptConnect, connectionOf, lastUseOf, useAiConnectConfig, useAiConnections, type AiConsent } from '../parts/ChatGptConnect';
 import { Badge, DataTable, ErrorNote, ListWorkspace, Section, confirmDialog, formatDate, listState, useAction, useLoad } from '../ui';
 import { serviceName } from '../site';
 import { scopeLabel } from './Consent';
@@ -8,44 +8,83 @@ import { chatgptTroubleshooting } from './chatgpt-guide';
 
 /**
  * 업무별 외부 AI 활용 안내. 등록·확정·공개·PC 위험 업무는 언제나 사람이 화면에서 마무리한다.
- * ChatGPT 연결에 실제로 들어 있는 도구로 할 수 있는 말만 적는다(docs/reference/CHATGPT-SUBMISSION-TOOLS.md).
+ * 예시마다 그 말을 처리하는 도구(tool)를 적고, 지금 ChatGPT 연결에 그 도구가 있을 때만 보인다(/api/public/ai-connect 의 chatgptTools).
+ * ChatGPT 공통 17개 전환(MCP_TOOLSET) 때 이 안내가 저절로 따라간다. tool 이 null 인 예시(PC 업무)는 늘 보인다.
  * 동의는 범위를 고르지 않고 전체 허용/거부이므로, '누가' 쓸 수 있는지는 사업체의 내 역할로 정해진다.
  */
-const guides: { title: string; who: string; ask: string[]; done: string }[] = [
+type Ask = { text: string; tool: string | null };
+const guides: { title: string; who: string; ask: Ask[]; done: string }[] = [
   {
     title: '상품 정리·발주 초안',
-    who: '매장 · 대조는 경영자·관리자·직원, 상품 추가는 경영자·관리자',
-    ask: ['POS 에서 내보낸 상품 엑셀을 붙여 넣고 “우리 매장 취급상품과 대조해 줘”', '“수분크림 파는 공급자 찾아서 10개 발주 초안 만들어 줘”'],
-    done: 'AI 는 대조 결과·발주 초안까지만 만듭니다. 공급자에게 보내기는 경영자·관리자가 화면에서 하고, 대금은 공급자와 직접 주고받습니다.',
+    who: '매장 · 조회는 경영자·관리자·직원, 상품 추가·발주 초안은 경영자·관리자',
+    ask: [
+      { text: 'POS 에서 내보낸 상품 엑셀을 붙여 넣고 “우리 매장 취급상품과 대조해 줘”', tool: 'match_products' },
+      { text: '“공통 상품에서 수분크림 찾아서 우리 매장 판매 상품에 등록해 줘”', tool: 'add_listings' },
+      { text: '“수분크림 파는 공급자 찾아서 10개 발주 초안 만들어 줘”', tool: 'search_supply_offers' },
+      { text: '“자주 주문하는 상품으로 발주 초안 만들어 줘”', tool: 'create_order_draft' },
+    ],
+    done: 'AI 는 조회·상품 추가·발주 초안까지만 합니다. 공급자에게 보내기는 경영자·관리자가 화면에서 하고, 대금은 공급자와 직접 주고받습니다.',
   },
   {
     title: '거래명세서(사진 거래장)',
     who: '매장 · 경영자·관리자',
-    ask: ['거래명세서 사진을 AI 에 올리고 “거래장 초안으로 넣어 줘”', '“이번 달 거래처별 매입 순위 알려 줘”'],
+    ask: [
+      { text: '거래명세서 사진을 AI 에 올리고 “거래장 초안으로 넣어 줘”', tool: 'prepare_trade_document' },
+      { text: '“이번 달 거래처별 매입 순위 알려 줘”', tool: 'get_trade_stats' },
+    ],
     done: '읽지 못한 값은 비워 두고, 사람이 사진과 대조해 확정합니다.',
+  },
+  {
+    title: '고객 문의',
+    who: '매장 · 경영자·관리자·직원',
+    ask: [
+      { text: '“답을 기다리는 고객 문의 보여 줘”', tool: 'list_customer_messages' },
+      { text: '“이 문의에 ‘내일 입고됩니다’라고 답해 줘”', tool: 'reply_customer_message' },
+    ],
+    done: '답장은 보내기 전에 AI 가 내용을 확인받습니다. 보낸 답장은 고칠 수 없습니다. 고객 이름·연락처는 AI 에 보이지 않습니다.',
   },
   {
     title: '안내문·POP·홈페이지 콘텐츠',
     who: '매장 · 경영자·관리자',
-    ask: ['“이 상품 안내문을 매장 POP 용으로 써서 초안으로 저장해 줘”'],
+    ask: [{ text: '“이 상품 안내문을 매장 POP 용으로 써서 초안으로 저장해 줘”', tool: 'save_content_draft' }],
     done: 'AI 는 비공개 초안만 저장합니다. 공개·QR·화면 연결은 사람이 합니다.',
+  },
+  {
+    title: '매장 찾기·문의',
+    who: '모든 회원',
+    ask: [
+      { text: '“수분크림 파는 매장 찾아 줘”', tool: 'find_stores' },
+      { text: '“그 매장에 입고 일정 문의 보내 줘”', tool: 'send_store_message' },
+    ],
+    done: '공개된 매장 소개와 상품으로 찾습니다. 재고를 뜻하지 않으니 매장에 문의해 확인합니다.',
   },
   {
     title: '공급자 업무',
     who: '공급자 · 조회는 모든 구성원, 등록·수정은 경영자·관리자',
-    ask: ['공급 상품 엑셀을 붙여 넣고 “공급 상품 등록 전에 오류 검사해 줘”', '“접수 대기 발주와 품절 상품 보여 줘”', '“이 표대로 공급가·재고 고쳐 줘”'],
+    ask: [
+      { text: '공급 상품 엑셀을 붙여 넣고 “공급 상품 등록 전에 오류 검사해 줘”', tool: 'check_supplier_products' },
+      { text: '“접수 대기 발주와 품절 상품 보여 줘”', tool: 'list_supplier_orders' },
+      { text: '“이 표대로 공급가·재고 고쳐 줘”', tool: 'update_supplier_offers' },
+    ],
     done: '등록·승인·공급가 수정은 확인 단계를 거쳐 실행합니다. 발주 접수·출고 기록은 사람이 화면에서 합니다.',
   },
   {
     title: '협업체 운영',
     who: '협업체 · 경영자·관리자(공급 제안 보기는 직원도)',
-    ask: ['“우리 조합 참여 매장 목록 보여 줘”', '“검토 대기 중인 공급 제안 보여 줘”', '“이번 달 조합 조건 발주를 매장별로 합계 내 줘”'],
+    ask: [
+      { text: '“우리 조합 참여 매장 목록 보여 줘”', tool: 'list_coop_members' },
+      { text: '“검토 대기 중인 공급 제안 보여 줘”', tool: 'list_coop_supply_proposals' },
+      { text: '“이번 달 조합 조건 발주를 매장별로 합계 내 줘”', tool: 'get_coop_order_summary' },
+    ],
     done: 'AI 는 조회·집계까지입니다. 가입 승인·공지 보내기·공급 제안 승인은 사람이 화면에서 합니다.',
   },
   {
     title: '매장 PC 업무(Claude 등, ChatGPT 연결에는 없음)',
     who: '매장·공급자 · PC 를 연결한 경우',
-    ask: ['“지정 PC 의 거래처 폴더에서 최신 엑셀 읽어 줘”', '“저장해 둔 ‘포스에서 상품 찾기’ 절차 실행해 줘”'],
+    ask: [
+      { text: '“지정 PC 의 거래처 폴더에서 최신 엑셀 읽어 줘”', tool: null },
+      { text: '“저장해 둔 ‘포스에서 상품 찾기’ 절차 실행해 줘”', tool: null },
+    ],
     done: 'ChatGPT 에서는 PC 업무를 요청할 수 없습니다. Claude 등 다른 연결에서는 PC 에서 이미 실행해 둔 프로그램으로 일하며(AI 가 프로그램을 실행하지 않음), 웹 열기·창 조작은 매장 PC 메뉴에서 사람이 확인해야 실행됩니다.',
   },
 ];
@@ -53,6 +92,9 @@ const guides: { title: string; who: string; ask: string[]; done: string }[] = [
 /** 외부 AI(MCP) 연결 안내·연결 상태·연결 해제 */
 export function AiConnections({ mcpUrl, email }: { mcpUrl: string; email: string }) {
   const conns = useAiConnections();
+  const cfg = useAiConnectConfig();
+  const chatgptTools = new Set(cfg.data?.chatgptTools ?? []);
+  const shownGuides = guides.map((g) => ({ ...g, ask: g.ask.filter((a) => a.tool === null || chatgptTools.has(a.tool)) })).filter((g) => g.ask.length > 0);
   const action = useAction();
 
   const revoke = (c: AiConsent) =>
@@ -164,12 +206,12 @@ export function AiConnections({ mcpUrl, email }: { mcpUrl: string; email: string
       </ListWorkspace>
       <Section title="업무별로 이렇게 쓰세요">
         <div className="stack">
-          {guides.map((g) => (
+          {shownGuides.map((g) => (
             <div key={g.title} className="review">
               <strong>{g.title}</strong> <span className="small muted">· {g.who}</span>
               <ul className="small">
                 {g.ask.map((a) => (
-                  <li key={a}>{a}</li>
+                  <li key={a.text}>{a.text}</li>
                 ))}
               </ul>
               <div className="small muted">{g.done}</div>

@@ -442,7 +442,7 @@ export function AiGuidePage({ signedIn }: { signedIn: boolean }) {
           </div>
           <div className="pub-card">
             <strong>맡길 수 있는 일</strong>
-            <span>오늘 할 일·운영 요약, 상품 찾기·엑셀 상품 대조, 발주 초안, 거래명세서 사진 초안, 상품 안내·콘텐츠 초안, 공급 상품 확인·등록, 협업체 회원·공급 제안·발주 집계 조회.</span>
+            <span>오늘 할 일, 공통 상품 찾기·판매 상품 등록·판매가 바꾸기, 발주 목록·발주 초안, 거래명세서 사진 정리, 매장 글 초안. 연결한 AI 에 따라 할 수 있는 일이 더 있을 수 있고, My Home ‘AI 연결’에 업무별 예시가 있습니다.</span>
           </div>
           <div className="pub-card">
             <strong>AI 가 하지 않는 일</strong>

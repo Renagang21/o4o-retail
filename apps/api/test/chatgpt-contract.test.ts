@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { legacyToolList, toolList } from './mcp-list.js';
+import { brandFor } from '../src/mcp/define.js';
+import { legacyToolList, toolList, toolListOf } from './mcp-list.js';
 
 /**
  * ChatGPT 도구 계약.
@@ -21,5 +22,13 @@ describe('ChatGPT 도구 계약', () => {
     const play = await toolList('play', 'common');
     expect(chatgpt.tools.length).toBe(17);
     expect(chatgpt).toEqual(play);
+  });
+
+  it('전환 후 ChatGPT(o4o-retail)는 retailtok 의 공통 17개와 서비스 이름만 다르고 정의가 같다', async () => {
+    const chatgpt = await toolListOf('chatgpt', 'common', 'o4o-retail');
+    const retailtok = await toolListOf('play', 'common', 'retailtok');
+    const { serverName: _a, ...c } = chatgpt;
+    const { serverName: _b, ...r } = retailtok;
+    expect(JSON.parse(brandFor('retailtok')(JSON.stringify(c)))).toEqual(r);
   });
 });

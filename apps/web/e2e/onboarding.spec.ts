@@ -55,7 +55,7 @@ test('매장 경영자: 사업체 안내·첫 업무, 사업체 홈 카드 접�
   await expect(card.getByText('매장 PC 연결').first()).toBeVisible();
   await expect(card.getByText('PC 업무 프로그램 매뉴얼 등록')).toHaveCount(0);
   await expect(card.getByText('발주 초안 만들기')).toBeVisible();
-  await expect(card.getByText('ChatGPT 에게: “지난달 많이 팔린 상품으로 발주 초안 만들어 줘”')).toBeVisible();
+  await expect(card.getByText('ChatGPT 에게: “자주 주문하는 상품으로 발주 초안 만들어 줘”')).toBeVisible();
 
   // 사업체 홈: 처음 해 둘 일 카드 → 접기 → 새로 고쳐도 다시 뜨지 않는다
   await page.goto(`/?org=${store}`);
@@ -125,7 +125,7 @@ test('매장 직원: 사업체 홈에 처음 해 둘 일이 보이고, 발주 �
   await expect(home.locator('.start-item', { hasText: '매장 PC 연결' })).toBeVisible();
   await expect(home.locator('.start-item', { hasText: '첫 발주 보내기' })).toHaveCount(0);
   await home.getByText('처음 해 볼 업무(ChatGPT 와 웹)').click();
-  await expect(home.getByText('ChatGPT 에게: “지난달 많이 팔린 상품으로 발주 초안 만들어 줘”')).toBeVisible();
+  await expect(home.getByText('ChatGPT 에게: “자주 주문하는 상품으로 발주 초안 만들어 줘”')).toBeVisible();
   // 접으면 다른 기기에서도 다시 뜨지 않는다
   await home.getByRole('button', { name: '접기' }).click();
   await expect(home).toHaveCount(0);
@@ -254,4 +254,27 @@ test('My Home 메뉴·바로가기는 화면을 새로 읽지 않고 이동한�
       await page.screenshot({ path: `${process.env.E2E_CAPTURE_DIR}/myhome-${n}.png`, fullPage: true });
     }
   }
+});
+
+test('AI 연결 화면의 업무별 예시는 지금 ChatGPT 도구 목록을 따른다(공통 17개 전환 준비)', async ({ page }) => {
+  await signUp(page.request, 'ob-ai-tools');
+  const section = page.locator('section.card', { has: page.getByRole('heading', { name: '업무별로 이렇게 쓰세요' }) });
+  // 지금(legacy 55개): 공급자 예시가 있고, ChatGPT 에 없는 고객 문의 예시는 없다
+  await page.goto('/my/ai');
+  await expect(section.getByText('공급자 업무')).toBeVisible();
+  await expect(section.getByText('고객 문의', { exact: true })).toHaveCount(0);
+  // 전환 뒤(공통 17개)를 흉내: 공급자·협업체 예시는 빠지고 고객 문의·매장 찾기가 보인다. PC 예시는 늘 보인다
+  await page.route('**/api/public/ai-connect', async (r) => {
+    const res = await r.fetch();
+    const body = await res.json();
+    const common = ['workspace', 'get_today_tasks', 'search_products', 'list_listings', 'add_listings', 'update_listing_price', 'list_orders', 'create_order_draft', 'prepare_trade_document', 'list_customer_messages', 'reply_customer_message', 'save_content_draft', 'find_stores', 'get_store_homepage', 'search_public_products', 'send_store_message', 'list_my_store_messages'];
+    await r.fulfill({ response: res, json: { ...body, chatgptTools: common } });
+  });
+  await page.reload();
+  await expect(section.getByText('고객 문의', { exact: true })).toBeVisible();
+  await expect(section.getByText('매장 찾기·문의')).toBeVisible();
+  await expect(section.getByText('공급자 업무')).toHaveCount(0);
+  await expect(section.getByText('협업체 운영')).toHaveCount(0);
+  await expect(section.getByText(/매장 PC 업무/)).toBeVisible();
+  await expect(section.getByText('“이번 달 거래처별 매입 순위 알려 줘”')).toHaveCount(0);
 });

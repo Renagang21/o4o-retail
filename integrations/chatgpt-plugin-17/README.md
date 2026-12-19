@@ -7,8 +7,9 @@ ChatGPT 용 MCP 의 최종 구성은 PlayMCP 와 같은 공통 17개다(대표�
 | --- | --- |
 | `plugin.json` | 목록 설명·추천 질문·심사 사례(양성 5·음성 3)·공개 문구를 17개 도구 기준으로 고친 판 |
 | `skills/o4o-retail-start/SKILL.md` | 17개 기준 첫 사용 안내(매장 찾기·고객 문의·매장 업무, 사진 흐름) |
+| `mcp.json` | 주소·OAuth 는 심사본과 같고, 처음 연결 때 요청하는 동의 범위만 17개 도구가 실제로 쓰는 것(`retail:read`·`retail:write`·`ledger:write`·`content:write`)과 `offline_access` 로 줄였다(`ledger:read`·`content:read` 는 17개 중 쓰는 도구가 없다). 시험이 도구 정의와 대조한다 |
 
-- `mcp.json`·`assets/logo.png` 는 지금 심사본과 같아 두지 않는다. ZIP 은 이 폴더 파일을 우선하고 나머지는 심사본 폴더에서 가져온다.
+- `assets/logo.png` 는 지금 심사본과 같아 두지 않는다. ZIP 은 이 폴더 파일을 우선하고 나머지는 심사본 폴더에서 가져온다.
   ```bash
   node scripts/build-chatgpt-plugin-zip.mjs --next --out dist/o4o-retail-plugin-17.zip
   ```
