@@ -334,6 +334,7 @@ test('휴대폰: My Home 의 모든 메뉴와 대표 홈이 가로로 넘치지 
     await bottom.getByRole('button', { name: '전체 메뉴' }).click();
     const sheet = page.getByRole('dialog', { name: '전체 메뉴' });
     await expect(sheet.getByText('PC 연결', { exact: true })).toHaveCount(0);
+    await expect(sheet.getByRole('link', { name: '매장 찾기', exact: true })).toHaveAttribute('href', '/find');
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
     await bottom.getByRole('button', { name: '전체 메뉴' }).click();
