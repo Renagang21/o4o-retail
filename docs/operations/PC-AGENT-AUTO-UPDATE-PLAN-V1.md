@@ -286,3 +286,23 @@
 - 되돌리기
   - WIF: 조건을 `== 'production'` 으로 다시 update-oidc 한다.
   - 버킷: 같은 조건으로 `remove-iam-policy-binding` 한다.
+
+## 10. 새 판에 문제가 있을 때 (0.6.0 부터, 2026-12-19)
+
+**자동으로 되는 것**
+- PC 에서 새 판이 시작되지 못하면(서버와 한 번도 통신 못 함) 3번 뒤 이전 판으로 되돌리고 실패를 서버에 알린다. 같은 판은 6시간 뒤 다시 시도한다.
+- 서버와 한 번 통신하면 그 판으로 확정된다. 확정 뒤에는 자동으로 되돌리지 않는다(시작은 되지만 업무 중 생기는 문제는 고친 판으로 해결).
+- PC 는 서버가 알리는 판이 자기 판보다 **클 때만** 바꾼다. 서버 판 정보를 낮춰도 이미 바뀐 PC 는 내려가지 않는다.
+
+**배포 멈추기(아직 바뀌지 않은 PC 보호)**
+1. 배포 전에 공개 버킷 `agent/latest.json` 을 내려받아 보관한다(이전 판 정보: 판·주소·sha256·서명).
+2. 멈출 때: 보관한 `latest.json` 을 공개 버킷 `agent/latest.json` 에 다시 올리고, 그 값으로 두 서비스 환경변수를 되돌린다.
+   `gcloud run services update <o4o-retail|retailtok> --update-env-vars PC_AGENT_LATEST_VERSION=…,PC_AGENT_DOWNLOAD_URL=…,PC_AGENT_DOWNLOAD_SHA256=…,PC_AGENT_DOWNLOAD_SIGNATURE=…`
+   - 두 서비스 배포(deploy.yml·deploy-retailtok.yml)는 `latest.json` 을 다시 읽으므로 1·2 를 함께 해야 다음 배포 뒤에도 유지된다(o4o-retail 은 저장소 변수 `PC_AGENT_*` 가 있으면 그것이 먼저).
+   - 판 정보가 0.6 미만이면 화면은 한 번 실행 설치 파일 대신 압축 파일 링크를 보인다.
+   - pc-agent-release 는 이미 올린 판을 다시 올리지 않으므로 되돌리기에 쓰지 않는다.
+
+**이미 바뀐 PC 고치기: 고친 판을 앞으로 배포**
+- `package.json`·`AGENT_VERSION` 을 0.6.1 로 올린 수정 PR → 병합 → pc-agent-release(대표자 승인). PC 는 업무가 없을 때 0.6.1 로 바뀐다.
+- **0.5 로 직접 내리지 않는다**: 0.6 은 연결 설정을 서버별로 옮기며 0.5 의 자격증명 파일을 지운다. 0.5 로 되돌리면 그 PC 는 연결이 끊겨 다시 연결해야 한다.
+- 새 판이 업데이트 자체를 못 하는 경우만: 그 PC 에서 화면의 설치 파일을 새로 받아 실행한다(연결은 유지).
