@@ -148,10 +148,14 @@ async function orgItems(db: Db, scope: OrgScope, now: Date): Promise<{ items: St
   return { items: out, purposes };
 }
 
-export function firstTasksFor(scope: Pick<OrgScope, 'org' | 'role'>): FirstTask[] {
+/**
+ * chatgptTools: 지금 ChatGPT 연결에 있는 도구 이름(통로 app.ts 가 넘긴다). 그 도구가 없는 첫 업무는 웹 업무로 낸다.
+ * 넘기지 않으면(시험 등) 정의 그대로.
+ */
+export function firstTasksFor(scope: Pick<OrgScope, 'org' | 'role'>, chatgptTools?: ReadonlySet<string>): FirstTask[] {
   return firstTaskDefs[scope.org.kind]
     .filter((t) => hasPermission(scope.org.kind, scope.role, t.perm))
-    .map(({ perm: _perm, ...t }) => t);
+    .map(({ perm: _perm, tool, ...t }) => (t.how === 'both' && chatgptTools && !(tool && chatgptTools.has(tool)) ? { ...t, how: 'web' as const, ask: null } : t));
 }
 
 type MembershipRow = { orgId: string; name: string; kind: 'store' | 'supplier' | 'cooperative'; orgStatus: string; role: 'owner' | 'manager' | 'staff'; memberStatus: string };
@@ -165,7 +169,7 @@ async function loadMarks(db: Db, userId: string, scope?: string): Promise<Marks>
 }
 
 /** 사업체 하나의 안내(사업체 홈 카드와 처음 시작하기 화면이 같이 쓴다) */
-export async function orgEntry(db: Db, scope: OrgScope, marks: Marks, now: Date): Promise<StartOrg> {
+export async function orgEntry(db: Db, scope: OrgScope, marks: Marks, now: Date, chatgptTools?: ReadonlySet<string>): Promise<StartOrg> {
   const built = await orgItems(db, scope, now);
   const items = built.items.map((i) => applyMark(i, marks, scope.org.id));
   return {
@@ -175,14 +179,14 @@ export async function orgEntry(db: Db, scope: OrgScope, marks: Marks, now: Date)
     kind: scope.org.kind,
     role: scope.role,
     items,
-    firstTasks: firstTasksFor(scope),
+    firstTasks: firstTasksFor(scope, chatgptTools),
     complete: isComplete(items),
     hidden: marks.get(markKey(scope.org.id, '*')) === 'hidden',
     recheck: items.filter((i) => i.state === 'recheck').length,
   };
 }
 
-export async function gettingStarted(db: Db, actor: Actor, now = new Date(), opts: { kakao?: boolean } = {}): Promise<GettingStarted> {
+export async function gettingStarted(db: Db, actor: Actor, now = new Date(), opts: { kakao?: boolean; chatgptTools?: ReadonlySet<string> } = {}): Promise<GettingStarted> {
   const rows = (await db
     .select({ orgId: organizations.id, name: organizations.name, kind: organizations.kind, orgStatus: organizations.status, role: memberships.role, memberStatus: memberships.status })
     .from(memberships)
@@ -207,7 +211,7 @@ export async function gettingStarted(db: Db, actor: Actor, now = new Date(), opt
     }
     // 사업체 범위는 화면 API 와 같은 검증을 거친다(소속·역할·상태)
     const scope = await resolveOrgScope(db, actor, r.orgId, 'org.read').catch(() => null);
-    if (scope) orgs.push(await orgEntry(db, scope, marks, now));
+    if (scope) orgs.push(await orgEntry(db, scope, marks, now, opts.chatgptTools));
   }
   return {
     personal,
@@ -223,14 +227,15 @@ export function gettingStartedRoutes(app: FastifyInstance, ctx: RequestContext, 
 
   /** 로그인 전 화면도 쓰는 ChatGPT 연결 안내 설정(공개 정보만) */
   app.get('/api/public/ai-connect', async () => opts);
-  const gsOpts = { kakao: extra.kakao };
+  const chatgptTools = new Set(opts.chatgptTools);
+  const gsOpts = { kakao: extra.kakao, chatgptTools };
 
   app.get('/api/me/getting-started', async (request) => gettingStarted(db, await requireActor(ctx, request), ctx.now?.() ?? new Date(), gsOpts));
 
   /** 사업체 홈 카드: 이 사업체의 안내만(사업체 머리글로 고른 사업체) */
   app.get('/api/org/getting-started', async (request) => {
     const scope = await requireOrg(ctx, request, 'org.read');
-    return orgEntry(db, scope, await loadMarks(db, scope.actor.userId, scope.org.id), ctx.now?.() ?? new Date());
+    return orgEntry(db, scope, await loadMarks(db, scope.actor.userId, scope.org.id), ctx.now?.() ?? new Date(), chatgptTools);
   });
 
   /** 나중에·해당 없음·접기 표시. 사업체 표시는 지금 소속인 사업체에만 남긴다 */
