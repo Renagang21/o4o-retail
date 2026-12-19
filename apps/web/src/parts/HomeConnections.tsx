@@ -55,7 +55,7 @@ type AiCardsProps = {
   connections?: AiConnectionStatus[] | null;
 };
 
-function channelState(connections: AiConnectionStatus[] | null | undefined, channel: 'chatgpt' | 'play') {
+export function channelState(connections: AiConnectionStatus[] | null | undefined, channel: 'chatgpt' | 'play') {
   if (!connections) return { connected: false, label: '계정 연결 상태 미확인' };
   const matches = connections.filter((c) => c.channel === channel);
   if (matches.some((c) => !c.clientDisabled && c.tokenState === 'active')) {

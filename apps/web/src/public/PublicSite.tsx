@@ -30,7 +30,8 @@ import { roles, workAreas, type RoleKey } from './content';
  * 역할 카드는 역할별 시작 화면(/start/:role)으로 이어지고, 거기서 가입·사업 참여로 들어간다.
  */
 
-const go = (href: string) => (e: React.MouseEvent) => {
+/** 같은 화면 안 이동(새로 읽지 않음). 새 탭 열기(Ctrl·⌘)는 브라우저에 맡긴다 */
+export const go = (href: string) => (e: React.MouseEvent) => {
   if (e.metaKey || e.ctrlKey) return;
   e.preventDefault();
   window.history.pushState(null, '', href);

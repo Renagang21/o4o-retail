@@ -26,6 +26,9 @@ test('retailtok 하위 주소: 매장 업무는 store., 상품 런칭·캠페인
   await page.goto(`${at()}/about`);
   expect((await post(page, '/api/auth/sign-in/email', { email, password: PASSWORD })).status).toBe(200);
   expect((await post(page, '/api/me/policy-acceptances', { documentIds: [], ageConfirmed: true })).status).toBe(200);
+  await page.goto(`${at()}/my`);
+  await expect(page.getByRole('heading', {name: '이용할 서비스'})).toBeVisible();
+  await expect(page.getByText(/크리에이터 캠페인|상품 런칭/)).toHaveCount(0);
   const created = await post(page, '/api/organizations', { kind: 'store', name: 'rts 시험 매장' });
   expect(created.status, created.body).toBe(201);
   const orgId = JSON.parse(created.body).id as string;
@@ -34,12 +37,19 @@ test('retailtok 하위 주소: 매장 업무는 store., 상품 런칭·캠페인
   expect((await admin.post(`/api/admin/organizations/${orgId}/approve`, { headers: { origin: BASE } })).ok()).toBe(true);
   await admin.dispose();
 
+  const reads: string[] = [];
+  page.on('request', r => {
+    if (r.method() === 'POST' && /notices\/read|notifications\/seen/.test(r.url())) reads.push(r.url());
+  });
   // My Home: 매장은 store., 함께 쓰는 공간은 커뮤니티만
   await page.goto(`${at()}/my`);
   const space = page.getByRole('region', { name: '내 업무 공간' });
   await expect(space.getByRole('link', { name: /rts 시험 매장/ })).toHaveAttribute('href', `${at('store')}/?org=${orgId}`);
   await expect(space.getByRole('link', { name: /커뮤니티/ })).toHaveAttribute('href', `${at('community')}/`);
   await expect(page.getByRole('link', { name: /상품 런칭|크리에이터 캠페인/ })).toHaveCount(0);
+  await expect(space.getByRole('heading', { name: '처리할 일' })).toBeVisible();
+  await expect(page.getByRole('heading', {name: '읽지 않은 알림'})).toBeVisible();
+  expect(reads).toEqual([]);
   if (process.env.CAPTURE_DIR) {
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 880 });
