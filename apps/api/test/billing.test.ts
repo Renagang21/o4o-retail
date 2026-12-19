@@ -262,6 +262,28 @@ describe('결제·갱신·멱등성', () => {
     const sub = (await t.db.query.subscriptions.findFirst({ where: eq(subscriptions.orgId, org) }))!;
     expect(sub.status).toBe('expired');
   });
+
+  it('결제 실패로 재시도 중일 때 해지하면 바로 끝나고 더는 청구하지 않는다(해지·환불 정책 제4조)', async () => {
+    advance('2027-11-01T00:00:00Z');
+    const { owner, org } = await storeWithOwner('pdcancel');
+    const key = (await owner.request('GET', '/api/org/billing', { org })).body.subscription.customerKey;
+    await owner.request('POST', '/api/org/billing/card', { org, body: { authKey: 'pdcancel', customerKey: key, agreeRecurring: true } });
+
+    advance('2027-12-01T01:00:00Z');
+    toss.failNext.set('bk_pdcancel', new TossError(400, 'REJECT_CARD_PAYMENT', '한도초과 혹은 잔액부족'));
+    await t.billing.runRenewals();
+    expect((await t.db.query.subscriptions.findFirst({ where: eq(subscriptions.orgId, org) }))!.status).toBe('past_due');
+
+    expect((await owner.request('POST', '/api/org/billing/cancel', { org })).status).toBe(200);
+    const sub = (await t.db.query.subscriptions.findFirst({ where: eq(subscriptions.orgId, org) }))!;
+    expect(sub).toMatchObject({ status: 'expired', cancelAtPeriodEnd: false });
+    // 다음 날 갱신 작업이 돌아도 다시 청구하지 않는다
+    advance('2027-12-02T01:00:00Z');
+    await t.billing.runRenewals();
+    expect(toss.chargesFor('pdcancel')).toBe(1);
+    // 만료 뒤 해지는 할 일이 없으므로 거절한다
+    expect((await owner.request('POST', '/api/org/billing/cancel', { org })).status).toBe(400);
+  });
 });
 
 describe('지원사업 기간', () => {
