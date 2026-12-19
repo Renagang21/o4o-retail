@@ -82,7 +82,7 @@
 | 토스 카드 등록·빌링키 | 구현 및 자동 시험 완료, 운영 미확인 | `billing/toss.ts`, `service.ts:502-546`, `Billing.tsx:108-118`, 빌링키 AES-256-GCM | billing(가짜 토스) | 토스 키 없음(COMMERCIAL-READINESS-REPORT 28-30행), 운영 값은 확인 불가 | 테스트·운영 키를 코드에서 구분하지 않음(넣는 키로 결정) | 가맹·자동결제 심사→테스트 키로 운영 검증→운영 키 | **P0** |
 | 정기결제 동의 | 구현 및 자동 시험 완료 | `Billing.tsx:225-232`, 감사기록 | pg-readiness | — | — | — | — |
 | 첫 결제·이용 기간 시작 | 구현 및 자동 시험 완료, 운영 미확인 | `service.ts:87-100, 534-546` | billing | — | — | 실결제 1건 확인 | **P0** |
-| 갱신 결제 작업 | 외부 설정 완료(5장: Scheduler 등록 확인) | `scripts/billing-renew.ts`, `deploy.yml:201-211`(Job 정의만) | billing, contract | **Cloud Scheduler 등록 미확인**(어떤 워크플로도 만들지 않음, DEPLOY 문서는 04:10 KST 수동 등록) | 일정이 없으면 갱신·재시도·만료·7일 전 안내가 모두 안 돈다 | 병합·배포가 Scheduler 등록 여부 확인 | **P0** |
+| 갱신 결제 작업 | 외부 설정 완료(5장: Scheduler 등록 확인) | `scripts/billing-renew.ts`, `deploy.yml:201-211`(Job 정의만) | billing, contract | **등록 확인** `o4o-retail-billing-renew-daily` 04:10 KST(워크플로가 아니라 수동 등록) | 토스 키가 없는 지금은 청구 경로 없음(5장) | — | — |
 | 결제 실패·7일 재시도·만료 | 구현 및 자동 시험 완료 | `service.ts:25, 253-303` | billing | — | 결제 성공·영수증 메일 없음(감사기록·화면 영수증 링크만) | 유지(토스 영수증으로 충분) 또는 P2 | P2 |
 | 이중 청구 방지 | 구현 및 자동 시험 완료 | 고유키(구독, 기간 시작)·orderId·Idempotency-Key, 미확정은 orderId 대사 | billing, refund | — | — | — | — |
 | 결제 내역·영수증 | 구현 및 자동 시험 완료 | `Billing.tsx:264-302` | billing | — | 세금계산서 "준비 중"(`Billing.tsx:303`) | 회사 담당자가 토스·홈택스로 수동 발행 안내 | P2 |
