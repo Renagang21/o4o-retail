@@ -112,10 +112,11 @@ const schema = z.object({
   OPENAI_APPS_CHALLENGE: z.string().regex(/^[A-Za-z0-9._~+\/=-]{8,512}$/).optional(),
   PLAYMCP_KAKAO_MEMO_TOOL: z.string().min(1).optional(),
   /**
-   * /mcp(ChatGPT 등) 도구 묶음. 비우면 legacy(기존 55개), common 이면 PlayMCP 와 같은 공통 17개(일반 연결은 PC 5개 추가).
-   * ChatGPT 운영 전환은 대표자 승인 뒤에만 common 으로 바꾼다. PlayMCP 주소는 이 값과 관계없이 늘 common.
+   * 외부 AI 도구 묶음 전환 스위치. 비우면 지금 운영(ChatGPT 55·일반 62 legacy, PlayMCP 17).
+   * unified: ChatGPT·Claude·PlayMCP·그 밖의 연결 모두 공통 20개(공통 17 + PC 3, 대표자 결정 2026-12-19).
+   * 운영 전환은 대표자 승인 뒤에만 켠다(docs/operations/MCP-COMMON-20-SWITCH-V1.md).
    */
-  MCP_TOOLSET: z.enum(['legacy', 'common']).optional(),
+  MCP_TOOLSET: z.enum(['legacy', 'unified']).optional(),
   /** 운영자 한 사람당 하루 카카오톡 알림 최대 건수(기본 20) */
   OPS_KAKAO_DAILY_LIMIT: z.coerce.number().int().min(1).max(200).default(20),
   /** 요청 제한(DB 공용 계수). 비우면 운영(production)에서만 켠다. 시험에서 확인할 때 on */

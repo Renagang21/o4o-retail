@@ -293,10 +293,10 @@ describe('ChatGPT 안내 설정·운영자 연결 현황', () => {
     expect(r.json().chatgptTools).toEqual(mcpToolCatalog('chatgpt', 'legacy').map((x) => x.name));
   });
 
-  it('MCP_TOOLSET=common 이면 공통 17개, 공급자 첫 업무는 웹 업무로', async () => {
-    const t2 = await createTestApp({ env: { MCP_TOOLSET: 'common' } });
+  it('MCP_TOOLSET=unified 이면 공통 20개, 공급자 첫 업무는 웹 업무로', async () => {
+    const t2 = await createTestApp({ env: { MCP_TOOLSET: 'unified' } });
     try {
-      expect((await t2.app.inject({ method: 'GET', url: '/api/public/ai-connect' })).json().chatgptTools).toEqual(mcpToolCatalog('chatgpt', 'common').map((x) => x.name));
+      expect((await t2.app.inject({ method: 'GET', url: '/api/public/ai-connect' })).json().chatgptTools).toEqual(mcpToolCatalog('chatgpt', 'unified').map((x) => x.name));
       const a = await signUp(t2, 'gs-c-admin');
       await makeAdmin(t2, a);
       const owner = await signUp(t2, 'gs-c-sup');
@@ -350,9 +350,9 @@ describe('ChatGPT 안내 설정·운영자 연결 현황', () => {
   });
 });
 
-describe('첫 업무의 ChatGPT 안내는 지금 ChatGPT 도구 묶음을 따른다(공통 17개 전환 준비)', () => {
-  const names = (toolset: 'legacy' | 'common') => new Set(mcpToolCatalog('chatgpt', toolset).map((t) => t.name));
-  const of = (kind: 'store' | 'supplier' | 'cooperative', toolset: 'legacy' | 'common') =>
+describe('첫 업무의 ChatGPT 안내는 지금 ChatGPT 도구 묶음을 따른다(공통 20개 전환 준비)', () => {
+  const names = (toolset: 'legacy' | 'unified') => new Set(mcpToolCatalog('chatgpt', toolset).map((t) => t.name));
+  const of = (kind: 'store' | 'supplier' | 'cooperative', toolset: 'legacy' | 'unified') =>
     firstTasksFor({ org: { kind } as never, role: 'owner' }, names(toolset));
 
   it('정의의 도구는 모두 실제 도구이고, how=both 인 것만 도구를 가진다', () => {
@@ -363,16 +363,17 @@ describe('첫 업무의 ChatGPT 안내는 지금 ChatGPT 도구 묶음을 따른
     }
   });
 
-  it('legacy(지금 운영): 정의 그대로', () => {
+  it('legacy(지금 운영): 정의 그대로, PC 업무만 웹으로(지금 ChatGPT 에 PC 도구 없음)', () => {
     for (const kind of ['store', 'supplier', 'cooperative'] as const) {
-      expect(of(kind, 'legacy').map((t) => [t.key, t.how, t.ask])).toEqual(firstTaskDefs[kind].map((t) => [t.key, t.how, t.ask]));
+      expect(of(kind, 'legacy').filter((t) => t.key !== 'pc').map((t) => [t.key, t.how, t.ask])).toEqual(firstTaskDefs[kind].filter((t) => t.key !== 'pc').map((t) => [t.key, t.how, t.ask]));
     }
+    expect(of('store', 'legacy').find((t) => t.key === 'pc')).toMatchObject({ how: 'web', ask: null });
   });
 
-  it('common(전환 뒤): 매장 4개는 ChatGPT 에, 공급자·협업체는 웹 업무로', () => {
-    expect(of('store', 'common').filter((t) => t.how === 'both').map((t) => t.key)).toEqual(['today', 'search', 'order-draft', 'guide']);
+  it('unified(전환 뒤): 매장 5개(PC 포함)는 ChatGPT 에, 공급자·협업체는 웹 업무로', () => {
+    expect(of('store', 'unified').filter((t) => t.how === 'both').map((t) => t.key)).toEqual(['today', 'search', 'order-draft', 'guide', 'pc']);
     for (const kind of ['supplier', 'cooperative'] as const) {
-      expect(of(kind, 'common').every((t) => t.how === 'web' && t.ask === null), kind).toBe(true);
+      expect(of(kind, 'unified').every((t) => t.how === 'web' && t.ask === null), kind).toBe(true);
     }
   });
 });
@@ -383,10 +384,10 @@ describe('ChatGPT 연결 안내 화면 예시의 도구 이름', () => {
     const src = readFileSync(new URL('../../web/src/pages/AiConnections.tsx', import.meta.url), 'utf8');
     const used = [...src.matchAll(/tool: '([a-z_]+)'/g)].map((m) => m[1]!);
     expect(used.length).toBeGreaterThan(10);
-    const all = new Set([...mcpToolCatalog('general', 'legacy'), ...mcpToolCatalog('chatgpt', 'common')].map((t) => t.name));
+    const all = new Set([...mcpToolCatalog('general', 'legacy'), ...mcpToolCatalog('chatgpt', 'unified')].map((t) => t.name));
     expect(used.filter((n) => !all.has(n))).toEqual([]);
-    // 전환 뒤(공통 17개)에도 매장 예시가 남는다
-    const common = new Set(mcpToolCatalog('chatgpt', 'common').map((t) => t.name));
+    // 전환 뒤(공통 20개)에도 매장 예시가 남는다
+    const common = new Set(mcpToolCatalog('chatgpt', 'unified').map((t) => t.name));
     expect(used.filter((n) => common.has(n)).length).toBeGreaterThanOrEqual(8);
   });
 });

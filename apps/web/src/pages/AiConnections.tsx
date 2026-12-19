@@ -9,11 +9,12 @@ import { chatgptTroubleshooting } from './chatgpt-guide';
 /**
  * 업무별 외부 AI 활용 안내. 등록·확정·공개·PC 위험 업무는 언제나 사람이 화면에서 마무리한다.
  * 예시마다 그 말을 처리하는 도구(tool)를 적고, 지금 ChatGPT 연결에 그 도구가 있을 때만 보인다(/api/public/ai-connect 의 chatgptTools).
- * ChatGPT 공통 17개 전환(MCP_TOOLSET) 때 이 안내가 저절로 따라간다. tool 이 null 인 예시(PC 업무)는 늘 보인다.
+ * 공통 20개 전환(MCP_TOOLSET) 때 이 안내가 저절로 따라간다. tool 이 null 인 예시는 늘 보인다.
+ * chatgptOnly 가 false 인 묶음(PC 업무)은 Claude 등 다른 연결에도 있으므로 늘 보이고, ChatGPT 에 아직 없으면 제목에 적는다.
  * 동의는 범위를 고르지 않고 전체 허용/거부이므로, '누가' 쓸 수 있는지는 사업체의 내 역할로 정해진다.
  */
 type Ask = { text: string; tool: string | null };
-const guides: { title: string; who: string; ask: Ask[]; done: string }[] = [
+const guides: { title: string; who: string; ask: Ask[]; done: string; chatgptOnly?: false }[] = [
   {
     title: '상품 정리·발주 초안',
     who: '매장 · 조회는 경영자·관리자·직원, 상품 추가·발주 초안은 경영자·관리자',
@@ -79,13 +80,14 @@ const guides: { title: string; who: string; ask: Ask[]; done: string }[] = [
     done: 'AI 는 조회·집계까지입니다. 가입 승인·공지 보내기·공급 제안 승인은 사람이 화면에서 합니다.',
   },
   {
-    title: '매장 PC 업무(Claude 등, ChatGPT 연결에는 없음)',
+    title: '매장 PC 업무',
     who: '매장·공급자 · PC 를 연결한 경우',
     ask: [
-      { text: '“지정 PC 의 거래처 폴더에서 최신 엑셀 읽어 줘”', tool: null },
-      { text: '“저장해 둔 ‘포스에서 상품 찾기’ 절차 실행해 줘”', tool: null },
+      { text: '“지정 PC 의 거래처 폴더에서 최신 엑셀 읽어 줘”', tool: 'request_pc_task' },
+      { text: '“저장해 둔 ‘포스에서 상품 찾기’ 절차 실행해 줘”', tool: 'request_pc_task' },
     ],
-    done: 'ChatGPT 에서는 PC 업무를 요청할 수 없습니다. Claude 등 다른 연결에서는 PC 에서 이미 실행해 둔 프로그램으로 일하며(AI 가 프로그램을 실행하지 않음), 웹 열기·창 조작은 매장 PC 메뉴에서 사람이 확인해야 실행됩니다.',
+    chatgptOnly: false,
+    done: 'PC 에서 이미 실행해 둔 프로그램으로 일하며(AI 가 프로그램을 실행하지 않음), 웹 열기·창 조작은 매장 PC 메뉴에서 사람이 확인해야 실행됩니다.',
   },
 ];
 
@@ -94,7 +96,13 @@ export function AiConnections({ mcpUrl, email }: { mcpUrl: string; email: string
   const conns = useAiConnections();
   const cfg = useAiConnectConfig();
   const chatgptTools = new Set(cfg.data?.chatgptTools ?? []);
-  const shownGuides = guides.map((g) => ({ ...g, ask: g.ask.filter((a) => a.tool === null || chatgptTools.has(a.tool)) })).filter((g) => g.ask.length > 0);
+  const shownGuides = guides
+    .map((g) => {
+      const inChatgpt = g.ask.filter((a) => a.tool === null || chatgptTools.has(a.tool));
+      if (g.chatgptOnly === false && inChatgpt.length === 0) return { ...g, title: `${g.title}(Claude 등, 지금 ChatGPT 연결에는 없음)` };
+      return { ...g, ask: inChatgpt };
+    })
+    .filter((g) => g.ask.length > 0);
   const action = useAction();
 
   const revoke = (c: AiConsent) =>
@@ -222,7 +230,7 @@ export function AiConnections({ mcpUrl, email }: { mcpUrl: string; email: string
       </Section>
       <Section title="연결이 안 될 때">
         <dl className="kv small">
-          {chatgptTroubleshooting.map((x) => (
+          {chatgptTroubleshooting.filter((x) => !x.unlessTool || !chatgptTools.has(x.unlessTool)).map((x) => (
             <Fragment key={x.symptom}>
               <dt>{x.symptom}</dt>
               <dd>{x.fix}</dd>

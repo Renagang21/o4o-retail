@@ -21,7 +21,8 @@ import { sendWeb, toWebRequest } from './http/web.js';
 import { brandFor, type AccountTool, type McpScope, type McpTool, type ToolOutput } from './mcp/define.js';
 import { priorRequest, recordRequest, requestFingerprint } from './http/idempotency.js';
 import { mcpTools } from './mcp/tools/index.js';
-import { COMMON_WORKSPACE, commonToolOf } from './mcp/common-tools.js';
+import { COMMON_WORKSPACE, commonPcToolOf, commonToolOf } from './mcp/common-tools.js';
+import { unifiedPcTools } from './mcp/tools/pc-common.js';
 import { accountTools } from './mcp/tools/account.js';
 import { listForums } from './modules/community.js';
 import { toMarkdown } from './mcp/markdown.js';
@@ -45,21 +46,27 @@ const mcpServiceLimited = () =>
 
 /**
  * 외부 AI 도구 묶음.
- * - common: 공통 MCP 17개(WO-O4O-RETAIL-COMMON-MCP-FINALIZATION-V1). PlayMCP 는 항상 이것. 일반 연결(Claude 등)은 PC 도구 5개를 더한다.
- * - legacy: 기존 묶음(ChatGPT 55개·일반 62개). ChatGPT 최종 구성은 공통 17개(대표자 결정 2026-12-16). 전환은 심사 담당과
- *   기존 심사 취소·변경·재신청 절차를 확인한 뒤 환경변수 MCP_TOOLSET=common 으로 한다(docs/operations/CHATGPT-COMMON-17-SWITCH-V1.md).
- *   환경변수는 ChatGPT 와 일반 연결에 함께 걸린다(일반 연결은 공통 17 + PC 5). 웹 안내는 /api/public/ai-connect 의 chatgptTools 로 따라간다.
+ * - legacy: 기존 묶음(ChatGPT 55개·일반 62개). 전환 전 운영.
+ * - common: 공통 17개. 전환 전 PlayMCP(심사본).
+ * - unified: 공통 20개(17 + PC 3). 최종 구성, 모든 연결 같음(docs/operations/MCP-COMMON-20-SWITCH-V1.md).
  */
-export type McpToolset = 'legacy' | 'common';
-export const toolsetOf = (aiChannel: AiChannel, configured?: McpToolset): McpToolset => (aiChannel === 'play' ? 'common' : (configured ?? 'legacy'));
+export type McpToolset = 'legacy' | 'common' | 'unified';
+/**
+ * unified: 공통 MCP 20개(공통 17 + PC 3). 대표자 결정(2026-12-19): ChatGPT·Claude·PlayMCP·그 밖의 외부 AI 연결에 같은 묶음.
+ *   환경변수 MCP_TOOLSET=unified 로만 켠다(심사본·운영 전환은 별도 승인). 켜면 모든 연결이 같은 정의를 받는다.
+ * 그 전에는 PlayMCP 는 common(17, 심사본), ChatGPT·일반 연결은 legacy(55·62) 그대로.
+ */
+export const toolsetOf = (aiChannel: AiChannel, configured?: 'legacy' | 'unified'): McpToolset =>
+  configured === 'unified' ? 'unified' : aiChannel === 'play' ? 'common' : 'legacy';
 
 /** 연결 종류별 안내. ChatGPT·PlayMCP 연결에는 PC 도구가 없으므로 PC 안내를 넣지 않는다 */
 export const instructionsFor = (aiChannel: AiChannel, toolset: McpToolset = toolsetOf(aiChannel)) => {
   let n = 0;
   // 항목 번호는 내보낼 때 차례로 다시 매긴다(연결 종류마다 빠지는 항목이 있어도 번호가 비지 않게)
-  // 글의 원본: src/ai/guides/_mcp-instructions.md
-  const text = toolset === 'common' ? `${mcpInstructions.common}\n` : mcpInstructions.base;
-  return text.replace('{{PC}}\n', aiChannel !== 'general' ? '' : `${mcpInstructions.pc}\n`).trimEnd().replace(/^\d+(?:-\d+)?\. /gm, () => `${++n}. `);
+  // 글의 원본: src/ai/guides/_mcp-instructions.md. unified 는 연결 종류와 관계없이 같은 글
+  const text = toolset === 'legacy' ? mcpInstructions.base : `${mcpInstructions.common}\n`;
+  const pc = toolset === 'unified' ? `${mcpInstructions.commonPc}\n` : aiChannel !== 'general' ? '' : `${mcpInstructions.pc}\n`;
+  return text.replace('{{PC}}\n', pc).trimEnd().replace(/^\d+(?:-\d+)?\. /gm, () => `${++n}. `);
 };
 
 /**
@@ -87,12 +94,14 @@ export const PLAY_RESULT_MAX_CHARS = 20_000;
  * legacy: ChatGPT 는 범용 PC 실행 도구 등 excludeFrom 도구를 뺀다. common: mcp/common-tools.ts 의 묶음(+ 일반 연결은 PC 도구).
  */
 export const mcpToolsFor = (aiChannel: AiChannel, toolset: McpToolset = toolsetOf(aiChannel)): McpTool[] =>
-  toolset === 'common'
+  toolset === 'unified'
+    ? [...mcpTools.flatMap((t) => commonToolOf(t) ?? []), ...unifiedPcTools.map(commonPcToolOf)]
+    : toolset === 'common'
     ? [...mcpTools.flatMap((t) => commonToolOf(t) ?? []), ...(aiChannel === 'general' ? mcpTools.filter((t) => t.consent === 'pc:use') : [])]
     : mcpTools.filter((t) => !t.excludeFrom?.includes(aiChannel));
 
 /** 사업체 없이 쓰는 도구(공개 조회·소비자 문의). 공통 묶음에만 있다 */
-export const accountToolsFor = (toolset: McpToolset): AccountTool[] => (toolset === 'common' ? accountTools : []);
+export const accountToolsFor = (toolset: McpToolset): AccountTool[] => (toolset === 'legacy' ? [] : accountTools);
 
 const allowedTools = (kind: OrgKind, role: MemberRole, aiChannel: AiChannel, toolset: McpToolset) =>
   mcpToolsFor(aiChannel, toolset)
@@ -227,14 +236,16 @@ export function mcpRoutes(app: FastifyInstance, deps: { db: Db; auth: Auth; env:
     const granted = new Set(
       (typeof payload.scope === 'string' ? payload.scope.split(' ') : []).filter((sc) => consented.has(sc)),
     );
-    // 연결 종류: 인증된 OAuth 클라이언트의 등록 콜백으로 정한다(mcp/channel.ts). ChatGPT 는 PC 범위를 쓰지 않는다
+    // 연결 종류: 인증된 OAuth 클라이언트의 등록 콜백으로 정한다(mcp/channel.ts). legacy 묶음의 ChatGPT 는 PC 범위를 쓰지 않는다.
+    // 공통 20개(unified)는 모든 연결이 같은 묶음이라 PC 범위도 같은 규칙(동의했으면 쓴다)
     const aiChannel = aiChannelOf({ clientId, redirectUris: consent.redirectUris });
-    if (aiChannel !== 'general') granted.delete('pc:use');
+    const toolset = toolsetOf(aiChannel, env.MCP_TOOLSET);
+    if (toolset !== 'unified' && aiChannel !== 'general') granted.delete('pc:use');
     // 실제 도구 호출(tools/call)의 마지막 결과만 남긴다. 목록 조회·초기화는 호출로 세지 않는다
     let outcome: CallOutcome | null = null;
     const server = buildServer(db, { userId: row.id, email: row.email, name: row.name }, granted, `mcp:${clientId}`, siteInfo(env), resourceMetadataUrl, aiChannel, (o) => {
       outcome = o;
-    }, toolsetOf(aiChannel, env.MCP_TOOLSET));
+    }, toolset);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -463,9 +474,9 @@ export function withResultGuide(tool: string, res: ToolResult, guideFor = result
  * 공통 묶음용 업무 지식: 그 묶음에 없는 외부 AI 도구 이름을 적은 줄은 뺀다(업무 지식 원본은 하나로 두고, 없는 도구로 안내하지 않게).
  * 다른 묶음(legacy)은 원본 그대로.
  */
-const allToolNames = new Set([...mcpTools.map((t) => t.name), ...accountTools.map((t) => t.name)]);
+const allToolNames = new Set([...mcpTools.map((t) => t.name), ...accountTools.map((t) => t.name), ...unifiedPcTools.map((t) => t.name)]);
 export function scopedGuides(toolset: McpToolset, aiChannel: AiChannel) {
-  if (toolset !== 'common') return { resultGuide: resultGuideFor, errorGuide: errorGuideFor };
+  if (toolset === 'legacy') return { resultGuide: resultGuideFor, errorGuide: errorGuideFor };
   const known = new Set(['workspace', ...mcpToolsFor(aiChannel, toolset).map((t) => t.name), ...accountTools.map((t) => t.name)]);
   const fits = (line: string) => [...line.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g)].every(([w]) => known.has(w) || !allToolNames.has(w));
   return {
@@ -507,7 +518,8 @@ export function buildServer(
   toolset: McpToolset = toolsetOf(aiChannel),
 ) {
   const publicOrigin = site.publicOrigin;
-  const common = toolset === 'common';
+  // 공통 묶음(17·20)은 같은 규칙: 영어 요약·마크다운 결과·20,000자 한도·workspace 포럼
+  const common = toolset !== 'legacy';
   const guides = scopedGuides(toolset, aiChannel);
   const brand = brandFor(site.service);
   const server = new McpServer({ name: site.service, version: '1.1.0' }, { instructions: brand(instructionsFor(aiChannel, toolset)) });

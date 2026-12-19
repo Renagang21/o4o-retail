@@ -6,7 +6,7 @@ import { createTestApp } from './helpers.js';
 
 /**
  * ChatGPT 공통 17개 판 심사 사례(integrations/chatgpt-plugin-17/plugin.json)를 심사 환경 자료로 실제 호출한다.
- * 운영 전환과 같은 조건: MCP_TOOLSET=common, ChatGPT 공식 콜백, 매장 구독 제한 켬.
+ * 운영 전환과 같은 조건: MCP_TOOLSET=unified(공통 17개 + PC 3개), ChatGPT 공식 콜백, 매장 구독 제한 켬.
  */
 type App = Awaited<ReturnType<typeof createTestApp>>;
 let t: App;
@@ -70,7 +70,7 @@ async function tool(name: string, args: object = {}) {
 const rows = (d: any): any[] => (Array.isArray(d) ? d : (d?.items ?? []));
 
 beforeAll(async () => {
-  t = await createTestApp({ env: { SUBSCRIPTION_ENFORCEMENT: 'on', MCP_TOOLSET: 'common' } });
+  t = await createTestApp({ env: { SUBSCRIPTION_ENFORCEMENT: 'on', MCP_TOOLSET: 'unified' } });
   seeded = await seedReviewEnvironment(t.app, t.db, { reviewerEmail, reviewerPassword: password, origin: ORIGIN, internalDomain: 'example.test' });
   access = await connect();
 });
@@ -79,9 +79,9 @@ afterAll(async () => {
 });
 
 describe('ChatGPT 공통 17개 판 심사 사례(심사 환경)', () => {
-  it('ChatGPT 연결이 17개를 받고, 사례의 도구가 모두 그 안에 있다', async () => {
+  it('ChatGPT 연결이 공통 20개(17개 + PC 3개)를 받고, 사례의 도구가 모두 그 안에 있다', async () => {
     const names = new Set(((await rpc('tools/list')).result.tools as { name: string }[]).map((x) => x.name));
-    expect(names.size).toBe(17);
+    expect(names.size).toBe(20);
     for (const c of cases.positive) for (const n of String(c.tools_triggered).split(',').map((s: string) => s.trim())) expect(names.has(n), n).toBe(true);
   });
 

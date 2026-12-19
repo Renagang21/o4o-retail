@@ -96,7 +96,7 @@ export interface AiConnectConfig {
   mcpUrl: string;
   /**
    * 지금 ChatGPT 연결(/mcp)에 들어 있는 도구 이름(공개 정보). 화면의 'ChatGPT 에게' 예시를 이 목록으로 거른다.
-   * ChatGPT 공통 17개 전환(MCP_TOOLSET) 때 안내가 저절로 따라가게 한다.
+   * 공통 20개 전환(MCP_TOOLSET) 때 안내가 저절로 따라가게 한다.
    */
   chatgptTools: string[];
 }
@@ -202,7 +202,7 @@ export const firstTaskDefs: Record<'store' | 'supplier' | 'cooperative', (FirstT
     { key: 'order-draft', label: '발주 초안 만들기', tab: 'orders', how: 'both', perm: 'orders.write', tool: 'create_order_draft', ask: '자주 주문하는 상품으로 발주 초안 만들어 줘', finish: '공급자에게 보내기는 경영자·관리자가 웹 발주 화면에서 합니다. 대금은 공급자와 직접 주고받습니다.' },
     { key: 'guide', label: '상품 안내 콘텐츠', tab: 'contents', how: 'both', perm: 'content.write', tool: 'save_content_draft', ask: '이 상품 매장 안내문 초안을 써서 우리 자료함에 저장해 줘', finish: '공개·QR 연결은 웹 콘텐츠·QR 화면에서 합니다.' },
     { key: 'qr-tv', label: 'QR·TV 화면 활용', tab: 'channels', how: 'web', perm: 'channels.manage', tool: null, ask: null, finish: 'QR 만들기·TV 화면 구성·켜기는 웹에서 합니다.' },
-    { key: 'pc', label: '매장 PC 연결', tab: 'pc', how: 'web', perm: 'pc.use', tool: null, ask: null, finish: 'PC 연결 프로그램 설치·연결·업무 확인은 웹 매장 PC 화면에서 합니다. ChatGPT 연결에는 PC 업무가 들어 있지 않습니다.' },
+    { key: 'pc', label: '매장 PC 연결', tab: 'pc', how: 'both', perm: 'pc.use', tool: 'request_pc_task', ask: '매장 PC 의 거래처 폴더에서 최신 엑셀 읽어 줘', finish: 'PC 연결 프로그램 설치·연결은 웹 매장 PC 화면에서 합니다. 웹 열기·창 입력은 사람이 화면에서 확인해야 실행됩니다.' },
   ],
   supplier: [
     { key: 'product-register', label: '상품 등록', tab: 'supplier-products', how: 'both', perm: 'products.submit', tool: 'check_supplier_products', ask: '이 상품표를 O4O 상품 등록 전에 검사해 줘', finish: '운영자 검수 뒤 공통 상품이 됩니다. 결과는 웹 상품 등록 화면에서 봅니다.' },
