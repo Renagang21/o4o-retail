@@ -241,10 +241,11 @@ export async function storeDataRecommendations(db: Db, orgId: string, q: { days:
   const salesFrom = addDays(base.salesTo, -(q.days - 1));
   if (base.stockDay < addDays(kstToday(), -7)) base.notes.push(`재고 기준일(${base.stockDay})이 일주일 넘게 지났습니다. 최근 재고를 가져오면 더 정확합니다.`);
   // 평균은 판매 자료를 가져온 날 수로 나눈다(자료가 없는 날을 판매 0으로 세지 않는다)
-  const [{ n: salesDays }] = await db
+  const [counted] = await db
     .select({ n: sql<number>`count(distinct ${storeSalesDaily.day})::int` })
     .from(storeSalesDaily)
     .where(and(eq(storeSalesDaily.orgId, orgId), gte(storeSalesDaily.day, salesFrom), lte(storeSalesDaily.day, base.salesTo)));
+  const salesDays = Math.max(1, counted?.n ?? 0); // salesTo 가 있으므로 최소 1일
   if (salesDays < q.days) base.notes.push(`최근 ${q.days}일 가운데 판매 자료가 있는 날은 ${salesDays}일입니다. 그 ${salesDays}일의 평균으로 계산했습니다.`);
   const sales = db
     .select({
