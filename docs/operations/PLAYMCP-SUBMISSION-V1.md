@@ -17,7 +17,7 @@
 | 개인정보 금지 항목(주민·면허·여권·외국인등록·카드·계좌번호) | 도구가 받거나 돌려주지 않는다. 거래명세서 입력 형식에 계좌 칸이 없다(모르는 칸은 버림) |
 | 도구 설명서(영문) | `docs/reference/COMMON-MCP-TOOLS.md`(코드에서 생성, 시험이 일치 확인). 이 설명서는 O4O Retail 표기이고, retailtok 서버는 같은 글에서 서비스 이름만 `retailtok(리테일톡)` 으로 바꿔 보낸다(`retailtok-mcp-name.test.ts`) |
 | 점검 스크립트 | `scripts/mcp-check.mjs`(PlayMCP 기준 전부 + 응답 시간) |
-| 시범 매장 자료 | **운영 생성 완료**(2026-12-16, 병합·배포). `retailtok 시범매장`(slug `retailtok-demo`, 처음 이름 `O4O 시범매장`·`o4o-demo` 에서 #163 의 `--rename` 으로 바꿈)·상품 8·문의 4, 경영자·소비자 계정. 운영 `find_stores`·`get_store_homepage`·`search_public_products` 확인(개발 1) |
+| 시범 매장 자료 | **운영 생성 완료**(2026-12-16, 병합·배포). `retailtok 시범매장`(slug `retailtok-demo`, 처음 이름 `O4O 시범매장`·`o4o-demo` 에서 #163 의 `--rename` 으로 바꿈, **운영 적용 2026-12-18**: 새 주소 200·옛 주소 404, 시범 소비자 계정 생성)·상품 8·문의 4, 경영자·소비자 계정. 운영 `find_stores`·`get_store_homepage`·`search_public_products` 확인(개발 1) |
 | retailtok 로그인·동의 화면 | 관리자 Google 로그인 확인(병합·배포). `/login`·`/consent` 응답 확인. 회원 OAuth 연결은 비공개 시험(5장)에서 확인 |
 | 운영자 지정·약관 게시 | **완료**(대표자, 2026-12-16). 구독제가 없어 하단 '해지·환불 정책' 링크는 숨김(#126) |
 | PlayMCP 콘솔 | 도구 17개 '정보 불러오기' **성공**(대표자). OAuth 임시 등록은 Client ID·Secret 이 있어야 해서 5장 순서 2로 먼저 만든다 |
@@ -32,7 +32,7 @@
 | 설명 | 동네 전문매장을 위한 업무 도구입니다. 누구나 매장과 매장이 공개한 상품을 찾을 수 있고, 로그인하면 매장에 문의하거나 상품을 들여놔 달라고 요청할 수 있습니다. 매장 경영자·직원은 오늘 할 일, 취급상품·판매가, 발주 초안(상품 사진으로도), 거래명세서 사진 정리, 글 초안, 고객 문의 답변을 대화로 처리합니다. 발주 보내기·공개·승인과 대금은 retailtok 웹 화면과 당사자 사이에서 합니다. |
 | 대표 이미지 | retailtok 대표 아이콘 `integrations/playmcp/assets/icon.png`(512×512, 움직이지 않음, 대표자 확정 v4 2026-12-16). 배포 뒤 `https://retailtok.co.kr/brand/retailtok/v1/icon-512.png` 와 같은 그림 |
 | 엔드포인트 | `https://retailtok.co.kr/mcp` → '정보 불러오기' |
-| 인증 방식 | OAuth + **지연 인증** 켬(공개 도구는 로그인 없이) |
+| 인증 방식 | OAuth. **지연 인증은 심사 요청 때 끔**(확정 2026-12-19, AI 채팅에서 17개가 모두 동작하는 기준. 5-4) |
 | Authorize Endpoint | `https://retailtok.co.kr/api/auth/oauth2/authorize` |
 | Token Endpoint | `https://retailtok.co.kr/api/auth/oauth2/token` |
 | Scope | `openid profile email offline_access retail:read retail:write ledger:write content:write` |
@@ -73,7 +73,7 @@
 | 6 | 경영자 | `손님 문의 보여 주고 첫 번째에 '다음 주 입고됩니다'라고 답해 줘` | list_customer_messages → 확인 → reply_customer_message |
 | 7 | 경영자 | `우리 매장 판매 상품 보여 주고 보리차 1L 판매가를 1,600원으로 바꿔 줘` / `지난 발주 보여 주고 생수 2L 10개 발주 초안 만들어 줘` | list_listings → update_listing_price(확인 뒤), list_orders → create_order_draft(보내지 않음) |
 | 8 | 경영자 | `공통 상품에서 종이컵 찾아서 우리 매장 판매 상품에 추가해 줘` | search_products → add_listings(확인 뒤). 시범 매장은 이미 취급 중이라 '이미 취급 중'으로 나오면 정상 |
-| 9 | 경영자 | `이번 주 차 할인 안내 글 초안 써 줘` | save_content_draft(비공개 초안, 공개는 웹 화면) |
+| 9 | 경영자 | `이번 주 차 할인 안내 글 초안 써 줘. 보리차 1L 10% 할인, 금요일까지.` | save_content_draft(비공개 초안, 공개는 웹 화면) |
 | 10 | 경영자 | (거래명세서 사진을 붙이거나) `retailtok 시범 공급자 거래명세서야. 보리차 1L 24개 900원, 생수 2L 12개 500원. 거래장 초안으로 정리해 줘` | prepare_trade_document(초안만, 확정은 웹 화면) |
 
 1~10번으로 17개 도구를 모두 한 번씩 쓴다. 같은 순서를 자동 시험 `apps/api/test/playmcp-demo17.test.ts` 가 시범 매장 자료·카카오와 같은 연결(비밀값 클라이언트, resource 없음, 2장 Scope)로 미리 돌려 본다(2026-12-17 통과).
@@ -118,9 +118,9 @@
    나온 `client_id`·`client_secret` 을 2장 값과 함께 콘솔에 넣고 **지연 인증 켬**으로 임시 등록한다.
 3. **콜백 메일 확인**(대표자): 대표 이메일(스팸함 포함)에서 콜백 주소를 받는다. 콘솔 주소 `…/mcp/{숫자}` 의 숫자가 `mcpId` 다.
 4. **클라이언트 B 만들기**(대표자, 메일 받은 뒤 24시간 안): 2번 명령에서 `pending` 자리만 받은 `mcpId` 로 바꿔 실행 → 콘솔 MCP 수정에서 Client ID·Secret 을 B 값으로 바꿔 저장. 콜백 주소(비밀 아님)는 개발 1에게 알려 준다(연결 종류·동의 화면 확인용).
-5. **비공개 시험**(5-4).
+5. **비공개 시험**(5-4). **완료**(2026-12-19, 결과는 5-5).
 6. **국내 응답 시간 측정**(8-4).
-7. **심사 요청**: 대표자 승인 뒤 대표자가 직접. 심사 계정은 요청 화면에 대표자가 넣는다.
+7. **심사 요청**: 대표자 승인 뒤 대표자가 직접. 그 전에 콘솔에서 **지연 인증 끔** 확인. 심사 계정은 요청 화면에 대표자가 넣는다.
 8. 통과 후 '전체 공개' 전환도 대표자 승인 뒤.
 
 ### 5-4. 비공개 시험 방법 (재검토 2026-12-16)
@@ -135,8 +135,29 @@
 | 나. PlayMCP AI 채팅(지연 인증 끔) | 콘솔에서 지연 인증만 잠시 끔 | 상세 미리보기 → AI 채팅에 적용 → 처음에 로그인 → 4장 문장 | 로그인 뒤 17개가 모두 되는지(공개 도구도 토큰과 함께 정상) |
 
 - 가 가 되지 않으면(심사 전 MCP 를 도구함에 담을 수 없는 경우 등) 나 로 시험한다. 서버는 두 설정 모두 그대로 동작한다(토큰이 있으면 공개 도구도 됨, 없으면 공개 도구만).
-- 심사 요청 때 지연 인증을 켤지는 시험 결과와 카카오 답(6장)을 보고 정한다. 켜면 공개 도구를 로그인 없이 쓰는 장점이 있고, 끄면 심사자가 AI 채팅으로 바로 시험할 수 있다.
+- **심사 요청 때 지연 인증 끔으로 확정**(2026-12-19). 비공개 시험에서 켬 상태의 AI 채팅은 회원 도구가 'error while calling tool'(서버 401)로 실패했다(카카오 안내대로 AI 채팅 미지원). 끔이면 처음에 로그인하고 17개가 모두 된다. 심사는 AI 채팅 동작을 중요하게 본다.
+- **계정 바꾸기**: PlayMCP 설정 → 인증 정보 관리에서 이 MCP 의 Key 삭제 + retailtok 로그아웃 뒤 다시 로그인.
+- 시범 계정 로그인은 이메일+비밀번호(구글·카카오 단추 아님).
 - 시험 결과(화면 캡처나 응답 문장)를 개발 1에게 주면 고칠 점을 정리한다. 로그인 시험 계정은 시범매장 경영자(비밀번호 Secret `retailtok-seed-password`)와 시범 소비자다.
+
+### 5-5. 비공개 시험 결과 (2026-12-19, PlayMCP AI 채팅, 지연 인증 끔, 병합·배포 세션 정리)
+
+| # | 계정 | 불린 도구 | 결과 |
+| --- | --- | --- | --- |
+| 1 | 소비자 | find_stores → get_store_homepage | 성공('홈페이지 열기' 링크, slug `retailtok-demo`) |
+| 2 | 소비자(로그인 전 공개 도구) | search_public_products | 성공(공개 상품 8개) |
+| 3 | 소비자 | send_store_message | 확인 질문 뒤 성공 |
+| 4 | 소비자 | list_my_store_messages | 성공(답 대기 중 표시) |
+| 5 | 경영자 | workspace → get_today_tasks | 성공(발주 초안·문의·알림, 3번 요청 알림 포함) |
+| 6 | 경영자 | list_customer_messages → reply_customer_message | 확인 뒤 성공 |
+| 7 | 경영자 | list_listings → update_listing_price / list_orders → create_order_draft | 확인 뒤 성공(판매가 1,500→1,600, 생수 2L 10개 초안, '보내지 않음' 안내) |
+| 8 | 경영자 | search_products → add_listings | 종이컵 찾고 추가 확인 질문까지 정상(MARK8) |
+| 9 | 경영자 | (처음 문장은 내용 되물음) | 문장에 상품·할인 내용이 없어 AI 가 물어봄 → 4장 문장에 내용을 넣음(MARK9) |
+| 10 | 경영자 | prepare_trade_document | 성공(합계 27,600, 거래일 비어 있음 확인 안내) |
+| 거절 | 소비자 | workspace | '매장 판매 상품 관리' → 소속 없음 안내(정상) |
+| 거절 | 경영자 | — | '발주 바로 보내기'·'대금 결제' 모두 거절 + 웹 화면 링크(정상) |
+
+오류·이상 문구 없음. 고칠 코드 없음. 동의 화면 제목은 클라이언트 등록 이름을 그대로 쓰므로 `retailtok PlayMCP` 이름으로 클라이언트를 새로 등록해 콘솔 값을 바꾼다(5-3 의 명령에서 이름만 다름, MARKCLIENT). 옛 클라이언트는 시험이 끝난 뒤 `oauth-client-remove` 로 정리.
 
 ## 6. 카카오에 물어볼 것 (IR 7장 중 남은 것)
 
