@@ -1,5 +1,6 @@
 import {
   consentPolicyKinds,
+  participationAudiences,
   policyChangeTypeLabel,
   policyKindLabel,
   policyNoticeDays,
@@ -230,6 +231,9 @@ export async function publishPolicy(db: DbOrTx, id: string, actorUserId: string,
   await lockScope(db, doc.kind, doc.audience);
   const fresh = (await db.query.policyDocuments.findFirst({ where: eq(policyDocuments.id, id) }))!;
   if (fresh.status !== 'draft') throw conflict('POLICY_NOT_DRAFT', '초안만 게시할 수 있습니다.');
+  if (fresh.kind === 'participation' && !participationAudiences.includes(fresh.audience)) {
+    throw badRequest('POLICY_AUDIENCE', '사업 참여 약관은 매장·공급자·협업체·크리에이터 가운데 적용 대상을 골라 새 초안으로 만들어 주세요.');
+  }
   const [open] = await db
     .select()
     .from(policyDocuments)

@@ -5,6 +5,7 @@ import {
   publicInquiryKinds,
   type PublicInquiryKind,
   policyAudienceLabel,
+  participationAudiences,
   policyAudiences,
   policyChangeTypeLabel,
   policyKindLabel,
@@ -668,7 +669,6 @@ interface PubDiff {
   lines: { op: 'same' | 'add' | 'del'; text: string }[];
 }
 
-const participationAudiences: PolicyAudience[] = ['store', 'supplier', 'cooperative', 'creator'];
 
 /**
  * 약관 공개 화면: 지금 판(또는 ?version= 판) 원문, 시행 예정 판 안내, 모든 이전 판 목록·내려받기, 신구 비교(?compare=1).

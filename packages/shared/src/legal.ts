@@ -39,6 +39,8 @@ export const policyAudienceLabel: Record<PolicyAudience, string> = {
   cooperative: '협업체',
   creator: '크리에이터',
 };
+/** 사업 참여 약관의 적용 대상. 참여 약관은 사업 참여자 유형별로만 두고 '전체 회원'으로 두지 않는다(신청 화면이 유형별로 찾는다) */
+export const participationAudiences: readonly PolicyAudience[] = ['store', 'supplier', 'cooperative', 'creator'];
 
 /** 개정 종류와 최소 사전 공지 일수 */
 export const policyChangeTypes = ['initial', 'minor', 'major'] as const;
@@ -80,14 +82,19 @@ const draftFields = {
   /** 운영자가 쓰는 신구 대조 설명(조항별 변경 요약). 본문 줄 단위 비교는 자동으로 만든다 */
   comparison: z.string().trim().max(20_000),
 };
-export const savePolicyInput = z.object({
-  kind: z.enum(policyKinds),
-  audience: z.enum(policyAudiences).default('all'),
-  ...draftFields,
-  changeType: draftFields.changeType.default('initial'),
-  changeReason: draftFields.changeReason.default(''),
-  comparison: draftFields.comparison.default(''),
-});
+export const savePolicyInput = z
+  .object({
+    kind: z.enum(policyKinds),
+    audience: z.enum(policyAudiences).default('all'),
+    ...draftFields,
+    changeType: draftFields.changeType.default('initial'),
+    changeReason: draftFields.changeReason.default(''),
+    comparison: draftFields.comparison.default(''),
+  })
+  .refine((v) => v.kind !== 'participation' || participationAudiences.includes(v.audience), {
+    path: ['audience'],
+    message: '사업 참여 약관은 매장·공급자·협업체·크리에이터 가운데 적용 대상을 골라야 합니다.',
+  });
 export type SavePolicyInput = z.infer<typeof savePolicyInput>;
 /** 초안 고치기: 보낸 항목만 바꾼다. 종류·적용 대상은 바꾸지 않는다(새 초안으로 만든다) */
 export const updatePolicyInput = z.object(draftFields).partial();

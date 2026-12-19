@@ -223,6 +223,11 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
   gcloud run jobs execute retailtok-ops --args dist/scripts/policy-reset-v1.js,--by,<운영자 이메일> --region asia-northeast3 --wait
   ```
   미리보기의 `source`(새 제1판에 쓸 판)·`removed`(지울 판)·`launchLeft`(남은 '펀딩', 0이어야 함)를 확인한 뒤 같은 명령에 `,--apply` 를 붙인다. 채우지 않은 자리(〔…〕)가 있는 초안은 건너뛴다(`blocked-placeholder`). 서비스 시작 뒤에는 쓰지 않는다.
+- **사업 참여 약관 적용 대상 바로잡기(2026-12-19, 대표자 지시)**: '전체 회원' 대상으로 게시된 사업 참여 약관은 매장·공급자·협업체·크리에이터 신청 화면이 찾지 못한다. 같은 본문으로 네 대상의 제1판(최초 제정, 오늘 시행)을 게시하고, '전체 회원' 판은 지우지 않고 어제로 적용을 끝낸다. 개별 통지·메일·다시 동의는 없다. 미리보기 뒤 `--apply`(retailtok 은 참여 약관이 없어 `source: null` 로 아무것도 하지 않는다):
+  ```bash
+  gcloud run jobs execute o4o-retail-ops --args dist/scripts/policy-participation-audience.js,--by,<운영자 이메일> --region asia-northeast3 --wait
+  ```
+  미리보기에서 `source`(전체 회원 판)가 하나, `created` 가 네 대상 모두 `would-create`, `endSource` 가 `would-end` 인지 확인한 뒤 같은 명령에 `,--apply` 를 붙인다. 다시 실행하면 `source: null` 로 그대로다. 앞으로 관리 화면·API 는 사업 참여 약관을 '전체 회원' 대상으로 만들거나 게시하지 않는다.
 - **retailtok 개인정보처리방침 빈칸 채움(2026-12-18, 대표자 지시)**: 수탁업체(제6조)·국외 이전(제9조)·보호책임자(제15조)를 저장소 원문(`legal/retailtok-policies.ts`)에 채웠다. retailtok 에서만, 미리보기 뒤 `--apply`. 이용약관은 본문이 같으면 `unchanged` 로 그대로 둔다(동의 기록 유지):
   ```bash
   gcloud run jobs execute retailtok-ops --args dist/scripts/policy-reset-v1.js,--by,<운영자 이메일>,--retailtok-privacy --region asia-northeast3 --wait
