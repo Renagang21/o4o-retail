@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { AiConnectionStatus } from '@o4o-retail/shared';
 import { api, type Me, type MembershipView } from '../api';
 import { Badge, ErrorNote, useLoad } from '../ui';
+import { go } from '../public/PublicSite';
 import { orgHref } from '../site';
 import { PlaceLink } from '../shell/TopBar';
 import { menuFor } from '../shell/workspaceMenu';
@@ -52,9 +53,9 @@ function PersonalMessages() {
   const thread = messages.data?.items.find((t) => t.status !== 'closed');
   return (
     <section className="card">
-      <header className="card-head"><h2>내 문의</h2><a href="/my/messages">전체 보기</a></header>
+      <header className="card-head"><h2>내 문의</h2><a href="/my/messages" onClick={go('/my/messages')}>전체 보기</a></header>
       {thread ? (
-        <a className="mh-featured" href="/my/messages">
+        <a className="mh-featured" href="/my/messages" onClick={go('/my/messages')}>
           <span>{thread.storeReplied ? '답변 도착' : '답변 대기'}</span>
           <strong>{thread.store.name}</strong>
           <span className="mh-enter">문의 내역 보기 →</span>
@@ -99,7 +100,7 @@ function Notices({ me, orgs }: { me: Me; orgs: MembershipView[] }) {
   return (
     <section className="card">
       <h2>읽지 않은 알림</h2>
-      <a href="/my/notifications" className="mh-row"><span>개인 알림</span><b>{me.noticesUnread == null ? '미확인' : me.noticesUnread + '건'}</b></a>
+      <a href="/my/notifications" onClick={go('/my/notifications')} className="mh-row"><span>개인 알림</span><b>{me.noticesUnread == null ? '미확인' : me.noticesUnread + '건'}</b></a>
       {orgs.slice(0, limit).map((m) => <OrgNotice m={m} key={m.orgId} />)}
       {orgs.length > limit && <button className="btn" onClick={() => setLimit(limit + 3)}>사업체 더 보기</button>}
     </section>
@@ -118,7 +119,7 @@ function Connections({ orgs }: { orgs: MembershipView[] }) {
       {orgs.filter(pcAllowed).map((m) => (
         <a className="mh-row" key={m.orgId} href={orgHref(m.kind, m.orgId) + '&item=pc'}><span>{m.name}</span><b>PC 연결·설정</b></a>
       ))}
-      <a className="mh-row" href="/my/ai"><span>ChatGPT<small>{list.loading ? '확인 중' : chat.label}</small></span><b>연결 관리</b></a>
+      <a className="mh-row" href="/my/ai" onClick={go('/my/ai')}><span>ChatGPT<small>{list.loading ? '확인 중' : chat.label}</small></span><b>연결 관리</b></a>
       {url ? <a className="mh-row" href={url} target="_blank" rel="noopener noreferrer">
         <span>모두의 AI<small>{list.loading ? '확인 중' : play.label}</small></span><b>{play.connected ? '열기' : '연결'}</b>
       </a> : <div className="mh-row"><span>모두의 AI</span><button className="btn btn-sm" disabled>{cfg.loading ? '확인 중' : cfg.error ? '확인하지 못함' : '승인 요청 중'}</button></div>}
@@ -150,7 +151,7 @@ export function Overview({ me }: { me: Me }) {
       <div className="stack">
         {!current && <PersonalMessages />}
         <section className="card" aria-label="내 업무 공간">
-          <header className="card-head"><h2>{current ? '내 업무 공간' : '이용할 서비스'}</h2><a href="/my/services">서비스 이용·신청</a></header>
+          <header className="card-head"><h2>{current ? '내 업무 공간' : '이용할 서비스'}</h2><a href="/my/services" onClick={go('/my/services')}>서비스 이용·신청</a></header>
           <ErrorNote error={error} loads={[prefs]} />
           {group('즐겨찾기', pinned)}
           {group('내 사업체', others.filter((p) => p.group === '내 사업체'))}
@@ -174,7 +175,7 @@ export function Overview({ me }: { me: Me }) {
         <Notices me={me} orgs={orgs} />
         <Connections orgs={orgs} />
         <StartSummaryCard />
-        <a className="summary-item" href="/my/activity"><strong>커뮤니티 활동 →</strong>
+        <a className="summary-item" href="/my/activity" onClick={go('/my/activity')}><strong>커뮤니티 활동 →</strong>
           <span>{activity.data ? '내 글 ' + activity.data.posts.length + ' · 댓글 ' + activity.data.comments.length : activity.error ? '미확인' : '확인 중…'}</span>
         </a>
       </div>

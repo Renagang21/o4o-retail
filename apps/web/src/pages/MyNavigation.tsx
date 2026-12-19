@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { hasPermission } from '@o4o-retail/shared';
 import { kindLabel, roleLabel, type Me, type MembershipView } from '../api';
+import { go } from '../public/PublicSite';
 import { orgHref } from '../site';
 import { liveMemberships, membershipStatus, recordVisit } from '../shell/places';
 
@@ -65,7 +66,7 @@ export function MyNavigation({ me, path }: { me: Me | null; path: MyPath }) {
         <div key={heading}>
           {heading && <h3>{heading}</h3>}
           {paths.map((href) => (
-            <a key={href} href={href} aria-current={path === href ? 'page' : undefined}
+            <a key={href} href={href} onClick={go(href)} aria-current={path === href ? 'page' : undefined}
                className={'my-nav-item' + (path === href ? ' is-active' : '')}>
               {MY_VIEWS.find((v) => v.path === href)?.label}
               {href === '/my/notifications' && count}
@@ -86,9 +87,9 @@ export function MyNavigation({ me, path }: { me: Me | null; path: MyPath }) {
         <a href="/"><Icon name="home" />메인</a>
         {orgs.length > 1 ? <button onClick={() => setSheet('업무 공간')}><Icon name="work" />업무 공간</button>
           : single ? <a href={orgHref(single.kind, single.orgId)} onClick={() => recordVisit('org:' + single.orgId)}><Icon name="work" />업무 공간</a>
-          : <a href="/my/messages" aria-current={path === '/my/messages' ? 'page' : undefined}><Icon name="chat" />내 문의</a>}
-        <a href="/my/notifications" aria-current={path === '/my/notifications' ? 'page' : undefined}><Icon name="bell" />알림{count}</a>
-        <a href="/my" aria-current={path === '/my' ? 'page' : undefined}><Icon name="user" />My Home</a>
+          : <a href="/my/messages" onClick={go('/my/messages')} aria-current={path === '/my/messages' ? 'page' : undefined}><Icon name="chat" />내 문의</a>}
+        <a href="/my/notifications" onClick={go('/my/notifications')} aria-current={path === '/my/notifications' ? 'page' : undefined}><Icon name="bell" />알림{count}</a>
+        <a href="/my" onClick={go('/my')} aria-current={path === '/my' ? 'page' : undefined}><Icon name="user" />My Home</a>
         <button onClick={() => setSheet('전체 메뉴')}><Icon name="menu" />전체 메뉴</button>
       </nav>
       <dialog className="mh-sheet" ref={dialog} aria-label={sheet ?? '메뉴'} onClose={() => setSheet(null)}
