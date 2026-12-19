@@ -83,6 +83,11 @@ async function stopRenewal(db: DbOrTx, orgId: string, now: Date) {
     .update(subscriptions)
     .set({ status: 'canceled', cancelAtPeriodEnd: true, updatedAt: now })
     .where(and(eq(subscriptions.orgId, orgId), eq(subscriptions.status, 'active')));
+  // 결제 실패로 재시도 중인 구독은 결제되지 않은 기간이므로 바로 끝내 재시도를 멈춘다
+  await db
+    .update(subscriptions)
+    .set({ status: 'expired', cancelAtPeriodEnd: false, updatedAt: now })
+    .where(and(eq(subscriptions.orgId, orgId), eq(subscriptions.status, 'past_due')));
 }
 
 async function schedule(

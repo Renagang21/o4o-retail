@@ -108,12 +108,14 @@ describe('매장 판매·재고 수집', () => {
     expect((await manager.request('POST', '/api/org/store-data/import', { org, body: { kind: 'stock', fileName: 's.csv', from: d1, to: d0, rows: [{ name: 'a', qty: 1 }] } })).status).toBe(400);
     expect((await stock([{ barcode: gtin, qty: 1 }, { barcode: 'P-001', qty: 0 }, { name: '가상 두부', qty: 100 }])).body).toMatchObject({ items: 3, matched: 1 });
 
-    // 발주 추천: 7일 평균 × 14일 − 재고. 재고 넉넉한 두부는 빠지고, 다 떨어진 반찬이 먼저
+    // 발주 추천: 판매 자료가 있는 날의 평균 × 14일 − 재고. 7일 중 자료는 3일뿐이므로 3으로 나눈다(없는 날을 판매 0으로 세지 않음)
+    // 재고 넉넉한 두부는 빠지고, 다 떨어진 반찬이 먼저
     const rec = (await manager.request('GET', '/api/org/store-data/recommendations?days=7&coverDays=14', { org })).body;
     expect(rec.stockDay).toBe(d0);
+    expect(rec.notes.join(' ')).toContain('판매 자료가 있는 날은 3일');
     expect(rec.items.map((i: { name: string }) => i.name)).toEqual(['자체 반찬', '보리차 500ml']);
-    expect(rec.items[0]).toMatchObject({ stock: 0, avgDaily: 1, suggestQty: 14, daysLeft: 0, supplyOffers: 0 });
-    expect(rec.items[1]).toMatchObject({ stock: 1, suggestQty: 5, productId, supplyOffers: 1 });
+    expect(rec.items[0]).toMatchObject({ stock: 0, avgDaily: 2.33, suggestQty: 33, daysLeft: 0, supplyOffers: 0 });
+    expect(rec.items[1]).toMatchObject({ stock: 1, avgDaily: 1, suggestQty: 13, productId, supplyOffers: 1 });
     // 추천에 공급자·공급가가 함께 오고, 그 공급자로 발주 초안을 바로 만든다(5차 보완)
     expect(rec.items[1].offers).toEqual([{ supplierOrgId: supOrg, supplierName: '가상 유통', supplyPriceWon: 900 }]);
     const fromRec = await manager.request('POST', '/api/org/orders', {
