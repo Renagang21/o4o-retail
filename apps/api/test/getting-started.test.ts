@@ -381,7 +381,7 @@ describe('ChatGPT 연결 안내 화면 예시의 도구 이름', () => {
   it('AiConnections.tsx 예시의 tool 은 모두 실제 도구 이름', async () => {
     const { readFileSync } = await import('node:fs');
     const src = readFileSync(new URL('../../web/src/pages/AiConnections.tsx', import.meta.url), 'utf8');
-    const used = [...src.matchAll(/tool: '([a-z_]+)'/g)].map((m) => m[1]);
+    const used = [...src.matchAll(/tool: '([a-z_]+)'/g)].map((m) => m[1]!);
     expect(used.length).toBeGreaterThan(10);
     const all = new Set([...mcpToolCatalog('general', 'legacy'), ...mcpToolCatalog('chatgpt', 'common')].map((t) => t.name));
     expect(used.filter((n) => !all.has(n))).toEqual([]);
