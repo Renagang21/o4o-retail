@@ -72,6 +72,8 @@ export function MyNavigation({ me, path }: { me: Me | null; path: MyPath }) {
               {href === '/my/notifications' && count}
             </a>
           ))}
+          {/* 공동 매장 찾기(대표 주소 /find): 일반 회원·사업 참여 회원 모두, PC 옆 메뉴·태블릿/휴대폰 전체 메뉴 공통 */}
+          {heading === '' && <a className="my-nav-item" href="/find">매장 찾기</a>}
           {heading === '연결 및 설정' && pcs.length > 0 && (pcs.length === 1 && pcs[0]
             ? jump(pcs[0], true, 'PC 연결')
             : <button className="my-nav-item" onClick={() => setSheet('PC 연결')}>PC 연결</button>)}

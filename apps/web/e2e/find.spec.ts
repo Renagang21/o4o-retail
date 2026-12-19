@@ -64,4 +64,11 @@ test('로그인 없이 매장을 찾고, 문의하기 → 로그인 → 첫 동�
   await page.getByLabel(/보낼 글/).fill('곡물차 종류가 궁금합니다');
   await page.getByRole('button', { name: '보내기' }).click();
   await expect(page.getByRole('dialog')).toContainText('문의를 보냈습니다');
+  await page.getByRole('dialog').getByRole('button', { name: '확인' }).click();
+
+  // 로그인한 회원은 My Home 메뉴에서 다시 매장 찾기로 간다
+  await page.goto('/my');
+  await page.getByRole('navigation', { name: 'My Home 메뉴' }).first().getByRole('link', { name: '매장 찾기', exact: true }).click();
+  await expect(page).toHaveURL(/\/find$/);
+  await expect(page.getByRole('heading', { name: '매장 찾기' })).toBeVisible();
 });
