@@ -31,11 +31,16 @@ export function MyStoreMessages() {
       title="내 문의"
       {...listState(list)}
       isEmpty={!list.data?.length}
-      emptyMessage="매장에 보낸 문의가 없습니다. 매장 홈페이지의 '문의'나 AI 대화에서 매장에 문의하거나 상품을 들여 달라고 요청할 수 있습니다."
+      emptyMessage="매장에 보낸 문의가 없습니다. '매장 찾기'로 매장을 찾거나 매장 홈페이지의 '문의'나 AI 대화에서 매장에 문의하거나 상품을 들여 달라고 요청할 수 있습니다."
       actions={
-        <button className="btn btn-sm" onClick={() => void list.reload()}>
-          새로 보기
-        </button>
+        <>
+          <a className="btn btn-sm btn-primary" href="/find">
+            매장 찾기
+          </a>
+          <button className="btn btn-sm" onClick={() => void list.reload()}>
+            새로 보기
+          </button>
+        </>
       }
       pagination={page.pagination}
     >

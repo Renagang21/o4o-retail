@@ -238,3 +238,20 @@ test('AI 연결 화면: 연결 상태(지금)와 마지막 이용 기록을 나�
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   }
 });
+
+test('My Home 메뉴·바로가기는 화면을 새로 읽지 않고 이동한다', async ({ page }) => {
+  await signUp(page.request, 'mh-nav');
+  await page.goto('/my');
+  await page.evaluate(() => ((window as unknown as { mhMark: number }).mhMark = 1));
+  await page.getByRole('navigation', { name: 'My Home 메뉴' }).first().getByRole('link', { name: '알림' }).click();
+  await expect(page).toHaveURL(/\/my\/notifications$/);
+  await page.getByRole('navigation', { name: 'My Home 메뉴' }).first().getByRole('link', { name: '내 홈' }).click();
+  await expect(page).toHaveURL(/\/my$/);
+  expect(await page.evaluate(() => (window as unknown as { mhMark?: number }).mhMark)).toBe(1);
+  if (process.env.E2E_CAPTURE_DIR) {
+    for (const [w, h, n] of [[1280, 900, 'pc'], [390, 844, 'phone']] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.screenshot({ path: `${process.env.E2E_CAPTURE_DIR}/myhome-${n}.png`, fullPage: true });
+    }
+  }
+});

@@ -182,7 +182,7 @@ test('관리자 계정도 대표 홈·My Home 에서는 일반 회원과 같다(
   }
 });
 
-test('My Home: 8개 메뉴, 복수 사업체 진입, 즐겨찾기는 서버에 저장되어 다른 기기에서도 같고, 이동하면 최근 이동에 남는다', async ({ page, browser }) => {
+test('My Home: 개인 메뉴와 PC 연결, 복수 사업체 진입, 즐겨찾기는 서버에 저장되어 다른 기기에서도 같고, 이동하면 최근 이동에 남는다', async ({ page, browser }) => {
   const email = await signUpAt(page, 'home-b');
   await page.goto(`${at('store')}/`);
   const s1 = JSON.parse((await post(page, '/api/organizations', { kind: 'store', name: '홈 시험 매장' })).body).id as string;
@@ -191,13 +191,14 @@ test('My Home: 8개 메뉴, 복수 사업체 진입, 즐겨찾기는 서버에 �
 
   await page.goto(`${at()}/my`);
   const nav = page.getByRole('navigation', { name: 'My Home 메뉴' });
-  for (const name of ['홈', '알림', '서비스 이용·신청', '커뮤니티 활동', '내 정보', 'AI 연결', '계정 설정', '문의·개선 요청']) {
+  for (const name of ['내 홈', '처음 시작하기', '알림', '내 문의', '서비스 이용·신청', '커뮤니티 활동', '내 정보', 'AI 연결', '계정 설정', '문의·개선 요청']) {
     await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
   }
   const space = page.getByRole('region', { name: '내 업무 공간' });
   await expect(space.getByRole('link', { name: /홈 시험 매장/ })).toHaveAttribute('href', `${at('store')}/?org=${s1}`);
   await expect(space.getByRole('link', { name: /홈 시험 공급/ })).toHaveAttribute('href', `${at('supplier')}/?org=${s2}`);
   await expect(space.getByText('승인 대기', { exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'PC 연결', exact: true })).toHaveAttribute('href', `${at('store')}/?org=${s1}&item=pc`);
   await expect(space.getByRole('link', { name: /상품 런칭/ })).toBeVisible();
 
   await space.getByRole('button', { name: '홈 시험 매장 즐겨찾기' }).click();
@@ -211,6 +212,7 @@ test('My Home: 8개 메뉴, 복수 사업체 진입, 즐겨찾기는 서버에 �
   await expect(p2.getByRole('region', { name: '내 업무 공간' }).getByRole('button', { name: '홈 시험 매장 즐겨찾기 해제' }).first()).toBeVisible();
   const overflow = await p2.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
+  await expect(p2.locator('.mh-bottom').getByRole('link', { name: '업무 공간' })).toHaveAttribute('href', `${at('store')}/?org=${s1}`);
   await other.close();
 
   // 이동하면 최근 이동에 남는다
@@ -327,7 +329,15 @@ test('휴대폰: My Home 의 모든 메뉴와 대표 홈이 가로로 넘치지 
       expect(overflow, path).toBeLessThanOrEqual(1);
     }
     await page.goto(`${at()}/my`);
-    await page.getByRole('navigation', { name: 'My Home 메뉴' }).getByRole('link', { name: '계정 설정', exact: true }).click();
+    const bottom = page.getByRole('navigation', { name: '하단 바로가기' });
+    await expect(bottom.getByRole('link', { name: '내 문의' })).toHaveAttribute('href', '/my/messages');
+    await bottom.getByRole('button', { name: '전체 메뉴' }).click();
+    const sheet = page.getByRole('dialog', { name: '전체 메뉴' });
+    await expect(sheet.getByText('PC 연결', { exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+    await bottom.getByRole('button', { name: '전체 메뉴' }).click();
+    await sheet.getByRole('link', { name: '계정 설정', exact: true }).click();
     await expect(page).toHaveURL(`${at()}/my/settings`);
     await page.getByRole('button', { name: /서비스/ }).click();
     await expect(page.getByRole('menu', { name: '서비스 전환' })).toBeVisible();
@@ -365,6 +375,12 @@ test('매장이 하나면 다른 매장 선택이 없고, 둘이면 이름 옆�
   await expect(page).toHaveURL(`${at()}/my`);
   await page.getByRole('region', { name: '내 업무 공간' }).getByRole('link', { name: /선택시험 1호점/ }).click();
   await expect(page.getByRole('heading', { name: '선택시험 1호점' })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${at()}/my`);
+  await page.locator('.mh-bottom').getByRole('button', { name: '업무 공간' }).click();
+  const chooser = page.getByRole('dialog', {name: '업무 공간'});
+  await expect(chooser.getByRole('link', {name: /선택시험 1호점/})).toBeVisible();
+  await expect(chooser.getByRole('link', {name: /선택시험 2호점/})).toBeVisible();
 });
 
 test('휴대폰: 매장 업무 화면의 영역·항목 줄과 매장 관리 메뉴가 넘치지 않는다', async ({ browser }) => {
