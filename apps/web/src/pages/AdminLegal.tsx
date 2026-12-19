@@ -1,6 +1,7 @@
 import { useCan } from './adminNav';
 import {
   policyAudienceLabel,
+  participationAudiences,
   policyAudiences,
   policyChangeTypeLabel,
   policyChangeTypes,
@@ -72,7 +73,9 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
   const rows = list.data ?? [];
   const live = (k: PolicyKind, a: PolicyAudience) => rows.some((r) => r.kind === k && r.audience === a && (r.phase === 'current' || r.phase === 'scheduled'));
 
-  const startNew = (kind: PolicyKind = 'terms', audience: PolicyAudience = 'all') => {
+  const startNew = (kind: PolicyKind = 'terms', picked: PolicyAudience = 'all') => {
+    // 사업 참여 약관은 '전체 회원'으로 두지 않는다
+    const audience = kind === 'participation' && !participationAudiences.includes(picked) ? 'store' : picked;
     const revision = live(kind, audience);
     setDetail(null);
     setForm({
@@ -165,7 +168,7 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
             <label>
               적용 대상
               <select disabled={!!form.id} value={form.audience} onChange={(e) => startNew(form.kind, e.target.value as PolicyAudience)}>
-                {policyAudiences.map((a) => (
+                {(form.kind === 'participation' ? participationAudiences : policyAudiences).map((a) => (
                   <option key={a} value={a}>
                     {policyAudienceLabel[a]}
                   </option>
