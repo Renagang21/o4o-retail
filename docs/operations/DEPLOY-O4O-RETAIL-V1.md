@@ -511,3 +511,10 @@ gcloud projects get-iam-policy "$PROJECT" --flatten "bindings[].members" \
 10. **시험용 Windows PC**: 통합 시험 때 준비한다.
 11. **저장소 공개 상태**: 지시 전까지 Public 을 유지한다.
     - 비밀값·식별값은 저장소에 없다. 저장소 변수·Secret Manager 에만 둔다.
+
+### 6-8. 공동 매장 찾기 (2026-12-19, 마이그레이션 없음)
+
+- 새 환경변수 `PEER_SERVICE_ORIGIN`(선택): 상대 서비스 대표 주소. `deploy.yml`(o4o-retail) 은 `https://retailtok.co.kr`, `deploy-retailtok.yml` 은 `https://o4o-retail.co.kr` 를 고정으로 넘긴다(저장소 변수 아님). 비우면 자기 서비스만 찾는다. 운영에서는 https 출처만 받는다.
+- 동작: `/find` 화면 → `/api/public/find` 가 자기 결과에 상대의 `/api/public/stores` 결과를 1.5초 안에 받아 합친다. 상대가 늦거나 멈춰도 자기 결과는 그대로 나오고 화면에 '일부를 불러오지 못했습니다' 가 보인다. 상대의 `/stores` 는 다시 상대를 부르지 않는다.
+- 끄기: 두 워크플로에서 `PEER_SERVICE_ORIGIN` 줄을 빼고 배포(또는 `gcloud run services update … --remove-env-vars PEER_SERVICE_ORIGIN`).
+- 배포 뒤 확인: `curl -s 'https://retailtok.co.kr/api/public/stores?q=보리차'`·`curl -s 'https://o4o-retail.co.kr/api/public/find?q=보리차'` 가 200 이고 `peerFailed` 가 `false`.

@@ -65,6 +65,8 @@ jobs:
       PUBLIC_ORIGIN: https://pub.o4o-retail.co.kr
       # 모두의 AI용 매장 서비스(PlayMCP 등록 주소, ADR-0003 6장). 부하분산기 호스트 규칙·인증서가 붙기 전에는 이 호스트로 오는 요청이 없다
       RETAILTOK_ORIGIN: https://retailtok.co.kr
+      # 공동 매장 찾기의 상대 서비스(retailtok) 대표 주소: /api/public/find 가 상대의 /api/public/stores 를 한 번 부른다
+      PEER_SERVICE_ORIGIN: https://retailtok.co.kr
       # 승인·게시된 해당 서비스의 앱 상세 링크만 저장소 변수로 설정한다
       CHATGPT_APP_URL: ${{ vars.CHATGPT_APP_URL }}
       PLAYMCP_APP_URL: ${{ vars.PLAYMCP_APP_URL }}
@@ -97,7 +99,7 @@ jobs:
         run: |
           RUN_SA="o4o-retail-run@${PROJECT}.iam.gserviceaccount.com"
           SQL="${PROJECT}:${REGION}:${SQL_INSTANCE}"
-          ENV_VARS="NODE_ENV=production,BETTER_AUTH_URL=${APP_ORIGIN},WEB_ORIGINS=${APP_ORIGIN},PUBLIC_ORIGIN=${PUBLIC_ORIGIN},RETAILTOK_ORIGIN=${RETAILTOK_ORIGIN}"
+          ENV_VARS="NODE_ENV=production,BETTER_AUTH_URL=${APP_ORIGIN},WEB_ORIGINS=${APP_ORIGIN},PUBLIC_ORIGIN=${PUBLIC_ORIGIN},RETAILTOK_ORIGIN=${RETAILTOK_ORIGIN},PEER_SERVICE_ORIGIN=${PEER_SERVICE_ORIGIN}"
           ENV_VARS="${ENV_VARS},TRUST_PROXY_HOPS=2,DB_POOL_MAX=5,GOOGLE_CLOUD_PROJECT=${PROJECT}"
           ENV_VARS="${ENV_VARS},GCS_PRIVATE_BUCKET=${GCS_PRIVATE_BUCKET},GCS_PUBLIC_BUCKET=${GCS_PUBLIC_BUCKET}"
           if [ -n "$CHATGPT_APP_URL" ]; then

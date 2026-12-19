@@ -273,7 +273,7 @@ export async function buildApp(
   // 홈페이지 변경을 검색엔진에 알림(운영 https 공개 주소에서만, 보내고 잊기)
   configureIndexNow({ db, secret: env.BETTER_AUTH_SECRET, publicOrigin: site.publicOrigin, enabled: env.NODE_ENV === 'production' && site.publicOrigin.startsWith('https://'), log: app.log });
   siteRoutes(app, ctx, { publicOrigin: site.publicOrigin });
-  publicRoutes(app, ctx, { publicOrigin: site.publicOrigin, apexOrigin: site.apex });
+  publicRoutes(app, ctx, { publicOrigin: site.publicOrigin, apexOrigin: site.apex, peerOrigin: env.PEER_SERVICE_ORIGIN?.replace(/\/$/, '') });
   cooperationRoutes(app, ctx);
   legalRoutes(app, ctx);
   contractRoutes(app, ctx);
