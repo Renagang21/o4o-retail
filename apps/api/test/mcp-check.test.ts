@@ -31,6 +31,19 @@ describe('PlayMCP 점검 스크립트', () => {
     expect(f.server.avg).toBeLessThanOrEqual(f.total.avg);
   });
 
+  it('retailtok 서비스 주소(/mcp)도 모든 점검을 통과한다(설명의 서비스 이름은 retailtok(리테일톡))', async () => {
+    const rt = await createTestApp({ env: { APP_SERVICE: 'retailtok' } });
+    try {
+      const rtBase = await rt.app.listen({ port: 0, host: '127.0.0.1' });
+      const m = await import(pathToFileURL(resolve(__dirname, '../../../scripts/mcp-check.mjs')).href);
+      const r = await m.checkMcp(`${rtBase}/mcp`, { runs: 2 });
+      expect(r.tools).toBe(17);
+      expect(r.checks.filter((c: { ok: boolean }) => !c.ok)).toEqual([]);
+    } finally {
+      await rt.app.close();
+    }
+  });
+
   it('ChatGPT 심사본(/mcp, 55개)은 PlayMCP 기준을 통과하지 못한다(도구 수·인증)', async () => {
     const m = await import(pathToFileURL(resolve(__dirname, '../../../scripts/mcp-check.mjs')).href);
     const r = await m.checkMcp(`${base}/mcp`, { runs: 1 });

@@ -21,7 +21,7 @@
 | retailtok 로그인·동의 화면 | 관리자 Google 로그인 확인(병합·배포). `/login`·`/consent` 응답 확인. 회원 OAuth 연결은 비공개 시험(5장)에서 확인 |
 | 운영자 지정·약관 게시 | **완료**(대표자, 2026-12-16). 구독제가 없어 하단 '해지·환불 정책' 링크는 숨김(#126) |
 | PlayMCP 콘솔 | 도구 17개 '정보 불러오기' **성공**(대표자). OAuth 임시 등록은 Client ID·Secret 이 있어야 해서 5장 순서 2로 먼저 만든다 |
-| 국내 응답 시간 | 서버 처리 시간은 실측(8장). 국내 망 측정은 서울 지역 작업으로 배포 뒤 바로 가능(8-4). 회원 도구 운영 측정만 **가비아 해결 뒤** |
+| 국내 응답 시간 | **서울 측정 통과**(2026-12-19, 8-6): 이어진 호출 tools/list 평균 32ms·p99 101ms, find_stores 평균 24ms·p99 93ms. 처음 시작 인스턴스 표본(8-4 ②)은 남음 |
 
 ## 2. 콘솔 입력값 (대표자가 PlayMCP 개발자 콘솔에 넣는다)
 
@@ -73,7 +73,7 @@
 | 6 | 경영자 | `손님 문의 보여 주고 첫 번째에 '다음 주 입고됩니다'라고 답해 줘` | list_customer_messages → 확인 → reply_customer_message |
 | 7 | 경영자 | `우리 매장 판매 상품 보여 주고 보리차 1L 판매가를 1,600원으로 바꿔 줘` / `지난 발주 보여 주고 생수 2L 10개 발주 초안 만들어 줘` | list_listings → update_listing_price(확인 뒤), list_orders → create_order_draft(보내지 않음) |
 | 8 | 경영자 | `공통 상품에서 종이컵 찾아서 우리 매장 판매 상품에 추가해 줘` | search_products → add_listings(확인 뒤). 시범 매장은 이미 취급 중이라 '이미 취급 중'으로 나오면 정상 |
-| 9 | 경영자 | `이번 주 차 할인 안내 글 초안 써 줘. 보리차 1L 10% 할인, 금요일까지.` | save_content_draft(비공개 초안, 공개는 웹 화면) |
+| 9 | 경영자 | `이번 주 차 할인 안내 글 초안 써 줘. 보리차 1L 10% 할인.` | save_content_draft(비공개 초안, 공개는 웹 화면) |
 | 10 | 경영자 | (거래명세서 사진을 붙이거나) `retailtok 시범 공급자 거래명세서야. 보리차 1L 24개 900원, 생수 2L 12개 500원. 거래장 초안으로 정리해 줘` | prepare_trade_document(초안만, 확정은 웹 화면) |
 
 1~10번으로 17개 도구를 모두 한 번씩 쓴다. 같은 순서를 자동 시험 `apps/api/test/playmcp-demo17.test.ts` 가 시범 매장 자료·카카오와 같은 연결(비밀값 클라이언트, resource 없음, 2장 Scope)로 미리 돌려 본다(2026-12-17 통과).
@@ -151,13 +151,13 @@
 | 5 | 경영자 | workspace → get_today_tasks | 성공(발주 초안·문의·알림, 3번 요청 알림 포함) |
 | 6 | 경영자 | list_customer_messages → reply_customer_message | 확인 뒤 성공 |
 | 7 | 경영자 | list_listings → update_listing_price / list_orders → create_order_draft | 확인 뒤 성공(판매가 1,500→1,600, 생수 2L 10개 초안, '보내지 않음' 안내) |
-| 8 | 경영자 | search_products → add_listings | 종이컵 찾고 추가 확인 질문까지 정상(확인 뒤 결과는 대표자 응답 대기) |
-| 9 | 경영자 | (처음 문장은 내용 되물음) | 문장에 상품·할인 내용이 없어 AI 가 물어봄 → 4장 문장에 내용을 넣음(새 문장 재시험 대기) |
+| 8 | 경영자 | search_products → add_listings | 확인 뒤 '이미 등록'(정상) |
+| 9 | 경영자 | (처음 문장은 내용 되물음) | 처음 문장은 내용이 없어 AI 가 되물음 → 내용을 넣은 문장으로 재시험: 마감 요일이 지났다는 확인 질문 뒤 save_content_draft 성공(비공개 초안). 확인 질문 없이 끝나도록 4장 문장에서 마감일을 뺌 |
 | 10 | 경영자 | prepare_trade_document | 성공(합계 27,600, 거래일 비어 있음 확인 안내) |
 | 거절 | 소비자 | workspace | '매장 판매 상품 관리' → 소속 없음 안내(정상) |
 | 거절 | 경영자 | — | '발주 바로 보내기'·'대금 결제' 모두 거절 + 웹 화면 링크(정상) |
 
-오류·이상 문구 없음. 고칠 코드 없음. 동의 화면 제목은 클라이언트 등록 이름을 그대로 쓰므로 `retailtok PlayMCP` 이름으로 클라이언트를 새로 등록해 콘솔 값을 바꿨다(2026-12-19, 5-3 의 명령에서 이름만 다름). 새 클라이언트로 경영자 로그인 뒤 '오늘 할 일' 성공. 옛 클라이언트 B(`O4O Retail PlayMCP`, 딸린 동의·갱신 토큰 함께)·시험용 probe-dev1·Secret 이 채팅에 노출된 같은 이름 클라이언트 하나는 `retailtok-ops` 작업의 `oauth-client-remove` 로 미리보기 → 적용해 지웠다(노출 Secret 폐기 완료). 남은 PlayMCP 클라이언트는 `retailtok PlayMCP` 하나. 임시 등록용 클라이언트 A 는 ID 기록이 없어 남겨 둠(콜백이 `pending` 이라 로그인에 쓰일 수 없음).
+오류·이상 문구 없음. 고칠 코드 없음. 동의 화면 제목은 클라이언트 등록 이름을 그대로 쓰므로 `retailtok PlayMCP` 이름으로 클라이언트를 새로 등록해 콘솔 값을 바꿨다(2026-12-19, 5-3 의 명령에서 이름만 다름). 옛 클라이언트 B(`O4O Retail PlayMCP`, 딸린 동의·갱신 토큰 함께)·시험용 probe-dev1·Secret 이 채팅에 노출된 같은 이름 클라이언트 하나는 `retailtok-ops` 작업의 `oauth-client-remove` 로 미리보기 → 적용해 지웠다(노출 Secret 폐기 완료). **주의(실제 겪음)**: 콘솔 값이 아직 옛 B 인 채로 B 를 지우면 PlayMCP 로그인이 실패한다(authorize 가 없는 client_id 로 옴). 클라이언트를 지우기 전에 콘솔의 Client ID 가 남길 클라이언트인지 먼저 확인한다. 바로잡은 뒤 동의 화면 제목 'retailtok PlayMCP 연결 요청'·시범매장 경영자 로그인 확인. 쓰이지 않은 같은 이름 클라이언트도 지워, 남은 PlayMCP 클라이언트는 `retailtok PlayMCP` 하나. 임시 등록용 클라이언트 A 는 ID 기록이 없어 남겨 둠(콜백이 `pending` 이라 로그인에 쓰일 수 없음).
 
 정리 명령(클라이언트 하나씩, 비밀값은 읽지도 내지도 않음):
 ```
@@ -249,6 +249,17 @@ gcloud run jobs execute retailtok-ops --region asia-northeast3 --wait \
 ③ **운영 기록**(읽기만): 최근 7일 retailtok 서비스의 `/mcp` 요청 지연 분포(평균·p95·p99)와 "new container instance" 표시가 붙은 요청 수·지연, 지표 `run.googleapis.com/container/startup_latencies`.
 ④ **회원 도구 운영 측정**(가비아 해결 뒤): 시험 연결 토큰을 `MCP_CHECK_TOKEN` 에 넣고, 심사용 사업체에 `--call 'list_listings={"orgId":"…"}' --call 'save_content_draft={"orgId":"…","requestId":"*","title":"측정","body":"측정"}'` 처럼 조회·작성 도구를 더한다(작성은 심사·시험용 사업체에만, `"*"` 는 호출마다 새 값).
 - 해외 개발 환경 측정(3장, 평균 305ms)은 해외 왕복 + 이 환경의 중계 서버가 들어간 값이라 국내 판단 근거로 쓰지 않는다.
+
+### 8-6. 서울 측정 결과 (2026-12-19, `retailtok-ops` 로 `tools/mcp-check.mjs https://retailtok.co.kr/mcp --runs 200`)
+
+| 대상 | 평균 | p95 | p99 | 서버 평균/p99 | 네트워크 평균 | 첫 호출 |
+| --- | --- | --- | --- | --- | --- | --- |
+| tools/list | 32.4ms | 60.4ms | 101ms | 18 / 82.2ms | 14.3ms | 34ms |
+| find_stores | 24ms | 27ms | 92.9ms | 12.3 / 81.8ms | 11.7ms | 25ms |
+
+- 평균 100ms·p99 3초 기준 모두 통과(인스턴스가 이미 떠 있던 상태, up 7,705초). 다른 점검 항목도 통과.
+- 이때 '설명 1,024자 이하·서비스 영·국문 이름' 하나가 17개 모두 실패로 나왔는데, 설명이 아니라 **점검 스크립트가 O4O Retail 이름만 찾은 탓**이었다. 스크립트가 retailtok(리테일톡)도 받도록 고치고, retailtok 주소 전체 통과를 자동 시험에 넣었다.
+- 남은 것: 처음 시작 인스턴스 표본(8-4 ②). 결과에 따라 8-5 순서로 판단한다.
 
 ### 8-5. 판단 순서 (비용은 마지막)
 
