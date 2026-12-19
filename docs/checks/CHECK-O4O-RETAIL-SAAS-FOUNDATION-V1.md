@@ -8,6 +8,7 @@
 
 | 날짜 | 범위 | 요약 |
 | --- | --- | --- |
+| 2026-12-20 | 외부 AI 에이전트 연동 기초 조사(외부 AI 연동 세션, 문서) | [IR-O4O-EXTERNAL-AI-INTEGRATION-BASELINE-V1](../investigations/IR-O4O-EXTERNAL-AI-INTEGRATION-BASELINE-V1.md): Retail `161220c`·약국 `ed3b58e2`(읽기 전용) 전수 조사. 외부 연결은 두 서비스 모두 회원 위임형 OAuth + MCP 뿐이고 외부 사업자(제휴) API·사업자 등록·버전·명세·발신 웹훅은 없음. Retail OAuth 라이브러리는 client_credentials 를 지원하나 꺼져 있고 `/mcp` 는 회원 없는 토큰을 거부. 외부 AI 채널은 `chatgpt`·`general`·`play` 3분류(연결 상태 문서는 2분류로 적혀 있음). 피클·네이버·메타 뮤즈 자료는 0건. 코드·MCP 도구·OAuth·심사본 변경 없음, API 구현은 팀장 검토·대표자 결정 전 착수 안 함 |
 | 2026-12-19 | 상용 준비 조사 판정 형식 보완(개발 2, 문서) | IR-O4O-RETAIL-SAAS-READINESS-V1 에 작업지시서 15장 6항목 판정(유료 SaaS 제공 **불가**, 신규 업무 시작 **조건부**, 상용화 증빙 **불가/판단 보류**, 신청 준비 **조건부**, 필수 해결 P0, 추가 개발 불필요 **가능**), 공고 필수 요건·평가 참고·내부 개선 구분, 가입·매장 세부 행(비밀번호 재설정·로그인 유지·소셜 실패 복귀·기존/신규·여러 사업체), 후속 조치 현황(#181 배포, #183 운영 적용 대기, 가격 미등록 재확인) 추가 |
 | 2026-12-19 | ChatGPT 공통 17개 전환 준비(개발 1, WO-O4O-RETAIL-MCP-COMMON-17-V1) | 운영 동작은 그대로(`MCP_TOOLSET` 미설정, ChatGPT 55·일반 62). 웹 안내가 전환을 저절로 따라가게: `/api/public/ai-connect` 에 지금 ChatGPT 도구 이름(`chatgptTools`) 추가, 처음 시작하기 첫 업무(`firstTaskDefs.tool`)와 My Home 'AI 연결' 업무별 예시가 그 도구가 있을 때만 'ChatGPT 에게' 안내(전환하면 공급자·협업체 첫 업무는 웹 업무, 고객 문의·매장 찾기 예시 표시). 두 상태 모두에서 맞는 문구로: 매장 첫 업무 발주 예시('자주 주문하는 상품으로'), ChatGPT 쓰기 안내('판매가 바꾸기'), 공개 /ai '맡길 수 있는 일'. 17개 제출 묶음 `mcp.json` 은 17개가 쓰는 동의 범위만(`ledger:read`·`content:read` 뺌). 시험: retailtok 17개와 서비스 이름만 다르고 정의 동일, 동의 범위=도구 정의, 예시 도구 이름 실재, MCP_TOOLSET=common 에서 공급자 첫 업무 웹 전환, e2e 예시 전환. 영향 조사(빠지는 45·새 7, 웹·PC·PlayMCP·retailtok 무영향, **환경변수 전환은 일반 연결도 22개로 바꿈**)와 55개 정리 범위는 [CHATGPT-COMMON-17-SWITCH-V1](../operations/CHATGPT-COMMON-17-SWITCH-V1.md) 2-1·2-2. 새 MCP 도구 없음, PlayMCP 심사본 변경 없음 |
 | 2026-12-19 | 사업 참여 약관 적용 대상 바로잡기(개발 2, 대표자 지시: 관리 화면이 아니라 코드로) | 운영 o4o-retail 의 '사업 참여 약관 · 전체 회원 1판'(2026-12-17 시행)은 신청 화면이 유형별로 찾아 매장·공급자·협업체·크리에이터 신청 때 동의를 받지 못했다(retailtok 은 참여 약관 없음). **운영 스크립트** `policy-participation-audience`(미리보기 → `--apply`, 다시 실행해도 같음): 같은 제목·본문·해시로 네 대상 제1판(최초 제정, 오늘 시행) 게시, 전체 회원 판은 지우지 않고 어제로 적용 종료(원문·동의 기록 보존, DB 원문 잠금 규칙 안), 감사 기록 `policy.participation_audience`. 본문이 매장·공급자·협업체·크리에이터를 함께 다루는 글이라 네 대상 모두 같은 글. 개별 통지·다시 동의 없음(다음 신청 때 동의). **재발 방지**: 공통 `participationAudiences`, 초안 저장 API 검증(참여 약관 + 전체 회원 = 400), 게시 때도 막음(`POLICY_AUDIENCE`, 예전 초안), 관리 화면 대상 목록에서 '전체 회원' 뺌(참여 약관 고르면 '매장'으로). 시험: policy-participation-audience(미리보기·적용·재실행·API·게시 거절). 마이그레이션·환경변수 없음. **운영 작업**: 대표자 `o4o-retail-ops` 미리보기·적용(DEPLOY 문서). **운영 미확인**: 적용 뒤 `/api/public/participation-policies/store` 에 1판, 매장 신청 화면 동의 칸 |
@@ -928,6 +929,13 @@ O4O 약국 표준 목록 계약을 Retail 부품으로 옮겨(약국 코드·의
   - tech.kakao.com
   - kko.kakao.com
   - www.notion.so
+
+## 1-23. 외부 AI 에이전트 연동 기초 조사 (IR-O4O-EXTERNAL-AI-INTEGRATION-BASELINE-V1, 2026-12-20, 외부 AI 연동 세션)
+
+- **범위**: 피클·네이버·메타 뮤즈 등 외부 AI 에이전트 연동 기획을 위한 Retail·약국 기존 문서·코드 조사. 코드·MCP 도구·OAuth·심사본은 바꾸지 않았다.
+- **결론**: 공개 API 의 바탕(`/api/public/stores` 서비스 간 계약, 공개 도구 업무 함수)과 회원 API 의 바탕(OAuth 2.1, 권한 표, 사업체 범위, 요청 제한, 중복 방지, 표준 오류)은 있다. 제휴(사업자) API 는 인증·등록·호출 기록·문서가 모두 없어 새로 기획해야 한다.
+- **구현 전 결정 대기**: 3계층(공개·제휴·회원) 채택 여부, 외부 AI 가 소비자를 대신하는 문의의 인증 주체, 제휴 인증 방식과 관리 주체, 채널 구분 확장, 개인정보 조항. 후속 TODO 는 IR 12장.
+- **미구현·미검증 구분**: 이 절의 항목은 모두 조사 결과이며 구현하지 않았다. 운영 설정값(`MCP_TOOLSET`·`OAUTH_REDIRECT_ALLOWLIST`)과 인가 서버 운영 응답은 미확인.
 
 ## 2. 수용시험 결과 (WO 4장 · ARCH 6장)
 
