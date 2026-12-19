@@ -65,7 +65,7 @@ describe('자기 서비스 공개 매장 찾기 /api/public/stores', () => {
     expect(r.status).toBe(200);
     expect(names(r.body)).toEqual([a.name]);
     const hit = r.body.stores[0];
-    expect(hit.products).toEqual([`${word('보리차')} 1L`, `${word('보리차')} 티백`]);
+    expect([...hit.products].sort()).toEqual([`${word('보리차')} 1L`, `${word('보리차')} 티백`].sort()); // 순서는 DB 정렬 규칙(collation)에 따름
     expect(hit.homeUrl).toMatch(new RegExp(`/pub/h/${a.slug}$`));
     expect(hit.inquiryUrl).toMatch(new RegExp(`/my/messages\\?store=${a.slug}$`));
     expect(hit.service).toBe('O4O Retail');
