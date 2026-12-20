@@ -556,6 +556,8 @@ function Homepage({
       await reloadContents();
     });
   const page = usePage(contents, m.orgId);
+  // 공개 홈페이지에 실제로 보이는가: 올림 + 완성(ready) + 홈페이지 켜짐(서버 공개 조건과 같다)
+  const shown = (c: ContentSummary) => c.onHomepage && c.status === 'ready' && !!current?.enabled;
   const publish = (c: ContentSummary) => canManage && (
     <button className="btn btn-sm" type="button" disabled={action.busy} onClick={() => void toggle(c)}>
       {c.onHomepage ? '홈페이지에서 내리기' : '홈페이지에 올리기'}
@@ -610,12 +612,12 @@ function Homepage({
       {current && <SiteDesigner m={m} canManage={canManage} />}
       <PublicStats m={m} />
       <ListWorkspace {...contentsState} title="홈페이지에 올린 콘텐츠" isEmpty={!contents.length} pagination={page.pagination}
-        aside={`게시 중 ${contents.filter((c) => c.onHomepage).length}건`} emptyMessage="콘텐츠 자료함에 올릴 콘텐츠가 없습니다.">
+        aside={`게시 중 ${contents.filter(shown).length}건`} emptyMessage="콘텐츠 자료함에 올릴 콘텐츠가 없습니다.">
         <DataTable caption="홈페이지 콘텐츠" rows={page.rows} rowKey={(c) => c.id} itemName={(c) => c.title}
           selectedAction={publish} columns={[
             { key: 'title', header: '제목', cell: (c) => c.title },
             { key: 'status', header: '상태', cell: (c) => <Badge tone={statusLabel[c.status][1]}>{statusLabel[c.status][0]}</Badge> },
-            { key: 'site', header: '홈페이지', cell: (c) => c.onHomepage ? '게시 중' : '미게시' },
+            { key: 'site', header: '홈페이지', cell: (c) => (shown(c) ? '게시 중' : c.onHomepage ? (c.status !== 'ready' ? '올림(완성 전이라 안 보임)' : '올림(홈페이지 꺼짐)') : '미게시') },
             ...(canManage ? [{ key: 'publish', header: '게시 설정', cell: publish }] : []),
           ]} />
       </ListWorkspace>

@@ -104,6 +104,9 @@ export function ExcelImport({ m }: { m: MembershipView }) {
       setChoice(new Map());
       setRequests(new Set());
       setNotice(null);
+      // 이전 파일의 실패 목록(줄 번호·상품)은 새 파일과 맞지 않는다
+      setFailedRows([]);
+      setFailedListings([]);
       const s = await readSpreadsheet(file, [LABELS.barcode, LABELS.name]);
       setSheet(s);
       const guess = {
@@ -341,6 +344,9 @@ export function ExcelImport({ m }: { m: MembershipView }) {
                     body: { items: failedListings.slice(0, MATCH_BATCH).map((productId) => ({ productId })) },
                   });
                   setFailedListings([...res.filter((r) => r.outcome === "failed").map((r) => r.productId), ...failedListings.slice(MATCH_BATCH)]);
+                  // 이번에 넣은 상품은 대조 결과에도 '취급 중'으로 바꾼다(다시 고르지 않게)
+                  const done = new Set(res.filter((r) => r.outcome !== "failed").map((r) => r.productId));
+                  setResults((prev) => new Map([...prev].map(([row, r]) => [row, { ...r, candidates: r.candidates.map((c) => (done.has(c.id) ? { ...c, listed: true } : c)) }])));
                 })
               }
             >

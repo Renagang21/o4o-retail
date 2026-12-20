@@ -691,8 +691,14 @@ interface QrLite {
 
 function Pop({ m, d }: { m: MembershipView; d: ContentDetail }) {
   const qrs = useLoad(() => api<{ items: QrLite[] }>('/api/org/qr-codes', { org: m.orgId }), [m.orgId]);
+  // 가격은 취급상품 판매가라 취급상품인 상품만 고를 수 있다(아니면 서버가 거절해 새 창에 오류가 뜬다)
+  const listings = useLoad(() => api<{ product: { id: string } }[]>('/api/org/listings', { org: m.orgId }), [m.orgId]);
+  const listed = new Set((listings.data ?? []).map((l) => l.product.id));
+  const choices = d.products.filter((p) => listed.has(p.id));
   const [layout, setLayout] = useState<'a4' | 'a5' | 'card'>('a4');
-  const [productId, setProductId] = useState(d.products[0]?.id ?? '');
+  // 처음에는 첫 취급상품, 사람이 고르면 그 값('상품·가격 없이' 포함)
+  const [picked, setProductId] = useState<string | null>(null);
+  const productId = picked === '' || (picked && choices.some((p) => p.id === picked)) ? picked : (choices[0]?.id ?? '');
   const [qrId, setQrId] = useState('');
   const url = `/api/org/contents/${d.id}/pop?org=${m.orgId}&layout=${layout}${productId ? `&productId=${productId}` : ''}${qrId ? `&qrId=${qrId}` : ''}`;
   return (
@@ -706,7 +712,7 @@ function Pop({ m, d }: { m: MembershipView; d: ContentDetail }) {
         </select>
         <select aria-label="POP 상품" value={productId} onChange={(e) => setProductId(e.target.value)}>
           <option value="">상품·가격 없이</option>
-          {d.products.map((p) => (
+          {choices.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
             </option>
@@ -724,7 +730,10 @@ function Pop({ m, d }: { m: MembershipView; d: ContentDetail }) {
       <a className="btn btn-sm" href={url} target="_blank" rel="noopener">
         인쇄용으로 열기
       </a>
-      <span className="small muted">새 창에서 브라우저 인쇄(Ctrl+P)를 쓰세요. 가격은 취급상품의 판매가입니다.</span>
+      <span className="small muted">
+        새 창에서 브라우저 인쇄(Ctrl+P)를 쓰세요. 가격은 취급상품의 판매가입니다.
+        {d.products.length > choices.length && listings.data && ' 취급상품이 아닌 연결 상품은 고를 수 없습니다(먼저 취급상품에 추가하세요).'}
+      </span>
     </div>
   );
 }

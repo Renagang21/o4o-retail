@@ -214,7 +214,15 @@ export function Orders({ m }: { m: MembershipView }) {
     });
   const act = (path: string, body: unknown = {}) =>
     action.run(async () => {
-      show(await api<OrderDetail>(`/api/org/orders/${detail!.id}/${path}`, { method: 'POST', org: m.orgId, body }));
+      const id = detail!.id;
+      try {
+        show(await api<OrderDetail>(`/api/org/orders/${id}/${path}`, { method: 'POST', org: m.orgId, body }));
+      } catch (e) {
+        // 그사이 공급자가 처리했으면(예: 접수한 뒤 취소 시도) 지금 상태로 다시 보여 주고 안내는 그대로 띄운다
+        await api<OrderDetail>(`/api/org/orders/${id}`, { org: m.orgId }).then(show, () => undefined);
+        await orders.reload();
+        throw e;
+      }
       await orders.reload();
     });
 

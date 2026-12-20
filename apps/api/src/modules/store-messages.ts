@@ -207,7 +207,8 @@ export async function setVisitReservation(db: Db, scope: OrgScope, id: string, i
     if (message) await tx.insert(storeMessageEntries).values({ messageId: id, author: 'store', authorUserId: scope.actor.userId, body: message, createdAt: now });
     await tx
       .update(storeMessages)
-      .set({ reservation: to, ...(to === 'confirmed' ? {} : { status: 'closed' }), ...(message ? { lastAuthor: 'store', lastAt: now } : {}) })
+      // 매장이 처리했으니 함께 보낼 말이 없어도 다음 차례는 손님이다('답할 차례'에 남지 않게)
+      .set({ reservation: to, ...(to === 'confirmed' ? {} : { status: 'closed' }), lastAuthor: 'store', lastAt: now })
       .where(eq(storeMessages.id, id));
     if (to !== 'completed') {
       const what = `${dayLabel(t.visitDate!)} 방문 구매 예약(${itemsLabel(t.items!)})`;

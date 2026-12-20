@@ -8,7 +8,15 @@ interface NotificationList {
 }
 
 /** 알림이 가리키는 탭 (권한 없는 탭이면 작업공간이 첫 탭을 보인다) */
-const tabFor = (kind: string, orgKind: MembershipView['kind']) => {
+export const tabFor = (kind: string, orgKind: MembershipView['kind'], targetType?: string | null) => {
+  if (kind === 'message.received') return 'customer-messages';
+  if (kind === 'consult.requested') return 'channel-calls';
+  if (kind.startsWith('billing.')) return 'billing';
+  if (kind === 'contract.termination') return 'contract';
+  if (kind === 'supply.proposed') return 'coop-proposals';
+  if (kind === 'supply.decided') return 'supply-proposals';
+  // 마감 임박: 캠페인 마감은 캠페인 화면으로(상품 런칭 마감은 아래)
+  if (kind === 'deadline.soon' && targetType === 'campaign') return 'campaigns';
   if (kind.startsWith('order.')) return orgKind === 'supplier' ? 'supplier-orders' : 'orders';
   if (kind.startsWith('recruitment.')) return orgKind === 'supplier' ? 'supplier-recruitments' : 'recruitments';
   if (kind === 'member.pending') return 'members';
@@ -67,7 +75,7 @@ export function Notifications({ m }: { m: MembershipView }) {
                 <button
                   className={n.unread ? 'is-unread' : ''}
                   onClick={() => {
-                    const tab = tabFor(n.kind, m.kind);
+                    const tab = tabFor(n.kind, m.kind, n.targetType);
                     if (tab) window.dispatchEvent(new CustomEvent('o4o:tab', { detail: tab }));
                     setOpen(false);
                     void list.reload();

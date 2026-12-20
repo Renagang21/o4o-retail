@@ -142,7 +142,8 @@ export async function homeSignals(db: Db, scope: OrgScope): Promise<HomeSignal[]
     push(
       'pc.review',
       'PC 에서 실제 실행 여부를 확인할 작업',
-      await count(db.select({ n }).from(pcJobs).where(and(eq(pcJobs.orgId, org.id), eq(pcJobs.status, 'needs_review'), sql`${pcJobs.reviewedAt} is null`))),
+      // 목록·확인 처리와 같은 기준: 내가 요청한 작업만(남의 작업은 내 화면에 없고 처리할 수도 없다)
+      await count(db.select({ n }).from(pcJobs).where(and(eq(pcJobs.orgId, org.id), eq(pcJobs.requestedBy, scope.actor.userId), eq(pcJobs.status, 'needs_review'), sql`${pcJobs.reviewedAt} is null`))),
       'pc',
     );
   }

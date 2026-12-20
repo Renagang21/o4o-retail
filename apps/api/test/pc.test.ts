@@ -132,6 +132,13 @@ describe('매장 PC 연결과 업무', () => {
     const review = await s.owner.request('GET', `/api/org/pc/jobs/${web2.body.id}`, { org: s.id });
     expect(review.body.status).toBe('needs_review');
     expect(review.body.nextAction).toContain('자동으로 다시 실행하지 않습니다');
+    // 홈 '처리할 일' 건수는 목록·확인 처리와 같이 내가 요청한 작업만 센다
+    const reviewCount = async () => ((await s.owner.request('GET', '/api/org/home', { org: s.id })).body.signals as { key: string; count: number }[]).find((x) => x.key === 'pc.review')?.count ?? 0;
+    expect(await reviewCount()).toBe(1);
+    const someone = await signUp(t, 'pc-someone');
+    await t.db.update(pcJobs).set({ requestedBy: someone.userId }).where(eq(pcJobs.id, web2.body.id));
+    expect(await reviewCount()).toBe(0);
+    await t.db.update(pcJobs).set({ requestedBy: s.owner.userId }).where(eq(pcJobs.id, web2.body.id));
     // 늦게 온 결과는 받지 않는다
     const late = await fetch(`${server}/api/pc-agent/jobs/${web2.body.id}/result`, { method: 'POST', headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ status: 'completed' }) });
     expect(late.status).toBe(409);

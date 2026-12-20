@@ -163,6 +163,10 @@ describe('고객 문의', () => {
     const q = await sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, body: '몇 시까지 여나요?' });
     expect((await s.owner.request('POST', `/api/org/store-messages/${q.id}/reservation`, { org: s.org, body: { action: 'confirm' } })).body.error.code).toBe('NOT_RESERVATION');
     await expect(sendStoreMessage(t.db, u.userId, { threadId: q.id, cancelReservation: true })).rejects.toMatchObject({ code: 'NOT_RESERVATION' });
+    // 함께 보낼 말 없이 확인해도 매장 '답할 차례'에 남지 않는다
+    const r3 = await sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, kind: 'visit_purchase', items: [{ name: '휴지', quantity: 1 }], visitDate: day(1) });
+    expect((await s.owner.request('POST', `/api/org/store-messages/${r3.id}/reservation`, { org: s.org, body: { action: 'confirm' } })).body.reservation).toBe('confirmed');
+    expect((await listStoreMessages(t.db, read, { kind: 'visit_purchase' })).find((x) => x.id === r3.id)).toMatchObject({ reservation: 'confirmed', awaitingReply: false });
     // 다른 매장은 예약을 바꿀 수 없다
     const other = await store('msg-visit-b');
     expect((await other.owner.request('POST', `/api/org/store-messages/${r2.id}/reservation`, { org: other.org, body: { action: 'confirm' } })).status).toBe(404);
