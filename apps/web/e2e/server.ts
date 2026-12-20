@@ -9,6 +9,7 @@ import { buildApp } from '../../api/src/app.js';
 import { createDb } from '../../api/src/db/client.js';
 import { runMigrations } from '../../api/src/db/migrate.js';
 import { ensureVerifiedEmailUser } from '../../api/src/account.js';
+import { sendStoreMessage, type SendStoreMessage } from '../../api/src/modules/store-messages.js';
 import { account, platformAdmins } from '../../api/src/db/schema/index.js';
 import type { Mailer, MailMessage } from '../../api/src/mail/mailer.js';
 import { loadEnv } from '../../api/src/env.js';
@@ -42,6 +43,7 @@ const { app, db } = await buildApp(env, { files: createMemoryStore(), gemini: nu
  * 시험 서버에만 있는 주소(앱에는 없다):
  * - /__e2e/mail-link?to= : 그 주소로 보낸 마지막 메일의 링크
  * - /__e2e/users : 인증을 마친 시험 계정 만들기(가입 화면 자체를 보는 시험이 아닌 곳에서 쓴다)
+ * - /__e2e/visit-reservation : 이미 받아 둔 방문 구매 예약 만들기(새 예약은 화면·API 에서 받지 않으므로, 기존 예약 처리 화면 시험용)
  */
 app.get('/__e2e/mail-link', async (req) => {
   const to = String((req.query as { to?: string }).to ?? '');
@@ -51,6 +53,10 @@ app.get('/__e2e/mail-link', async (req) => {
 app.post('/__e2e/users', async (req) => {
   const b = req.body as { email: string; password: string; name: string };
   return ensureVerifiedEmailUser(db, b);
+});
+app.post('/__e2e/visit-reservation', async (req) => {
+  const b = req.body as { userId: string } & SendStoreMessage;
+  return sendStoreMessage(db, b.userId, { storeSlug: b.storeSlug, kind: 'visit_purchase', items: b.items, visitDate: b.visitDate });
 });
 await app.listen({ port, host: '127.0.0.1' });
 

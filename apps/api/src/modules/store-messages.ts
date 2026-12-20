@@ -15,6 +15,7 @@ import { noticeUser } from '../user-notice.js';
  * 소비자 ↔ 매장 문의 대화방 (모두의 AI 매장 서비스, PlayMCP 문의 도구 4개와 웹 화면이 부르는 업무 함수).
  * - 문의 한 건이 대화방 하나. 고객은 같은 문의에 이어 쓰고(threadId), 매장은 여러 번 답하고 '처리 완료'로 닫는다.
  * - 종류: 일반 문의(question) · 상품 구비 요청(stock_request, 상품명 필수) · 방문 구매 예약(visit_purchase, 상품·수량·방문일).
+ *   방문 구매 예약은 새로 받지 않는다(대표자 결정 2026-12-20, 화면·API 진입만 막음). 이미 받은 예약의 기록·이어 쓰기·취소·매장 처리는 보존한다.
  * - 방문 구매 예약은 주문·결제가 아니다. 매장이 확인하고, 고객은 매장에 가서 결제한다(O4O 는 대금을 받지 않는다).
  *   매장이 자체 온라인 결제 링크를 쓰면 답변에 그 링크를 넣을 수 있다. 상태: requested → confirmed → completed, 또는 cancelled.
  * - 소비자는 로그인한 회원 누구나. 매장에는 '고객'으로만 보이고 이름·연락처는 넘기지 않는다. 답변은 이 대화로만.
@@ -369,5 +370,13 @@ export function storeMessageRoutes(app: FastifyInstance, ctx: RequestContext) {
     return { slug, name: store.name };
   });
   app.get('/api/me/store-messages', async (request) => ({ items: await listMyStoreMessages(ctx.db, (await requireActor(ctx, request)).userId) }));
-  app.post('/api/me/store-messages', async (request) => sendStoreMessage(ctx.db, (await requireActor(ctx, request)).userId, request.body as SendStoreMessage));
+  app.post('/api/me/store-messages', async (request) => {
+    const { userId } = await requireActor(ctx, request);
+    const body = request.body as SendStoreMessage;
+    // 방문 구매 예약은 새로 받지 않는다(대표자 결정 2026-12-20). 이미 받은 예약의 이어 쓰기·취소와 매장 처리는 그대로 된다
+    if (body && typeof body === 'object' && !body.threadId && body.kind === 'visit_purchase') {
+      throw new AppError(400, 'VISIT_PAUSED', '방문 구매 예약은 새로 받지 않습니다.', '사려는 상품과 방문 시기를 문의로 보내 주세요.');
+    }
+    return sendStoreMessage(ctx.db, userId, body);
+  });
 }

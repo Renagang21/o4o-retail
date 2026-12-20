@@ -696,7 +696,7 @@ export async function renderSitePage(
     style: SITE_STYLE + doc.css,
     bodyClass: 'o4o-page',
     html: `<header class="o4o-head"><a class="o4o-brand" href="${esc(link(''))}">${esc(row.title)}</a>${nav ? `<nav aria-label="홈페이지 메뉴"><ul>${nav}</ul></nav>` : ''}</header><div class="o4o-frame"><main class="o4o-site" id="content">${html}</main></div><footer class="o4o-foot">${
-      storeAsk ? `<p><a class="o4o-ask-store" href="${esc(storeAsk)}">이 매장에 문의하기</a><br>재고 확인·상품 구비 요청·방문 구매 예약</p>` : ''
+      storeAsk ? `<p><a class="o4o-ask-store" href="${esc(storeAsk)}">이 매장에 문의하기</a><br>재고 확인·상품 구비 요청</p>` : ''
     }<p>${biz}</p>${contact ? `<p>${contact}</p>` : ''}<p>이 홈페이지는 ${esc(nameOf(reply))} 에서 운영합니다.${mode === 'public' && opts.apexOrigin ? ` <a href="${esc(findUrl(opts.apexOrigin))}">다른 매장 찾기</a>` : ''}</p></footer>`,
   });
 }
@@ -1036,7 +1036,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext, { publi
           .join('')
       : '<p class="notice">아직 올린 소식이 없습니다.</p>';
     const homeUrl = siteUrl(publicOrigin, site.slug, '');
-    const ask = store.sandbox ? '' : `<p><a class="card" href="${esc(inquiryUrl(apexOrigin, site.slug))}"><b>이 매장에 문의하기</b><span>재고 확인·상품 구비 요청·방문 구매 예약</span></a></p>`;
+    const ask = store.sandbox ? '' : `<p><a class="card" href="${esc(inquiryUrl(apexOrigin, site.slug))}"><b>이 매장에 문의하기</b><span>재고 확인·상품 구비 요청</span></a></p>`;
     return page(reply, 'public', {
       title: site.title,
       index: !store.sandbox,
@@ -1204,7 +1204,7 @@ function searchRoutes(app: FastifyInstance, db: Db, opts: { publicOrigin: string
       `> 동네 매장이 운영하는 공개 홈페이지 모음입니다. 각 매장의 소개·판매 상품(이름·판매가)·소식·찾아오는 길을 로그인 없이 볼 수 있습니다.`,
       '',
       '- 상품 목록은 매장이 판매하는 상품입니다. 재고·품절은 실시간이 아니므로 매장에 문의하세요.',
-      `- 매장 문의(재고 확인·상품 구비 요청·방문 구매 예약): ${opts.apexOrigin}/my/messages?store=<매장 slug> (회원 로그인 후)`,
+      `- 매장 문의(재고 확인·상품 구비 요청): ${opts.apexOrigin}/my/messages?store=<매장 slug> (회원 로그인 후)`,
       `- 전체 공개 주소: ${opts.publicOrigin}/sitemap.xml`,
       '',
       '## 매장 홈페이지',

@@ -57,7 +57,7 @@ export function MyStoreMessages() {
           }}
         />
       )}
-      <p className="muted small">방문 구매 예약은 주문이 아니며, 결제는 매장에 가서 합니다. 매장 답변이 오면 알림과 메일로 알려 드립니다. 전화번호·계좌번호 같은 숫자는 적을 수 없고, 매장에는 이름·연락처가 보이지 않습니다.</p>
+      <p className="muted small">매장 답변이 오면 알림과 메일로 알려 드립니다. 전화번호·계좌번호 같은 숫자는 적을 수 없고, 매장에는 이름·연락처가 보이지 않습니다.</p>
       <ErrorNote error={action.error} />
       <DataTable
         caption="내 문의"
@@ -106,17 +106,15 @@ export function MyStoreMessages() {
   );
 }
 
-type NewKind = keyof typeof storeMessageKindLabel;
-const kstToday = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
-const kstDaysLater = (n: number) => new Date(Date.now() + 9 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10);
+// 방문 구매 예약은 새로 받지 않는다(대표자 결정 2026-12-20). 이미 받은 예약은 목록에서 그대로 보고 취소할 수 있다
+const newKinds = ['question', 'stock_request'] as const;
+type NewKind = (typeof newKinds)[number];
 
 /** 새 문의 작성(매장 홈페이지에서 온 경우). 기존 문의 API 를 그대로 쓴다 */
 function NewStoreMessage({ slug, product, onSent, onClose }: { slug: string; product: string; onSent: () => Promise<void>; onClose: () => void }) {
   const store = useLoad(() => api<{ slug: string; name: string }>(`/api/me/store-messages/store?slug=${encodeURIComponent(slug)}`), [slug]);
   const [kind, setKind] = useState<NewKind>('question');
   const [productName, setProductName] = useState(product);
-  const [quantity, setQuantity] = useState('1');
-  const [visitDate, setVisitDate] = useState('');
   const [body, setBody] = useState('');
   const send = useAction();
   const name = productName.trim();
@@ -124,9 +122,7 @@ function NewStoreMessage({ slug, product, onSent, onClose }: { slug: string; pro
     send.run(async () => {
       const text = body.trim();
       const payload =
-        kind === 'visit_purchase'
-          ? { storeSlug: slug, kind, items: [{ name, quantity: Number(quantity) }], visitDate, ...(text ? { body: text } : {}) }
-          : kind === 'stock_request'
+        kind === 'stock_request'
             ? { storeSlug: slug, kind, productName: name, body: text || `${name} 상품을 들여 주실 수 있을까요?` }
             : { storeSlug: slug, kind, body: name && !text.includes(name) ? `[${name}] ${text}` : text };
       await api('/api/me/store-messages', { method: 'POST', body: payload });
@@ -145,7 +141,7 @@ function NewStoreMessage({ slug, product, onSent, onClose }: { slug: string; pro
         >
           <Field label="종류" required>
             <select value={kind} onChange={(e) => setKind(e.target.value as NewKind)}>
-              {(Object.keys(storeMessageKindLabel) as NewKind[]).map((k) => (
+              {newKinds.map((k) => (
                 <option key={k} value={k}>
                   {storeMessageKindLabel[k]}
                 </option>
@@ -155,16 +151,6 @@ function NewStoreMessage({ slug, product, onSent, onClose }: { slug: string; pro
           <Field label="상품" required={kind !== 'question'} hint={kind === 'question' ? '재고를 묻는 상품이 있으면 적어 주세요.' : undefined}>
             <input value={productName} maxLength={100} onChange={(e) => setProductName(e.target.value)} />
           </Field>
-          {kind === 'visit_purchase' && (
-            <>
-              <Field label="수량" required>
-                <input type="number" min={1} max={999} value={quantity} onChange={(e) => setQuantity(e.target.value)} />
-              </Field>
-              <Field label="방문 예정일" required hint="오늘부터 30일 안. 결제는 매장에 가서 합니다.">
-                <input type="date" min={kstToday()} max={kstDaysLater(30)} value={visitDate} onChange={(e) => setVisitDate(e.target.value)} />
-              </Field>
-            </>
-          )}
           <Field label="보낼 글" required={kind === 'question'} hint="전화번호·계좌번호 같은 숫자는 적을 수 없습니다. 답변은 이 화면과 알림으로 받습니다.">
             <textarea rows={3} maxLength={1000} value={body} onChange={(e) => setBody(e.target.value)} />
           </Field>
