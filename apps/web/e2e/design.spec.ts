@@ -354,7 +354,7 @@ test('고객 문의 대화방: 매장 고객 문의·My Home 내 문의 화면 �
   await admin.dispose();
 });
 
-test('방문 구매 예약: 고객 문의에서 예약 확인 → 고객 내 문의에 매장 확인 표시(결제는 매장에서)', async ({ page, browser }) => {
+test('이미 받은 방문 구매 예약: 고객 문의에서 예약 확인 → 고객 내 문의에 매장 확인 표시(결제는 매장에서)', async ({ page, browser }) => {
   const admin = await request.newContext({ baseURL: BASE });
   await signIn(admin, ADMIN.email, ADMIN.password);
   await signUp(page.request, 'ds-visit-owner');
@@ -363,9 +363,11 @@ test('방문 구매 예약: 고객 문의에서 예약 확인 → 고객 내 문
   await call(page.request, 'POST', '/api/org/site', { org: store, body: { slug, title: '예약 시험 홈페이지', enabled: true } });
   const consumerCtx = await browser.newContext({ baseURL: BASE });
   const consumer = await consumerCtx.newPage();
-  await signUp(consumer.request, 'ds-visit-consumer');
+  const { userId } = await signUp(consumer.request, 'ds-visit-consumer');
   const day = new Date(Date.now() + 9 * 3600_000 + 2 * 86400_000).toISOString().slice(0, 10);
-  await call(consumer.request, 'POST', '/api/me/store-messages', { body: { storeSlug: slug, kind: 'visit_purchase', items: [{ name: '보리차 1L', quantity: 2 }], visitDate: day } });
+  // 새 예약은 받지 않는다(2026-12-20) → 이미 받아 둔 예약을 시험 서버로 만들고, 기존 예약 처리 경로가 그대로인지 본다
+  const made = await consumer.request.post(`${BASE}/__e2e/visit-reservation`, { data: { userId, storeSlug: slug, items: [{ name: '보리차 1L', quantity: 2 }], visitDate: day } });
+  expect(made.status(), await made.text()).toBe(200);
 
   await page.goto(`/?org=${store}`);
   await openWork(page, '고객 문의');
