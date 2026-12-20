@@ -94,6 +94,34 @@ describe('업무 상태', () => {
   });
 });
 
+describe('첫 신청 흐름(WO-FIRST-USER-JOURNEY)', () => {
+  it('같은 종류·같은 이름의 신청이 승인 대기 중이면 다시 받지 않는다(다른 이름·다른 종류는 된다)', async () => {
+    await pendingOrg('중복 시험 매장');
+    const again = await owner.request('POST', '/api/organizations', { body: { kind: 'store', name: '중복 시험 매장' } });
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe('DUPLICATE_APPLICATION');
+    await pendingOrg('중복 시험 매장 2호점');
+    expect((await owner.request('POST', '/api/organizations', { body: { kind: 'supplier', name: '중복 시험 매장' } })).status).toBe(201);
+  });
+
+  it('사업 참여 보완 요청에는 신청 때 적은 정보가 오고, 고친 칸만 반영된다', async () => {
+    const r = await owner.request('POST', '/api/organizations', { body: { kind: 'store', name: '보완 정보 매장', profile: { bizNo: '111-11-11111', ceoName: '가상 대표' } } });
+    const id = r.body.id as string;
+    await boss.request('POST', `/api/admin/tasks/organization/${id}`, { body: { action: 'needs_changes', reason: '사업자등록번호와 주소를 적어 주세요' } });
+    const mine = await owner.request('GET', '/api/me/review-requests');
+    expect(mine.body.items.find((x: { targetId: string }) => x.targetId === id).profile).toEqual({ name: '보완 정보 매장', bizNo: '1111111111', ceoName: '가상 대표', phone: null, address: null });
+    // 잘못된 번호는 받지 않는다
+    expect((await owner.request('POST', `/api/me/review-requests/organization/${id}/resubmit`, { body: { note: '고쳤습니다', profile: { bizNo: '12' } } })).status).toBe(400);
+    const sent = await owner.request('POST', `/api/me/review-requests/organization/${id}/resubmit`, { body: { note: '번호와 주소를 고쳤습니다', profile: { bizNo: '222-22-22222', address: '가상시 가상로 2' } } });
+    expect(sent.body).toEqual({ state: 'pending' });
+    const pending = await op.request('GET', `/api/admin/organizations?status=pending&q=보완 정보 매장`);
+    expect(pending.body.items.find((o: { id: string }) => o.id === id)).toMatchObject({ bizNo: '2222222222', address: '가상시 가상로 2', ceoName: '가상 대표' });
+    const h = await op.request('GET', `/api/admin/tasks/organization/${id}/history`);
+    // 값은 이력에 남기지 않고 고친 항목 이름만
+    expect(h.body.items.at(-1)).toMatchObject({ action: 'task.resubmitted', detail: { note: '번호와 주소를 고쳤습니다', fields: ['bizNo', 'address'] } });
+  });
+});
+
 describe('반려 사유·즉시 해지 사유(D6)', () => {
   it('사업 참여 반려는 사유가 있어야 하고, 신청자 알림에 사유가 들어간다', async () => {
     const id = await pendingOrg('반려 시험 매장');
@@ -103,6 +131,12 @@ describe('반려 사유·즉시 해지 사유(D6)', () => {
     expect(r.body.status).toBe('closed');
     const h = await op.request('GET', `/api/admin/tasks/organization/${id}/history`);
     expect(h.body.items.at(-1)).toMatchObject({ action: 'organization.reject', detail: { reason: '사업자 정보가 확인되지 않습니다' } });
+    // 닫힌 사업체 알림은 읽을 수 없으므로 사유는 My Home '내 알림'에 남는다
+    expect((await owner.request('GET', '/api/org/notifications', { org: id })).status).toBe(403);
+    const mine = await owner.request('GET', '/api/me/notices');
+    expect(mine.body.items).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'org.rejected', orgId: id, message: expect.stringContaining('사업자 정보가 확인되지 않습니다') })]));
+    // 같은 이름으로 다시 신청할 수 있다(반려된 신청은 승인 대기가 아니다)
+    expect((await owner.request('POST', '/api/organizations', { body: { kind: 'store', name: '반려 시험 매장' } })).status).toBe(201);
   });
 
   it('즉시 해지는 전체 관리자만, 사유 필수', async () => {
