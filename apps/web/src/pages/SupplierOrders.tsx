@@ -92,6 +92,9 @@ const filters: { id: OrderStatus | ''; label: string }[] = [
   { id: 'submitted', label: '접수 대기' },
   { id: 'accepted', label: '출고 대기' },
   { id: 'shipped', label: '출고됨' },
+  { id: 'delivered', label: '배송 완료' },
+  { id: 'rejected', label: '거절' },
+  { id: 'cancelled', label: '취소' },
   { id: '', label: '전체' },
 ];
 

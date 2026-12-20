@@ -231,7 +231,7 @@ export async function onboardingSteps(db: Db, scope: OrgScope): Promise<{ purpos
     await step('orders.submit', { key: 'order', label: '첫 발주 보내기', hint: '공급 상품을 골라 발주합니다. 종이 주문전표는 사진을 외부 AI 에 보여 주고 발주 초안을 만들게 할 수 있습니다.', tab: 'orders', optional: !needs('ordering') }, () =>
       exists(db.select({ id: orders.id }).from(orders).where(and(eq(orders.storeOrgId, org.id), ne(orders.status, 'draft'))).limit(1)),
     );
-    await step('sales.read', { key: 'sales', label: '판매·재고 수집 켜기', hint: 'POS 내보내기 파일로 판매 분석·발주 추천을 봅니다. 수집은 경영자가 켭니다.', tab: 'sales', optional: !needs('sales') }, () =>
+    await step('sales.settings', { key: 'sales', label: '판매·재고 수집 켜기', hint: 'POS 내보내기 파일로 판매 분석·발주 추천을 봅니다. 수집은 경영자가 켭니다.', tab: 'sales', optional: !needs('sales') }, () =>
       exists(db.select({ e: storeDataSettings.enabled }).from(storeDataSettings).where(and(eq(storeDataSettings.orgId, org.id), eq(storeDataSettings.enabled, true)))),
     );
     await step('ledger.write', { key: 'ledger', label: '거래명세서 사진으로 매입 정리', hint: '받은 거래명세서 사진을 외부 AI 로 읽어 초안을 만들고, 사진과 대조해 확정합니다.', tab: 'ledger', optional: !needs('ledger') }, () =>

@@ -28,6 +28,7 @@ interface ContentDetail extends ContentSummary {
   body: string;
   products: { id: string; name: string; barcode: string | null }[];
   publicKey: string | null;
+  publicOrigin?: string;
   usage: { qrCodes: { id: string; label: string; active: boolean }[]; screens: { id: string; name: string; enabled: boolean }[] };
   removed?: string[];
 }
@@ -508,6 +509,16 @@ function ContentEditor({
                   <li>화면: {d.usage.screens.length ? d.usage.screens.map((s) => `${s.name}${s.enabled ? '' : '(꺼짐)'}`).join(', ') : '없음'}</li>
                 </ul>
                 {d.status !== 'ready' && <p className="small text-warn">사용 중(ready)이 아니면 어느 채널에도 나가지 않습니다.</p>}
+                {d.status === 'ready' && d.publicKey && (
+                  <p className="small">
+                    공개 주소{' '}
+                    <a className="mono" href={`${d.publicOrigin ?? window.location.origin}/pub/c/${d.publicKey}`} target="_blank" rel="noopener noreferrer">
+                      {`${d.publicOrigin ?? window.location.origin}/pub/c/${d.publicKey}`}
+                    </a>
+                    <br />
+                    <span className="muted">홈페이지·QR·TV 화면 중 한 곳에 지금 나가 있을 때만 열립니다.</span>
+                  </p>
+                )}
                 <Pop m={m} d={d} />
               </Section>
             )}

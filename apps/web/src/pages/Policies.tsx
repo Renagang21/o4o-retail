@@ -11,7 +11,7 @@ import {
 } from '@o4o-retail/shared';
 import { Fragment, useEffect, useState } from 'react';
 import { MainHomeLink } from '../brand';
-import { serviceName } from '../site';
+import { serviceName, subscriptionOffered } from '../site';
 import { api, can, authClient, downloadFile, policyApi, policyHref, type Me, type MembershipView, type PolicyBrief } from '../api';
 import { Badge, DataTable, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad, usePage, confirmDialog } from '../ui';
 
@@ -192,21 +192,25 @@ export function Contract({ m }: { m: MembershipView }) {
   const [ack, setAck] = useState(false);
   const v = data.data;
   const isOwner = can(m, 'contract.manage');
+  // 구독 상품이 없는 서비스(retailtok)와 공급자·협업체에는 자동결제 안내를 보이지 않는다
+  const paid = subscriptionOffered() && m.kind === 'store';
   if (!v) return <ErrorNote error={data.error} loads={[data]} />;
   const t = v.termination;
   return (
     <div className="stack">
       <ErrorNote error={action.error} />
       <Section title="이용계약" aside={t ? <Badge tone="warn">해지 예정 · {t.endsOn} 종료</Badge> : <Badge tone="ok">이용 중</Badge>}>
-        <div className="grid-2 contract-compare">
-          <div className="notice">
-            <strong>구독 해지 (‘구독·결제’)</strong>
-            <span className="small">다음 자동결제만 멈춥니다. 사업체·자료·구성원은 그대로이고, 카드를 다시 등록하면 이어서 씁니다.</span>
-          </div>
+        <div className={paid ? 'grid-2 contract-compare' : 'contract-compare'}>
+          {paid && (
+            <div className="notice">
+              <strong>구독 해지 (‘구독·결제’)</strong>
+              <span className="small">다음 자동결제만 멈춥니다. 사업체·자료·구성원은 그대로이고, 카드를 다시 등록하면 이어서 씁니다.</span>
+            </div>
+          )}
           <div className="notice">
             <strong>이용계약 해지 (이 화면)</strong>
             <span className="small">
-              {serviceName()} 이용을 끝냅니다. 신청일부터 최소 {v.returnDays}일(이미 결제한 이용기간이 더 길면 그 마지막 날)까지 그대로 쓰며 자료를 내려받을 수 있고, 다음 날 사업체가 종료됩니다.
+              {serviceName()} 이용을 끝냅니다. 신청일부터 최소 {v.returnDays}일{paid ? '(이미 결제한 이용기간이 더 길면 그 마지막 날)' : ''}까지 그대로 쓰며 자료를 내려받을 수 있고, 다음 날 사업체가 종료됩니다.
               종료일 {v.purgeDays}일 뒤 사진·첨부 파일을 파기합니다.
             </span>
           </div>
@@ -264,13 +268,13 @@ export function Contract({ m }: { m: MembershipView }) {
               <button className="btn" disabled={action.busy} onClick={() => void action.run(async () => (await api('/api/org/contract/termination/cancel', { method: 'POST', org: m.orgId }), await data.reload()))}>
                 해지 신청 철회
               </button>
-              <span className="small muted">철회해도 멈춘 자동결제는 ‘구독·결제’에서 다시 켜야 합니다.</span>
+              {paid && <span className="small muted">철회해도 멈춘 자동결제는 ‘구독·결제’에서 다시 켜야 합니다.</span>}
             </div>
           )
         ) : (
           <Section title="이용계약 해지 신청">
             <p className="small">
-              지금 신청하면 계약 종료일은 <strong>{v.earliestEndOn}</strong> 입니다. 매장은 자동결제도 함께 멈춥니다. 종료일 전까지 철회할 수 있습니다.
+              지금 신청하면 계약 종료일은 <strong>{v.earliestEndOn}</strong> 입니다.{paid ? ' 매장은 자동결제도 함께 멈춥니다.' : ''} 종료일 전까지 철회할 수 있습니다.
             </p>
             <p className="small muted">
               이용계약 해지는 사업체 전체의 이용을 끝내는 일입니다. 내 계정만 없애려면 ‘내 계정 → 회원 탈퇴’를, 한 협업체 회원만 그만두려면 ‘협업체’ 화면의 탈퇴를 쓰세요.

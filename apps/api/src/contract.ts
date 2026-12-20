@@ -157,7 +157,10 @@ export async function cancelTermination(db: DbOrTx, orgId: string, actorUserId: 
     .update(organizations)
     .set({ terminationRequestedAt: null, terminationRequestedBy: null, terminationReason: null, contractEndsOn: null, dataPurgeOn: null, terminationRemindedAt: null, updatedAt: now })
     .where(eq(organizations.id, orgId));
-  await notify(db, { orgId, kind: 'contract.termination', audience: 'managers', message: '예정된 이용계약 해지가 철회되었습니다. 매장은 ‘구독·결제’에서 자동결제를 다시 켜 주세요.', targetType: 'organization', targetId: orgId });
+  // 구독한 적이 없는 사업체(retailtok·공급자 등)에는 자동결제 안내를 붙이지 않는다
+  const [sub] = await db.select({ id: subscriptions.id }).from(subscriptions).where(eq(subscriptions.orgId, orgId)).limit(1);
+  const message = `예정된 이용계약 해지가 철회되었습니다.${sub ? ' ‘구독·결제’에서 자동결제를 다시 켜 주세요.' : ''}`;
+  await notify(db, { orgId, kind: 'contract.termination', audience: 'managers', message, targetType: 'organization', targetId: orgId });
   await audit(db, { actorUserId, orgId, action: 'contract.termination_canceled', targetType: 'organization', targetId: orgId, detail: { byOperator } });
   return { canceled: true };
 }

@@ -126,11 +126,11 @@ export async function tradeLedgerCsv(db: DbOrTx, scope: OrgScope, q: z.infer<typ
   for (const d of docs) {
     const doc = d.document as TradeDocument;
     for (const r of doc.rows) {
-      lines.push([d.id.slice(0, 8), doc.issuedOn, doc.sellerName, doc.documentNumber, r.productName, r.barcode, r.supplierProductCode, r.packageText, r.quantity, r.unit, r.unitPrice, r.amount, r.amountAdjustment === '0' ? '' : r.amountAdjustment, r.lotNumber, r.expiresOn, kstText(d.confirmedAt)]);
+      lines.push([d.id.slice(0, 8), doc.issuedOn, doc.sellerName, doc.documentNumber, r.productName, r.barcode, r.supplierProductCode, r.packageText, r.quantity, r.unit, r.unitPrice, r.amount, r.amountAdjustment === '0' ? '' : r.amountAdjustment, r.lotNumber, r.expiresOn, kstText(d.confirmedAt), doc.documentType === 'return' ? '반품' : '매입']);
     }
   }
   return csvRows(
-    ['기록번호', '거래일', '거래처', '문서번호', '상품명', '바코드', '거래처 상품코드', '규격', '수량', '단위', '단가', '금액', '금액 조정', '제조번호', '유효기한', '확정 시각'],
+    ['기록번호', '거래일', '거래처', '문서번호', '상품명', '바코드', '거래처 상품코드', '규격', '수량', '단위', '단가', '금액', '금액 조정', '제조번호', '유효기한', '확정 시각', '문서 종류'], // 문서 종류는 기존 열 순서를 지키려고 맨 끝에
     lines,
   );
 }

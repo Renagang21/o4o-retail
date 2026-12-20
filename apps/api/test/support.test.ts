@@ -188,6 +188,9 @@ describe('내 자료 내려받기', () => {
     const ledger = await csv(owner, store, '/api/org/trade-documents/export?from=2026-11-01&to=2026-11-30');
     expect(ledger.body).toContain('가상 연고');
     expect(ledger.body).toContain('6000');
+    // 문서 종류는 기존 열 순서를 지키려고 맨 끝 열에 둔다
+    expect(ledger.body.split('\n')[0]).toMatch(/확정 시각,문서 종류\r?$/);
+    expect(ledger.body).toMatch(/,매입(\r?\n|$)/);
     expect((await csv(owner, store, '/api/org/trade-documents/export?from=2026-12-01')).body).not.toContain('가상 연고');
     expect((await csv(staff.client, store, '/api/org/trade-documents/export')).statusCode).toBe(403);
     const otherOwner = await signUp(t, 'exp-other');
