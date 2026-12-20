@@ -8,6 +8,7 @@
 
 | 날짜 | 범위 | 요약 |
 | --- | --- | --- |
+| 2026-12-20 | 사업 참여 약관 운영 적용(병합·배포, 대표자 실행) | #183 `policy-participation-audience` 를 o4o-retail-ops 에서 미리보기 → `--apply`. 매장·공급자·협업체·크리에이터 제1판(2026-12-20 시행) 생성, '전체 회원' 1판은 2026-12-19 로 종료. 공개 API `/api/public/participation-policies/{store,supplier,cooperative,creator}` 각 1건 확인. retailtok 은 참여 약관이 없어 실행하지 않음. **사람 확인 남음**: 매장 신청 화면(`/my/services?apply=store#apply`) 동의 칸 표시 |
 | 2026-12-20 | 서비스 시작 전 문서는 덮어쓰기(대표자 지시, 문서) | CLAUDE.md·AGENTS.md 에 규칙 추가: 정식 서비스 시작 전 약관·방침·동의 문구·심사 문서·운영 안내서는 개정안·새 판·사전 공지 기간 없이 기존 문서를 고친다. 매장 PC 업무의 외부 AI 전달 범위는 따로 만든 개정안 문서를 지우고 [PRIVACY-POLICY-V2-FINAL-DRAFT](../legal-review/PRIVACY-POLICY-V2-FINAL-DRAFT.md)에 덮어씀(2-3 사실, 제2조 ①④, 제17조 ②③, English Summary, 4장 '제1판 바로 교체'). 남은 것: 운영 약관 관리는 시행 중인 판이 있으면 7일·30일 전 게시를 요구해 바로 교체가 안 됨(교체 스크립트 또는 서버 보완 필요) |
 | 2026-12-19 | 상용 준비 조사 판정 형식 보완(개발 2, 문서) | IR-O4O-RETAIL-SAAS-READINESS-V1 에 작업지시서 15장 6항목 판정(유료 SaaS 제공 **불가**, 신규 업무 시작 **조건부**, 상용화 증빙 **불가/판단 보류**, 신청 준비 **조건부**, 필수 해결 P0, 추가 개발 불필요 **가능**), 공고 필수 요건·평가 참고·내부 개선 구분, 가입·매장 세부 행(비밀번호 재설정·로그인 유지·소셜 실패 복귀·기존/신규·여러 사업체), 후속 조치 현황(#181 배포, #183 운영 적용 대기, 가격 미등록 재확인) 추가 |
 | 2026-12-19 | #188 배포 확인(문서) | 병합 9a3cb30, o4o-retail·retailtok 배포. PlayMCP 심사본 tools/list·initialize 배포 전과 바이트 동일, `chatgptTools` 55, `/mcp` 무토큰 401, `.well-known` 그대로. `MCP_TOOLSET` 미설정 유지. 동의 화면 PC 칸은 4-2 에 로그인 확인 항목으로 추가 |
