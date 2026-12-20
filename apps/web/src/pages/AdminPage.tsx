@@ -210,7 +210,7 @@ function OrgApprovals() {
     <>
       <ListWorkspace
         title="사업 참여 승인"
-        aside={orgs.data && `대기 ${orgs.data.total.toLocaleString()}곳`}
+        aside={orgs.data && (q.state !== 'all' ? `대기 ${orgs.data.total.toLocaleString()}곳 중 이 쪽에서 ${rows.length.toLocaleString()}곳` : `대기 ${orgs.data.total.toLocaleString()}곳`)}
         {...listState(orgs)}
         isEmpty={rows.length === 0}
         filterActive={!!q.q || q.state !== 'all'}

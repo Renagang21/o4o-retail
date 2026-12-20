@@ -75,6 +75,44 @@ test('가입 → 로그인 실패 안내 → 로그인', async ({ page }) => {
   await expect(page.getByText('사업 참여').first()).toBeVisible();
 });
 
+test('첫 이용: 공급자 시작 화면 → 가입 → 인증 메일 → 신청 화면으로 복귀 → 신청 → 중복 신청 안내 → 승인 → 업무 공간', async ({ page }) => {
+  const email = `journey-${randomUUID().slice(0, 8)}@example.test`;
+  const name = `여정 공급 ${randomUUID().slice(0, 4)}`;
+  await page.goto('/start/supplier');
+  await page.getByRole('link', { name: '공급자로 시작하기' }).click();
+  await expect(page).toHaveURL(/\/signup\?next=/);
+  await page.getByLabel('이름').fill('여정 가입');
+  await page.getByLabel('이메일').fill(email);
+  await page.getByLabel('비밀번호').fill(PASSWORD);
+  await page.getByRole('checkbox', { name: /만 14세 이상입니다/ }).check();
+  await page.getByRole('button', { name: '가입하기' }).click();
+  await expect(page.getByText('인증 메일을 보냈습니다.')).toBeVisible();
+  // 인증 링크는 가려던 신청 화면으로 돌아온다(예전에는 첫 화면으로 갔다)
+  const link = new URL((await mailLink(email))!);
+  expect(link.searchParams.get('callbackURL')).toBe('/my/services?apply=supplier#apply');
+  await page.goto(link.pathname + link.search);
+  await page.getByRole('checkbox', { name: /만 14세 이상/ }).check();
+  await page.getByRole('button', { name: '동의하고 계속' }).click();
+  await expect(page).toHaveURL(/\/my\/services\?apply=supplier/);
+  await expect(page.getByRole('radio', { name: /공급자/ })).toBeChecked();
+  await page.getByLabel('사업체 이름').fill(name);
+  await page.getByRole('button', { name: '신청하기' }).click();
+  await expect(page.getByText(/^신청이 접수되었습니다. 운영자가 승인하면/)).toBeVisible();
+  // 같은 신청을 한 번 더 보내면 안내하고 받지 않는다
+  await page.getByRole('button', { name: '다른 사업체 신청' }).click();
+  await page.getByRole('radio', { name: /공급자/ }).check();
+  await page.getByLabel('사업체 이름').fill(name);
+  await page.getByRole('button', { name: '신청하기' }).click();
+  await expect(page.getByRole('alert')).toContainText('이미 승인 대기 중입니다');
+
+  const pending = await call<{ items: { id: string; name: string }[] }>(admin, 'GET', `/api/admin/organizations?status=pending&q=${encodeURIComponent(name)}`);
+  expect(pending.items).toHaveLength(1);
+  await call(admin, 'POST', `/api/admin/organizations/${pending.items[0]!.id}/approve`);
+  await page.reload();
+  await page.getByRole('row', { name: new RegExp(name) }).getByRole('link', { name: '업무 공간으로' }).first().click();
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+});
+
 test('매장: 처리할 일 → 발주 목록 거르기 → 보내기, 활동 기록에 남는다', async ({ page }) => {
   const sup = await request.newContext({ baseURL: BASE });
   await signUp(sup, 'e2esup');
