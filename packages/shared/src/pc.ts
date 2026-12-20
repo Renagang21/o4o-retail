@@ -57,11 +57,14 @@ const programName = z
 const windowId = z.string().regex(/^[0-9]{1,19}$/, 'window.check 결과의 window 값을 그대로 씁니다');
 const windowTarget = { program: programName, window: windowId.optional(), waitSeconds: z.number().int().min(0).max(30).default(0) };
 
+/** 매장 PC 엑셀·CSV 읽기 한 번에 읽는 최대 줄 수 */
+export const PC_EXCEL_ROWS_MAX = 2000;
+
 export const pcTaskInputs = {
   'system.info': z.object({}).strict(),
   'files.list': z.object({ folder: alias, extension: z.enum(['xlsx', 'xls', 'csv', 'txt', 'pdf', 'jpg', 'png']).optional() }).strict(),
   'excel.read': z
-    .object({ folder: alias, file: fileName, sheet: z.union([z.string().trim().min(1).max(60), z.number().int().min(1).max(50)]).optional(), maxRows: z.number().int().min(1).max(2000).default(500) })
+    .object({ folder: alias, file: fileName, sheet: z.union([z.string().trim().min(1).max(60), z.number().int().min(1).max(50)]).optional(), maxRows: z.number().int().min(1).max(PC_EXCEL_ROWS_MAX).default(500) })
     .strict(),
   'web.open': z.object({ url: z.url({ protocol: /^https$/ }).max(2000) }).strict(),
   'window.check': z.object({ ...windowTarget, program: programName.optional() }).strict(),

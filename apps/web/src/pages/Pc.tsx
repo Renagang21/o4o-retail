@@ -1,4 +1,4 @@
-import { pcJobStatusLabel, pcRunStatusLabel, type PcJobStatus, type PcRunStatus, type PcTaskKind } from '@o4o-retail/shared';
+import { PC_EXCEL_ROWS_MAX, pcJobStatusLabel, pcRunStatusLabel, type PcJobStatus, type PcRunStatus, type PcTaskKind } from '@o4o-retail/shared';
 import { useEffect, useRef, useState } from 'react';
 import { api, type MembershipView } from '../api';
 import { pairLocalAgent, probeLocalAgent } from '../pcAgent';
@@ -822,6 +822,8 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
       }
     | undefined;
   const programs = result?.matches ?? result?.running;
+  // 파일 끝까지 읽었는지: 연결 프로그램이 센 전체 줄 수와 읽어 온 줄 수로 판단한다
+  const cut = !!result?.header && (result.truncated === true || (result.totalRows ?? 0) > (result.rows?.length ?? 0));
   return (
     <div className="review">
       <div className="row-actions">
@@ -915,8 +917,15 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
       {result?.header && (
         <>
           <div className="small muted">
-            {result.file} · {result.totalRows}줄{result.truncated ? ` 중 ${result.rows?.length}줄만 읽음` : ''}
+            {result.file} · {result.totalRows}줄{cut ? ` 중 ${result.rows?.length}줄만 읽음` : ''}
           </div>
+          {cut && (
+            <p className="note note-warn">
+              {(result.totalRows ?? 0) <= PC_EXCEL_ROWS_MAX
+                ? '파일 끝까지 읽지 못해 판매·재고 기록으로 보낼 수 없습니다. ‘파일 전체 다시 읽기’로 끝까지 읽은 뒤 보내세요.'
+                : `한 번에 ${PC_EXCEL_ROWS_MAX.toLocaleString()}줄까지 읽습니다. 판매·재고 기록은 POS 에서 기간을 줄여 다시 내보낸 파일로 가져오세요.`}
+            </p>
+          )}
           <SheetTable caption={`${result.file ?? 'PC 엑셀'} 미리보기`} header={result.header} rows={result.rows?.slice(0, 50) ?? []} />
           <div className="row-actions">
             {m.kind === 'store' && m.role !== 'staff' && (
@@ -930,15 +939,24 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
                 취급상품 정리로 보내기
               </button>
             )}
-            {m.kind === 'store' && m.role !== 'staff' && (
+            {m.kind === 'store' && m.role !== 'staff' && !cut && (
               <button
                 className="btn btn-sm"
                 onClick={() => {
-                  handOffPcSheet(result.file ?? 'PC 엑셀', result.header!, result.rows ?? [], !!result.truncated, 'sales', job.id);
+                  handOffPcSheet(result.file ?? 'PC 엑셀', result.header!, result.rows ?? [], false, 'sales', job.id);
                   window.dispatchEvent(new CustomEvent('o4o:tab', { detail: 'sales' }));
                 }}
               >
                 판매·재고 수집으로 보내기
+              </button>
+            )}
+            {cut && (result.totalRows ?? 0) <= PC_EXCEL_ROWS_MAX && (
+              <button
+                className="btn btn-sm"
+                disabled={action.busy}
+                onClick={() => void onRequest('excel.read', { ...job.input, maxRows: PC_EXCEL_ROWS_MAX }, { note: `${result.file ?? ''} 전체` })}
+              >
+                파일 전체 다시 읽기
               </button>
             )}
             <button
