@@ -397,7 +397,9 @@ export async function runTask(config, kind, input, deps = {}) {
         }
       } else throw new TaskError('PC_FORMAT_UNSUPPORTED', `${ext} 형식은 읽지 못합니다. 엑셀에서 xlsx 또는 csv 로 다시 저장하세요.`);
       const rows = data.map((r) => r.map(cell));
-      return { file: input.file, header: rows[0] ?? [], rows: rows.slice(1, maxRows + 1), totalRows: Math.max(rows.length - 1, 0), truncated: rows.length - 1 > maxRows };
+      // 고친 때: 서버가 '이번 절차에서 새로 내보낸 파일인지' 판단한다
+      const modifiedAt = (await stat(full)).mtime.toISOString();
+      return { file: input.file, modifiedAt, header: rows[0] ?? [], rows: rows.slice(1, maxRows + 1), totalRows: Math.max(rows.length - 1, 0), truncated: rows.length - 1 > maxRows };
     }
     case 'web.open': {
       const url = new URL(input.url);
