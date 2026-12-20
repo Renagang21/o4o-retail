@@ -2,7 +2,7 @@
 
 > Generated from code (`apps/api/src/mcp/tools/*`, `mcp/common-tools.ts`, `http/permissions.ts`). Do not edit by hand: run `pnpm --filter @o4o-retail/api docs:reference`. A test fails when this file and the tool definitions differ.
 
-The same 17 tools are served to Kakao PlayMCP (`https://retailtok.co.kr/mcp`) and, after the switch, to ChatGPT (`https://o4o-retail.co.kr/mcp`): same names, descriptions, input and output schemas, annotations, permission checks and business functions. Read-only 10, write 7. No tool deletes data, sends an order to a supplier, publishes content, or makes a payment.
+The same 17 tools are served today to Kakao PlayMCP (`https://retailtok.co.kr/mcp`). After the planned switch (`MCP_TOOLSET=unified`) every connection — ChatGPT, Claude and other clients, PlayMCP — gets these tools plus 3 store-PC tools (20 in total): same names, descriptions, input and output schemas, annotations, permission checks and business functions. Read-only 10, write 7. No tool deletes data, sends an order to a supplier, publishes content, or makes a payment.
 
 - Public tools work without sign-in and return only what a store has published on its O4O homepage. Every other tool needs OAuth sign-in; the server checks the consent scope, the user’s membership and role in the given `orgId`, and the business kind on every call.
 - Results: a Markdown text for the user and the same values as JSON in `structuredContent`. Errors are Markdown text with a next step (`isError: true`).

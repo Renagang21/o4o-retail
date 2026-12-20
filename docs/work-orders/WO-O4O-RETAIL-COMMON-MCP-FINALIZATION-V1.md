@@ -1,5 +1,7 @@
 # WO-O4O-RETAIL-COMMON-MCP-FINALIZATION-V1 — 공통 MCP 17개 정비
 
+> **대체됨(2026-12-19)**: ChatGPT 17개 전환은 하지 않는다. 모든 외부 AI 연결은 공통 20개(17 + PC 3)로 간다 — [MCP-COMMON-20-SWITCH-V1](../operations/MCP-COMMON-20-SWITCH-V1.md). 아래는 작업 당시 기록이다.
+
 - 대표자 지시: 2026-12-16. 담당: 개발 1. 신규 서비스 기능은 개발 2.
 - 순서: 조사 → TODO → 검증·보완 → 개발 → 재검증. 가비아 DNS 해결 전까지 가능한 것을 모두 한다.
 - ChatGPT 운영 주소(`o4o-retail.co.kr/mcp`)의 55개 → 17개 전환 배포는 **별도 승인 전 하지 않는다**(스위치 기본값 = 기존 55개).

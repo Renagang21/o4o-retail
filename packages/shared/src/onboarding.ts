@@ -194,7 +194,7 @@ export function manualSensitiveFindings(text: string): string[] {
 
 /** 첫 업무 안내 정의(사업체 종류별). 권한이 있는 것만 보인다. 실제 구현된 업무만 둔다.
  * tool: ask 를 처리하는 외부 AI 도구. 그 도구가 지금 ChatGPT 연결 묶음에 없으면 서버가 웹 업무(how=web·ask=null)로 바꿔 낸다
- * (ChatGPT 공통 17개 전환 때 안내가 저절로 따라가게, docs/operations/CHATGPT-COMMON-17-SWITCH-V1.md) */
+ * (공통 20개 전환 때 안내가 저절로 따라가게, docs/operations/MCP-COMMON-20-SWITCH-V1.md) */
 export const firstTaskDefs: Record<'store' | 'supplier' | 'cooperative', (FirstTask & { perm: Permission; tool: string | null })[]> = {
   store: [
     { key: 'today', label: '오늘 할 일 보기', tab: null, how: 'both', perm: 'org.read', tool: 'get_today_tasks', ask: '오늘 우리 매장에서 처리할 일 알려 줘', finish: '처리는 각 업무 화면에서 합니다.' },

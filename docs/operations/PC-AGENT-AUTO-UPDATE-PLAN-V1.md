@@ -14,7 +14,7 @@
 
 | 구분 | 위치 |
 |---|---|
-| 연결 프로그램 | `apps/pc-agent`(0.5.0), `windows/launcher.ps1`, `windows/install.ps1`, `install.cmd` |
+| 연결 프로그램 | `apps/pc-agent`(지금 0.6.0), `windows/launcher.ps1`, `windows/install.ps1`, `install.cmd` |
 | 배포판 만들기 | `scripts/package.mjs` |
 | 배포 | `.github/workflows/pc-agent-release.yml`, `deploy.yml` |
 | 서버 | `apps/api/src/modules/pc.ts` heartbeat |

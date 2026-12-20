@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | `consentId` | string | `/oauth2/get-consents` 의 `id` 와 같다(화면이 동의 목록과 맞출 때만 씀) |
 | `clientName` | string | 클라이언트 등록 이름(없으면 '이름 없는 AI 연결') |
-| `channel` | `'chatgpt' \| 'general'` | 등록 콜백 주소로 판정(`ai-channel.ts`). Claude 는 따로 판정하지 않는다(콜백만으로 확실히 알 수 없음) — `general` |
+| `channel` | `'chatgpt' \| 'general' \| 'play'` | 등록 콜백 주소로 판정(`ai-channel.ts`, `play` 는 카카오 PlayMCP). Claude 는 따로 판정하지 않는다(콜백만으로 확실히 알 수 없음) — `general` |
 | `scopes` | string[] | 동의한 범위 |
 | `connectedAt` | ISO \| null | 동의 시각 |
 | `clientDisabled` | boolean | 운영자가 이 클라이언트를 막음 |
@@ -79,7 +79,7 @@
 
 - 새 주소를 만들지 않고 개발 2(#69)의 연결 현황 API 를 넓혔다. 권한: 서버에서 `admin.system`(관리자만. 운영자·회원 403).
 - 칸(`AiConnectionSummary`):
-  - `connections.chatgpt`·`connections.general`: 종류별 연결 수
+  - `connections.chatgpt`·`connections.general`·`connections.play`: 종류별 연결 수
   - `tokenUnusable`: 쓸 수 있는 갱신 토큰이 없는 연결 수(expired·revoked·none)
   - `failing7d`: 최근 7일 안 마지막 호출이 실패인 연결 수
   - `called7d`: 최근 7일 안 호출이 있었던 연결 수
