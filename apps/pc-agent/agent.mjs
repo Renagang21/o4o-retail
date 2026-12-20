@@ -39,7 +39,7 @@ import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SERVICE_DOMAINS, serviceOf, startLocalWindow } from './local.mjs';
 
-export const AGENT_VERSION = '0.6.0';
+export const AGENT_VERSION = '0.6.1';
 const WINDOW_TASKS = ['window.check', 'window.focus', 'window.input', 'window.elements', 'window.invoke'];
 export const TASKS = ['system.info', 'files.list', 'excel.read', 'web.open', ...(process.platform === 'win32' ? WINDOW_TASKS : [])];
 const ALIAS = /^[\p{L}\p{N}_-]{1,40}$/u;
@@ -610,6 +610,19 @@ async function applyUpdate(update, log = console.log) {
   log(`새 판 ${version} 을 받았습니다. 다시 시작해 새 판으로 바꿉니다(문제가 있으면 지금 판으로 돌아옵니다).`);
 }
 
+/** 업무 결과 보내기: 네트워크 오류·서버 일시 오류(5xx)는 3번까지 다시 보낸다(못 보내면 임대 만료 규칙으로 정리된다) */
+export async function sendResult(server, credential, id, body, log = () => {}, wait = (ms) => new Promise((r) => setTimeout(r, ms))) {
+  for (let i = 0; ; i++) {
+    try {
+      return await call(server, credential, `/api/pc-agent/jobs/${id}/result`, body);
+    } catch (e) {
+      const retry = !e.status || e.status >= 500;
+      if (!retry || i >= 2) return log(`결과 전송 실패: ${e.message}`);
+      await wait(2000 * (i + 1));
+    }
+  }
+}
+
 async function call(server, credential, path, body) {
   const res = await fetch(new URL(path, server), {
     method: 'POST',
@@ -703,7 +716,7 @@ export async function pollOnce(config, credential, log = () => {}, root = instal
   } catch (e) {
     body = { status: 'failed', error: { code: e instanceof TaskError ? e.code : 'PC_TASK_FAILED', message: String(e.message ?? e).slice(0, 400) } };
   }
-  await call(config.server, credential, `/api/pc-agent/jobs/${id}/result`, body).catch((e) => log(`결과 전송 실패: ${e.message}`));
+  await sendResult(config.server, credential, id, body, log);
   log(`업무 ${kind} ${body.status === 'completed' ? '완료' : `실패: ${body.error.message}`}`);
   return { pollAfterMs: beat.pollAfterMs ?? 1000, job: { id, status: body.status } };
 }

@@ -108,6 +108,8 @@ describe('공통 20개 실제 호출(MCP_TOOLSET=unified)', () => {
     expect((await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'system.info' })).code).toBe('INVALID_TOOL_INPUT');
     expect((await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'files.list', input: { folder: '거래처' } })).ok).toBe(false);
     expect((await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'excel.read', folder: '거래처', file: 'a.csv', maxRows: 500 })).code).toBe('INVALID_TOOL_INPUT');
+    // PC 프로그램이 읽지 못하는 xls 는 고를 수 없다
+    expect((await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'files.list', folder: '거래처', extension: 'xls' })).code).toBe('INVALID_TOOL_INPUT');
     expect((await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'files.list', folder: '거래처' })).code).toBe('PC_NOT_DESIGNATED');
 
     const code = await owner.request('POST', '/api/org/pc/pairing-codes', { org: storeId });
@@ -124,12 +126,18 @@ describe('공통 20개 실제 호출(MCP_TOOLSET=unified)', () => {
     const list = await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'files.list', folder: '거래처' });
     expect(list.ok && list.data).toMatchObject({ type: 'task', kind: 'files.list', status: 'queued' });
     const lj = (await heartbeat())!;
-    const files = [{ name: '메모.txt', size: 10, modifiedAt: '2026-12-19T00:00:00Z' }, ...Array.from({ length: 30 }, (_, i) => ({ name: `발주${i}.xlsx`, size: 100, modifiedAt: `2026-12-${String(18 - (i % 9)).padStart(2, '0')}T00:00:00Z` }))];
+    const files = [
+      { name: '메모.docx', size: 10, modifiedAt: '2026-12-19T00:00:00Z' },
+      // xls 는 PC 프로그램이 읽지 못해 빼고, txt(CSV) 는 읽으므로 넣는다
+      { name: '옛양식.xls', size: 10, modifiedAt: '2026-12-19T00:00:00Z' },
+      { name: '매출.txt', size: 10, modifiedAt: '2026-12-19T01:00:00Z' },
+      ...Array.from({ length: 30 }, (_, i) => ({ name: `발주${i}.xlsx`, size: 100, modifiedAt: `2026-12-${String(18 - (i % 9)).padStart(2, '0')}T00:00:00Z` }))];
     expect((await finish(lj.id, { folder: '거래처', files, total: files.length })).statusCode).toBe(200);
     const listed = await call('chatgpt', 'get_pc_task', { orgId: storeId, id: list.data.id });
-    expect(listed.data.result).toMatchObject({ total: 30, onlySpreadsheets: true });
+    expect(listed.data.result).toMatchObject({ total: 31, onlySpreadsheets: true });
     expect(listed.data.result.files).toHaveLength(AI_FILES_MAX);
-    expect(JSON.stringify(listed.data.result)).not.toMatch(/메모\.txt|"size"/);
+    expect(JSON.stringify(listed.data.result)).not.toMatch(/메모\.docx|옛양식\.xls|"size"/);
+    expect(listed.data.result.files.map((f: { name: string }) => f.name)).toContain('매출.txt');
 
     // 엑셀: 최대 100행(기본), 개인정보 모양은 가림
     const read = await call('chatgpt', 'request_pc_task', { orgId: storeId, requestId: randomUUID(), kind: 'excel.read', folder: '거래처', file: '발주0.xlsx' });

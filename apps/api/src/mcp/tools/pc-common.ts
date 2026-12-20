@@ -23,7 +23,8 @@ import { OVERWRITE, READ, tool } from '../define.js';
 export const AI_PC_TASKS = ['files.list', 'excel.read', 'window.check', 'window.elements', 'web.open', 'window.focus', 'window.input', 'window.invoke'] as const satisfies readonly PcTaskKind[];
 export const AI_FILES_MAX = 20;
 export const AI_ROWS_MAX = 100;
-const SPREADSHEET = ['xlsx', 'xls', 'csv'] as const;
+/** PC 연결 프로그램이 실제로 읽는 표 형식(agent.mjs: xlsx·csv·txt, xls 는 읽지 못함) */
+const SPREADSHEET = ['xlsx', 'csv', 'txt'] as const;
 
 const MASK = '[가림]';
 const PII = [
@@ -146,7 +147,7 @@ export const unifiedPcTools = [
     confirm: 'screen',
     consent: 'pc:use',
     permission: 'pc.use',
-    description: `내 지정 PC 에 정해진 업무 하나(kind) 또는 저장된 작업 절차(procedureId, get_pc_connection 의 procedures)를 요청합니다. 둘 중 하나만 넣습니다. 업무는 이 목록뿐입니다: ${TASK_LIST}. 업무별로 쓰는 칸: files.list{folder, extension?(xlsx|xls|csv)} · excel.read{folder, file, sheet?, maxRows?(최대 ${AI_ROWS_MAX})} · window.check{program?, waitSeconds?} · window.elements{program, window?, elementType?} · web.open{url(https)} · window.focus{program, window?} · window.input{program, window?, action:"click"(x,y 창 안 0~1)|"type"(text 한 줄)|"key"(key: ENTER|TAB|ESC)} · window.invoke{program, window?, name 또는 automationId, elementType?, action:"invoke"|"set"(text)}. 다른 칸을 넣으면 입력 오류입니다. folder 는 get_pc_connection 의 별칭만, program 은 사용자가 PC 에서 이미 실행해 둔 프로그램 이름이며 프로그램을 실행하지는 않습니다. 명령·경로·스크립트 실행, 로그인·비밀번호 입력, 결제·확정은 하지 않습니다. '화면 확인 후 실행' 업무와 그런 단계가 있는 절차는 waiting_for_user 로 남고 사용자가 O4O 화면에서 확인해야 실행됩니다. window.* 는 Windows PC 만 됩니다. 결과는 get_pc_task 에 돌려받은 id 를 넣어 봅니다.`,
+    description: `내 지정 PC 에 정해진 업무 하나(kind) 또는 저장된 작업 절차(procedureId, get_pc_connection 의 procedures)를 요청합니다. 둘 중 하나만 넣습니다. 업무는 이 목록뿐입니다: ${TASK_LIST}. 업무별로 쓰는 칸: files.list{folder, extension?(xlsx|csv|txt)} · excel.read{folder, file, sheet?, maxRows?(최대 ${AI_ROWS_MAX})} · window.check{program?, waitSeconds?} · window.elements{program, window?, elementType?} · web.open{url(https)} · window.focus{program, window?} · window.input{program, window?, action:"click"(x,y 창 안 0~1)|"type"(text 한 줄)|"key"(key: ENTER|TAB|ESC)} · window.invoke{program, window?, name 또는 automationId, elementType?, action:"invoke"|"set"(text)}. 다른 칸을 넣으면 입력 오류입니다. folder 는 get_pc_connection 의 별칭만, program 은 사용자가 PC 에서 이미 실행해 둔 프로그램 이름이며 프로그램을 실행하지는 않습니다. 명령·경로·스크립트 실행, 로그인·비밀번호 입력, 결제·확정은 하지 않습니다. '화면 확인 후 실행' 업무와 그런 단계가 있는 절차는 waiting_for_user 로 남고 사용자가 O4O 화면에서 확인해야 실행됩니다. window.* 는 Windows PC 만 됩니다. 결과는 get_pc_task 에 돌려받은 id 를 넣어 봅니다.`,
     input: {
       requestId: z.uuid().describe('요청마다 새 UUID. 재전송은 같은 요청을 돌려줍니다'),
       kind: z.enum(AI_PC_TASKS).optional().describe('업무 하나를 요청할 때(고정 목록)'),

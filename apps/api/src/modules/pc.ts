@@ -40,6 +40,9 @@ const PC_ACTIVE_JOBS_MAX = 100;
 const PC_JOBS_PER_DAY_MAX = 300;
 const PC_RESULT_BYTES_MAX = 256 * 1024;
 const READ_RETRIES = 3;
+/** 사람 확인을 기다리거나 PC 를 기다리는 업무·절차는 하루 지나면 취소한다(오래된 위험 업무가 나중에 실행되지 않게) */
+const PC_PENDING_MS = 24 * 3600_000;
+const PC_EXPIRED_ERROR = { code: 'PC_EXPIRED', message: '하루 안에 실행되지 않아 취소했습니다. 필요하면 다시 요청하세요.' };
 
 const sha = (v: string) => createHash('sha256').update(v).digest('hex');
 const fingerprint = (v: unknown) => sha(JSON.stringify(v));
@@ -119,6 +122,16 @@ async function recoverLeases(db: DbOrTx, where: { orgId?: string; deviceId?: str
     .update(pcJobs)
     .set({ status: 'needs_review', leaseUntil: null, error: { code: 'PC_LEASE_EXPIRED', message: '실행 중 PC 연결이 끊겼습니다. 실제 실행 여부를 확인하세요.' } })
     .where(and(expired, eq(pcJobs.risk, 'confirm')));
+  const stale = new Date(now.getTime() - PC_PENDING_MS);
+  await db
+    .update(pcJobs)
+    .set({ status: 'cancelled', finishedAt: now, error: PC_EXPIRED_ERROR })
+    .where(and(scopeCond, inArray(pcJobs.status, ['waiting_for_user', 'queued']), lt(pcJobs.createdAt, stale)));
+  const runScope = where.deviceId ? eq(pcProcedureRuns.deviceId, where.deviceId) : where.orgId ? eq(pcProcedureRuns.orgId, where.orgId) : undefined;
+  await db
+    .update(pcProcedureRuns)
+    .set({ status: 'cancelled', finishedAt: now, error: PC_EXPIRED_ERROR })
+    .where(and(runScope, eq(pcProcedureRuns.status, 'waiting_for_user'), lt(pcProcedureRuns.createdAt, stale)));
   await syncRuns(db, where);
 }
 
@@ -770,8 +783,11 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
         .values({ orgId: grant.orgId, userId: grant.userId, name: input.name, platform: input.platform, agentVersion: input.agentVersion, credentialHash: sha(secret) })
         .returning({ id: pcDevices.id });
       await tx.update(pcPairingCodes).set({ deviceId: device!.id }).where(eq(pcPairingCodes.id, grant.id));
-      // 처음 연결한 PC 는 지정 PC 로 둔다
-      await tx.insert(pcDesignations).values({ orgId: grant.orgId, userId: grant.userId, deviceId: device!.id }).onConflictDoNothing();
+      // 방금 연결한 PC 를 지정 PC 로 둔다(다시 설치해 연결해도 업무가 옛 PC 로 가지 않게)
+      await tx
+        .insert(pcDesignations)
+        .values({ orgId: grant.orgId, userId: grant.userId, deviceId: device!.id })
+        .onConflictDoUpdate({ target: [pcDesignations.orgId, pcDesignations.userId], set: { deviceId: device!.id, updatedAt: new Date() } });
       await audit(tx, { actorUserId: grant.userId, orgId: grant.orgId, action: 'pc.pair', targetType: 'pc_device', targetId: device!.id, detail: { platform: input.platform } });
       return { deviceId: device!.id, credential: `pcd_${device!.id}.${secret}` };
     });
@@ -810,9 +826,10 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
   app.post('/api/pc-agent/jobs/:id/result', { bodyLimit: PC_RESULT_BYTES_MAX + 16 * 1024 }, async (request) => {
     const device = await authAgent(db, request);
     const { id } = idParam.parse(request.params);
-    const input = pcJobResultInput.parse(request.body);
+    let input = pcJobResultInput.parse(request.body);
+    // 결과가 너무 크면 거절하지 않고 실패로 기록한다(거절하면 PC 가 같은 업무를 다시 맡아 진짜 원인이 안 보인다)
     if (input.result !== undefined && JSON.stringify(input.result).length > PC_RESULT_BYTES_MAX) {
-      throw badRequest('PC_RESULT_TOO_LARGE', 'PC 업무 결과가 너무 큽니다.', '읽을 줄 수(maxRows)를 줄여 다시 요청하세요.');
+      input = { status: 'failed', error: { code: 'PC_RESULT_TOO_LARGE', message: 'PC 업무 결과가 너무 큽니다. 읽을 줄 수(maxRows)를 줄이거나 파일을 나눠 다시 요청하세요.' } };
     }
     return db.transaction(async (tx) => {
       const [row] = await tx
