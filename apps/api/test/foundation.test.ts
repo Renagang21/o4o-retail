@@ -191,6 +191,11 @@ describe('매장 간 자료 격리', () => {
     // A의 미검수 상품은 B의 검색·취급등록에 보이지 않는다
     const search = await ownerB.request('GET', '/api/products?barcode=8800000000015', { org: storeB });
     expect(search.body).toEqual([]);
+    // 포장의 12자리 UPC 로 찾아도 표준형(앞에 0 붙인 13자리)으로 저장된 상품이 나온다
+    const upc = await ownerA.request('POST', '/api/org/products', { org: storeA, body: { name: 'UPC 상품', barcode: '036000291452' } });
+    expect(upc.body.barcode).toBe('0036000291452');
+    await ownerA.request('POST', '/api/org/listings', { org: storeA, body: { productId: upc.body.id } });
+    expect((await ownerA.request('GET', '/api/products?barcode=036000291452', { org: storeA })).body.map((p: { id: string }) => p.id)).toEqual([upc.body.id]);
     const list = await ownerB.request('POST', '/api/org/listings', { org: storeB, body: { productId: product.body.id } });
     expect(list.status).toBe(404);
   });

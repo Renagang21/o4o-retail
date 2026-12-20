@@ -187,7 +187,13 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
     });
   const act = (body: Record<string, unknown>) =>
     action.run(async () => {
-      const next = await api<SupplierOrderDetail>(`/api/org/supplier-orders/${detail!.id}`, { method: 'POST', org: m.orgId, body });
+      const id = detail!.id;
+      const next = await api<SupplierOrderDetail>(`/api/org/supplier-orders/${id}`, { method: 'POST', org: m.orgId, body }).catch(async (e) => {
+        // 그사이 매장이 취소했으면 지금 상태로 다시 보여 주고 안내는 그대로 띄운다
+        await api<SupplierOrderDetail>(`/api/org/supplier-orders/${id}`, { org: m.orgId }).then(setDetail, () => undefined);
+        await Promise.all([list.reload(), summary.reload()]);
+        throw e;
+      });
       setDetail(next);
       setReason('');
       // 처리한 발주가 목록에서 사라지지 않도록 새 상태의 목록으로 옮긴다
