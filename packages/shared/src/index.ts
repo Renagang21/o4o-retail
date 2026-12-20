@@ -140,7 +140,8 @@ export const adminTaskMarkInput = z.discriminatedUnion('action', [
 ]);
 export type AdminTaskMarkInput = z.infer<typeof adminTaskMarkInput>;
 /** 신청자가 보완을 마쳤다고 알림 */
-export const reviewResubmitInput = z.object({ note: z.string().trim().min(2).max(500) });
+/** 보완 응답. 사업 참여 신청이면 고친 사업체 정보(보낸 칸만)를 함께 받는다(승인 전에는 사업체 정보 화면을 쓸 수 없어서) */
+export const reviewResubmitInput = z.object({ note: z.string().trim().min(2).max(500), profile: updateOrgProfileInput.omit({ businessHours: true }).optional() });
 export type ReviewProductInput = z.infer<typeof reviewProductInput>;
 /** 운영자 공통 상품 고치기(보낸 칸만). 바코드는 체크숫자 검사 후 저장 */
 export const adminEditProductInput = z
