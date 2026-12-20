@@ -1,8 +1,8 @@
 # PRIVACY-POLICY-V2-FINAL-DRAFT — 개인정보처리방침 제2판 최종안(게시 대기)
 
-- 작성: 2026-12-12, 개발 1 (OpenAI 심사 최종 인계 1번)
+- 작성: 2026-12-12, 개발 1 (OpenAI 심사 최종 인계 1번). 2026-12-20 매장 PC 업무 내용을 이 문서에 덮어씀(서비스 시작 전 문서는 따로 개정안을 만들지 않고 이 문서를 고친다)
 - 성격: **대표자가 값을 채우고 확인하면 그대로 게시할 수 있는 전문.** 법률 자문이 아니다. 게시 전 개인정보 전문가 검토를 권한다(3장).
-- 바탕: 제2판 검토안 [REVIEW-PRIVACY-POLICY-V1 3장](REVIEW-PRIVACY-POLICY-V1.md)(정부 작성지침 대조) + 외부 AI 조항 [DRAFT-PRIVACY-POLICY-V2-EXTERNAL-AI](DRAFT-PRIVACY-POLICY-V2-EXTERNAL-AI.md) + 이후 코드 사실(외부 AI 최근 호출 상태는 연결 해제 때 삭제, ChatGPT 연결의 PC 도구 제외, 결과의 식별 정보 제거). 사실 근거표: [PRIVACY-FACTS-V1](../operations/PRIVACY-FACTS-V1.md).
+- 바탕: 제2판 검토안 [REVIEW-PRIVACY-POLICY-V1 3장](REVIEW-PRIVACY-POLICY-V1.md)(정부 작성지침 대조) + 외부 AI 조항 [DRAFT-PRIVACY-POLICY-V2-EXTERNAL-AI](DRAFT-PRIVACY-POLICY-V2-EXTERNAL-AI.md) + 이후 코드 사실(외부 AI 최근 호출 상태는 연결 해제 때 삭제, 결과의 식별 정보 제거, 2026-12-19 매장 PC 업무의 외부 AI 전달 범위·별도 동의). 사실 근거표: [PRIVACY-FACTS-V1](../operations/PRIVACY-FACTS-V1.md).
 - 비교 대상(게시본): 운영 `https://o4o-retail.co.kr/api/public/policies/privacy/text` 제1판(최초 제정, 시행 2026-12-10, 원문 해시 `ebb5dec7…f240ff`), 2026-12-12 내려받아 대조.
 - 원칙: **확인되지 않은 법인 정보·처리 사실은 적지 않았다.** 정할 값은 `{{공통 값}}`·`〔V번호 대표자 확인〕`, 법적 판단은 `〔E번호 전문가 확인〕`으로 비워 두었다. 회사 이름(주식회사 쓰리라이프존·3LifeZone Co., Ltd.)은 제1판에 이미 게시된 값을 그대로 썼다.
 
@@ -35,7 +35,7 @@
 | 제15조 보호책임자 **(임시 문구)** | 제14조 | 보호책임자·담당 부서 표 |
 | 제16조 구제 방법 | 제15조 | 경찰청 182·대검찰청 1301 추가 |
 | 제8조 AI 연결 | 제16조 업무 AI | 내장 업무 AI: 대화 저장 안 함, 학습 안 함, 지금 운영하지 않음(켜기 전 개정) |
-| 제8조 AI 연결 | **제17조 회원이 직접 연결하는 외부 AI** | **ChatGPT 등으로 가는 자료 표**, 보내지 않는 식별 정보(이메일·회원 번호), 발주 목록 배송지 제외, **ChatGPT 에는 PC 자료 없음**, 쓰기 기록 2년, 해제 방법, 국외 전송 표, 상품 제외 안내 |
+| 제8조 AI 연결 | **제17조 회원이 직접 연결하는 외부 AI** | **ChatGPT 등으로 가는 자료 표**, 보내지 않는 식별 정보(이메일·회원 번호), 발주 목록 배송지 제외, **매장 PC 업무는 '매장 PC 사용'을 따로 허용한 연결에만, 줄인 결과(파일 이름 20개·최대 100행·번호 가림)만**, 쓰기 기록 2년, 해제 방법, 국외 전송 표, 상품 제외 안내 |
 | 제7조 외부 인증 | 제18조 | Google Limited Use 유지, 받는 항목은 제2조 ②로 |
 | 제5조 사업체 업무자료 | 제19조 | 같은 취지, 운영자 조회 기록 |
 | (없음) | 제20조 그 밖의 노력 | 휴면 처리 없음, 광고성 정보 없음, AI 학습 안 함 |
@@ -95,6 +95,7 @@
 - 운영 설정(PRIVACY-POLICY-AUDIT-V1 3장): Gemini·토스·카카오 PlayMCP 는 **운영에서 꺼져 있다**. 켜기 전에 방침을 다시 개정한다(제8조 ④·제16조 ⑥).
 - 메일 발송은 Gmail SMTP(대표자 계정)로 운영 중이다. 처리 국가는 개발팀이 확인할 수 없다(V12~V15).
 - (2026-12-12 개인정보 단순화) 보존기간 자동 삭제는 **매일 실제로 지운다**(스위치 없음). 회원 문의·비회원 문의 1년, 메일 기록 30일(본문은 보낸 즉시 삭제), 화면 알림 90일, 만료 세션·토큰 1일, 요청 재전송 기록 7일. 탈퇴 회원 이메일·이름 별도 보관과 동의 기록·회원 세션의 IP·브라우저 저장은 없앴다. 해지 구독 자동결제 키 삭제는 여전히 보완 전(V1).
+- (2026-12-19) 매장 PC 업무 결과는 서버 `pc_jobs.result` 에 요청 30일 보관(`retention.ts` `pcResults: 30`). 외부 AI 로는 모든 연결에 같은 범위로 줄여 보낸다(`mcp/tools/pc-common.ts` `aiResult`: 엑셀·CSV 파일 이름·수정일 최근 20개, 표 최대 100행·전화/이메일/주민/카드 번호 가림, 입력 글자 본문 없음). 경로·파일 원본은 PC 밖으로 나가지 않는다(폴더 별칭만). 동의 화면에서 '매장 PC 사용'(`pc:use`)은 따로 체크해야 허용(기본 꺼짐). 웹 화면은 원본을 본다.
 - 외부 AI 쓰기 기록은 감사 기록과 함께 730일(2년) 보관 대상이다. 외부 AI 최근 호출 상태는 연결 해제 때 바로 지운다(`auth.ts`·`retention.ts`).
 
 ## 3. 전문가 검토 (본문의 `〔E번호 …〕` 자리)
@@ -114,8 +115,8 @@
 
 1. 대표자가 2장 값과 3장 정리를 이 문서(또는 대화)로 개발 1 에 전달한다. 개발 1 이 5장 전문에 반영해 '게시용 본문'을 만든다(`〔`·`{{` 0개 확인).
 2. 대표자가 운영자 화면 **약관 관리 → 개인정보처리방침 → 새 판**에 본문을 붙이고, 개정 종류·시행일·변경 사유를 넣어 게시한다. 비교표는 화면이 제1판과 자동으로 만든다.
-3. 사전 공지 기간: 서버가 **일반 개정은 시행일 7일 전, 중대한 개정(이용자에게 불리)은 30일 전**까지만 게시를 받는다(POLICY-LIFECYCLE-V1). 이번 개정은 실제로 하던 처리를 적는 것이 대부분이지만, 외부 AI 국외 전송 고지가 들어가 있다. 개정 종류는 대표자가 정한다(전문가 의견 권장).
-4. **심사 신청은 제2판 시행일 이후로 권한다.** 시행 전에는 `/privacy` 와 `/api/public/policies/privacy/text` 가 아직 제1판(임시 문구 3곳)을 보여 준다. 오늘 게시하면 일반 개정 기준 가장 빠른 시행일은 2026-12-19 이다.
+3. 공지 기간: 정식 서비스 시작 전이므로 개정 절차 없이 제1판을 이 본문으로 **바로 교체**한다(CLAUDE.md '서비스 시작 전 문서'). 지금 운영 약관 관리 화면은 시행 중인 판이 있으면 7일·30일 전 게시를 요구하므로, 바로 교체하려면 사업 참여 약관 때처럼 교체 스크립트(제1판 어제로 종료 → 같은 날 시행)를 쓰거나 서버 보완이 필요하다(개발 1).
+4. **심사 신청은 제2판 시행일 이후로 권한다.** 시행 전에는 `/privacy` 와 `/api/public/policies/privacy/text` 가 아직 제1판(임시 문구 3곳)을 보여 준다.
 5. 시행일 뒤 확인(개발 1 또는 심사 세션):
    - `curl -s https://o4o-retail.co.kr/api/public/policies/privacy/text | grep -c '게시 전'` → 0
    - 같은 본문에 `제17조 (회원이 직접 연결하는 외부 AI)` 와 `ChatGPT` 가 있음
@@ -183,7 +184,7 @@
 | 구독·결제·환불 | 결제 고객 번호(무작위 값), 자동결제 키(암호화 저장), 카드사 이름, 카드번호 끝 4자리, 결제 금액·일시·결과, 환불 내역, 영수증 주소. 카드번호 전체는 회사가 받지 않습니다 | 계약 이행. 보존은 법령 의무(「국세기본법」 제85조의3) | 거래 기록 5년. 자동결제 키는 구독 해지 시까지〔V1 대표자 확인: 이 문구 유지 여부 — 지금 시스템은 해지 뒤 자동결제 키를 지우지 않음(보완 전). 토스 자동결제가 운영 전이라 운영 DB 에 실제 키는 없음〕 |
 | 발주·거래 업무 | 발주를 보낼 때의 매장 이름·주소·전화번호 사본, 발주 메모, 거래명세서·영수증 사진(사진에 담긴 개인정보 포함) | 계약 이행. 보존은 법령 의무(「국세기본법」 제85조의3) | 5년 |
 | 매장 판매·재고 자료 | 날짜, 상품코드, 상품명, 수량, 판매 금액, 자료를 가져온 사람. 매장 고객의 개인정보는 받지 않습니다 | 계약 이행 | 사업체 이용계약 종료 시까지 |
-| 매장 PC 연결 | PC 이름, 운영체제, 연결 프로그램 버전, 회원이 정한 폴더 별칭(업무 프로그램은 등록하지 않음, 2026-12-14) | 계약 이행 | 연결 해제 또는 사업체 이용계약 종료 시까지 |
+| 매장 PC 연결 | PC 이름, 운영체제, 연결 프로그램 버전, 회원이 정한 폴더 별칭(업무 프로그램은 등록하지 않음), 회원이 요청한 PC 업무의 결과(제2조 ④) | 계약 이행 | 연결 정보는 연결 해제 또는 사업체 이용계약 종료 시까지, 업무 결과는 요청 30일 뒤 삭제 |
 | 상품 런칭 | 상품 런칭 주최 사업체가 등록한 입금 은행, 계좌번호, 예금주 | 계약 이행 | 상품 런칭 종료 후 5년 |
 | 크리에이터 캠페인 | 표시 이름, 소개, 채널·작업 링크, 캠페인 진행 기록, 캠페인 알림 | 계약 이행 | 탈퇴 시까지(공개 정보는 탈퇴 즉시 삭제) |
 | 커뮤니티 | 게시글, 댓글, 신고 내용 | 계약 이행 | 삭제 또는 탈퇴 시까지(제4조 ⑥) |
@@ -210,7 +211,7 @@
 
 동의를 거부할 수 있습니다. 거부하면 비회원 문의만 할 수 없고, 고객센터 전화로 문의할 수 있습니다.
 
-④ 매장 PC 연결 프로그램이 읽는 파일의 경로와 내용은 매장 PC 안에서만 처리하며 서버로 보내지 않습니다. 회원이 가져오기를 확인한 표 자료만 서버로 보냅니다.
+④ 매장 PC 연결 프로그램은 회원이 요청한 업무만 처리하고, 그 결과(등록한 폴더의 파일 이름·수정일, 회원이 읽도록 요청한 엑셀·CSV 표, 실행 중인 프로그램·창 이름과 처리 결과)만 서버로 보냅니다. 폴더의 실제 경로와 파일 자체는 서버로 보내지 않습니다. 서버는 이 결과를 요청 30일 뒤 지웁니다.
 
 ⑤ 회사는 주민등록번호 등 고유식별정보, 민감정보(건강, 정치적 견해 같은 「개인정보 보호법」 제23조의 정보), 위치정보, 가명정보를 처리하지 않습니다. 휴대전화번호는 비회원 문의의 선택 항목으로만 받습니다.
 
@@ -437,9 +438,9 @@
 | 거래 상대 정보 | 거래명세서의 거래 상대 상호·사업자등록번호 | 회원이 상세를 요청할 때만 |
 | 회원이 쓴 글 | 협업체 가입 답변·공지, 모집 신청 메모, 문의 | |
 | 알림 | 발주·모집·협업체·문의 관련 알림의 종류·내용·날짜 | 결제·구독 알림은 보내지 않습니다 |
-| 매장 PC 업무 | PC 에서 읽은 파일 이름·엑셀 내용 | **ChatGPT 연결에는 제공하지 않습니다.** 그 밖의 외부 AI 연결에서 회원이 PC 업무를 요청할 때만 |
+| 매장 PC 업무 | 회원이 요청한 PC 업무의 결과: 엑셀·CSV 파일 이름·수정일(최근 20개), 읽은 표(최대 100행), 실행 중인 프로그램·창 이름과 처리 결과 | 연결할 때 **'매장 PC 사용'을 따로 허용한 경우에만**, 회원이 PC 업무를 요청할 때만. 표 안의 전화번호·이메일·주민등록번호·카드 번호 모양은 가리고 보냅니다. 파일 원본·경로, 다른 형식의 파일 이름, 입력한 글자 본문은 보내지 않습니다 |
 
-③ 회사는 외부 AI 로 보내는 결과에서 회원 번호·이메일 주소·처리한 직원의 회원 번호 등 업무에 필요 없는 식별 정보를 빼고 보냅니다.
+③ 회사는 외부 AI 로 보내는 결과에서 회원 번호·이메일 주소·처리한 직원의 회원 번호 등 업무에 필요 없는 식별 정보를 빼고 보냅니다. 매장 PC 업무 결과는 제②항 표의 범위로 줄여 보내며, 고객 이름·주소처럼 형태로 알아볼 수 없는 개인정보는 가리지 못하므로 그런 정보가 든 파일은 외부 AI 로 읽지 마십시오.
 
 ④ 회사는 외부 AI 를 통한 쓰기 요청의 기록(어느 연결에서, 어떤 도구로, 언제)을 보안·분쟁 대응을 위해 2년 동안 보관한 뒤 지웁니다.
 
@@ -500,7 +501,7 @@ O4O Retail is operated by 3LifeZone Co., Ltd. (Republic of Korea). This summary 
 
 - **Data we keep from Google sign-in:** your Google account ID, email address, email-verified status and name. We do not store your profile photo or Google access tokens.
 - **Use:** sign-in, account linking and security only. We comply with the Google API Services User Data Policy, including the Limited Use requirements. Google user data is not sold, not used for advertising, and not used to train AI models.
-- **AI assistants you connect** (e.g. ChatGPT, Claude): you make the connection. The assistant acts only within the scopes you approve and your role in each business. Results sent to it do not include your member ID or email address; order lists omit delivery addresses. Store-PC tools are not available to ChatGPT. Records of write actions made through an assistant are kept for 2 years. You can disconnect at any time in "AI connections", which stops access immediately. Data the assistant receives is handled under that provider's own privacy policy and may be processed outside Korea.
+- **AI assistants you connect** (e.g. ChatGPT, Claude): you make the connection. The assistant acts only within the scopes you approve and your role in each business. Results sent to it do not include your member ID or email address; order lists omit delivery addresses. Store-PC tasks are available only if you separately allow "Store PC" when connecting; the assistant then receives only spreadsheet file names and dates (latest 20), up to 100 rows of a sheet you ask it to read with phone numbers, emails, resident and card numbers masked, and program/window names. Folder paths, other files and typed text are never sent, and PC task results are deleted from our servers 30 days after the request. Records of write actions made through an assistant are kept for 2 years. You can disconnect at any time in "AI connections", which stops access immediately. Data the assistant receives is handled under that provider's own privacy policy and may be processed outside Korea.
 - **Storage:** our servers and databases are in Google Cloud, Seoul region.
 - **Your rights:** access, correction, deletion and suspension of processing, subject to legal retention periods.
 - **Contact:** {{고충 접수 이메일}} · https://o4o-retail.co.kr
