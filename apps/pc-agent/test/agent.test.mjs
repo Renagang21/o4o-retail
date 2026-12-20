@@ -41,6 +41,17 @@ test('xlsx 를 표로 읽는다', async () => {
   assert.equal(r.truncated, true);
 });
 
+test('잘림 판단은 읽을 줄 수 경계에서 전체 줄 수로 한다(정확히 한도면 끝까지 읽음)', async () => {
+  await writeFile(join(dir, '판매.csv'), '날짜,상품명,수량\n' + Array.from({ length: 3 }, (_, i) => `2026-12-01,가상 ${i},1`).join('\n') + '\n');
+  const exact = await runTask(config, 'excel.read', { folder: '상품', file: '판매.csv', maxRows: 3 });
+  assert.equal(exact.rows.length, 3);
+  assert.equal(exact.totalRows, 3);
+  assert.equal(exact.truncated, false);
+  const cut = await runTask(config, 'excel.read', { folder: '상품', file: '판매.csv', maxRows: 2 });
+  assert.equal(cut.rows.length, 2);
+  assert.equal(cut.truncated, true);
+});
+
 test('등록 폴더 밖·경로·옛 xls·모르는 별칭은 거부한다', async () => {
   await assert.rejects(runTask(config, 'excel.read', { folder: '상품', file: '../x.csv' }), { code: 'PC_FILE_NAME' });
   await assert.rejects(runTask(config, 'excel.read', { folder: '상품', file: 'old.xls' }), { code: 'PC_FORMAT_UNSUPPORTED' });

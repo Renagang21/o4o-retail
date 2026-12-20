@@ -223,7 +223,7 @@ function ImportCard({ m, settings, onDone }: { m: MembershipView; settings: Sett
     });
   const send = () =>
     action.run(async () => {
-      if (!sheet) return;
+      if (!sheet || sheet.truncated) return;
       if (parsed.rows.length > STORE_DATA_ROWS_MAX) throw new Error(`한 번에 ${STORE_DATA_ROWS_MAX}줄까지 가져옵니다. 기간을 나눠 내보내 주세요.`);
       const end = kind === 'stock' ? from : to;
       if (!(await confirmDialog(`${from}${end !== from ? ` ~ ${end}` : ''} ${storeDataKindLabel[kind]} 기록을 이 파일 내용(${parsed.rows.length}줄)으로 바꿉니다.`))) return;
@@ -280,6 +280,12 @@ function ImportCard({ m, settings, onDone }: { m: MembershipView; settings: Sett
             <strong>{sheet.fileName}</strong> · {sheet.rows.length}줄{sheet.truncated ? ' (앞부분만 읽음)' : ''}
             {sheet.pcJobId && <Badge>매장 PC</Badge>}
           </p>
+          {sheet.truncated && (
+            <p className="note note-warn" role="alert">
+              파일 끝까지 읽지 못해(앞 {sheet.rows.length}줄만 읽음) 저장할 수 없습니다. 이대로 저장하면 마지막 날 판매가 빠진 채 그 기간 기록을 바꿉니다. 매장 PC 결과에서 ‘파일 전체 다시 읽기’를 누르거나, POS 에서 기간을 줄여 다시
+              내보낸 파일을 가져오세요.
+            </p>
+          )}
           <div className="grid-3">
             {kind === 'sales' && colSelect('day', '날짜 열')}
             {colSelect('barcode', '바코드·상품코드 열')}
@@ -316,7 +322,7 @@ function ImportCard({ m, settings, onDone }: { m: MembershipView; settings: Sett
             ]}
           />
           <div className="row-actions">
-            <button className="btn btn-primary" disabled={action.busy || !parsed.rows.length || cols.qty < 0} onClick={() => void send()}>
+            <button className="btn btn-primary" disabled={action.busy || sheet.truncated || !parsed.rows.length || cols.qty < 0} onClick={() => void send()}>
               {storeDataKindLabel[kind]} 기록 저장
             </button>
             <button className="btn" onClick={() => setSheet(null)}>
