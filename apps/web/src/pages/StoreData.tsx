@@ -215,6 +215,8 @@ function ImportCard({ m, settings, onDone }: { m: MembershipView; settings: Sett
     }
     return { rows, bad };
   }, [sheet, cols, kind, settings.collectAmount]);
+  // 날짜 열 없이 여러 날을 고르면 서버가 모든 줄을 거절한다(어느 날 판매인지 모름). 화면에서 먼저 막는다
+  const needDay = kind === 'sales' && from !== to && parsed.rows.some((r) => !r.day);
 
   const open = (file: File) =>
     action.run(async () => {
@@ -299,6 +301,11 @@ function ImportCard({ m, settings, onDone }: { m: MembershipView; settings: Sett
               </label>
             )}
           </div>
+          {needDay && (
+            <div className="note note-warn" role="alert">
+              날짜 열이 없으면 기간을 하루로 정해야 합니다(서버가 어느 날 판매인지 알 수 없습니다). 날짜 열을 고르거나 기간 시작과 끝을 같은 날로 맞추세요.
+            </div>
+          )}
           <p className="small">
             보낼 줄 <strong>{parsed.rows.length}</strong>
             {parsed.bad.length > 0 && <span className="text-warn"> · 확인 필요 {parsed.bad.length}줄(보내지 않음): {parsed.bad.slice(0, 5).map((b) => `${b.row}줄 ${b.reason}`).join(', ')}</span>}
@@ -316,7 +323,7 @@ function ImportCard({ m, settings, onDone }: { m: MembershipView; settings: Sett
             ]}
           />
           <div className="row-actions">
-            <button className="btn btn-primary" disabled={action.busy || !parsed.rows.length || cols.qty < 0} onClick={() => void send()}>
+            <button className="btn btn-primary" disabled={action.busy || !parsed.rows.length || cols.qty < 0 || needDay} onClick={() => void send()}>
               {storeDataKindLabel[kind]} 기록 저장
             </button>
             <button className="btn" onClick={() => setSheet(null)}>
@@ -434,7 +441,7 @@ function RecommendCard({ m, version }: { m: MembershipView; version: number }) {
     items.set(x.productId!, (items.get(x.productId!) ?? 0) + (Number(p.qty) || 0));
     bySupplier.set(p.supplierOrgId, items);
   }
-  const badQty = picked.some((x) => !(Number(pick[x.itemKey]!.qty) >= 1));
+  const badQty = picked.some((x) => { const q = Number(pick[x.itemKey]!.qty); return !(Number.isInteger(q) && q >= 1); });
   const makeDrafts = () =>
     draft.run(async () => {
       let count = 0;
@@ -565,7 +572,7 @@ function RecommendCard({ m, version }: { m: MembershipView; version: number }) {
           <button className="btn btn-primary btn-sm" disabled={draft.busy || badQty} onClick={makeDrafts}>
             발주 초안 만들기
           </button>
-          {badQty && <span className="small text-warn">수량은 1 이상으로 적어 주세요.</span>}
+          {badQty && <span className="small text-warn">수량은 1 이상의 정수로 적어 주세요.</span>}
         </div>
       )}
       <ErrorNote error={draft.error} />

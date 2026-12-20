@@ -25,6 +25,13 @@ function writeUrl(area: string, item: string | null) {
   window.history.replaceState(null, '', `${window.location.pathname}?${q.toString()}${window.location.hash}`);
 }
 
+/** 목록 거르기 조건(useListQuery 가 남긴 ?이름.키=값)만 주소에서 지운다 */
+function clearListQueries() {
+  const q = new URLSearchParams(window.location.search);
+  for (const k of [...q.keys()]) if (k.includes('.')) q.delete(k);
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}?${q.toString()}${window.location.hash}`);
+}
+
 /** 처음 열 업무: ?item=·옛 ?tab=·카드 등록 뒤 ?billing → 그 항목, ?area= → 그 영역, 아니면 홈 */
 function initial(menu: Menu): { area: string; item: string | null } {
   const q = new URLSearchParams(window.location.search);
@@ -98,6 +105,8 @@ function AreaWork({ m, space, picker }: { m: MembershipView; space: Space; picke
     }
     const area = areaOf(menu, itemId);
     if (!area) return;
+    // 다른 업무로 옮길 때는 이전에 남긴 목록 거르기 조건(?이름.키=)을 지운다. 홈의 '처리할 일'·알림 건수와 다른 목록(예: 처리함)이 열리지 않게
+    if (itemId !== pos.item) clearListQueries();
     setPos({ area, item: itemId });
     window.scrollTo({ top: 0 });
   };
