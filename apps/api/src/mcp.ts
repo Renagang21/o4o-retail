@@ -298,7 +298,7 @@ const workspaceOutputOf = (common: boolean) => (common ? commonWorkspaceOutput :
  * aiChannel 을 주면 그 연결 종류에 실제로 등록되는 도구만(ChatGPT 제출 문서·ZIP 은 'chatgpt'), 없으면 전체(Claude 등 일반 연결).
  */
 export function mcpToolCatalog(aiChannel: AiChannel = 'general', toolset: McpToolset = toolsetOf(aiChannel)) {
-  const common = toolset === 'common';
+  const common = toolset !== 'legacy';
   return [
     {
       name: workspaceTool.name,
