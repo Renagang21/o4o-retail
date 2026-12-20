@@ -67,14 +67,14 @@
 
 | 주소 | 내는 것 |
 | --- | --- |
-| `https://retailtok.co.kr/mcp` | PlayMCP 연결(대표 주소 `/mcp/play` 와 같은 공개 도구, 인증 없음) |
+| `https://retailtok.co.kr/mcp` | PlayMCP 연결(공통 17개: 공개 3개는 인증 없이, 회원 14개는 retailtok 회원 OAuth) |
 | `https://retailtok.co.kr/` | 서비스 소개 첫 화면(연결 주소·운영자 안내) |
 | `/privacy`·`/terms` | 대표 주소 `o4o-retail.co.kr` 의 처리방침·약관으로 301 |
 | `/health` | 상태 확인 |
-| 그 밖 | 404. 회원 로그인·업무 API·공개 페이지·OAuth 는 이 호스트에서 열지 않는다 |
+| 그 밖 | retailtok 자체 회원·업무 화면·OAuth(아래 서비스 분리) |
 
-- 대표 주소의 `/mcp`(ChatGPT 등 OAuth 연결, 55개 도구)는 바뀌지 않는다. 대표 주소 `/mcp/play` 도 그대로 둔다(시험·되돌리기).
+- 대표 주소의 `/mcp`(OAuth 연결, 지금 ChatGPT 55개·일반 62개, `MCP_TOOLSET=unified` 전환 뒤 모두 공통 20개)는 바뀌지 않는다. 대표 주소 `/mcp/play` 도 그대로 둔다(시험·되돌리기).
 - 로그인 쿠키는 지금처럼 `o4o-retail.co.kr` 에만 있다. 등록 가능 도메인이 달라 쿠키를 나눠 쓸 수 없으므로 retailtok 에는 로그인 화면을 두지 않는다.
 - **회원 도구를 붙일 때(심사 기간, 공통 MCP 와 함께) 정할 것**: OAuth 발급자·`/.well-known` 을 retailtok 에 둘지, 대표 주소 발급자를 그대로 쓰고 보호 자원만 retailtok 로 둘지. 카카오 콘솔 인증 복귀 주소는 이때 확정한다. 지금 등록본은 인증이 없어 복귀 주소가 필요 없다.
 - DNS·인증서·부하분산기 호스트 규칙은 [DEPLOY 6-6](../operations/DEPLOY-O4O-RETAIL-V1.md) 대로 병합·배포 세션이 한다.
-- **서비스 분리(대표자 지시 2026-12-15)**: retailtok 은 별도 Cloud Run 서비스·별도 데이터베이스로 운영한다(같은 저장소·이미지·SQL 인스턴스). 앱은 `APP_SERVICE=retailtok` 으로 뜨고, 대표 주소 `retailtok.co.kr` 에 `pub.`·`admin.`·`store.`·`supplier.` 를 둔다. 계정·세션은 DB 가 달라 o4o-retail 과 섞이지 않는다. 분리 전까지는 위 표처럼 기존 서비스가 호스트로 나눠 낸다. 절차는 [DEPLOY 6-7](../operations/DEPLOY-O4O-RETAIL-V1.md).
+- **서비스 분리(대표자 지시 2026-12-15)**: retailtok 은 별도 Cloud Run 서비스·별도 데이터베이스로 운영한다(같은 저장소·이미지·SQL 인스턴스). 앱은 `APP_SERVICE=retailtok` 으로 뜨고, 대표 주소 `retailtok.co.kr` 에 `pub.`·`admin.`·`store.`·`supplier.` 를 둔다. 계정·세션은 DB 가 달라 o4o-retail 과 섞이지 않는다. 절차는 [DEPLOY 6-7](../operations/DEPLOY-O4O-RETAIL-V1.md).

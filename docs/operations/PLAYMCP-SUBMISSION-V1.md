@@ -2,7 +2,7 @@
 
 > **대상은 retailtok(리테일톡) 하나다**(대표자 결정 2026-12-18). O4O Retail 은 PlayMCP 심사를 하지 않고 다른 카카오 서비스로 연결한다. 이 문서의 이름·설명·시험 문장은 모두 retailtok 기준이다. retailtok 서버는 도구 설명·안내에 `retailtok(리테일톡)` 으로 나온다(도구 이름·입력 구조는 O4O Retail 과 같음, #163).
 
-대표자 결정(2026-12-16): PlayMCP 등록과 심사 준비를 먼저 끝낸다. ChatGPT 도 최종 구성은 같은 17개다(전환 절차는 [CHATGPT-COMMON-17-SWITCH-V1](CHATGPT-COMMON-17-SWITCH-V1.md)).
+대표자 결정(2026-12-16): PlayMCP 등록과 심사 준비를 먼저 끝낸다. 이후 2026-12-19 결정으로 모든 외부 AI 연결의 최종 구성은 공통 17개 + PC 3개 = 20개다(전환 절차 [MCP-COMMON-20-SWITCH-V1](MCP-COMMON-20-SWITCH-V1.md), PlayMCP 는 지금 17개 심사 결과를 받은 뒤 변경 심사). 이 문서의 17개 심사 내용은 그대로 둔다.
 조사 근거는 [IR-O4O-RETAIL-KAKAO-PLAYMCP-INTEGRATION-V1](../investigations/IR-O4O-RETAIL-KAKAO-PLAYMCP-INTEGRATION-V1.md)이고, 작업 지시는 [WO-O4O-RETAIL-COMMON-MCP-FINALIZATION-V1](../work-orders/WO-O4O-RETAIL-COMMON-MCP-FINALIZATION-V1.md)이다.
 
 ## 0. 심사 제출 — 대표자 수행 사항 (최종, 2026-12-19)

@@ -1,5 +1,7 @@
 # DRAFT-PRIVACY-POLICY-V2-EXTERNAL-AI — 개인정보처리방침 제2판 문안 초안(외부 AI 연결 부분)
 
+> **대체됨**: 최종 문안은 [PRIVACY-POLICY-V2-FINAL-DRAFT](PRIVACY-POLICY-V2-FINAL-DRAFT.md)다. 이 초안의 'ChatGPT 연결에는 PC 도구가 없다'는 2026-12-19 결정(모든 연결 PC 3개, 별도 동의)으로 바뀌었다.
+
 - 작성: 2026-12-12, 개발 1 세션 (WO-O4O-RETAIL-CHATGPT-PRE-SUBMISSION-FIX-V1 R1-14)
 - 성격: **문서 초안만.** 게시·시행은 대표자가 정하고, 게시 전 개인정보 전문가 검토가 필요하다. 법률 자문이 아니다.
 - 바탕: [REVIEW-PRIVACY-POLICY-V1](REVIEW-PRIVACY-POLICY-V1.md)(제1판 대조·수정안), [IR 심사 전 전수 조사 7장](../investigations/IR-O4O-RETAIL-CHATGPT-PRE-SUBMISSION-FULL-AUDIT-V1.md), 코드 사실(아래 근거 열).

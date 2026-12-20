@@ -599,7 +599,7 @@ export function buildServer(
   };
 
   const play = aiChannel === 'play';
-  // 공통 묶음(PlayMCP·전환 뒤 ChatGPT)은 같은 한도: PlayMCP 는 24,000자 초과를 오류로 처리한다. 그 안에서 조건을 좁히라고 알린다
+  // 공통 묶음(지금 PlayMCP, 전환 뒤 모든 연결)은 같은 한도: PlayMCP 는 24,000자 초과를 오류로 처리한다. 그 안에서 조건을 좁히라고 알린다
   const maxChars = common ? PLAY_RESULT_MAX_CHARS : MCP_RESULT_MAX_CHARS;
   server.registerTool(
     workspaceTool.name,

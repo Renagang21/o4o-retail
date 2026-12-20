@@ -1,5 +1,7 @@
 # 매장 PC 업무를 ChatGPT 에서 제공하기 위한 후속 계획 (V1, 2026-12-14)
 
+> **대체됨(2026-12-19)**: 2장의 ChatGPT 전용 PC 도구안(`list_pc_programs` 등·`pc:read`)은 쓰지 않는다. 모든 외부 AI 가 같은 PC 3개(`get_pc_connection`·`request_pc_task`·`get_pc_task`, 업무 8종 고정·`web.open` 포함 위험 업무는 사람 확인·`pc:use` 별도 동의)를 쓴다. 기준: [MCP-COMMON-20-SWITCH-V1](MCP-COMMON-20-SWITCH-V1.md) 3장.
+
 > 지금은 **계획만** 적는다. 첫 ChatGPT 제출본의 도구 55개와 OAuth 범위는 바꾸지 않았다(PC 도구 5개와 `pc:use` 는 ChatGPT 연결에서 제외, Claude 등 다른 연결은 그대로).
 > 실제로 바꾸는 시점·범위는 심사 담당 세션과 정한다.
 
