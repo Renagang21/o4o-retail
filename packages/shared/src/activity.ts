@@ -149,6 +149,7 @@ const verbLabel: Record<string, string> = {
   recruiting: '모집 시작',
   closed: '종료',
   confirm: '확인',
+  resume: '이어 하기',
   publish: '게시',
   handle: '처리',
   profile: '정보 저장',

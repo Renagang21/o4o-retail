@@ -47,6 +47,8 @@ test('잘림 판단은 읽을 줄 수 경계에서 전체 줄 수로 한다(정�
   assert.equal(exact.rows.length, 3);
   assert.equal(exact.totalRows, 3);
   assert.equal(exact.truncated, false);
+  // 고친 때를 알린다: 서버가 '이번 절차에서 새로 내보낸 파일인지' 본다
+  assert.ok(Math.abs(Date.parse(exact.modifiedAt) - Date.now()) < 60_000);
   const cut = await runTask(config, 'excel.read', { folder: '상품', file: '판매.csv', maxRows: 2 });
   assert.equal(cut.rows.length, 2);
   assert.equal(cut.truncated, true);
