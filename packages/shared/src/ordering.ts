@@ -12,7 +12,7 @@ export const orderStatusLabel: Record<OrderStatus, string> = {
   submitted: '보냄(공급자 확인 전)',
   accepted: '공급자 접수',
   shipped: '출고',
-  delivered: '받음',
+  delivered: '배송 완료',
   rejected: '공급자 거절',
   cancelled: '취소',
 };

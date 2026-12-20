@@ -260,6 +260,17 @@ describe('공개 채널', () => {
     expect((await pub(screen.body.path)).text).not.toContain('두 번째');
     expect((await pub(`/pub/c/${c2.body.publicKey}`)).status).toBe(410);
 
+    // TV 편성 시간 밖이면 콘텐츠 주소도 닫힌다(화면에 지금 나가는 것만 공개)
+    const c3 = await save(s.owner, s.id, { title: '주말 행사', body: '<p>주말만</p>' });
+    await s.owner.request('POST', `/api/org/contents/${c3.body.id}/status`, { org: s.id, body: { expectedVersion: 1, status: 'ready' } });
+    const today = new Date(Date.now() + 9 * 3_600_000).getUTCDay();
+    const tv = { name: '편성 TV', enabled: true, consultEnabled: false, items: [{ contentId: c3.body.id, seconds: 10, days: [(today + 1) % 7] }] };
+    const sc = await s.owner.request('POST', '/api/org/screens', { org: s.id, body: tv });
+    expect(sc.status).toBe(200);
+    expect((await pub(`/pub/c/${c3.body.publicKey}`)).status).toBe(410);
+    await s.owner.request('POST', `/api/org/screens/${sc.body.id}`, { org: s.id, body: { ...tv, items: [{ ...tv.items[0], days: [today] }] } });
+    expect((await pub(`/pub/c/${c3.body.publicKey}`)).status).toBe(200);
+
     // 다른 매장 콘텐츠·공급자 원본은 채널에 넣을 수 없다
     const foreign = await o.owner.request('POST', '/api/org/screens', { org: o.id, body: { name: 'x', enabled: true, items: [{ contentId: c.body.id, seconds: 10 }] } });
     expect(foreign.body.error.code).toBe('SCREEN_ITEM');

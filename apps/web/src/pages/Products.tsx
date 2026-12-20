@@ -258,6 +258,9 @@ export function Products({ m }: { m: MembershipView }) {
         noResultsMessage="찾는 상품이 없습니다. 아래에서 새 상품을 등록 요청할 수 있습니다."
         pagination={resultPage.pagination}
       >
+        {results?.length === 50 && (
+          <p className="note note-info">검색 결과는 앞 50개까지만 보입니다. 찾는 상품이 없으면 상품명을 더 자세히 적거나 바코드로 찾아 주세요.</p>
+        )}
         <DataTable
           caption="상품 찾기 결과"
           rows={resultPage.rows}

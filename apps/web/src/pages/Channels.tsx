@@ -96,7 +96,9 @@ export function Channels({ m, section }: { m: MembershipView; section?: ChannelS
   const [picked, setTab] = useState<ChannelSection>('qr');
   const tab = section ?? picked;
   const contents = useLoad(() => api<{ items: ContentSummary[] }>('/api/org/contents', { org: m.orgId }), [m.orgId]);
-  const usable = (contents.data?.items ?? []).filter((c) => c.origin !== 'original' && c.status !== 'archived');
+  // QR·화면은 보관한 콘텐츠도 이름으로 알아볼 수 있게 받고, 고르는 목록에서만 뺀다
+  const own = (contents.data?.items ?? []).filter((c) => c.origin !== 'original');
+  const usable = own.filter((c) => c.status !== 'archived');
   return (
     <div className="stack">
       {!section && <div className="tabs tabs-sm" role="tablist">
@@ -114,8 +116,8 @@ export function Channels({ m, section }: { m: MembershipView; section?: ChannelS
         ))}
       </div>}
       {tab !== 'site' && <ErrorNote error={contents.error} loads={[contents]} />}
-      {tab === 'qr' && <QrCodes m={m} canManage={canManage} contents={usable} />}
-      {tab === 'screen' && <Screens m={m} canManage={canManage} contents={usable} />}
+      {tab === 'qr' && <QrCodes m={m} canManage={canManage} contents={own} />}
+      {tab === 'screen' && <Screens m={m} canManage={canManage} contents={own} />}
       {tab === 'calls' && <ConsultRequests m={m} />}
       {tab === 'site' && <Homepage contentsState={listState(contents)} m={m} canManage={canManage} contents={usable} reloadContents={contents.reload} />}
     </div>
@@ -165,7 +167,14 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
     if (q.targetType === 'link') return `링크 · ${q.url}`;
     if (q.targetType === 'product') return `상품 · ${listings.data?.find((l) => l.product.id === q.productId)?.product.name ?? '취급상품'}`;
     const c = q.contentId ? byId.get(q.contentId) : undefined;
-    return `콘텐츠 · ${c?.title ?? '(지워졌거나 보관됨)'}`;
+    return `콘텐츠 · ${c?.title ?? '(지운 콘텐츠)'}`;
+  };
+  // 켜 두어도 손님에게 열리지 않는 경우(서버 공개 조건과 같다): 연결한 콘텐츠가 완성(ready)이 아니거나 지워짐
+  const closedReason = (q: Qr) => {
+    if (q.targetType !== 'content') return null;
+    const c = q.contentId ? byId.get(q.contentId) : undefined;
+    if (!c) return '연결한 콘텐츠가 지워져 열리지 않음';
+    return c.status === 'ready' ? null : `콘텐츠가 ${statusLabel[c.status][0]} 상태라 열리지 않음`;
   };
 
   const page = usePage(list.data?.items, m.orgId);
@@ -210,7 +219,7 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
                 콘텐츠
                 <select value={editing.form.contentId} onChange={(e) => setEditing({ ...editing, form: { ...editing.form, contentId: e.target.value } })}>
                   <option value="">고르세요</option>
-                  {contents.map((c) => (
+                  {contents.filter((c) => c.status !== 'archived' || c.id === editing.form.contentId).map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.title}
                       {c.status !== 'ready' ? ` (${statusLabel[c.status][0]})` : ''}
@@ -231,6 +240,7 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
                     </option>
                   ))}
                 </select>
+                <small className="muted">판매가와 함께, 이 상품을 연결한 콘텐츠 중 사용 중(완성)인 것이 최근 것부터 5개까지 보입니다.</small>
               </label>
             )}
             {editing.form.targetType === 'link' && (
@@ -281,6 +291,11 @@ function QrCodes({ m, canManage, contents }: { m: MembershipView; canManage: boo
                 <>
                   <Badge tone="bad">운영자가 막음</Badge>
                   <div className="small muted">{q.blocked.reason}</div>
+                </>
+              ) : q.active && closedReason(q) ? (
+                <>
+                  <Badge tone="warn">켜짐 · 안 열림</Badge>
+                  <div className="small muted">{closedReason(q)}</div>
                 </>
               ) : q.active ? (
                 <Badge tone="ok">켜짐</Badge>
@@ -392,7 +407,7 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
                         </>
                       ) : (
                         <>
-                          {c?.title ?? '(지워진 콘텐츠)'} {notReady(c) && <span className="small text-warn">· {statusLabel[c!.status][0]}, 나가지 않음</span>}
+                          {c?.title ?? '(지운 콘텐츠, 나가지 않음)'} {notReady(c) && <span className="small text-warn">· {statusLabel[c!.status][0]}, 나가지 않음</span>}
                         </>
                       )}
                     </span>
@@ -426,7 +441,7 @@ function Screens({ m, canManage, contents }: { m: MembershipView; canManage: boo
           <div className="form-inline">
             <select aria-label="넣을 콘텐츠" value={add} onChange={(e) => setAdd(e.target.value)}>
               <option value="">넣을 콘텐츠 고르기</option>
-              {contents.map((c) => (
+              {contents.filter((c) => c.status !== 'archived').map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.title}
                 </option>

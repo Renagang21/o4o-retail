@@ -114,6 +114,8 @@ describe('이용계약 해지', () => {
 
     const c = await owner.request('POST', '/api/org/contract/termination/cancel', { org: store });
     expect(c.body.termination).toBeNull();
+    const withdrawn = (await owner.request('GET', '/api/org/notifications', { org: store })).body.items.find((n: { message: string }) => n.message.startsWith('예정된 이용계약 해지가 철회'));
+    expect(withdrawn.message).toContain('자동결제를 다시 켜'); // 구독이 있는 매장만 자동결제 안내
   });
 
   it('결제 실패로 재시도 중인 매장이 계약 해지를 신청하면 재시도 결제를 멈춘다', async () => {
@@ -171,6 +173,9 @@ describe('이용계약 해지', () => {
     const list = await admin.request('GET', '/api/admin/contracts');
     expect(list.body.find((o: { id: string }) => o.id === sup)).toMatchObject({ byOperator: true, reason: '약관 위반' });
     expect((await admin.request('POST', `/api/admin/organizations/${sup}/termination/cancel`)).body).toEqual({ canceled: true });
+    // 구독이 없는 사업체(공급자, retailtok 매장)에는 자동결제 안내를 붙이지 않는다
+    const withdrawn = (await supOwner.request('GET', '/api/org/notifications', { org: sup })).body.items.find((n: { message: string }) => n.message.startsWith('예정된 이용계약 해지가 철회'));
+    expect(withdrawn.message).toBe('예정된 이용계약 해지가 철회되었습니다.');
   });
 
   it('운영자 즉시 종료도 파기 예정일(7일 뒤)을 정한다', async () => {

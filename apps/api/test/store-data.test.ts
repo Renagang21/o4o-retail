@@ -167,6 +167,9 @@ describe('첫 사용 안내', () => {
     const after = await steps(owner, org);
     expect(after.filter((s) => s.done).map((s) => s.key)).toEqual(['profile', 'sales', 'members']);
 
+    // 관리자는 수집을 켤 수 없으므로(경영자만) 그 단계를 보이지 않는다
+    const manager = await memberWithRole(owner, org, 'manager');
+    expect((await steps(manager, org)).map((s) => s.key)).not.toContain('sales');
     // 직원은 자기가 할 수 있는 일만
     expect((await steps(staff, org)).map((s) => s.key)).toEqual(['pc']);
     expect((await staff.request('POST', '/api/org/onboarding/purposes', { org, body: { purposes: ['ordering'] } })).status).toBe(403);

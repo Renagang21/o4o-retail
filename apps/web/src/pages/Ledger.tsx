@@ -359,6 +359,8 @@ function LedgerDetail({
   const [dirty, setDirty] = useState(false);
   const [ack, setAck] = useState(false);
   const [dups, setDups] = useState<Duplicate[] | null>(null);
+  // 다른 사람·외부 AI 가 먼저 고쳤을 때: 화면의 고친 내용은 그대로 두고, 최신 자료는 사람이 불러온다
+  const [stale, setStale] = useState(false);
   const [decision, setDecision] = useState<{
     decision: "new" | "same_transaction";
     reason: string;
@@ -370,6 +372,7 @@ function LedgerDetail({
       setDoc(loaded.data);
       setDraft(loaded.data.document);
       setDirty(false);
+      setStale(false);
     }
   }, [loaded.data]);
 
@@ -398,6 +401,15 @@ function LedgerDetail({
     setDraft(next.document);
     setDirty(false);
   };
+  const markStale = (e: unknown): never => {
+    if (e instanceof ApiFailure && (e.code === "LEDGER_CONFLICT" || e.code === "LEDGER_NOT_DRAFT")) setStale(true);
+    throw e;
+  };
+  const reloadLatest = () =>
+    action.run(async () => {
+      if (dirty && !(await confirmDialog("최신 자료를 불러오면 이 화면에서 고친 내용은 사라집니다. 불러올까요?"))) return;
+      await loaded.reload();
+    });
   /** 값을 고치면 그 값은 사람이 확인한 것으로 보고 불확실 표시를 지운다 */
   const edit = (path: string, patch: (d: TradeDocument) => TradeDocument) => {
     setDraft((d) => {
@@ -442,7 +454,7 @@ function LedgerDetail({
             expectedVersion: doc.version,
             document: parsed.data,
           },
-        }),
+        }).catch(markStale),
       );
     });
 
@@ -469,7 +481,7 @@ function LedgerDetail({
         ) {
           setDups((e.details as { duplicates: Duplicate[] }).duplicates);
         }
-        throw e;
+        return markStale(e);
       }
     });
 
@@ -545,6 +557,14 @@ function LedgerDetail({
         </div>
       )}
 
+      {stale && (
+        <div className="note note-warn" role="status">
+          다른 사람이나 외부 AI 가 먼저 이 명세서를 바꿨습니다. 이 화면에서 고친 내용은 그대로 남아 있으니, 필요한 값을 옮겨 적은 뒤 최신 자료를 불러와 다시 고치세요.{" "}
+          <button className="btn btn-sm" disabled={action.busy} onClick={() => void reloadLatest()}>
+            최신 자료 불러오기
+          </button>
+        </div>
+      )}
       <div className="ledger-layout">
         <Photos
           m={m}
