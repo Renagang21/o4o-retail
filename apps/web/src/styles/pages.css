@@ -71,6 +71,7 @@
 .cell.is-unresolved input { border-color: var(--warn-line); background: var(--warn-soft); }
 .cell .link { white-space: nowrap; }
 .ledger-rows td { padding: 6px; vertical-align: top; }
+.ledger-rows .btn { white-space: nowrap; }
 .issues { margin: 0; padding-left: 18px; font-size: 0.88rem; line-height: 1.6; }
 
 /* 콘텐츠·공개 채널 */

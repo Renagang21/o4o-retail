@@ -2,8 +2,10 @@ import {
   TRADE_DOCUMENT_FORMAT,
   TRADE_PHOTO_BYTES_MAX,
   TRADE_PHOTOS_MAX,
+  TRADE_ROWS_MAX,
   inspectTradeDocument,
   tradeDocument,
+  tradeRow,
   type TradeDocument,
   type TradeIssue,
   type TradeRow,
@@ -427,6 +429,22 @@ function LedgerDetail({
       ...d,
       rows: d.rows.map((r) => (r.id === rowId ? { ...r, [k]: v } : r)),
     }));
+  // 사진과 대조해 빠진 줄은 더하고, 잘못 읽은(없는) 줄은 뺀다. 저장해야 반영된다
+  const addRow = () => {
+    const ids = new Set(draft.rows.map((r) => r.id));
+    let n = draft.rows.length + 1;
+    while (ids.has(`r${n}`)) n++;
+    setDraft((d) => ({ ...d!, rows: [...d!.rows, tradeRow.parse({ id: `r${n}` })] }));
+    setDirty(true);
+  };
+  const removeRow = (rowId: string) => {
+    setDraft((d) => ({
+      ...d!,
+      rows: d!.rows.filter((r) => r.id !== rowId),
+      unresolved: d!.unresolved.filter((p) => !p.startsWith(`rows.${rowId}.`)),
+    }));
+    setDirty(true);
+  };
   const markChecked = (path: string) => {
     setDraft((d) => ({
       ...d!,
@@ -649,6 +667,7 @@ function LedgerDetail({
                   <th className="num">금액</th>
                   <th>조정 · 사유</th>
                   <th>바코드</th>
+                  {editable && <th><span className="sr-only">줄 빼기</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -727,12 +746,33 @@ function LedgerDetail({
                           <span className="small muted">상품 연결됨</span>
                         )}
                       </td>
+                      {editable && (
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={draft.rows.length <= 1}
+                            title={draft.rows.length <= 1 ? "품목 줄이 하나 이상 있어야 합니다" : undefined}
+                            aria-label={`${r.productName ?? r.id} 줄 빼기`}
+                            onClick={() => removeRow(r.id)}
+                          >
+                            빼기
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
+          {editable && draft.rows.length < TRADE_ROWS_MAX && (
+            <div className="row-actions">
+              <button type="button" className="btn btn-sm" onClick={addRow}>
+                줄 추가
+              </button>
+            </div>
+          )}
           <div className="summary-row">
             <span>
               줄 금액 합{" "}
