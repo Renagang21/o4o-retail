@@ -29,7 +29,6 @@ export const MIN_SIGNUP_AGE = 14;
 /** 공개 주소 */
 export const policyPath: Record<PolicyKind, string> = { terms: '/terms', privacy: '/privacy', refund: '/refund', participation: '/participation' };
 
-/** 적용 대상(사업 참여자 유형). 'all' 은 모든 회원 */
 /**
  * 서비스 시작 전 최종본의 제정일(대표자 승인 2026-12-21, o4o-management #47). 실제 게시일·시행일과 다른 '제정일'이다.
  * publishedThrough(한국 날짜)까지 게시한 판에만 쓴다. 그 뒤 새로 게시하는 판은 자기 게시일을 제정일로 본다(덮어쓰지 않음).
@@ -39,6 +38,7 @@ export const policyLaunchEnactment: Partial<Record<'o4o-retail' | 'retailtok', {
   'o4o-retail': { date: '2026-12-18', publishedThrough: '2026-12-21' },
 };
 
+/** 적용 대상(사업 참여자 유형). 'all' 은 모든 회원 */
 export const policyAudiences = ['all', 'store', 'supplier', 'cooperative', 'creator'] as const;
 export type PolicyAudience = (typeof policyAudiences)[number];
 export const policyAudienceLabel: Record<PolicyAudience, string> = {
