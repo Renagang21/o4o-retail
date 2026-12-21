@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { OrderAnalysis } from './OrderAnalysis';
 import { api, can, downloadFile, type MembershipView } from '../api';
 import { Badge, DataTable, ErrorNote, ListWorkspace, Section, formatDate, formatWon, listState, useAction, useListQuery, useLoad, usePage, useListSelection } from '../ui';
+import { useOpenRecord } from '../parts/workTarget';
 import { orderTone } from './Orders';
 import { printOrderSheet } from '../print';
 import { guessColumn, readSpreadsheet, textOf, type SheetFile } from '../sheet';
@@ -188,6 +189,12 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
       setDetail(await api<SupplierOrderDetail>(`/api/org/supplier-orders/${id}`, { org: m.orgId }));
       setReason('');
     });
+  // 알림에서 연 발주(?sorders.open=): 열지 못하면 아래쪽 오류 대신 목록 위에 안내한다
+  const record = useOpenRecord('sorders', !summary.loading && !first.loading, async (id) => {
+    const ok = await open(id);
+    if (!ok) action.clear();
+    return ok;
+  }, '발주를');
   const act = (body: Record<string, unknown>) =>
     action.run(async () => {
       const id = detail!.id;
@@ -249,6 +256,11 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
         </div>
       )}
       {summary.data && canManage && <OrderTermsForm m={m} summary={summary.data} onSaved={() => void summary.reload()} />}
+      {record.missing && (
+        <p id="sorders-record" className="note note-warn record-anchor" role="status">
+          {record.missing}
+        </p>
+      )}
       <ListWorkspace
         title="받은 발주"
         actions={
@@ -423,7 +435,7 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
         </div>
       )}
       {detail && (
-        <section className="card" aria-label="발주 상세">
+        <section className="card record-anchor" id="sorders-record" aria-label="발주 상세">
           <div className="detail">
             <h3>
               {detail.storeName} <Badge tone={orderTone(detail.status)}>{orderStatusLabel[detail.status]}</Badge>

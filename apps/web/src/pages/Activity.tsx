@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { api, type MembershipView } from '../api';
 import { DataTable, ErrorNote, ListWorkspace, formatDate, listState, useAction, useLoad } from '../ui';
+import { signalTarget, type WorkTarget } from '../parts/workTarget';
 
 interface ActivityRow {
   id: string;
@@ -67,14 +68,14 @@ export function Activity({ m }: { m: MembershipView }) {
 }
 
 /** 사업체 화면 위: 지금 처리할 일(누르면 그 화면으로) */
-export function HomeSignals({ m, onOpen, tabs, empty = null }: { m: MembershipView; onOpen: (tab: string) => void; tabs: string[]; empty?: ReactNode }) {
+export function HomeSignals({ m, onOpen, tabs, empty = null }: { m: MembershipView; onOpen: (to: WorkTarget) => void; tabs: string[]; empty?: ReactNode }) {
   const signals = useLoad(() => api<{ signals: HomeSignal[] }>('/api/org/home', { org: m.orgId }), [m.orgId]);
   const shown = (signals.data?.signals ?? []).filter((s) => tabs.includes(s.tab));
   if (!shown.length) return signals.data ? <>{empty}</> : null;
   return (
     <div className="signals" aria-label="처리할 일">
       {shown.map((s) => (
-        <button key={s.key} className="signal" onClick={() => onOpen(s.tab)}>
+        <button key={s.key} className="signal" onClick={() => onOpen(signalTarget(s))}>
           {s.label} <strong>{s.count}</strong>
         </button>
       ))}

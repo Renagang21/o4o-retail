@@ -12,6 +12,7 @@ import { HomeSignals } from './Activity';
 import { OrgStartCard } from './GettingStarted';
 import { ChatGptConnect } from '../parts/ChatGptConnect';
 import { Notifications } from './Notifications';
+import type { WorkTarget } from '../parts/workTarget';
 
 type Space = SpaceKey | 'single' | 'apex' | 'admin';
 
@@ -97,7 +98,10 @@ function AreaWork({ m, space, picker }: { m: MembershipView; space: Space; picke
   const openItem = menu.items.find((i) => i.id === pos.item);
   useTabBrand(openItem?.space ?? kindSpace[m.kind]);
 
-  const open = (itemId: string) => {
+  // 같은 업무라도 거르기 조건·열 기록을 새로 받으면 목록을 다시 그린다(목록은 처음 그릴 때 주소를 읽는다)
+  const [seq, setSeq] = useState(0);
+  const open = (to: string | WorkTarget) => {
+    const { item: itemId, query } = typeof to === 'string' ? { item: to, query: undefined } : to;
     const item = menu.items.find((i) => i.id === itemId);
     if (item && elsewhere(item, space)) {
       window.location.assign(outHref(item, m));
@@ -106,7 +110,13 @@ function AreaWork({ m, space, picker }: { m: MembershipView; space: Space; picke
     const area = areaOf(menu, itemId);
     if (!area) return;
     // 다른 업무로 옮길 때는 이전에 남긴 목록 거르기 조건(?이름.키=)을 지운다. 홈의 '처리할 일'·알림 건수와 다른 목록(예: 처리함)이 열리지 않게
-    if (itemId !== pos.item) clearListQueries();
+    if (itemId !== pos.item || query) clearListQueries();
+    if (query) {
+      const q = new URLSearchParams(window.location.search);
+      for (const [k, v] of Object.entries(query)) q.set(k, v);
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}?${q.toString()}${window.location.hash}`);
+      setSeq((n) => n + 1);
+    }
     setPos({ area, item: itemId });
     window.scrollTo({ top: 0 });
   };
@@ -120,7 +130,7 @@ function AreaWork({ m, space, picker }: { m: MembershipView; space: Space; picke
   useEffect(() => revealSelectedTabs(), [pos.area, pos.item]);
   // 다른 화면이 업무를 바꿔 달라고 할 때(알림, 매장 PC → 엑셀로 추가 등)
   useEffect(() => {
-    const go = (e: Event) => open((e as CustomEvent<string>).detail);
+    const go = (e: Event) => open((e as CustomEvent<string | WorkTarget>).detail);
     window.addEventListener('o4o:tab', go);
     return () => window.removeEventListener('o4o:tab', go);
   });
@@ -178,7 +188,9 @@ function AreaWork({ m, space, picker }: { m: MembershipView; space: Space; picke
       {pos.area === HOME ? (
         <OrgHome m={m} menu={menu} space={space} open={open} inline={inline.map((i) => i.id)} />
       ) : current ? (
-        <div className="area-body">{current.render(m)}</div>
+        <div className="area-body" key={seq}>
+          {current.render(m)}
+        </div>
       ) : (
         <p className="lead">이 역할로 할 수 있는 업무가 아직 없습니다.</p>
       )}
@@ -187,7 +199,7 @@ function AreaWork({ m, space, picker }: { m: MembershipView; space: Space; picke
 }
 
 /** 사업체 홈: 처리할 일·첫 사용 안내(기존 API)와 영역별 업무 바로 가기. 새 통계는 만들지 않는다 */
-function OrgHome({ m, menu, space, open, inline }: { m: MembershipView; menu: Menu; space: Space; open: (id: string) => void; inline: string[] }) {
+function OrgHome({ m, menu, space, open, inline }: { m: MembershipView; menu: Menu; space: Space; open: (to: string | WorkTarget) => void; inline: string[] }) {
   return (
     <div className="stack org-home">
       <section aria-label="처리할 일">

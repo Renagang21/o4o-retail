@@ -67,6 +67,8 @@ a.main-home-link { display: inline-flex; align-items: center; justify-content: c
 .side-switch { display: flex; flex-direction: column; gap: 2px; padding-top: var(--space-2); border-top: 1px solid var(--side-hover); }
 .side-role { padding: 0 var(--space-2h); font-size: var(--text-xs); color: var(--side-text); }
 .admin-anchor { scroll-margin-top: var(--space-3); }
+/* 알림에서 연 기록(상세·열 수 없음 안내)으로 옮길 때 위쪽 고정 머리줄에 가리지 않게 */
+.record-anchor { scroll-margin-top: calc(var(--topbar-h) + var(--space-3)); }
 .admin-anchor:focus { outline: none; }
 .admin-anchor:empty { margin-top: calc(-1 * var(--space-3)); }
 
