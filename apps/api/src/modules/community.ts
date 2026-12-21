@@ -99,6 +99,28 @@ async function forumAccess(db: DbOrTx, actor: Actor, forum: Forum): Promise<Acce
   return { read: true, manage: await managesCoop(db, actor.userId, forum.cooperativeOrgId!) };
 }
 
+/**
+ * 포럼 개설자(o4o-management #43): 회원 전용 포럼은 개설자 기록(ownerUserId), 공개 포럼은 운영자가 승인한 개설 신청의 신청자.
+ * 운영자가 직접 만든 공개 포럼·조합 포럼은 개설자가 없다(운영자·조합 관리자가 관리한다).
+ */
+async function forumCreatorId(db: DbOrTx, forum: Forum): Promise<string | null> {
+  if (forum.kind === 'private') return forum.ownerUserId;
+  if (forum.kind !== 'open') return null;
+  const [r] = await db
+    .select({ requesterId: communityForumRequests.requesterId })
+    .from(communityForumRequests)
+    .where(and(eq(communityForumRequests.createdForumId, forum.id), eq(communityForumRequests.status, 'approved')))
+    .limit(1);
+  return r?.requesterId ?? null;
+}
+
+/** 공지(위에 올림)를 바꿀 수 있는가: 포럼 관리자이거나, 개설자가 자기 포럼의 자기 게시 글을 바꿀 때 */
+async function canNotice(db: DbOrTx, actor: Actor, post: { authorId: string; status: string }, forum: Forum, access: Access) {
+  if (access.manage) return true;
+  if (post.status !== 'published') return false;
+  return post.authorId === actor.userId && (await forumCreatorId(db, forum)) === actor.userId;
+}
+
 async function forumBySlug(db: DbOrTx, actor: Actor, slug: string) {
   const [forum] = await db.select().from(communityForums).where(eq(communityForums.slug, slug));
   if (!forum) throw notFound('포럼');
@@ -321,6 +343,8 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
       mine: post.authorId === actor.userId,
       liked: !!liked,
       forum: { slug: forum.slug, name: forum.name, manage: access.manage },
+      /** 공지로 올리기·내리기를 할 수 있는가(포럼 관리자, 또는 개설자 본인 글) */
+      noticeable: await canNotice(db, actor, post, forum, access),
       // 지운·숨긴 댓글은 자리만 남긴다(답글 흐름 유지)
       comments: comments.map(({ authorId, ...c }) => ({
         ...c,
@@ -420,15 +444,17 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
     return { deleted: true };
   });
 
-  // ── 관리(숨김·고정): 플랫폼 운영자·조합 관리자·회원 전용 포럼 개설자 ──
+  // ── 관리(숨김·고정=공지): 플랫폼 운영자·조합 관리자·회원 전용 포럼 개설자. 공개 포럼 개설자는 자기 글 공지만 ──
   app.post('/api/community/posts/:id/moderate', async (request) => {
     const actor = await requireActor(ctx, request);
-    const { post, access } = await postWithAccess(db, actor, idParam(request.params));
-    if (!access.manage) throw forbidden('포럼 관리자만 할 수 있습니다.');
+    const { post, forum, access } = await postWithAccess(db, actor, idParam(request.params));
     const { action, reason } = moderateInput.parse(request.body);
+    // 포럼 개설자는 자기 글을 공지로 올리고 내리기만 한다(가리기·남의 글은 포럼 관리자만)
+    const own = !access.manage && (action === 'pin' || action === 'unpin') && (await canNotice(db, actor, post, forum, access));
+    if (!access.manage && !own) throw forbidden('포럼 관리자만 할 수 있습니다.');
     const patch = action === 'hide' ? { status: 'hidden' } : action === 'unhide' ? { status: 'published' } : { pinned: action === 'pin' };
     const [row] = await db.update(communityPosts).set(patch).where(eq(communityPosts.id, post.id)).returning();
-    await audit(db, { actorUserId: actor.userId, action: `community.post_${action}`, targetType: 'community_post', targetId: post.id, detail: { reason } });
+    await audit(db, { actorUserId: actor.userId, action: `community.post_${action}`, targetType: 'community_post', targetId: post.id, detail: own ? { reason, by: 'forum_creator' } : { reason } });
     return row;
   });
   app.post('/api/community/comments/:id/moderate', async (request) => {

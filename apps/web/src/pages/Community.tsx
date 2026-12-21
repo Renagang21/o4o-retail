@@ -80,6 +80,8 @@ interface CommentView {
 }
 interface PostDetail extends PostRow {
   body: string;
+  /** 공지로 올리기·내리기(포럼 관리자, 또는 개설자 본인 글) */
+  noticeable: boolean;
   authorName: string;
   mine: boolean;
   liked: boolean;
@@ -425,7 +427,7 @@ function ForumPosts({ slug, go }: { slug: string; go: (v: View) => void }) {
               header: "제목",
               cell: (p) => (
                 <>
-                  {p.pinned && <Badge tone="warn">고정</Badge>}{" "}
+                  {p.pinned && <Badge tone="warn">공지</Badge>}{" "}
                   <Badge>{postTypeLabel[p.type]}</Badge>{" "}
                   <button
                     className="link"
@@ -512,7 +514,7 @@ function PostView({ id, back }: { id: string; back: () => void }) {
       {p && (
         <article className="stack-sm">
           <h3>
-            {p.title}{" "}
+            {p.pinned && <Badge tone="warn">공지</Badge>} {p.title}{" "}
             {p.status === "hidden" && <Badge tone="bad">가려짐</Badge>}{" "}
             {p.status === "draft" && <Badge tone="warn">초안</Badge>}
           </h3>
@@ -594,21 +596,24 @@ function PostView({ id, back }: { id: string; back: () => void }) {
                 지우기
               </button>
             )}
+            {p.noticeable && (
+              <button
+                className="btn btn-sm"
+                disabled={action.busy}
+                onClick={() =>
+                  run(() =>
+                    api(`/api/community/posts/${p.id}/moderate`, {
+                      method: "POST",
+                      body: { action: p.pinned ? "unpin" : "pin" },
+                    }),
+                  )
+                }
+              >
+                {p.pinned ? "공지에서 내리기" : "공지로 올리기"}
+              </button>
+            )}
             {p.forum.manage && (
               <>
-                <button
-                  className="btn btn-sm"
-                  onClick={() =>
-                    run(() =>
-                      api(`/api/community/posts/${p.id}/moderate`, {
-                        method: "POST",
-                        body: { action: p.pinned ? "unpin" : "pin" },
-                      }),
-                    )
-                  }
-                >
-                  {p.pinned ? "고정 풀기" : "위에 고정"}
-                </button>
                 <button
                   className="btn btn-sm"
                   onClick={() =>
@@ -933,7 +938,8 @@ function ForumRequest() {
       <Section title="포럼 개설 요청">
         <p className="muted">
           공개 포럼은 누구나, 회원 전용 포럼은 요청한 분이 넣은 회원만 봅니다.
-          운영자가 검토한 뒤 엽니다.
+          운영자가 검토한 뒤 엽니다. 개설한 분은 자기 글을 포럼 공지로 올리고
+          내릴 수 있습니다.
         </p>
         <form
           className="stack-sm"

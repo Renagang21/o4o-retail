@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { auditLogs } from '../src/db/schema/index.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
@@ -162,5 +164,57 @@ describe('커뮤니티', () => {
     expect((await admin.request('POST', `/api/admin/community/articles/${draft.body.id}`, { body: { kind: 'notice', title: '서비스 점검 안내', body: '12월 점검', published: true } })).body.publishedAt).toBeTruthy();
     expect((await u.request('GET', '/api/community/articles?kind=notice')).body.some((a: { id: string }) => a.id === draft.body.id)).toBe(true);
     expect((await admin.request('POST', '/api/admin/community/articles', { body: { kind: 'resource', title: '자료', linkUrl: 'http://insecure.example' } })).status).toBe(400);
+  });
+
+  it('공개 포럼 개설자: 자기 글만 공지로 올리고 내린다. 글·댓글은 그대로, 남·다른 포럼·일반 회원은 서버에서 막힌다(#43)', async () => {
+    const creator = await signUp(t, 'cm-creator');
+    const member = await signUp(t, 'cm-mem');
+    const req = await creator.request('POST', '/api/community/forum-requests', { body: { name: '동네 가게 이야기', slug: 'town-shops', kind: 'open', description: '' } });
+    expect((await admin.request('POST', `/api/admin/community/forum-requests/${req.body.id}/approve`, { body: {} })).body.status).toBe('approved');
+    // 운영자가 직접 만든 공개 포럼(개설자 없음)
+    expect((await admin.request('POST', '/api/admin/community/forums', { body: { slug: 'ops-open', name: '운영 공개 포럼', kind: 'open', description: '' } })).status).toBe(201);
+
+    const mine = await creator.request('POST', '/api/community/forums/town-shops/posts', { body: { title: '이번 주 모임 안내', body: '금요일 저녁' } });
+    const other = await member.request('POST', '/api/community/forums/town-shops/posts', { body: { title: '회원 글', body: '내용' } });
+    const elsewhere = await creator.request('POST', '/api/community/forums/ops-open/posts', { body: { title: '다른 포럼의 내 글', body: '내용' } });
+    for (let i = 0; i < 2; i++) await member.request('POST', '/api/community/forums/town-shops/posts', { body: { title: `나중 글 ${i}`, body: '내용' } });
+    const c = await member.request('POST', `/api/community/posts/${mine.body.id}/comments`, { body: { body: '참석합니다' } });
+    expect(c.status).toBe(201);
+
+    // 화면 표시 근거: 개설자 본인 글만 공지 가능
+    expect((await creator.request('GET', `/api/community/posts/${mine.body.id}`)).body.noticeable).toBe(true);
+    expect((await creator.request('GET', `/api/community/posts/${other.body.id}`)).body.noticeable).toBe(false);
+    expect((await creator.request('GET', `/api/community/posts/${elsewhere.body.id}`)).body.noticeable).toBe(false);
+    expect((await member.request('GET', `/api/community/posts/${other.body.id}`)).body.noticeable).toBe(false);
+    expect((await member.request('GET', `/api/community/posts/${mine.body.id}`)).body).toMatchObject({ noticeable: false, forum: { manage: false } });
+
+    // 서버 차단: 일반 회원(본인 글·남의 글), 개설자의 남의 글·다른 포럼 내 글, 개설자의 가리기
+    const pin = (who: Client, id: string, action = 'pin') => who.request('POST', `/api/community/posts/${id}/moderate`, { body: { action } });
+    expect((await pin(member, other.body.id)).status).toBe(403);
+    expect((await pin(member, mine.body.id)).status).toBe(403);
+    expect((await pin(creator, other.body.id)).status).toBe(403);
+    expect((await pin(creator, elsewhere.body.id)).status).toBe(403);
+    expect((await pin(creator, mine.body.id, 'hide')).status).toBe(403);
+
+    // 공지로 올리기 → 목록 맨 위
+    expect((await pin(creator, mine.body.id)).body.pinned).toBe(true);
+    let list = await member.request('GET', '/api/community/forums/town-shops/posts');
+    expect(list.body.items[0]).toMatchObject({ id: mine.body.id, pinned: true });
+    expect(list.body.total).toBe(4);
+    // 공지에서 내리기 → 글·댓글은 그대로 일반 목록에 남는다
+    expect((await pin(creator, mine.body.id, 'unpin')).body.pinned).toBe(false);
+    list = await member.request('GET', '/api/community/forums/town-shops/posts');
+    expect(list.body.total).toBe(4);
+    expect(list.body.items[0].id).not.toBe(mine.body.id);
+    const row = list.body.items.find((p: { id: string }) => p.id === mine.body.id);
+    expect(row).toMatchObject({ pinned: false, commentCount: 1, title: '이번 주 모임 안내' });
+    const view = await member.request('GET', `/api/community/posts/${mine.body.id}`);
+    expect(view.body).toMatchObject({ status: 'published', body: '금요일 저녁', commentCount: 1 });
+    expect(view.body.comments.map((x: { body: string }) => x.body)).toEqual(['참석합니다']);
+    // 기록: 개설자 본인 글 공지는 따로 표시한다
+    const logs = await t.db.select().from(auditLogs).where(eq(auditLogs.targetId, mine.body.id));
+    expect(logs.map((l) => [l.action, (l.detail as { by?: string }).by])).toEqual(
+      expect.arrayContaining([['community.post_pin', 'forum_creator'], ['community.post_unpin', 'forum_creator']]),
+    );
   });
 });
