@@ -43,8 +43,8 @@ interface ListItem {
   rowCount: number;
   channel: string;
   updatedAt: string;
-  /** 정정본이거나, 정정되어 집계에서 빠진 원본 */
-  correction: "correction" | "corrected" | null;
+  /** 정정본인지, 정정되어 집계에서 빠졌는지 (연쇄 정정의 가운데 기록은 둘 다) */
+  correction: { isCorrection: boolean; corrected: boolean };
 }
 interface Related {
   id: string;
@@ -66,7 +66,7 @@ interface Doc {
   missingOriginalAcknowledged: boolean;
   channel: string;
   confirmedAt: string | null;
-  correction: { of: Related | null; by: Related | null; draftId: string | null };
+  correction: { of: Related | null; by: Related | null; draftId: string | null; reason: string | null };
 }
 interface Stats {
   count: number;
@@ -248,9 +248,9 @@ export function Ledger({ m }: { m: MembershipView }) {
               cell: (d) => (
                 <>
                   <Badge tone={stateText[d.state][1]}>
-                    {d.correction === "corrected" ? "정정됨" : stateText[d.state][0]}
+                    {d.correction.corrected ? "정정됨" : stateText[d.state][0]}
                   </Badge>
-                  {d.correction === "correction" && <Badge tone="neutral">정정본</Badge>}
+                  {d.correction.isCorrection && <Badge tone="neutral">정정본</Badge>}
                 </>
               ),
             },
@@ -513,7 +513,9 @@ function LedgerDetail({
               expectedVersion: doc.version,
               expectedRevision: doc.revision,
               acknowledgeMissingOriginal: ack,
-              ...(dups ? { duplicateResolution: decision } : {}),
+              ...(dups
+                ? { duplicateResolution: doc.correction.of ? { ...decision, decision: "new" as const } : decision }
+                : {}),
               ...(doc.correction.of ? { correctionReason } : {}),
             },
           }),
@@ -611,7 +613,9 @@ function LedgerDetail({
       </div>
       {doc.correction.by ? (
         <div className="note note-info" role="status">
-          정정된 기록입니다. 집계·내려받기에서 빠지고 내용·사진은 그대로 남습니다. 정정 사유: {doc.duplicateReason}{" "}
+          정정된 기록입니다. 집계·내려받기에서 빠지고 내용·사진은 그대로 남습니다.
+          {doc.correction.reason && <span>정정 사유: {doc.correction.reason}</span>}
+          {doc.duplicateReason && <span>확정 때 중복 판단 사유: {doc.duplicateReason}</span>}
           <span className="row-actions">
             <button className="btn btn-sm" onClick={() => onOpen(doc.correction.by!.id)}>
               정정본 보기
@@ -888,6 +892,13 @@ function LedgerDetail({
                       </li>
                     ))}
                   </ul>
+                  {doc.correction.of ? (
+                    // 정정본은 다른 기록의 중복으로 둘 수 없다(서버가 거절). 다른 거래로만 확정한다.
+                    <p className="small">
+                      정정본은 다른 기록의 중복으로 남길 수 없습니다. 다른 거래가 맞으면 판단 사유를 적고 확정하세요. 위 기록과 같은 거래라면 이 정정 초안을 지우고, 위 기록을 열어 정정하세요.
+                    </p>
+                  ) : (
+                  <>
                   <label className="check">
                     <input
                       type="radio"
@@ -911,6 +922,8 @@ function LedgerDetail({
                     />{" "}
                     같은 거래입니다 (중복으로 남김)
                   </label>
+                  </>
+                  )}
                   <input
                     placeholder="판단 사유 (5자 이상)"
                     aria-label="판단 사유"

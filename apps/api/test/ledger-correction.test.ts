@@ -95,12 +95,12 @@ async function confirmedOriginal(c: Client, org: string, doc: TradeDocumentInput
   return done.body;
 }
 /** 정정 초안을 만들어 내용을 고치고 확정한다 */
-async function correctTo(c: Client, org: string, originalId: string, doc: TradeDocumentInput, reason = "핸드크림 단가를 잘못 읽어 고침") {
+async function correctTo(c: Client, org: string, originalId: string, doc: TradeDocumentInput, reason = "핸드크림 단가를 잘못 읽어 고침", extra: object = {}) {
   const draft = await correct(c, org, originalId);
   expect(draft.status).toBe(200);
   const edited = await prepare(c, org, doc, { documentId: draft.body.id, expectedVersion: draft.body.version });
   expect(edited.status).toBe(200);
-  return confirm(c, org, edited.body, { correctionReason: reason });
+  return confirm(c, org, edited.body, { correctionReason: reason, ...extra });
 }
 
 beforeAll(async () => {
@@ -145,10 +145,10 @@ describe("확정 거래명세서 정정", () => {
     expect(after.body).toMatchObject({
       state: "duplicate",
       duplicateOfId: b.body.id,
-      duplicateReason: "핸드크림 단가를 잘못 읽어 고침",
+      duplicateReason: null,
       lineTotal: "29000",
       confirmedAt: a.confirmedAt,
-      correction: { by: { id: b.body.id, state: "confirmed" }, draftId: null },
+      correction: { by: { id: b.body.id, state: "confirmed" }, draftId: null, reason: "핸드크림 단가를 잘못 읽어 고침" },
     });
     expect(after.body.document).toEqual(a.document);
     expect(after.body.photos).toEqual(a.photos);
@@ -166,9 +166,9 @@ describe("확정 거래명세서 정정", () => {
 
     // 목록: 정정본·정정된 원본 표시 (화면 전용)
     const list = await owner.request("GET", "/api/org/trade-documents", { org });
-    const byId = new Map(list.body.map((r: { id: string; correction: string | null }) => [r.id, r.correction]));
-    expect(byId.get(a.id)).toBe("corrected");
-    expect(byId.get(b.body.id)).toBe("correction");
+    const byId = new Map(list.body.map((r: { id: string; correction: object }) => [r.id, r.correction]));
+    expect(byId.get(a.id)).toEqual({ isCorrection: false, corrected: true });
+    expect(byId.get(b.body.id)).toEqual({ isCorrection: true, corrected: false });
 
     // 정정된 원본은 다시 정정하지 않고, 정정본은 바로 고칠 수 없다(새 정정 초안으로)
     expect((await correct(owner, org, a.id)).body.error.code).toBe("LEDGER_NOT_CORRECTABLE");
@@ -214,10 +214,18 @@ describe("확정 거래명세서 정정", () => {
 
     const [ga, gb, gc] = await Promise.all([a.id, b.body.id, c.body.id].map((id) => get(owner, org, id)));
     expect(ga!.body).toMatchObject({ state: "duplicate", duplicateOfId: b.body.id, correction: { of: null, by: { id: b.body.id } } });
-    expect(gb!.body).toMatchObject({ state: "duplicate", duplicateOfId: c.body.id, duplicateReason: "핸드크림 단가 2차 정정", correction: { of: { id: a.id }, by: { id: c.body.id } } });
+    expect(gb!.body).toMatchObject({ state: "duplicate", duplicateOfId: c.body.id, duplicateReason: null, correction: { of: { id: a.id }, by: { id: c.body.id }, reason: "핸드크림 단가 2차 정정" } });
     expect(gc!.body).toMatchObject({ state: "confirmed", correction: { of: { id: b.body.id }, by: null } });
     expect((await stats(owner, org)).body).toMatchObject({ count: 1, net: "34000" });
-    expect((await csv(owner, org)).every((l) => l.startsWith(c.body.id.slice(0, 8)))).toBe(true);
+    const lines = await csv(owner, org);
+    expect(lines).toHaveLength(2); // C 의 두 줄만, 한 번
+    expect(lines.every((l) => l.startsWith(c.body.id.slice(0, 8)))).toBe(true);
+    // 목록도 상세와 같다: B 는 정정본이면서 정정됨(‘중복’ 아님), C 는 정정본, A 는 정정됨
+    const list = await owner.request("GET", "/api/org/trade-documents", { org });
+    const flag = new Map(list.body.map((r: { id: string; correction: object }) => [r.id, r.correction]));
+    expect(flag.get(a.id)).toEqual({ isCorrection: false, corrected: true });
+    expect(flag.get(b.body.id)).toEqual({ isCorrection: true, corrected: true });
+    expect(flag.get(c.body.id)).toEqual({ isCorrection: true, corrected: false });
   });
 
   it("같은 원본을 동시에 정정 확정하면 하나만 성공한다", async () => {
@@ -279,6 +287,27 @@ describe("확정 거래명세서 정정", () => {
     expect(kept.body.photos).toHaveLength(1);
     const photos = await t.db.select().from(tradeDocumentPhotos).where(eq(tradeDocumentPhotos.documentId, a.id));
     expect(photos).toHaveLength(1);
+  });
+
+  it("중복 의심 뒤 '다른 거래'로 확정한 원본을 정정해도 앞선 판단 사유와 정정 사유가 각각 남는다", async () => {
+    const { owner, org } = await store("reasons");
+    const doc = real();
+    // 내용이 같은 다른 기록 X 를 먼저 확정 → A 는 중복 의심, '다른 거래'로 사유와 함께 확정
+    await confirmedOriginal(owner, org, misread(doc), Buffer.concat([PNG, Buffer.from([2])]));
+    const d = await prepare(owner, org, misread(doc));
+    const review = await confirm(owner, org, d.body, { acknowledgeMissingOriginal: true });
+    expect(review.body.error.code).toBe("LEDGER_DUPLICATE_REVIEW_REQUIRED");
+    const a = await confirm(owner, org, d.body, { acknowledgeMissingOriginal: true, duplicateResolution: { decision: "new", reason: "내용이 같은 별도 납품분" } });
+    expect(a.body).toMatchObject({ state: "confirmed", duplicateReason: "내용이 같은 별도 납품분" });
+
+    // 원본·X 와 내용이 다른 정정본이라 다시 중복 의심은 없다. 원본도 사진 없이 확정했으므로 확인을 받는다
+    const b = await correctTo(owner, org, a.body.id, doc, "핸드크림 단가를 잘못 읽어 고침", { acknowledgeMissingOriginal: true });
+    expect(b.status).toBe(200);
+    const after = await get(owner, org, a.body.id);
+    // 앞선 중복 판단 사유는 그대로, 정정 사유는 따로
+    expect(after.body.duplicateReason).toBe("내용이 같은 별도 납품분");
+    expect(after.body.correction.reason).toBe("핸드크림 단가를 잘못 읽어 고침");
+    expect((await get(owner, org, b.body.id)).body.correction.of).toMatchObject({ id: a.body.id });
   });
 
   it("재고·판매 상품·발주·결제는 바뀌지 않는다", async () => {
