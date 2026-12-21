@@ -634,3 +634,50 @@ test('상품 찾기·공급 상품: 한 번에 다 못 보이면 더 보기로 �
   await expect(page.getByRole('button', { name: '공급 상품 더 보기' })).toHaveCount(0);
   await sup.dispose();
 });
+
+test('거래장 초안: 사진과 대조해 빠진 줄을 더하고 잘못 읽은 줄을 빼서 저장한다', async ({ page }) => {
+  await signUp(page.request, 'ledger-rows');
+  const store = await activeOrg(page.request, admin, 'store', '줄 고치기 매장');
+  const doc = await call<{ id: string }>(page.request, 'POST', '/api/org/trade-documents', {
+    org: store,
+    body: {
+      requestId: randomUUID(),
+      document: {
+        documentType: 'purchase',
+        sellerName: '줄고치기 유통',
+        documentNumber: `INV-${randomUUID().slice(0, 6)}`,
+        issuedOn: '2026-12-01',
+        statedLineTotal: '34000',
+        rows: [
+          { id: 'r1', productName: '수분크림 50ml', quantity: '2', unit: '개', unitPrice: '12000', amount: '24000' },
+          { id: 'r2', productName: '잘못 읽은 줄', quantity: '1', unit: '개', unitPrice: '5000', amount: '5000' },
+        ],
+      },
+    },
+  });
+
+  await page.goto(`/?org=${store}`);
+  await openWork(page, '거래장');
+  await page.getByRole('button', { name: '확인하기' }).first().click();
+  await page.getByRole('button', { name: '잘못 읽은 줄 줄 빼기' }).click();
+  await page.getByRole('button', { name: '줄 추가', exact: true }).click();
+  await page.getByLabel('r2 품명').fill('핸드크림');
+  await page.getByLabel('r2 수량').fill('1');
+  await page.getByLabel('r2 단위').fill('박스');
+  await page.getByLabel('r2 단가').fill('10000');
+  await page.getByLabel('r2 금액').fill('10000');
+  const savedRes = page.waitForResponse((r) => r.url().endsWith('/api/org/trade-documents') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: '고친 내용 저장' }).click();
+  expect((await savedRes).ok()).toBe(true);
+  await expect(page.getByRole('button', { name: '고친 내용 저장' })).toBeDisabled();
+  // 한 줄만 남으면 뺄 수 없다(품목 줄은 하나 이상)
+  await page.getByRole('button', { name: '핸드크림 줄 빼기' }).click();
+  await expect(page.getByRole('button', { name: '수분크림 50ml 줄 빼기' })).toBeDisabled();
+
+  const saved = await call<{ version: number; document: { rows: { productName: string | null; amount: string | null }[] } }>(page.request, 'GET', `/api/org/trade-documents/${doc.id}`, { org: store });
+  expect(saved.version).toBe(2);
+  expect(saved.document.rows.map((r) => [r.productName, r.amount])).toEqual([
+    ['수분크림 50ml', '24000'],
+    ['핸드크림', '10000'],
+  ]);
+});
