@@ -103,12 +103,33 @@ export function Orders({ m }: { m: MembershipView }) {
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<ProductCategory | ''>('');
-  const offers = useLoad(() => {
+  // 공급 상품은 서버가 이름순 100개씩 준다. 100개가 꽉 차면 ‘더 보기’로 같은 조건의 다음 100개를 이어 붙인다
+  const OFFER_PAGE = 100;
+  const offerUrl = (offset = 0) => {
     const p = new URLSearchParams();
     if (query) p.set('q', query);
     if (category) p.set('category', category);
-    return api<SupplyOffer[]>(`/api/org/supply-offers${p.size ? `?${p}` : ''}`, { org: m.orgId });
+    if (offset) p.set('offset', String(offset));
+    return `/api/org/supply-offers${p.size ? `?${p}` : ''}`;
+  };
+  const [moreOffers, setMoreOffers] = useState<SupplyOffer[]>([]);
+  const [offersFull, setOffersFull] = useState(false);
+  const firstOffers = useLoad(async () => {
+    setMoreOffers([]);
+    const rows = await api<SupplyOffer[]>(offerUrl(), { org: m.orgId });
+    setOffersFull(rows.length === OFFER_PAGE);
+    return rows;
   }, [m.orgId, query, category]);
+  const offers = { ...firstOffers, data: firstOffers.data ? [...firstOffers.data, ...moreOffers] : null };
+  const moreAction = useAction();
+  const loadMoreOffers = () =>
+    moreAction.run(async () => {
+      const shown = offers.data ?? [];
+      const rows = await api<SupplyOffer[]>(offerUrl(shown.length), { org: m.orgId });
+      const seen = new Set(shown.map((o) => o.offerId));
+      setMoreOffers([...moreOffers, ...rows.filter((o) => !seen.has(o.offerId))]);
+      setOffersFull(rows.length === OFFER_PAGE);
+    });
   // 배송지(매장 주소)가 비어 있으면 보내기 전에 알린다
   const profile = useLoad(
     () => (canSubmit ? api<{ address: string | null }>('/api/org/profile', { org: m.orgId }) : Promise.resolve(null)),
@@ -324,6 +345,14 @@ export function Orders({ m }: { m: MembershipView }) {
             ]}
           />
         )}
+        {offersFull && (offers.data?.length ?? 0) <= 10_000 && (
+          <div className="row-actions">
+            <button className="btn btn-sm" disabled={moreAction.busy} onClick={() => void loadMoreOffers()}>
+              공급 상품 더 보기
+            </button>
+          </div>
+        )}
+        <ErrorNote error={moreAction.error} />
         {bySupplier.size > 0 && (
           <div className="cart" aria-label="담은 상품">
             <ul className="small">
