@@ -250,6 +250,7 @@ erDiagram
   supplier_offers ||--o{ coop_supply_proposal_items : "offer_id"
   trade_documents ||--o{ trade_document_photos : "document_id"
   trade_documents ||--o{ trade_document_revisions : "document_id"
+  trade_documents ||--o{ trade_documents : "corrects_id"
 ```
 
 ## admin_task_marks
@@ -2061,6 +2062,7 @@ erDiagram
 | links | jsonb | 예 |  |  |
 | duplicate_of_id | uuid | 예 |  |  |
 | duplicate_reason | text | 예 |  |  |
+| corrects_id | uuid | 예 |  | trade_documents.id (삭제 시 set null) |
 | missing_original_acknowledged | boolean |  | `false` |  |
 | channel | text |  |  |  |
 | created_by | text |  |  | auth_user.id (삭제 시 no action) |
@@ -2070,7 +2072,7 @@ erDiagram
 | created_at | timestamp with time zone |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
 
-색인: `trade_documents_org_idx`, `trade_documents_doc_fp_idx`, `trade_documents_content_fp_idx`
+색인: `trade_documents_org_idx`, `trade_documents_doc_fp_idx`, `trade_documents_content_fp_idx`, `trade_documents_corrects_idx`
 
 ## user_mail_prefs
 

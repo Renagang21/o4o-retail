@@ -1,6 +1,6 @@
 import { tradeDocumentStates, tradeDocumentTypes, type TradeDocument } from '@o4o-retail/shared';
 import { sql } from 'drizzle-orm';
-import { boolean, check, customType, date, index, integer, jsonb, numeric, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { type AnyPgColumn, boolean, check, customType, date, index, integer, jsonb, numeric, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { user } from './auth.js';
 import { organizations } from './business.js';
 
@@ -41,8 +41,11 @@ export const tradeDocuments = pgTable(
     documentFingerprint: text('document_fingerprint'),
     contentFingerprint: text('content_fingerprint').notNull(),
     links: jsonb('links').$type<TradeLinks>(),
+    /** 원본(확정 기록)이 정정되면: 대체한 정정본 / 같은 거래로 본 기록이면: 앞서 확정된 기록 */
     duplicateOfId: uuid('duplicate_of_id'),
     duplicateReason: text('duplicate_reason'),
+    /** 정정본이 고치는 원본(정정 초안 때부터 들고, 확정 뒤에도 남는다). 연쇄 정정에서도 각 기록의 원본을 잃지 않는다 */
+    correctsId: uuid('corrects_id').references((): AnyPgColumn => tradeDocuments.id, { onDelete: 'set null' }),
     missingOriginalAcknowledged: boolean('missing_original_acknowledged').notNull().default(false),
     /** 처음 만든 경로: web, mcp:{클라이언트} */
     channel: text('channel').notNull(),
@@ -61,6 +64,7 @@ export const tradeDocuments = pgTable(
     index('trade_documents_org_idx').on(t.orgId, t.state, t.issuedOn),
     index('trade_documents_doc_fp_idx').on(t.orgId, t.documentFingerprint),
     index('trade_documents_content_fp_idx').on(t.orgId, t.contentFingerprint),
+    index('trade_documents_corrects_idx').on(t.correctsId),
   ],
 );
 
