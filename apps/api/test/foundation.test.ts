@@ -298,6 +298,33 @@ describe('공통 상품 DB와 취급상품', () => {
     const res = await owner.request('GET', `/api/products?q=${encodeURIComponent('%')}`, { org: store });
     expect(res.body.map((r: { name: string }) => r.name)).toEqual(['할인100%세트']);
   });
+
+  it('찾기 결과는 이름순 50개씩, offset 으로 다음 50개를 겹치지 않게 주고 다른 사업체의 미검수 상품은 어느 쪽에도 없다', async () => {
+    const a = await signUp(t, 'more-a');
+    const b = await signUp(t, 'more-b');
+    const sa = await activeOrg(admin, a, 'store', '더보기 매장 A');
+    const sb = await activeOrg(admin, b, 'store', '더보기 매장 B');
+    const tag = `더보기${randomUUID().slice(0, 6)}`;
+    for (let i = 0; i < 55; i++) {
+      expect((await a.request('POST', '/api/org/products', { org: sa, body: { name: `${tag} 상품 ${String(i).padStart(2, '0')}` } })).status).toBe(201);
+    }
+    const others: string[] = [];
+    for (let i = 0; i < 3; i++) others.push((await b.request('POST', '/api/org/products', { org: sb, body: { name: `${tag} 남의 상품 ${i}` } })).body.id as string);
+
+    const q = `/api/products?q=${encodeURIComponent(tag)}`;
+    const first = (await a.request('GET', q, { org: sa })).body as { id: string; name: string }[];
+    const second = (await a.request('GET', `${q}&offset=50`, { org: sa })).body as { id: string; name: string }[];
+    expect(first).toHaveLength(50);
+    expect(second).toHaveLength(5);
+    const all = [...first, ...second];
+    expect(new Set(all.map((p) => p.id)).size).toBe(55);
+    expect(all.map((p) => p.name)).toEqual([...all.map((p) => p.name)].sort());
+    expect(all.some((p) => others.includes(p.id))).toBe(false);
+    // B 도 자기 미검수 상품만(A 의 55개는 안 보임)
+    expect(((await b.request('GET', q, { org: sb })).body as { id: string }[]).map((p) => p.id).sort()).toEqual([...others].sort());
+    // 건너뛰기 상한 밖은 거절
+    expect((await a.request('GET', `${q}&offset=5001`, { org: sa })).status).toBe(400);
+  });
 });
 
 describe('주문 초안', () => {

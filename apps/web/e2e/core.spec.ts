@@ -1,7 +1,7 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { ADMIN, BASE, PASSWORD, activeOrg, call, mailLink, signIn, signUp, supplierWithOffers, openWork } from './helpers';
+import { ADMIN, BASE, PASSWORD, activeOrg, call, gtin, mailLink, signIn, signUp, supplierWithOffers, openWork } from './helpers';
 
 /**
  * 웹 핵심 화면 자동 시험(실제 API + 빌드한 웹).
@@ -594,4 +594,43 @@ test('전체 관리자: 운영자 초대는 담당 업무를 직접 고른다(�
   await page.getByRole('dialog').getByRole('button', { name: '확인' }).click();
   await expect(invites.locator('tr', { hasText: email })).toHaveCount(0);
   await ctx.close();
+});
+
+test('상품 찾기·공급 상품: 한 번에 다 못 보이면 더 보기로 이어 본다(같은 조건, 겹치지 않음)', async ({ page }) => {
+  const sup = await request.newContext({ baseURL: BASE });
+  await signUp(sup, 'more-sup');
+  const supOrg = await activeOrg(sup, admin, 'supplier', '더보기 유통');
+  const tag = `더보기${randomUUID().slice(0, 6)}`;
+  // 공급 상품 101개(서버는 100개씩)
+  const rows = Array.from({ length: 101 }, (_, i) => ({ name: `${tag} 공급 ${String(i).padStart(3, '0')}`, barcode: gtin(), supplierCode: `${tag}-${i}`, supplyPriceWon: 1000, stock: 5 }));
+  const sub = await call<{ rows: { productId: string }[] }>(sup, 'POST', '/api/org/supplier-import/submit', { org: supOrg, body: { requestId: randomUUID(), rows } });
+  for (const r of sub.rows) await call(admin, 'POST', `/api/admin/products/${r.productId}/review`, { body: { decision: 'verified' } });
+
+  await signUp(page.request, 'more-store');
+  const store = await activeOrg(page.request, admin, 'store', '더보기 매장');
+  await page.goto(`/?org=${store}`);
+
+  // 상품 찾기: 50개씩
+  await openWork(page, '취급상품');
+  const find = page.locator('.list-ws').filter({ has: page.getByRole('search', { name: '상품 찾기 조건' }) });
+  await find.getByLabel('상품명 또는 바코드').fill(tag);
+  await find.getByRole('button', { name: '검색', exact: true }).click();
+  await expect(find.getByRole('navigation', { name: '쪽 이동' })).toContainText('50건 중 1–20');
+  await find.getByRole('button', { name: '찾기 결과 더 보기' }).click();
+  await expect(find.getByRole('navigation', { name: '쪽 이동' })).toContainText('100건 중 1–20');
+  await find.getByRole('button', { name: '찾기 결과 더 보기' }).click();
+  await expect(find.getByRole('navigation', { name: '쪽 이동' })).toContainText('101건 중');
+  await expect(find.getByRole('button', { name: '찾기 결과 더 보기' })).toHaveCount(0);
+
+  // 발주의 공급 상품: 100개씩
+  await openWork(page, '발주');
+  await page.getByLabel('공급 상품 검색').fill(tag);
+  await page.getByRole('button', { name: '찾기', exact: true }).click();
+  const offers = page.getByRole('table', { name: '공급 상품', exact: true });
+  await expect(offers.getByRole('row')).toHaveCount(101); // 머리줄 + 100
+  await page.getByRole('button', { name: '공급 상품 더 보기' }).click();
+  await expect(offers.getByRole('row')).toHaveCount(102);
+  await expect(offers.getByRole('row', { name: new RegExp(`${tag} 공급 100`) })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: '공급 상품 더 보기' })).toHaveCount(0);
+  await sup.dispose();
 });
