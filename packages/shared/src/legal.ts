@@ -30,6 +30,15 @@ export const MIN_SIGNUP_AGE = 14;
 export const policyPath: Record<PolicyKind, string> = { terms: '/terms', privacy: '/privacy', refund: '/refund', participation: '/participation' };
 
 /** 적용 대상(사업 참여자 유형). 'all' 은 모든 회원 */
+/**
+ * 서비스 시작 전 최종본의 제정일(대표자 승인 2026-12-21, o4o-management #47). 실제 게시일·시행일과 다른 '제정일'이다.
+ * publishedThrough(한국 날짜)까지 게시한 판에만 쓴다. 그 뒤 새로 게시하는 판은 자기 게시일을 제정일로 본다(덮어쓰지 않음).
+ * retailtok 은 정하지 않았다(화면도 바꾸지 않는다).
+ */
+export const policyLaunchEnactment: Partial<Record<'o4o-retail' | 'retailtok', { date: string; publishedThrough: string }>> = {
+  'o4o-retail': { date: '2026-12-18', publishedThrough: '2026-12-21' },
+};
+
 export const policyAudiences = ['all', 'store', 'supplier', 'cooperative', 'creator'] as const;
 export type PolicyAudience = (typeof policyAudiences)[number];
 export const policyAudienceLabel: Record<PolicyAudience, string> = {
@@ -201,3 +210,47 @@ export const refundPaymentInput = z.object({
 });
 /** 결제일로부터 이 기간 안이면 전액 환불 대상(사용하지 않은 경우, 해지·환불 정책 제6조) */
 export const FULL_REFUND_DAYS = 7;
+
+/** 약관 관리 기본 목록에 필요한 판 정보(서버 /api/admin/policies 한 행) */
+export interface PolicyListItem {
+  id: string;
+  kind: PolicyKind;
+  audience: PolicyAudience;
+  version: number;
+  title: string;
+  contentHash: string;
+  phase: PolicyPhase;
+  publishedAt: string | Date | null;
+}
+
+/** 한국 날짜(YYYY-MM-DD) */
+const kstDate = (at: string | Date) => new Date(new Date(at).getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
+
+/** 판의 제정일: 서비스 시작 전 최종본은 정한 날, 그 뒤 게시한 판은 자기 게시일. 게시 전이면 없음 */
+export function policyEnactedOn(doc: Pick<PolicyListItem, 'publishedAt'>, service: 'o4o-retail' | 'retailtok'): string | null {
+  if (!doc.publishedAt) return null;
+  const published = kstDate(doc.publishedAt);
+  const launch = policyLaunchEnactment[service];
+  return launch && published <= launch.publishedThrough ? launch.date : published;
+}
+
+/**
+ * 약관 관리 기본 목록(o4o-management #47): 지금 적용 중인 판만, 종류·제목·원문 해시가 모두 같은 판(역할별로 같은 본문을 게시한
+ * 사업 참여 약관)은 한 행으로 묶는다. 본문이 다른 판이나 뒤에 개정한 판은 해시가 달라 따로 남는다. 종료·초안·예약 판은 '모든 판'에서 본다.
+ * 원문·동의 기록은 판마다 그대로이고 묶음은 화면 표시일 뿐이다.
+ */
+export function groupCurrentPolicies<T extends PolicyListItem>(rows: T[]): { key: string; kind: PolicyKind; docs: T[] }[] {
+  const groups = new Map<string, { key: string; kind: PolicyKind; docs: T[] }>();
+  for (const r of rows) {
+    if (r.phase !== 'current') continue;
+    const key = `${r.kind}:${r.title}:${r.contentHash}`;
+    const g = groups.get(key) ?? { key, kind: r.kind, docs: [] };
+    g.docs.push(r);
+    groups.set(key, g);
+  }
+  const order = (k: PolicyKind) => policyKinds.indexOf(k);
+  const audienceOrder = (a: PolicyAudience) => policyAudiences.indexOf(a);
+  return [...groups.values()]
+    .map((g) => ({ ...g, docs: g.docs.sort((a, b) => audienceOrder(a.audience) - audienceOrder(b.audience)) }))
+    .sort((a, b) => order(a.kind) - order(b.kind) || a.key.localeCompare(b.key));
+}
