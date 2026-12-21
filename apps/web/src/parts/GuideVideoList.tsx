@@ -9,6 +9,7 @@ import { guideVideoOf } from '@o4o-retail/shared';
 export interface GuideVideoItem {
   id: string;
   title: string;
+  summary?: string;
   url: string;
 }
 
@@ -28,6 +29,7 @@ export function GuideVideoList({ items }: { items: GuideVideoItem[] }) {
       {shown.map((x) => (
         <li key={x.id} className="card guide-video">
           <h3>{x.title}</h3>
+          {x.summary && <p className="muted small">{x.summary}</p>}
           <div className="guide-video-frame">
             <iframe
               src={x.v.embedUrl}

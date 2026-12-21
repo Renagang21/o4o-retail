@@ -1,0 +1,2 @@
+ALTER TABLE "community_articles" DROP CONSTRAINT "community_articles_kind_ck";--> statement-breakpoint
+ALTER TABLE "community_articles" ADD CONSTRAINT "community_articles_kind_ck" CHECK ("community_articles"."kind" in ('notice','news','content','resource','guide'));
