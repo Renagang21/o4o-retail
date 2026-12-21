@@ -12,6 +12,7 @@ import {
   tradeDocumentRevisions,
   tradeDocuments,
 } from "../src/db/schema/index.js";
+import { runRetention } from "../src/retention.js";
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from "./helpers.js";
 
 /**
@@ -308,6 +309,66 @@ describe("확정 거래명세서 정정", () => {
     expect(after.body.duplicateReason).toBe("내용이 같은 별도 납품분");
     expect(after.body.correction.reason).toBe("핸드크림 단가를 잘못 읽어 고침");
     expect((await get(owner, org, b.body.id)).body.correction.of).toMatchObject({ id: a.body.id });
+  });
+
+  it("감사 기록이 730일 정리로 지워져도 A→B·B→C 정정 사유와 원본·사진·이력·연결·집계가 남는다", async () => {
+    const { owner, org } = await store("keep");
+    const other = await store("keep-other");
+    const doc = real();
+    const a = await confirmedOriginal(owner, org, misread(doc));
+    const b = await correctTo(owner, org, a.id, { ...doc, statedLineTotal: "33000", rows: [doc.rows[0]!, { ...doc.rows[1]!, unitPrice: "9000", amount: "9000" }] }, "핸드크림 단가 1차 정정");
+    const c = await correctTo(owner, org, b.body.id, doc, "핸드크림 단가 2차 정정");
+    expect(c.status).toBe(200);
+    // 다른 매장 기록(정리 대상이 아님)
+    await confirmedOriginal(other.owner, other.org, real(), Buffer.concat([PNG, Buffer.from([9])]));
+
+    // 사유는 정정본 자기 칸에 (원본은 비어 있음)
+    const stored = await t.db
+      .select({ id: tradeDocuments.id, correctionReason: tradeDocuments.correctionReason, duplicateReason: tradeDocuments.duplicateReason })
+      .from(tradeDocuments)
+      .where(eq(tradeDocuments.orgId, org));
+    const reasonOf = new Map(stored.map((r) => [r.id, r.correctionReason]));
+    expect(reasonOf.get(a.id)).toBeNull();
+    expect(reasonOf.get(b.body.id)).toBe("핸드크림 단가 1차 정정");
+    expect(reasonOf.get(c.body.id)).toBe("핸드크림 단가 2차 정정");
+    expect(stored.every((r) => r.duplicateReason === null)).toBe(true); // 판단 사유 칸은 쓰지 않는다
+
+    const snapshot = async () => {
+      const [ga, gb, gc] = await Promise.all([a.id, b.body.id, c.body.id].map((id) => get(owner, org, id)));
+      const revs = await t.db.select({ id: tradeDocumentRevisions.documentId }).from(tradeDocumentRevisions).where(eq(tradeDocumentRevisions.documentId, a.id));
+      const photo = await t.app.inject({ method: "GET", url: `/api/org/trade-documents/${a.id}/photos/1`, headers: { cookie: owner.cookies, "x-org-id": org } });
+      return {
+        a: { state: ga!.body.state, document: ga!.body.document, photos: ga!.body.photos, duplicateOfId: ga!.body.duplicateOfId, correction: ga!.body.correction },
+        b: { state: gb!.body.state, document: gb!.body.document, duplicateOfId: gb!.body.duplicateOfId, correction: gb!.body.correction },
+        c: { state: gc!.body.state, correction: gc!.body.correction },
+        revisions: revs.length,
+        photo: photo.statusCode,
+        stats: (await stats(owner, org)).body,
+        csv: await csv(owner, org),
+      };
+    };
+    const before = await snapshot();
+    expect(before.a.correction).toMatchObject({ by: { id: b.body.id }, reason: "핸드크림 단가 1차 정정" });
+    expect(before.b.correction).toMatchObject({ of: { id: a.id }, by: { id: c.body.id }, reason: "핸드크림 단가 2차 정정" });
+    expect(before.c.correction).toMatchObject({ of: { id: b.body.id }, by: null, reason: null });
+    expect(before.stats).toMatchObject({ count: 1, net: "34000" });
+    expect(before.csv).toHaveLength(2);
+    expect(before.csv.every((l) => l.startsWith(c.body.id.slice(0, 8)))).toBe(true);
+    expect(before.photo).toBe(200);
+
+    // 이 매장의 감사 기록만 731일 전으로 옮긴 뒤 실제 정리 작업을 돌린다
+    const auditCount = async (o: string) =>
+      (await t.db.select({ n: sql<number>`count(*)::int` }).from(auditLogs).where(eq(auditLogs.orgId, o)))[0]!.n;
+    const otherBefore = await auditCount(other.org);
+    expect(await auditCount(org)).toBeGreaterThan(0);
+    await t.db.update(auditLogs).set({ createdAt: sql`now() - interval '731 days'` }).where(eq(auditLogs.orgId, org));
+    const res = await runRetention(t.db);
+    expect(res.counts.auditLogs).toBeGreaterThan(0);
+    expect(await auditCount(org)).toBe(0);
+    expect(await auditCount(other.org)).toBe(otherBefore);
+
+    // 정리 뒤에도 화면 응답이 정리 전과 같다(사유·원본·사진·이력·연결·집계·CSV)
+    expect(await snapshot()).toEqual(before);
   });
 
   it("재고·판매 상품·발주·결제는 바뀌지 않는다", async () => {

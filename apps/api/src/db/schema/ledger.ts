@@ -46,6 +46,8 @@ export const tradeDocuments = pgTable(
     duplicateReason: text('duplicate_reason'),
     /** 정정본이 고치는 원본(정정 초안 때부터 들고, 확정 뒤에도 남는다). 연쇄 정정에서도 각 기록의 원본을 잃지 않는다 */
     correctsId: uuid('corrects_id').references((): AnyPgColumn => tradeDocuments.id, { onDelete: 'set null' }),
+    /** 정정본에만: 원본을 왜 고쳤는지(정정 확정 때 서버가 검증해 적음). 감사 기록 정리(730일)와 무관하게 기록과 함께 남는다 */
+    correctionReason: text('correction_reason'),
     missingOriginalAcknowledged: boolean('missing_original_acknowledged').notNull().default(false),
     /** 처음 만든 경로: web, mcp:{클라이언트} */
     channel: text('channel').notNull(),

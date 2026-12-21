@@ -21,7 +21,6 @@ import { z } from "zod";
 import { audit } from "../audit.js";
 import type { Db, DbOrTx } from "../db/client.js";
 import {
-  auditLogs,
   tradeDocumentPhotos,
   tradeDocumentRevisions,
   tradeDocuments,
@@ -525,11 +524,12 @@ export async function confirmTradeDocument(
     );
     await tx
       .update(tradeDocuments)
-      .set({ ...base, state: "confirmed", links })
+      // 정정본은 서버가 검증한 정정 사유를 자기 기록에 함께 둔다(감사 기록 정리와 무관하게 남음)
+      .set({ ...base, state: "confirmed", links, ...(original ? { correctionReason: input.correctionReason! } : {}) })
       .where(eq(tradeDocuments.id, id));
     if (original) {
       // 같은 거래 안에서 원본을 집계에서 뺀다. 내용·사진·이력과 확정 때 판단 사유(duplicateReason)는 그대로 두고
-      // 대체한 정정본만 적는다. 정정 사유는 아래 감사 기록(trade_document.correct)에 남기고 화면에서 그것을 읽는다.
+      // 대체한 정정본만 적는다. 정정 사유는 정정본의 correction_reason 에 있고, 감사 기록(trade_document.correct)도 그대로 남긴다.
       await tx
         .update(tradeDocuments)
         .set({
@@ -651,23 +651,14 @@ async function withCorrection(db: DbOrTx, scope: OrgScope, doc: TradeDocumentVie
   };
   const by = rows.filter((r) => r.correctsId === doc.id);
   const replacedBy = by.find((r) => r.state !== "draft")?.id;
-  // 정정 사유: 정정 확정 때 남긴 감사 기록을 쓴다(새 칸을 두지 않음)
-  const [log] = replacedBy
+  // 정정 사유: 이 기록을 대체한 같은 매장 정정본의 correction_reason (감사 기록에 기대지 않음)
+  const [replacer] = replacedBy
     ? await db
-        .select({ detail: auditLogs.detail })
-        .from(auditLogs)
-        .where(
-          and(
-            eq(auditLogs.orgId, scope.org.id),
-            eq(auditLogs.action, "trade_document.correct"),
-            eq(auditLogs.targetType, "trade_document"),
-            eq(auditLogs.targetId, doc.id),
-          ),
-        )
-        .orderBy(desc(auditLogs.createdAt))
-        .limit(1)
+        .select({ reason: tradeDocuments.correctionReason })
+        .from(tradeDocuments)
+        .where(and(eq(tradeDocuments.id, replacedBy), eq(tradeDocuments.orgId, scope.org.id)))
     : [];
-  const reason = log?.detail?.reason;
+  const reason = replacer?.reason ?? null;
   return {
     ...doc,
     correction: {
@@ -675,8 +666,8 @@ async function withCorrection(db: DbOrTx, scope: OrgScope, doc: TradeDocumentVie
       of: await summary(self?.correctsId),
       /** 이 기록을 대체한 정정본 */
       by: await summary(replacedBy),
-      /** 정정 사유 (감사 기록 보관 기간이 지나면 null) */
-      reason: typeof reason === "string" ? reason : null,
+      /** 이 기록을 정정한 사유(대체한 정정본에 저장된 값) */
+      reason,
       /** 작성 중인 정정 초안 */
       draftId: by.find((r) => r.state === "draft")?.id ?? null,
     },

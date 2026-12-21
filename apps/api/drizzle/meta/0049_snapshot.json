@@ -5726,6 +5726,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "correction_reason": {
+          "name": "correction_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "missing_original_acknowledged": {
           "name": "missing_original_acknowledged",
           "type": "boolean",

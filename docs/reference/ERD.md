@@ -2063,6 +2063,7 @@ erDiagram
 | duplicate_of_id | uuid | 예 |  |  |
 | duplicate_reason | text | 예 |  |  |
 | corrects_id | uuid | 예 |  | trade_documents.id (삭제 시 set null) |
+| correction_reason | text | 예 |  |  |
 | missing_original_acknowledged | boolean |  | `false` |  |
 | channel | text |  |  |  |
 | created_by | text |  |  | auth_user.id (삭제 시 no action) |
