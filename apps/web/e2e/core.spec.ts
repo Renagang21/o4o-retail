@@ -128,6 +128,7 @@ test('매장: 처리할 일 → 발주 목록 거르기 → 보내기, 활동 �
   await expect(signal).toContainText('1');
   await signal.click();
   await expect(page.getByRole('tab', { name: '발주', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel('상태')).toHaveValue('draft');
 
   await page.getByLabel('상태').selectOption('submitted');
   await expect(page.getByText('조건에 맞는 발주가 없습니다.')).toBeVisible();
@@ -139,6 +140,47 @@ test('매장: 처리할 일 → 발주 목록 거르기 → 보내기, 활동 �
   await openWork(page, '활동 기록');
   await expect(page.getByRole('cell', { name: '발주 보냄' }).first()).toBeVisible();
   await sup.dispose();
+});
+
+test('알림·처리할 일: 알림은 그 발주를 바로 열고, 할 일은 같은 거르기로 연다. 다른 매장·없는 발주는 목록과 안내로', async ({ page }) => {
+  const st = await request.newContext({ baseURL: BASE });
+  await signUp(st, 'nt-store');
+  await signUp(page.request, 'nt-sup');
+  const supOrg = await activeOrg(page.request, admin, 'supplier', '바로열기 유통');
+  const [cream] = await supplierWithOffers(page.request, admin, supOrg, 'nt');
+  const store = await activeOrg(st, admin, 'store', '바로열기 매장');
+  const ids: string[] = [];
+  for (const qty of [2, 3]) {
+    const d = await call<{ id: string }>(st, 'POST', '/api/org/orders', { org: store, body: { requestId: randomUUID(), supplierOrgId: supOrg, items: [{ productId: cream, quantity: qty }] } });
+    await call(st, 'POST', `/api/org/orders/${d.id}/submit`, { org: store, body: {} });
+    ids.push(d.id);
+  }
+  // 첫 발주는 접수해 둔다 → 할 일: 접수할 발주 1, 출고할 발주 1
+  await call(page.request, 'POST', `/api/org/supplier-orders/${ids[0]}`, { org: supOrg, body: { action: 'accept' } });
+
+  await page.goto(`/?org=${supOrg}`);
+  await page.getByRole('button', { name: /출고할 발주/ }).click();
+  await expect(page.getByRole('tab', { name: '출고 대기' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('table', { name: '받은 발주', exact: true }).getByRole('row', { name: /바로열기 매장/ })).toHaveCount(1);
+  // 같은 업무 안에서 다시 할 일·알림으로 와도 그 조건으로 새로 연다
+  await page.getByRole('button', { name: /알림 \d+건/ }).click();
+  await page.getByRole('dialog', { name: '알림' }).getByRole('button', { name: /바로열기 매장에서 발주가 왔습니다/ }).first().click();
+  const detail = page.getByRole('region', { name: '발주 상세' });
+  await expect(detail).toBeVisible();
+  await expect(detail.getByRole('heading', { name: /바로열기 매장/ })).toBeVisible();
+  await expect(page.getByRole('tab', { name: '전체' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page).not.toHaveURL(/sorders\.open=/);
+
+  // 다른 매장: 주소에 남의 발주 id 를 넣어도 내용은 보이지 않고 안내와 목록만
+  await signUp(page.request, 'nt-other');
+  const other = await activeOrg(page.request, admin, 'store', '다른 매장');
+  for (const id of [ids[1]!, randomUUID()]) {
+    await page.goto(`/?org=${other}&item=orders&orders.open=${id}`);
+    await expect(page.getByRole('status').filter({ hasText: '알림의 발주를 열 수 없습니다' })).toBeVisible();
+    await expect(page.getByRole('region', { name: '발주 상세' })).toHaveCount(0);
+    await expect(page).not.toHaveURL(/orders\.open=/);
+  }
+  await st.dispose();
 });
 
 test('공급자: 받은 발주를 여러 건 골라 한 번에 접수하고 재고 기준을 바꾼다', async ({ page }) => {

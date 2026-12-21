@@ -14,6 +14,7 @@ import { useRef, useState } from 'react';
 import { OrderAnalysis } from './OrderAnalysis';
 import { api, can, downloadFile, type MembershipView } from '../api';
 import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, confirmDialog, formatDate, formatWon, listState, useAction, useListQuery, useLoad, usePage } from '../ui';
+import { useOpenRecord } from '../parts/workTarget';
 import { printOrderSheet } from '../print';
 
 interface SupplyOffer {
@@ -204,6 +205,12 @@ export function Orders({ m }: { m: MembershipView }) {
     setCoopChoice('');
   };
   const open = (id: string) => action.run(async () => show(await api<OrderDetail>(`/api/org/orders/${id}`, { org: m.orgId })));
+  // 알림에서 연 발주(?orders.open=): 열지 못하면 아래쪽 오류 대신 목록 위에 안내한다
+  const record = useOpenRecord('orders', !offers.loading && !profile.loading && !orders.loading, async (id) => {
+    const ok = await open(id);
+    if (!ok) action.clear();
+    return ok;
+  }, '발주를');
   const draftItems = (detail?.items ?? [])
     .map((i) => ({ productId: i.productId, quantity: Number(edit[i.productId] ?? i.quantity) }))
     .filter((i) => Number.isInteger(i.quantity) && i.quantity > 0);
@@ -358,6 +365,11 @@ export function Orders({ m }: { m: MembershipView }) {
         <ErrorNote error={offers.error} loads={[offers]} />
       </Section>
 
+      {record.missing && (
+        <p id="orders-record" className="note note-warn record-anchor" role="status">
+          {record.missing}
+        </p>
+      )}
       <ListWorkspace
         title="발주 목록"
         actions={
@@ -440,7 +452,7 @@ export function Orders({ m }: { m: MembershipView }) {
         />
       </ListWorkspace>
       {detail && (
-        <section className="card" aria-label="발주 상세">
+        <section className="card record-anchor" id="orders-record" aria-label="발주 상세">
           <div className="detail">
             <h3>
               {detail.supplierName ?? '공급자 미정'} <Badge tone={orderTone(detail.status)}>{orderStatusLabel[detail.status]}</Badge>
