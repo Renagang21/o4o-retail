@@ -131,10 +131,26 @@ export async function dropConnection(server) {
 
 const platformName = () => ({ win32: 'windows', darwin: 'macos' })[process.platform] ?? 'linux';
 
+/** 알 수 없는 오류일 때 서버로 보내는 고정 안내(원문은 PC 기록에만) */
+export const PC_TASK_FAILED_MESSAGE = 'PC 에서 업무를 처리하지 못했습니다. PC 의 연결 프로그램 기록을 확인하고 다시 요청하세요.';
+
 class TaskError extends Error {
   constructor(code, message) {
     super(message);
     this.code = code;
+  }
+}
+
+/**
+ * 등록 폴더 자체를 열 수 없을 때(지워짐·이름 바뀜·권한 없음). Node 오류 원문에는 전체 경로(Windows 사용자 이름 포함)가 들어 있어
+ * 서버·외부 AI 로 보내지 않고, 폴더 별칭만 적은 안내로 바꾼다. 원문은 이 PC 화면 기록에만 남긴다.
+ */
+async function openFolder(folderAlias, fn) {
+  try {
+    return await fn();
+  } catch (e) {
+    console.error(`[폴더 '${folderAlias}' 열기 실패] ${e?.message ?? e}`);
+    throw new TaskError('PC_FOLDER_UNAVAILABLE', `'${folderAlias}' 폴더를 열 수 없습니다. PC 에서 폴더가 있는지, 이름이 바뀌지 않았는지 확인하고 필요하면 연결 프로그램에서 폴더를 다시 등록하세요.`);
   }
 }
 
@@ -143,7 +159,7 @@ async function fileInFolder(config, folderAlias, file) {
   const folder = config.folders?.[folderAlias];
   if (!folder) throw new TaskError('PC_FOLDER_UNKNOWN', `이 PC 에 '${folderAlias}' 폴더가 등록되어 있지 않습니다.`);
   if (!file || basename(file) !== file || file === '.' || file === '..') throw new TaskError('PC_FILE_NAME', '파일 이름만 받을 수 있습니다.');
-  const base = await realpath(folder);
+  const base = await openFolder(folderAlias, () => realpath(folder));
   let full;
   try {
     full = await realpath(join(base, file));
@@ -371,7 +387,7 @@ export async function runTask(config, kind, input, deps = {}) {
     case 'files.list': {
       const folder = config.folders?.[input.folder];
       if (!folder) throw new TaskError('PC_FOLDER_UNKNOWN', `이 PC 에 '${input.folder}' 폴더가 등록되어 있지 않습니다.`);
-      const entries = await readdir(folder, { withFileTypes: true });
+      const entries = await openFolder(input.folder, () => readdir(folder, { withFileTypes: true }));
       const files = [];
       for (const e of entries) {
         if (!e.isFile()) continue;
@@ -716,7 +732,9 @@ export async function pollOnce(config, credential, log = () => {}, root = instal
     const result = await Promise.race([runTask(config, kind, input), new Promise((_, fail) => setTimeout(() => fail(new TaskError('PC_TIMEOUT', '60초 안에 끝나지 않았습니다.')), 60_000))]);
     body = { status: 'completed', result };
   } catch (e) {
-    body = { status: 'failed', error: { code: e instanceof TaskError ? e.code : 'PC_TASK_FAILED', message: String(e.message ?? e).slice(0, 400) } };
+    // 알 수 없는 오류의 원문(경로 등)은 이 PC 기록에만 남기고, 서버에는 고정 안내를 보낸다
+    if (!(e instanceof TaskError)) log(`업무 ${kind} 오류 원문: ${String(e?.message ?? e).slice(0, 400)}`);
+    body = { status: 'failed', error: e instanceof TaskError ? { code: e.code, message: String(e.message).slice(0, 400) } : { code: 'PC_TASK_FAILED', message: PC_TASK_FAILED_MESSAGE } };
   }
   await sendResult(config.server, credential, id, body, log);
   log(`업무 ${kind} ${body.status === 'completed' ? '완료' : `실패: ${body.error.message}`}`);
