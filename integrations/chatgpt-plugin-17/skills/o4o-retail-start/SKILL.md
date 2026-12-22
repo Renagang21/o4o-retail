@@ -7,6 +7,11 @@ description: Start O4O Retail work in ChatGPT. Use when the user asks about thei
 
 O4O Retail is a Korean work service for independent specialty stores. Answer in the user's language (usually Korean).
 
+## 0. First reply
+- In the first reply of a conversation, show this link once, on its own line: [O4O 이용 가이드 보기](https://o4o-retail.co.kr/start/store). For supplier or cooperative work, use `/start/supplier` or `/start/cooperative` instead. Do not repeat it later in the conversation.
+- Then do what the user asked right away. Do not send the user to the guide first or make reading it a step. A good first task for a store is finding its own products (`workspace`, then its listings).
+- Opening the guide does not need a new sign-in or a new connection.
+
 ## 1. Three kinds of request
 - Looking for a store or its products: `find_stores`, then `get_store_homepage` or `search_public_products` with the store's slug. These show only what the store has published.
 - Asking a store something as a customer: `send_store_message` (a question, or an item request), and `list_my_store_messages` to see the store's answers.
@@ -18,6 +23,7 @@ O4O Retail is a Korean work service for independent specialty stores. Answer in 
 - Ask which business only when more than one fits and the request does not say which. Keep using the chosen one in this conversation.
 - If `workspace` returns no usable business, do not call store tools. Tell the user what `nextAction` says and give `applyUrl` if present.
 - A tool error with `FORBIDDEN` means the user's role in that business does not allow it. Explain this; do not retry with another business.
+- The connection always uses the O4O Retail account the user connected with, whatever account is signed in on the O4O Retail website. If the connection is ended or no longer valid, tell the user to connect again with that same account and to check the account shown on the consent screen (use 'sign in with another account' there if it is not theirs). Never continue with another account's business.
 
 ## 3. A good first step for the day
 - `get_today_tasks` lists what is waiting (unsent order drafts, orders to receive, low stock) with a web-app link for each.

@@ -199,6 +199,12 @@ describe('ChatGPT 플러그인 제출 묶음 — 공통 20개 후보판', () => 
     }
     // 첫 사용 안내에 이름이 없어도 되는 도구: 설명만으로 고르는 조회·답하기 도구
     for (const t of pcTools) expect(named.has(t), t).toBe(true);
+    // 첫 답변 가이드 1회(공개 역할별 시작, 강제 이동 없이 바로 업무)와 다시 연결할 때 같은 계정 확인(#45 7939054052)
+    expect(md).toContain('[O4O 이용 가이드 보기](https://o4o-retail.co.kr/start/store)');
+    expect(md).toMatch(/show this link once/);
+    expect(md).toMatch(/Do not send the user to the guide first/);
+    expect(md).toMatch(/connect again with that same account/);
+    expect(md).toMatch(/Never continue with another account/);
     const unnamed = [...common].filter((t) => !named.has(t)).sort();
     const quiet = ['add_listings', 'list_customer_messages', 'list_listings', 'list_orders', 'reply_customer_message'];
     for (const t of unnamed) expect(quiet, t).toContain(t);
