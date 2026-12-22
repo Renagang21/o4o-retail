@@ -31,7 +31,8 @@
 .table td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .table tr:last-child td { border-bottom: 0; }
 .table select { max-width: 100%; width: 100%; }
-.table-scroll { overflow-x: auto; }
+/* position: 표 안의 화면 읽기 전용 글자(.sr-only, absolute)가 스크롤 상자 밖으로 나가 문서 폭을 넓히지 않게 한다 */
+.table-scroll { overflow-x: auto; position: relative; }
 .num { text-align: right; white-space: nowrap; }
 .mono { font-family: var(--font-mono); font-size: var(--text-body-sm); color: var(--muted); }
 .actions { text-align: right; white-space: nowrap; }
