@@ -28,6 +28,7 @@ import {
   confirmDialog,
   noticeDialog,
   useListQuery,
+  Field,
 } from '../ui';
 
 type State = "draft" | "confirmed" | "duplicate";
@@ -42,6 +43,15 @@ interface ListItem {
   rowCount: number;
   channel: string;
   updatedAt: string;
+  /** 정정본인지, 정정되어 집계에서 빠졌는지 (연쇄 정정의 가운데 기록은 둘 다) */
+  correction: { isCorrection: boolean; corrected: boolean };
+}
+interface Related {
+  id: string;
+  state: State;
+  sellerName: string | null;
+  issuedOn: string | null;
+  confirmedAt: string | null;
 }
 interface Doc {
   id: string;
@@ -56,6 +66,7 @@ interface Doc {
   missingOriginalAcknowledged: boolean;
   channel: string;
   confirmedAt: string | null;
+  correction: { of: Related | null; by: Related | null; draftId: string | null; reason: string | null };
 }
 interface Stats {
   count: number;
@@ -89,6 +100,8 @@ const monthStart = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
 };
+const relatedText = (r: Related) =>
+  `${r.issuedOn ?? "날짜 모름"} · ${r.sellerName ?? "거래처 모름"}${r.confirmedAt ? ` · ${formatDate(r.confirmedAt)} 확정` : ""}`;
 
 /**
  * 사진 거래장 (거래명세서·납품서). 외부 AI 가 사진을 읽어 초안을 만들고, 사람이 사진과 대조해 확정한다.
@@ -120,8 +133,10 @@ export function Ledger({ m }: { m: MembershipView }) {
   if (openId) {
     return (
       <LedgerDetail
+        key={openId}
         m={m}
         id={openId}
+        onOpen={setOpenId}
         onBack={() => {
           setOpenId(null);
           void list.reload();
@@ -195,7 +210,7 @@ export function Ledger({ m }: { m: MembershipView }) {
                 className={filter === f ? "is-active" : ""}
                 onClick={() => setFilter(f)}
               >
-                {f ? stateText[f][0] : "전체"}
+                {f === "duplicate" ? "중복·정정됨" : f ? stateText[f][0] : "전체"}
               </button>
             ))}
           </div>
@@ -230,7 +245,14 @@ export function Ledger({ m }: { m: MembershipView }) {
             {
               key: "state",
               header: "상태",
-              cell: (d) => <Badge tone={stateText[d.state][1]}>{stateText[d.state][0]}</Badge>,
+              cell: (d) => (
+                <>
+                  <Badge tone={stateText[d.state][1]}>
+                    {d.correction.corrected ? "정정됨" : stateText[d.state][0]}
+                  </Badge>
+                  {d.correction.isCorrection && <Badge tone="neutral">정정본</Badge>}
+                </>
+              ),
             },
             {
               key: "issued",
@@ -346,10 +368,13 @@ function NewFromAi({
 function LedgerDetail({
   m,
   id,
+  onOpen,
   onBack,
 }: {
   m: MembershipView;
   id: string;
+  /** 원본·정정본으로 옮겨 가기 */
+  onOpen: (id: string) => void;
   onBack: () => void;
 }) {
   const loaded = useLoad(
@@ -367,6 +392,7 @@ function LedgerDetail({
     decision: "new" | "same_transaction";
     reason: string;
   }>({ decision: "new", reason: "" });
+  const [correctionReason, setCorrectionReason] = useState("");
   const action = useAction();
 
   useEffect(() => {
@@ -487,7 +513,10 @@ function LedgerDetail({
               expectedVersion: doc.version,
               expectedRevision: doc.revision,
               acknowledgeMissingOriginal: ack,
-              ...(dups ? { duplicateResolution: decision } : {}),
+              ...(dups
+                ? { duplicateResolution: doc.correction.of ? { ...decision, decision: "new" as const } : decision }
+                : {}),
+              ...(doc.correction.of ? { correctionReason } : {}),
             },
           }),
         );
@@ -503,11 +532,23 @@ function LedgerDetail({
       }
     });
 
+  // 확정 기록이 틀렸을 때: 원본은 그대로 두고 내용을 복사한 정정 초안을 연다(이미 있으면 그 초안)
+  const startCorrection = () =>
+    action.run(async () => {
+      const next = await api<Doc>(`/api/org/trade-documents/${doc.id}/correction`, {
+        method: "POST",
+        org: m.orgId,
+      });
+      onOpen(next.id);
+    });
+
   const remove = () =>
     action.run(async () => {
       if (
         !(await confirmDialog(
-          "이 초안을 지울까요? 사진과 고친 기록도 함께 지워집니다.",
+          doc.correction.of
+            ? "이 정정 초안을 지울까요? 원본 기록은 그대로 남고 계속 집계됩니다."
+            : "이 초안을 지울까요? 사진과 고친 기록도 함께 지워집니다.",
         ))
       )
         return;
@@ -560,7 +601,8 @@ function LedgerDetail({
         <button className="link" onClick={onBack}>
           ← 거래장 목록
         </button>
-        <Badge tone={stateText[doc.state][1]}>{stateText[doc.state][0]}</Badge>
+        <Badge tone={stateText[doc.state][1]}>{doc.correction.by ? "정정됨" : stateText[doc.state][0]}</Badge>
+        {doc.correction.of && <Badge tone="neutral">정정본</Badge>}
         <span className="small muted">
           판 {doc.version} ·{" "}
           {doc.channel.startsWith("mcp:")
@@ -569,11 +611,48 @@ function LedgerDetail({
           {doc.confirmedAt && ` · ${formatDate(doc.confirmedAt)} 확정`}
         </span>
       </div>
-      {doc.state === "duplicate" && (
+      {doc.correction.by ? (
+        <div className="note note-info" role="status">
+          정정된 기록입니다. 집계·내려받기에서 빠지고 내용·사진은 그대로 남습니다.
+          {doc.correction.reason && <span>정정 사유: {doc.correction.reason}</span>}
+          {doc.duplicateReason && <span>확정 때 중복 판단 사유: {doc.duplicateReason}</span>}
+          <span className="row-actions">
+            <button className="btn btn-sm" onClick={() => onOpen(doc.correction.by!.id)}>
+              정정본 보기
+            </button>
+          </span>
+        </div>
+      ) : (
+        doc.state === "duplicate" && (
+          <div className="note note-info">
+            같은 거래로 판단한 기록입니다: {doc.duplicateReason}
+          </div>
+        )
+      )}
+      {doc.correction.of && (
         <div className="note note-info">
-          같은 거래로 판단한 기록입니다: {doc.duplicateReason}
+          {editable
+            ? "확정한 기록을 고치는 정정 초안입니다. 확정하기 전까지 원본이 그대로 집계됩니다. "
+            : "정정해서 확정한 기록입니다. "}
+          원본: {relatedText(doc.correction.of)}{" "}
+          <span className="row-actions">
+            <button className="btn btn-sm" onClick={() => onOpen(doc.correction.of!.id)}>
+              원본 보기
+            </button>
+          </span>
         </div>
       )}
+      {doc.state === "confirmed" && (
+        <div className="row-actions">
+          <button className="btn btn-sm" disabled={action.busy} onClick={() => void startCorrection()}>
+            {doc.correction.draftId ? "작성 중인 정정 초안 열기" : "정정 초안 만들기"}
+          </button>
+          <span className="small muted">
+            확정한 내용이 틀렸으면 정정 초안을 고쳐 확정하세요. 그때 이 기록은 집계에서 빠지고 내용·사진은 남습니다.
+          </span>
+        </div>
+      )}
+      {doc.state === "confirmed" && <ErrorNote error={action.error} />}
 
       {stale && (
         <div className="note note-warn" role="status">
@@ -813,6 +892,13 @@ function LedgerDetail({
                       </li>
                     ))}
                   </ul>
+                  {doc.correction.of ? (
+                    // 정정본은 다른 기록의 중복으로 둘 수 없다(서버가 거절). 다른 거래로만 확정한다.
+                    <p className="small">
+                      정정본은 다른 기록의 중복으로 남길 수 없습니다. 다른 거래가 맞으면 판단 사유를 적고 확정하세요. 위 기록과 같은 거래라면 이 정정 초안을 지우고, 위 기록을 열어 정정하세요.
+                    </p>
+                  ) : (
+                  <>
                   <label className="check">
                     <input
                       type="radio"
@@ -836,6 +922,8 @@ function LedgerDetail({
                     />{" "}
                     같은 거래입니다 (중복으로 남김)
                   </label>
+                  </>
+                  )}
                   <input
                     placeholder="판단 사유 (5자 이상)"
                     aria-label="판단 사유"
@@ -846,7 +934,18 @@ function LedgerDetail({
                   />
                 </div>
               )}
-              {doc.photos.length === 0 && (
+              {doc.correction.of && (
+                <Field label="정정 사유" hint="무엇을 왜 고쳤는지 5자 이상. 원본 기록에 함께 남습니다." required>
+                  <input
+                    value={correctionReason}
+                    maxLength={300}
+                    onChange={(e) => setCorrectionReason(e.target.value)}
+                  />
+                </Field>
+              )}
+              {doc.photos.length === 0 &&
+                (!doc.correction.of ||
+                  (action.error instanceof ApiFailure && action.error.code === "LEDGER_ORIGINAL_MISSING")) && (
                 <label className="check">
                   <input
                     type="checkbox"
@@ -879,19 +978,20 @@ function LedgerDetail({
                     action.busy ||
                     dirty ||
                     inspection.issues.length > 0 ||
-                    (!!dups && decision.reason.trim().length < 5)
+                    (!!dups && decision.reason.trim().length < 5) ||
+                    (!!doc.correction.of && correctionReason.trim().length < 5)
                   }
                   onClick={confirm}
                   title={dirty ? "고친 내용을 먼저 저장하세요" : undefined}
                 >
-                  사진과 대조했고 확정합니다
+                  {doc.correction.of ? "정정해서 확정합니다" : "사진과 대조했고 확정합니다"}
                 </button>
                 <button
                   className="btn btn-sm"
                   disabled={action.busy}
                   onClick={remove}
                 >
-                  초안 지우기
+                  {doc.correction.of ? "정정 초안 지우기" : "초안 지우기"}
                 </button>
               </div>
               <p className="small muted">

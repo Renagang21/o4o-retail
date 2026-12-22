@@ -1,6 +1,6 @@
 {
-  "id": "9024ab9b-1084-4103-965b-c98df788f2fb",
-  "prevId": "2da7be1a-c707-4f09-b718-9560999a48ed",
+  "id": "032cb45f-c546-4149-8775-37f3d0505994",
+  "prevId": "0691dd86-a514-4df5-b2a0-559461be1860",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5720,6 +5720,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "corrects_id": {
+          "name": "corrects_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "correction_reason": {
+          "name": "correction_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "missing_original_acknowledged": {
           "name": "missing_original_acknowledged",
           "type": "boolean",
@@ -5841,6 +5853,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "trade_documents_corrects_idx": {
+          "name": "trade_documents_corrects_idx",
+          "columns": [
+            {
+              "expression": "corrects_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -5855,6 +5882,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "trade_documents_corrects_id_trade_documents_id_fk": {
+          "name": "trade_documents_corrects_id_trade_documents_id_fk",
+          "tableFrom": "trade_documents",
+          "tableTo": "trade_documents",
+          "columnsFrom": [
+            "corrects_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "trade_documents_created_by_auth_user_id_fk": {

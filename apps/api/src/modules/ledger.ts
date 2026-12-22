@@ -330,7 +330,7 @@ export async function listTradeDocuments(
 }
 
 /** 확정된 기록 중 이 기록과 겹치는 것 (사진·문서번호·내용) */
-async function findDuplicates(tx: DbOrTx, row: Row, photoHashes: string[]) {
+async function findDuplicates(tx: DbOrTx, row: Row, photoHashes: string[], excludeId?: string | null) {
   const byPhoto = photoHashes.length
     ? tx
         .select({ id: tradeDocumentPhotos.documentId })
@@ -364,6 +364,7 @@ async function findDuplicates(tx: DbOrTx, row: Row, photoHashes: string[]) {
         eq(tradeDocuments.orgId, row.orgId),
         eq(tradeDocuments.state, "confirmed"),
         ne(tradeDocuments.id, row.id),
+        excludeId ? ne(tradeDocuments.id, excludeId) : undefined,
         or(
           row.documentFingerprint
             ? eq(tradeDocuments.documentFingerprint, row.documentFingerprint)
@@ -417,8 +418,29 @@ export async function confirmTradeDocument(
         { issues },
       );
     }
+    // 정정 초안: 연결된 원본이 아직 유효(confirmed)해야 하고 사유가 필요하다. 원본은 날짜·중복으로 추정하지 않는다.
+    const original = row.correctsId
+      ? await loadForUpdate(tx, scope.org.id, row.correctsId)
+      : null;
+    if (original && original.state !== "confirmed") {
+      throw conflict(
+        "LEDGER_ORIGINAL_CHANGED",
+        "원본이 이미 정정되었거나 유효한 확정 기록이 아닙니다.",
+        "원본 기록을 다시 열어 최신 정정본에서 정정해 주세요.",
+      );
+    }
+    if (original && !input.correctionReason) {
+      throw badRequest(
+        "LEDGER_CORRECTION_REASON_REQUIRED",
+        "정정 사유가 필요합니다.",
+        "무엇을 왜 고쳤는지 5자 이상 적어 주세요.",
+      );
+    }
     const photos = await activePhotos(tx, id);
-    if (!photos.length && !input.acknowledgeMissingOriginal) {
+    // 정정본은 사진이 없으면 원본(연쇄면 앞선 기록들)의 사진을 근거로 본다. 원본 사진은 원본에 그대로 남는다.
+    const evidence =
+      photos.length > 0 || (!!original && !original.missingOriginalAcknowledged);
+    if (!evidence && !input.acknowledgeMissingOriginal) {
       throw badRequest(
         "LEDGER_ORIGINAL_MISSING",
         "원본 사진이 없습니다.",
@@ -429,6 +451,7 @@ export async function confirmTradeDocument(
       tx,
       row,
       photos.map((p) => p.sha256),
+      original?.id,
     );
     const now = new Date();
     const userId = scope.actor.userId;
@@ -441,8 +464,15 @@ export async function confirmTradeDocument(
         { duplicates },
       );
     }
+    if (original && input.duplicateResolution?.decision === "same_transaction") {
+      throw badRequest(
+        "LEDGER_CORRECTION_DUPLICATE",
+        "정정본을 다른 기록의 중복으로 둘 수 없습니다.",
+        "다른 확정 기록과 같은 거래라면 정정 초안을 지우고 그 기록을 정정하세요.",
+      );
+    }
     const base = {
-      missingOriginalAcknowledged: !photos.length,
+      missingOriginalAcknowledged: !evidence,
       duplicateReason: input.duplicateResolution?.reason ?? null,
       confirmedBy: userId,
       confirmedAt: now,
@@ -494,8 +524,30 @@ export async function confirmTradeDocument(
     );
     await tx
       .update(tradeDocuments)
-      .set({ ...base, state: "confirmed", links })
+      // 정정본은 서버가 검증한 정정 사유를 자기 기록에 함께 둔다(감사 기록 정리와 무관하게 남음)
+      .set({ ...base, state: "confirmed", links, ...(original ? { correctionReason: input.correctionReason! } : {}) })
       .where(eq(tradeDocuments.id, id));
+    if (original) {
+      // 같은 거래 안에서 원본을 집계에서 뺀다. 내용·사진·이력과 확정 때 판단 사유(duplicateReason)는 그대로 두고
+      // 대체한 정정본만 적는다. 정정 사유는 정정본의 correction_reason 에 있고, 감사 기록(trade_document.correct)도 그대로 남긴다.
+      await tx
+        .update(tradeDocuments)
+        .set({
+          state: "duplicate",
+          duplicateOfId: id,
+          updatedBy: userId,
+          updatedAt: now,
+        })
+        .where(eq(tradeDocuments.id, original.id));
+      await audit(tx, {
+        actorUserId: userId,
+        orgId: scope.org.id,
+        action: "trade_document.correct",
+        targetType: "trade_document",
+        targetId: original.id,
+        detail: { correctedBy: id, reason: input.correctionReason },
+      });
+    }
     await audit(tx, {
       actorUserId: userId,
       orgId: scope.org.id,
@@ -506,10 +558,120 @@ export async function confirmTradeDocument(
         version: row.version,
         rows: row.document.rows.length,
         duplicateDecision: input.duplicateResolution?.decision ?? null,
+        ...(original ? { corrects: original.id } : {}),
       },
     });
   });
   return getTradeDocument(db, scope, id);
+}
+
+/** 확정 기록의 정정 초안 (화면 전용). 원본은 그대로 유효하고, 열린 정정 초안이 있으면 그것을 돌려준다. 사진은 원본에 남긴다. */
+export async function createCorrectionDraft(db: Db, scope: OrgScope, id: string) {
+  const draftId = await db.transaction(async (tx) => {
+    await tx.execute(lockKey(scope.org.id));
+    const original = await loadForUpdate(tx, scope.org.id, id);
+    if (original.state !== "confirmed") {
+      throw conflict(
+        "LEDGER_NOT_CORRECTABLE",
+        "유효한 확정 기록만 정정할 수 있습니다.",
+        original.state === "draft"
+          ? "확인 전 기록은 바로 고치면 됩니다."
+          : "이 기록을 대체한 정정본이나 앞선 확정 기록에서 정정해 주세요.",
+      );
+    }
+    const [open] = await tx
+      .select({ id: tradeDocuments.id })
+      .from(tradeDocuments)
+      .where(
+        and(
+          eq(tradeDocuments.orgId, scope.org.id),
+          eq(tradeDocuments.correctsId, original.id),
+          eq(tradeDocuments.state, "draft"),
+        ),
+      )
+      .limit(1);
+    if (open) return open.id;
+    const userId = scope.actor.userId;
+    const [row] = (await tx
+      .insert(tradeDocuments)
+      .values({
+        orgId: scope.org.id,
+        document: original.document,
+        ...derived(original.document),
+        revision: revisionOf(original.document, []),
+        channel: "web",
+        correctsId: original.id,
+        createdBy: userId,
+        updatedBy: userId,
+      })
+      .returning()) as [Row];
+    await saveRevision(tx, row, [], "web", userId);
+    await audit(tx, {
+      actorUserId: userId,
+      orgId: scope.org.id,
+      action: "trade_document.correction_draft",
+      targetType: "trade_document",
+      targetId: row.id,
+      detail: { corrects: original.id },
+    });
+    return row.id;
+  });
+  return getTradeDocument(db, scope, draftId);
+}
+
+/** 정정 관계 (화면 응답에만 붙인다. 외부 AI 응답 모양은 그대로 둔다) */
+async function correctionLinks(db: DbOrTx, orgId: string, ids: string[]) {
+  if (!ids.length) return [];
+  return db
+    .select({
+      id: tradeDocuments.id,
+      state: tradeDocuments.state,
+      correctsId: tradeDocuments.correctsId,
+      confirmedAt: tradeDocuments.confirmedAt,
+    })
+    .from(tradeDocuments)
+    .where(
+      and(
+        eq(tradeDocuments.orgId, orgId),
+        or(inArray(tradeDocuments.correctsId, ids), inArray(tradeDocuments.id, ids)),
+      ),
+    );
+}
+
+async function withCorrection(db: DbOrTx, scope: OrgScope, doc: TradeDocumentView) {
+  const rows = await correctionLinks(db, scope.org.id, [doc.id]);
+  const self = rows.find((r) => r.id === doc.id);
+  const summary = async (rid: string | null | undefined) => {
+    if (!rid) return null;
+    const [r] = await db
+      .select({ id: tradeDocuments.id, state: tradeDocuments.state, sellerName: tradeDocuments.sellerName, issuedOn: tradeDocuments.issuedOn, confirmedAt: tradeDocuments.confirmedAt })
+      .from(tradeDocuments)
+      .where(and(eq(tradeDocuments.id, rid), eq(tradeDocuments.orgId, scope.org.id)));
+    return r ?? null;
+  };
+  const by = rows.filter((r) => r.correctsId === doc.id);
+  const replacedBy = by.find((r) => r.state !== "draft")?.id;
+  // 정정 사유: 이 기록을 대체한 같은 매장 정정본의 correction_reason (감사 기록에 기대지 않음)
+  const [replacer] = replacedBy
+    ? await db
+        .select({ reason: tradeDocuments.correctionReason })
+        .from(tradeDocuments)
+        .where(and(eq(tradeDocuments.id, replacedBy), eq(tradeDocuments.orgId, scope.org.id)))
+    : [];
+  const reason = replacer?.reason ?? null;
+  return {
+    ...doc,
+    correction: {
+      /** 이 기록이 고친 원본 */
+      of: await summary(self?.correctsId),
+      /** 이 기록을 대체한 정정본 */
+      by: await summary(replacedBy),
+      /** 이 기록을 정정한 사유(대체한 정정본에 저장된 값) */
+      reason,
+      /** 작성 중인 정정 초안 */
+      draftId: by.find((r) => r.state === "draft")?.id ?? null,
+    },
+  };
 }
 
 /** 상태별 기록 수(목록 500건 제한 없이) */
@@ -648,11 +810,21 @@ export function ledgerRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   app.get("/api/org/trade-documents", async (request) => {
     const scope = await requireOrg(ctx, request, "ledger.read");
-    return listTradeDocuments(
+    const list = await listTradeDocuments(
       db,
       scope,
       listTradeDocumentsInput.parse(request.query),
     );
+    // 화면 목록에만 정정 표시를 붙인다(외부 AI 목록 모양은 그대로)
+    const links = await correctionLinks(db, scope.org.id, list.map((r) => r.id));
+    // 상세와 같은 기준: 정정본 여부와 정정되어 빠졌는지를 따로 둔다(연쇄 A→B→C 의 B 는 둘 다)
+    return list.map((r) => ({
+      ...r,
+      correction: {
+        isCorrection: links.some((l) => l.id === r.id && !!l.correctsId),
+        corrected: r.state === "duplicate" && links.some((l) => l.correctsId === r.id && l.state !== "draft"),
+      },
+    }));
   });
 
   app.get("/api/org/trade-documents/stats", async (request) => {
@@ -662,28 +834,35 @@ export function ledgerRoutes(app: FastifyInstance, ctx: RequestContext) {
 
   app.get("/api/org/trade-documents/:id", async (request) => {
     const scope = await requireOrg(ctx, request, "ledger.read");
-    return getTradeDocument(db, scope, idParam.parse(request.params).id);
+    return withCorrection(db, scope, await getTradeDocument(db, scope, idParam.parse(request.params).id));
+  });
+
+  /** 확정 기록의 정정 초안 만들기 (화면 전용) */
+  app.post("/api/org/trade-documents/:id/correction", async (request) => {
+    const scope = await requireOrg(ctx, request, "ledger.write");
+    const doc = await createCorrectionDraft(db, scope, idParam.parse(request.params).id);
+    return withCorrection(db, scope, doc);
   });
 
   /** 초안 만들기·고치기 (본문은 외부 AI 도구 prepare_trade_document 와 같다) */
   app.post("/api/org/trade-documents", async (request) => {
     const scope = await requireOrg(ctx, request, "ledger.write");
-    return prepareTradeDocument(
+    return withCorrection(db, scope, await prepareTradeDocument(
       db,
       scope,
       prepareTradeDocumentInput.parse(request.body),
       "web",
-    );
+    ));
   });
 
   app.post("/api/org/trade-documents/:id/confirm", async (request) => {
     const scope = await requireOrg(ctx, request, "ledger.write");
-    return confirmTradeDocument(
+    return withCorrection(db, scope, await confirmTradeDocument(
       db,
       scope,
       idParam.parse(request.params).id,
       confirmTradeDocumentInput.parse(request.body),
-    );
+    ));
   });
 
   app.post("/api/org/trade-documents/:id/delete", async (request) => {
@@ -803,8 +982,8 @@ export function ledgerRoutes(app: FastifyInstance, ctx: RequestContext) {
       );
       // 사진은 비공개 버킷에 먼저 올리고 기록한다. 기록이 실패하면 올린 파일을 지운다.
       return ctx.files && storageKey
-        ? putThenRecord(ctx.files, "private", storageKey, bytes, { contentType: mimeType, metadata: { orgId: scope.org.id, documentId: id } }, save)
-        : save();
+        ? putThenRecord(ctx.files, "private", storageKey, bytes, { contentType: mimeType, metadata: { orgId: scope.org.id, documentId: id } }, save).then((d) => withCorrection(db, scope, d))
+        : save().then((d) => withCorrection(db, scope, d));
     },
   );
 
@@ -821,7 +1000,7 @@ export function ledgerRoutes(app: FastifyInstance, ctx: RequestContext) {
       const { expectedVersion } = z
         .object({ expectedVersion: z.number().int().min(1) })
         .parse(request.body);
-      return changePhotos(db, scope, id, expectedVersion, async (tx, row) => {
+      return withCorrection(db, scope, await changePhotos(db, scope, id, expectedVersion, async (tx, row) => {
         const res = await tx
           .update(tradeDocumentPhotos)
           .set({ replacedAt: new Date() })
@@ -835,7 +1014,7 @@ export function ledgerRoutes(app: FastifyInstance, ctx: RequestContext) {
           .returning({ id: tradeDocumentPhotos.id });
         if (!res.length) throw notFound("사진");
         return "trade_document.photo_remove";
-      });
+      }));
     },
   );
 

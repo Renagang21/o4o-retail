@@ -681,3 +681,123 @@ test('거래장 초안: 사진과 대조해 빠진 줄을 더하고 잘못 읽�
     ['핸드크림', '10000'],
   ]);
 });
+
+test('확정 거래명세서 정정: 원본 상세 → 정정 초안 → 정정 확정, 원본·정정본을 서로 연다', async ({ page }) => {
+  await signUp(page.request, 'ledger-fix');
+  const store = await activeOrg(page.request, admin, 'store', '정정 매장');
+  const made = await call<{ id: string; version: number; revision: string }>(page.request, 'POST', '/api/org/trade-documents', {
+    org: store,
+    body: {
+      requestId: randomUUID(),
+      document: {
+        documentType: 'purchase',
+        sellerName: '정정 유통',
+        documentNumber: `INV-${randomUUID().slice(0, 6)}`,
+        issuedOn: '2026-12-03',
+        statedLineTotal: '29000',
+        rows: [
+          { id: 'r1', productName: '수분크림 50ml', quantity: '2', unit: '개', unitPrice: '12000', amount: '24000' },
+          { id: 'r2', productName: '핸드크림', quantity: '1', unit: '박스', unitPrice: '5000', amount: '5000' },
+        ],
+      },
+    },
+  });
+  await call(page.request, 'POST', `/api/org/trade-documents/${made.id}/confirm`, {
+    org: store,
+    body: { expectedVersion: made.version, expectedRevision: made.revision, acknowledgeMissingOriginal: true },
+  });
+
+  await page.goto(`/?org=${store}`);
+  await openWork(page, '거래장');
+  await page.getByRole('table', { name: '거래장 기록' }).getByRole('button', { name: /보기/ }).first().click();
+  await page.getByRole('button', { name: '정정 초안 만들기' }).click();
+  await expect(page.getByText('확정한 기록을 고치는 정정 초안입니다')).toBeVisible();
+  await page.getByLabel('r2 단가').fill('10000');
+  await page.getByLabel('r2 금액').fill('10000');
+  await page.getByLabel('품목 합계').fill('34000');
+  await page.getByRole('button', { name: '고친 내용 저장' }).click();
+  await expect(page.getByRole('button', { name: '고친 내용 저장' })).toBeDisabled();
+  const confirmBtn = page.getByRole('button', { name: '정정해서 확정합니다' });
+  await expect(confirmBtn).toBeDisabled(); // 사유 전
+  await page.getByLabel('정정 사유').fill('핸드크림 단가를 잘못 읽어 고침');
+  await confirmBtn.click();
+  // 원본에도 사진이 없으면 사진 없이 확정함을 확인받는다
+  await page.getByLabel('원본 사진 없이 확정합니다').check();
+  await confirmBtn.click();
+  await expect(page.getByText('정정해서 확정한 기록입니다')).toBeVisible();
+
+  await page.getByRole('button', { name: '원본 보기' }).click();
+  await expect(page.getByText('정정된 기록입니다')).toBeVisible();
+  await expect(page.getByText('핸드크림 단가를 잘못 읽어 고침')).toBeVisible();
+  await expect(page.getByLabel('r2 단가')).toHaveValue('5000'); // 원본 내용은 그대로
+  await page.getByRole('button', { name: '정정본 보기' }).click();
+  await expect(page.getByLabel('r2 단가')).toHaveValue('10000');
+
+  const stats = await call<{ count: number; net: string }>(page.request, 'GET', '/api/org/trade-documents/stats', { org: store });
+  expect(stats).toMatchObject({ count: 1, net: '34000' });
+  await page.getByRole('button', { name: '← 거래장 목록' }).click();
+  await expect(page.getByRole('table', { name: '거래장 기록' }).getByText('정정됨')).toBeVisible();
+  await expect(page.getByRole('table', { name: '거래장 기록' }).getByText('정정본')).toBeVisible();
+});
+
+test('정정 초안이 다른 기록과 겹치면 중복으로 남기기 대신 안내하고, 연쇄 정정의 가운데 기록은 목록에서도 정정됨으로 보인다', async ({ page }) => {
+  await signUp(page.request, 'ledger-fix2');
+  const store = await activeOrg(page.request, admin, 'store', '정정 겹침 매장');
+  const rows = (price: string) => [
+    { id: 'r1', productName: '수분크림 50ml', quantity: '2', unit: '개', unitPrice: '12000', amount: '24000' },
+    { id: 'r2', productName: '핸드크림', quantity: '1', unit: '박스', unitPrice: price, amount: price },
+  ];
+  const doc = (price: string, total: string) => ({ documentType: 'purchase', sellerName: '겹침 유통', issuedOn: '2026-12-04', statedLineTotal: total, rows: rows(price) });
+  const confirmed = async (d: object) => {
+    const m = await call<{ id: string; version: number; revision: string }>(page.request, 'POST', '/api/org/trade-documents', { org: store, body: { requestId: randomUUID(), document: d } });
+    return call<{ id: string }>(page.request, 'POST', `/api/org/trade-documents/${m.id}/confirm`, { org: store, body: { expectedVersion: m.version, expectedRevision: m.revision, acknowledgeMissingOriginal: true } });
+  };
+  await confirmed(doc('10000', '34000')); // 이미 확정된 다른 기록 X
+  const a = await confirmed(doc('5000', '29000'));
+  // 일반 초안은 그대로 두 가지를 고른다
+  await call(page.request, 'POST', '/api/org/trade-documents', { org: store, body: { requestId: randomUUID(), document: doc('10000', '34000') } });
+
+  await page.goto(`/?org=${store}`);
+  await openWork(page, '거래장');
+  await page.getByRole('table', { name: '거래장 기록' }).getByRole('button', { name: /확인하기/ }).click();
+  await page.getByLabel('원본 사진 없이 확정합니다').check();
+  await page.getByRole('button', { name: '사진과 대조했고 확정합니다' }).click();
+  await expect(page.getByText('같은 거래입니다 (중복으로 남김)')).toBeVisible();
+  await expect(page.getByText('다른 거래입니다 (새로 확정)')).toBeVisible();
+  await page.getByRole('button', { name: '← 거래장 목록' }).click();
+  await page.getByRole('table', { name: '거래장 기록' }).getByRole('row', { name: /29,000원/ }).getByRole('button', { name: /보기/ }).click();
+  await page.getByRole('button', { name: '정정 초안 만들기' }).click();
+  await page.getByLabel('r2 단가').fill('10000');
+  await page.getByLabel('r2 금액').fill('10000');
+  await page.getByLabel('품목 합계').fill('34000');
+  await page.getByRole('button', { name: '고친 내용 저장' }).click();
+  await expect(page.getByRole('button', { name: '고친 내용 저장' })).toBeDisabled();
+  await page.getByLabel('정정 사유').fill('핸드크림 단가를 잘못 읽어 고침');
+  const confirmBtn = page.getByRole('button', { name: '정정해서 확정합니다' });
+  await confirmBtn.click();
+  // 원본에도 사진이 없어 사진 없이 확정함을 확인받는다
+  await page.getByLabel('원본 사진 없이 확정합니다').check();
+  await confirmBtn.click();
+  // X 와 겹친다: 정정본은 '같은 거래(중복으로 남김)'를 고를 수 없고 할 수 있는 일을 안내한다
+  await expect(page.getByText('이미 확정한 기록과 겹칩니다')).toBeVisible();
+  await expect(page.getByText('같은 거래입니다 (중복으로 남김)')).toHaveCount(0);
+  await expect(page.getByText('정정본은 다른 기록의 중복으로 남길 수 없습니다')).toBeVisible();
+  await page.getByLabel('판단 사유').fill('별도 납품분이 맞음');
+  await confirmBtn.click();
+  await expect(page.getByText('정정해서 확정한 기록입니다')).toBeVisible();
+
+  // B 를 다시 정정해 C 를 만든다(A→B→C)
+  const b = await call<{ id: string; correction: { of: { id: string } } }>(page.request, 'GET', `/api/org/trade-documents/${(await call<{ correction: { by: { id: string } } }>(page.request, 'GET', `/api/org/trade-documents/${a.id}`, { org: store })).correction.by.id}`, { org: store });
+  const c = await call<{ id: string; version: number; revision: string }>(page.request, 'POST', `/api/org/trade-documents/${b.id}/correction`, { org: store });
+  const cEdit = await call<{ id: string; version: number; revision: string }>(page.request, 'POST', '/api/org/trade-documents', { org: store, body: { requestId: randomUUID(), documentId: c.id, expectedVersion: c.version, document: { ...doc('10000', '34000'), sellerName: '겹침 유통 본점' } } });
+  await call(page.request, 'POST', `/api/org/trade-documents/${c.id}/confirm`, { org: store, body: { expectedVersion: cEdit.version, expectedRevision: cEdit.revision, acknowledgeMissingOriginal: true, correctionReason: '거래처 이름 정정', duplicateResolution: { decision: 'new', reason: '별도 납품분이 맞음' } } });
+
+  await page.getByRole('button', { name: '← 거래장 목록' }).click();
+  const table = page.getByRole('table', { name: '거래장 기록' });
+  const bRow = table.getByRole('row').filter({ hasText: '겹침 유통' }).filter({ hasText: '34,000원' }).filter({ hasText: '정정됨' });
+  await expect(bRow).toHaveCount(1);
+  await expect(bRow.getByText('정정본')).toBeVisible();
+  await expect(table.getByText('중복', { exact: true })).toHaveCount(0);
+  const stats = await call<{ count: number; net: string }>(page.request, 'GET', '/api/org/trade-documents/stats', { org: store });
+  expect(stats).toMatchObject({ count: 2, net: '68000' }); // X + 최종 C
+});
