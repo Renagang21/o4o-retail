@@ -3,9 +3,9 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { withdrawAccount } from '../account.js';
 import type { Db } from '../db/client.js';
-import { memberships, organizations, platformAdmins, user } from '../db/schema/index.js';
+import { memberships, organizations, platformAdmins, storeMessageEntries, storeMessages, user } from '../db/schema/index.js';
 import { kstToday } from '../time.js';
-import { closeStoreMessage, replyStoreMessage, sendStoreMessage, setVisitReservation } from '../modules/store-messages.js';
+import { closeStoreMessage, replyStoreMessage, setVisitReservation } from '../modules/store-messages.js';
 import { resolveOrgScope } from '../http/context.js';
 import { deleteSandboxOrgs, planSandboxOrgs } from '../purge.js';
 import { accountSession, assertSandboxSupported, REVIEW_INTERNAL_DOMAIN, reviewGtin, type Session } from './review-seed.js';
@@ -19,6 +19,9 @@ import { accountSession, assertSandboxSupported, REVIEW_INTERNAL_DOMAIN, reviewG
  * - 계정 둘(시험용 계정 표시, 이메일+비밀번호 로그인):
  *     경영자(owner) ─ [Muse 심사] 시범매장의 경영자. 매장 경영자라 pc.use 권한이 있어 PC 연결 코드를 만들고 PC 를 지정할 수 있다.
  *     소비자(consumer) ─ 사업체 없음. [Muse 심사] 시범매장에 남긴 본인 문의 3건(답변·방문 구매 예약 포함).
+ *   본인 문의는 이 시드가 직접 기록한다(seedCustomerMessage). 운영의 문의 보내기 경로는 시험·심사용 매장을 받지 않으며 그대로 둔다.
+ *   그래서 send_store_message 로 Muse 매장에 실제로 보내는 것은 확인하지 않는다(매장 쪽 답변·예약 확인·닫기는 운영 업무 함수를 쓴다).
+ * - 계정: 새 이메일로 이 시드가 만든 Muse 계정만 쓴다. 실제 회원·다른 심사 계정은 쓰지 않고 정리하지도 않는다(isMuseAccount).
  * - 공급자는 로그인하지 않는 내부 계정. 승인·검수는 임시 운영 보조 계정으로 하고 끝에 권한을 회수한다.
  * - 매장 자료: 진열 상품 4(판매가), 홈페이지(시험 매장이라 공개 목록에는 안 나옴), 보낸 발주 1·초안 1, 소식 초안 1, 고객 문의 3.
  * - PC 는 연결하지 않는다(실제 PC 없음). get_pc_connection 은 지정 PC 없음과 연결 안내를 돌려준다.
@@ -76,22 +79,18 @@ export async function seedMuseReview(
   const emails = [opts.accounts.owner, opts.accounts.consumer].map((e) => e.trim().toLowerCase());
   if (emails[0] === emails[1]) throw new Error('경영자와 소비자 이메일은 달라야 합니다.');
   await assertSandboxSupported(db);
-  // 다른 심사·실제 사업체에 속한 계정은 쓰지 않는다(Muse 전용 계정이어야 자료가 섞이지 않는다)
-  for (const email of emails) {
+  // 이미 있는 이메일은 이 시드가 만든 Muse 계정일 때만 다시 쓴다(실제 회원·다른 심사 계정은 쓰지 않는다)
+  for (const [i, email] of emails.entries()) {
     const row = await db.query.user.findFirst({ where: eq(user.email, email), columns: { id: true } });
-    if (!row) continue;
-    const other = (
-      await db.execute<{ n: number }>(
-        sql`select count(*)::int as n from memberships m join organizations o on o.id = m.org_id where m.user_id = ${row.id} and m.status = 'active' and left(o.name, ${MUSE_PREFIX.length}) <> ${MUSE_PREFIX}`,
-      )
-    ).rows[0];
-    if (Number(other?.n ?? 0)) throw new Error('이 이메일의 계정은 Muse 심사 밖의 사업체에 속해 있습니다. Muse 전용 이메일을 쓰세요.');
+    if (row && !(await isMuseAccount(db, row.id, i === 0 ? 'owner' : 'consumer'))) {
+      throw new Error('이 이메일은 이미 다른 계정(실제 회원 또는 다른 심사 계정)이 씁니다. Muse 전용 새 이메일을 쓰세요.');
+    }
   }
 
   const host = new URL(opts.origin).host;
   const login = (email: string, password: string, name: string) => accountSession(app, db, { email, password, name, origin: opts.origin, host, sandbox: true });
-  const owner = await login(opts.accounts.owner, opts.password, 'Muse 심사 경영자');
-  const consumer = await login(opts.accounts.consumer, opts.password, 'Muse 심사 소비자');
+  const owner = await login(opts.accounts.owner, opts.password, MUSE_ACCOUNT_NAMES.owner);
+  const consumer = await login(opts.accounts.consumer, opts.password, MUSE_ACCOUNT_NAMES.consumer);
 
   const owned = async (kind: 'store' | 'supplier', name: string, userId?: string) => {
     const [row] = await db
@@ -160,7 +159,7 @@ export async function seedMuseReview(
       const scope = await resolveOrgScope(db, { userId: owner.userId } as never, store, 'messages.write');
       for (const m of MUSE_MESSAGES) {
         const visitDate = m.visitInDays === undefined ? undefined : kstToday(new Date(Date.now() + m.visitInDays * 86400_000));
-        const { id } = await sendStoreMessage(db, consumer.userId, { storeSlug: slug, body: m.body, kind: m.kind, items: m.items, visitDate });
+        const id = await seedCustomerMessage(db, store, consumer.userId, { body: m.body, kind: m.kind, items: m.items, visitDate });
         if (m.confirm) await setVisitReservation(db, scope, id, { action: 'confirm', message: m.confirm });
         if (m.reply) await replyStoreMessage(db, scope, id, { reply: m.reply });
         if (m.close) await closeStoreMessage(db, scope, id);
@@ -172,6 +171,49 @@ export async function seedMuseReview(
   }
   const acc = (s: Session & { created: boolean }) => ({ userId: s.userId, created: s.created });
   return { accounts: { owner: acc(owner), consumer: acc(consumer) }, orgs: { store: store!, supplier: supplierOrg!, created }, slug, listings, messages };
+}
+
+/** 이 시드가 만드는 계정 이름(다시 쓰기·정리 대상을 가르는 값) */
+export const MUSE_ACCOUNT_NAMES = { owner: 'Muse 심사 경영자', consumer: 'Muse 심사 소비자' } as const;
+
+/**
+ * 이 시드가 만든 Muse 계정인가: 시험용 계정 표시 + 시드가 붙인 이름 + Muse 사업체 밖의 활성 구성원 아님.
+ * 실제 회원(시험용 표시 없음)과 다른 심사 계정(이름·사업체가 다름)은 걸러진다.
+ */
+export async function isMuseAccount(db: Db, userId: string, role?: keyof MuseAccounts) {
+  const u = await db.query.user.findFirst({ where: eq(user.id, userId), columns: { sandbox: true, name: true, withdrawnAt: true } });
+  if (!u?.sandbox || u.withdrawnAt) return false;
+  const names: string[] = role ? [MUSE_ACCOUNT_NAMES[role]] : Object.values(MUSE_ACCOUNT_NAMES);
+  if (!names.includes(u.name)) return false;
+  const [other] = (
+    await db.execute<{ n: number }>(
+      sql`select count(*)::int as n from memberships m join organizations o on o.id = m.org_id where m.user_id = ${userId} and m.status = 'active' and (left(o.name, ${MUSE_PREFIX.length}) <> ${MUSE_PREFIX} or not o.sandbox)`,
+    )
+  ).rows;
+  return Number(other?.n ?? 0) === 0;
+}
+
+/**
+ * 시드 전용: 소비자 본인 문의를 Muse 매장(시험·심사용)에 직접 기록한다.
+ * 운영의 문의 보내기(sendStoreMessage)는 시험·심사용 매장을 받지 않으므로 그 경로를 넓히지 않고 여기서만 만든다.
+ */
+async function seedCustomerMessage(
+  db: Db,
+  storeOrgId: string,
+  userId: string,
+  m: { body?: string; kind?: 'visit_purchase'; items?: { name: string; quantity: number }[]; visitDate?: string },
+) {
+  const [org] = await db.select({ sandbox: organizations.sandbox, name: organizations.name }).from(organizations).where(eq(organizations.id, storeOrgId));
+  if (!org?.sandbox || !org.name.startsWith(MUSE_PREFIX)) throw new Error('Muse 시험·심사용 매장에만 기록합니다.');
+  const kind = m.kind ?? 'question';
+  const body = m.body ?? `방문 구매 예약: ${m.items!.map((i) => `${i.name} ${i.quantity}개`).join(', ')}`;
+  const now = new Date();
+  return db.transaction(async (tx) => {
+    const visit = kind === 'visit_purchase' ? { items: m.items!, visitDate: m.visitDate!, reservation: 'requested' as const } : {};
+    const [row] = await tx.insert(storeMessages).values({ orgId: storeOrgId, userId, body, kind, productName: null, lastAt: now, ...visit }).returning({ id: storeMessages.id });
+    await tx.insert(storeMessageEntries).values({ messageId: row!.id, author: 'customer', authorUserId: userId, body, createdAt: now });
+    return row!.id;
+  });
 }
 
 /** Muse 시범 공급자의 공급 상품: 상품 이름 → 상품 ID */
@@ -195,18 +237,28 @@ export async function checkMuseReview(db: Db, accounts?: Partial<MuseAccounts>) 
   const orgs = await museOrgs(db);
   const plan = await planSandboxOrgs(db, orgs.map((o) => o.id));
   const users = await museUsers(db, accounts);
-  return { orgs: orgs.length, notSandbox: orgs.filter((o) => !o.sandbox).length, rows: plan.rows, products: plan.products, users: users.length, blocks: plan.blocks };
+  return { orgs: orgs.length, notSandbox: orgs.filter((o) => !o.sandbox).length, rows: plan.rows, products: plan.products, users: users.ids.length, keptUsers: users.kept.length, blocks: plan.blocks };
 }
 
+/** 정리 대상 계정: Muse 내부 계정(muse-…@심사 내부 도메인) + 이름을 준 계정 중 이 시드가 만든 Muse 계정만 */
 async function museUsers(db: Db, accounts?: Partial<MuseAccounts>) {
   const domain = `@${REVIEW_INTERNAL_DOMAIN}`;
-  const named = [accounts?.owner, accounts?.consumer].filter((e): e is string => !!e).map((e) => e.trim().toLowerCase());
-  return (
+  const internal = (
     await db.execute<{ id: string }>(sql`
-      select id from auth_user where withdrawn_at is null and (
-        (left(email, ${INTERNAL_LOCAL_PREFIX.length}) = ${INTERNAL_LOCAL_PREFIX} and right(email, ${domain.length}) = ${domain})
-        ${named.length ? sql`or email in (${sql.join(named.map((e) => sql`${e}`), sql`, `)})` : sql``})`)
+      select id from auth_user where withdrawn_at is null and sandbox
+        and left(email, ${INTERNAL_LOCAL_PREFIX.length}) = ${INTERNAL_LOCAL_PREFIX} and right(email, ${domain.length}) = ${domain}`)
   ).rows.map((r) => r.id);
+  const named: string[] = [];
+  const kept: string[] = [];
+  for (const role of ['owner', 'consumer'] as const) {
+    const email = accounts?.[role]?.trim().toLowerCase();
+    if (!email) continue;
+    const row = await db.query.user.findFirst({ where: eq(user.email, email), columns: { id: true } });
+    if (!row) continue;
+    if (await isMuseAccount(db, row.id, role)) named.push(row.id);
+    else kept.push(row.id);
+  }
+  return { ids: [...new Set([...internal, ...named])], kept };
 }
 
 /** Muse 자료 정리: [Muse 심사] 사업체와 그 자료를 지우고 Muse 계정을 탈퇴 처리한다. apply 가 없으면 미리 보기 */
@@ -217,7 +269,7 @@ export async function cleanupMuseReview(db: Db, opts: { accounts?: Partial<MuseA
   if (report.blocks.length) throw new Error(`지울 수 없는 사정이 있습니다:\n${report.blocks.map((b) => `- ${b.message}`).join('\n')}`);
   const ids = (await museOrgs(db)).map((o) => o.id);
   if (ids.length) await db.transaction((tx) => deleteSandboxOrgs(tx, ids));
-  const users = await museUsers(db, opts.accounts);
+  const users = (await museUsers(db, opts.accounts)).ids;
   for (const id of users) await withdrawAccount(db, id, { reason: 'Muse 심사 환경 정리', processedBy: 'muse-cleanup', actorUserId: id });
   return { mode: 'applied' as const, ...report, withdrawn: users.length };
 }

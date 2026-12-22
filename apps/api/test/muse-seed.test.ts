@@ -6,7 +6,7 @@ import { listMyStoreMessages, sendStoreMessage } from '../src/modules/store-mess
 import { publicDirectory } from '../src/modules/public-pages.js';
 import { MUSE_COUNTS, MUSE_NAMES, MUSE_PREFIX, checkMuseReview, cleanupMuseReview, seedMuseReview } from '../src/scripts/muse-seed.js';
 import { seedRetailtokDemo } from '../src/scripts/retailtok-seed.js';
-import { checkIsolation, checkReviewEnvironment } from '../src/scripts/review-seed.js';
+import { accountSession, checkIsolation, checkReviewEnvironment } from '../src/scripts/review-seed.js';
 import { createTestApp, type Client } from './helpers.js';
 import { mcpClient } from './mcp-client.js';
 
@@ -27,6 +27,8 @@ let t: Awaited<ReturnType<typeof createTestApp>>;
 let seeded: Awaited<ReturnType<typeof seedMuseReview>>;
 let demo: Awaited<ReturnType<typeof seedRetailtokDemo>>;
 let leaksBefore: Record<string, number>;
+/** Muse 와 관계없는 다른 시험용 계정(시험용 표시, 다른 이름) */
+let otherSandbox: { email: string; userId: string };
 
 /** 이메일·비밀번호 로그인(화면과 같은 경로). 쿠키로 업무 API 를 부르는 함수를 돌려준다 */
 async function login(email: string) {
@@ -44,6 +46,8 @@ async function login(email: string) {
 beforeAll(async () => {
   t = await createTestApp({ env: { APP_SERVICE: 'retailtok', MCP_TOOLSET: 'unified' } });
   leaksBefore = (await checkIsolation(t.db)).leaks;
+  const other = `other-sandbox-${tag}@example.test`;
+  otherSandbox = { email: other, userId: (await accountSession(t.app, t.db, { email: other, password, name: '다른 시험 계정', origin: ORIGIN, host: 'localhost:3000', sandbox: true })).userId };
   // 다른 심사 자료(카카오 시범매장)가 이미 있는 DB 에 만든다
   demo = await seedRetailtokDemo(t.app, t.db, { accounts: kakao, password, origin: ORIGIN, slug: kakaoSlug });
   seeded = await seedMuseReview(t.app, t.db, { accounts: muse, password, origin: ORIGIN, slug: museSlug });
@@ -66,8 +70,12 @@ describe('Muse 심사 전용 자료', () => {
     expect(again.accounts.owner).toEqual({ userId: seeded.accounts.owner.userId, created: false });
     // 다른 비밀번호로는 기존 계정을 쓰지 않는다
     await expect(seedMuseReview(t.app, t.db, { accounts: muse, password: randomBytes(18).toString('base64url'), origin: ORIGIN, slug: museSlug })).rejects.toThrow(/비밀번호/);
-    // 다른 심사·실제 사업체에 속한 계정은 Muse 계정으로 쓰지 않는다
-    await expect(seedMuseReview(t.app, t.db, { accounts: { owner: kakao.owner, consumer: `x-${tag}@example.test` }, password, origin: ORIGIN })).rejects.toThrow(/Muse 심사 밖/);
+    // 실제 회원(카카오 시범 소비자, 사업체 없음)·다른 시험용 계정은 Muse 계정으로 쓰지 않는다(비밀번호가 같아도)
+    await expect(seedMuseReview(t.app, t.db, { accounts: { owner: `x-${tag}@example.test`, consumer: kakao.consumer }, password, origin: ORIGIN })).rejects.toThrow(/다른 계정/);
+    await expect(seedMuseReview(t.app, t.db, { accounts: { owner: kakao.owner, consumer: `y-${tag}@example.test` }, password, origin: ORIGIN })).rejects.toThrow(/다른 계정/);
+    await expect(seedMuseReview(t.app, t.db, { accounts: { owner: `z-${tag}@example.test`, consumer: otherSandbox.email }, password, origin: ORIGIN })).rejects.toThrow(/다른 계정/);
+    // 거절된 실행은 아무 계정도 만들지 않는다
+    expect((await t.db.execute(sql`select 1 from auth_user where email in (${`x-${tag}@example.test`}, ${`y-${tag}@example.test`}, ${`z-${tag}@example.test`})`)).rows).toHaveLength(0);
   });
 
   it('경영자는 로그인해 진열 상품·발주·소식 초안·고객 문의를 보고, PC 연결 코드를 만들 수 있다', async () => {
@@ -135,8 +143,16 @@ describe('Muse 심사 전용 자료', () => {
     // 공개 찾기: 카카오 시범매장은 나오고 Muse 매장은 나오지 않는다
     expect(await publicDirectory(t.db, ORIGIN, { slug: museSlug })).toEqual([]);
     expect(await publicDirectory(t.db, ORIGIN, { slug: kakaoSlug })).toHaveLength(1);
-    // 실제 회원(카카오 소비자)은 Muse 매장에 문의하지 못한다
-    await expect(sendStoreMessage(t.db, demo.accounts.consumer.userId, { storeSlug: museSlug, body: '문의' })).rejects.toMatchObject({ code: 'STORE_NOT_FOUND' });
+    // 운영 문의 경로는 넓히지 않았다: 실제 회원·다른 시험 계정·Muse 소비자 누구도 Muse(시험·심사용) 매장에 보낼 수 없다
+    for (const userId of [demo.accounts.consumer.userId, otherSandbox.userId, seeded.accounts.consumer.userId]) {
+      await expect(sendStoreMessage(t.db, userId, { storeSlug: museSlug, body: '문의' })).rejects.toMatchObject({ code: 'STORE_NOT_FOUND' });
+    }
+    // 이어 쓰기도 같은 경로라 시드가 만든 문의에 이어 쓸 수 없다
+    const mine = await listMyStoreMessages(t.db, seeded.accounts.consumer.userId);
+    await expect(sendStoreMessage(t.db, seeded.accounts.consumer.userId, { threadId: mine[0]!.id, body: '이어 쓰기' })).rejects.toMatchObject({ code: 'STORE_NOT_FOUND' });
+    // 실패한 시도는 아무 문의도 남기지 않는다
+    expect(await listMyStoreMessages(t.db, otherSandbox.userId)).toHaveLength(0);
+    expect(await listMyStoreMessages(t.db, seeded.accounts.consumer.userId)).toHaveLength(MUSE_COUNTS.messages);
     // OpenAI 심사 정리 대상([심사용])에 Muse 자료가 들어가지 않는다
     const openai = await checkReviewEnvironment(t.db);
     expect(openai.orgs.map((o) => o.id)).not.toContain(seeded.orgs.store);
@@ -145,9 +161,18 @@ describe('Muse 심사 전용 자료', () => {
     for (const [k, v] of Object.entries(leaks)) expect(v, k).toBeLessThanOrEqual(leaksBefore[k] ?? 0);
   });
 
-  it('정리하면 Muse 자료만 지우고 Muse 계정을 탈퇴 처리한다(카카오 시범매장은 그대로)', async () => {
+  it('정리하면 Muse 자료만 지우고 Muse 계정을 탈퇴 처리한다(카카오 시범매장·다른 계정은 그대로)', async () => {
+    // 실제·다른 심사 계정 이메일을 넘겨도 정리 대상이 아니다
+    const foreign = await cleanupMuseReview(t.db, { accounts: { owner: kakao.owner, consumer: otherSandbox.email } });
+    expect(foreign.keptUsers).toBe(2);
+    await cleanupMuseReview(t.db, { accounts: { owner: kakao.owner, consumer: otherSandbox.email }, apply: true });
+    for (const email of [kakao.owner, otherSandbox.email]) {
+      const r = await t.app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { origin: ORIGIN }, payload: { email, password } });
+      expect(r.statusCode, email).toBe(200);
+    }
+    // 위 실행으로 Muse 사업체는 지워졌으므로 계정만 남는다 → Muse 계정 이름으로 정리
     const preview = await cleanupMuseReview(t.db, { accounts: muse });
-    expect(preview).toMatchObject({ mode: 'preview', orgs: 2, notSandbox: 0 });
+    expect(preview).toMatchObject({ mode: 'preview', orgs: 0, notSandbox: 0, keptUsers: 0 });
     expect(preview.users).toBeGreaterThanOrEqual(2);
     const done = await cleanupMuseReview(t.db, { accounts: muse, apply: true });
     expect(done.mode).toBe('applied');
