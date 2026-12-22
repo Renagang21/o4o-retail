@@ -11,7 +11,7 @@ import { MyHome, isMyPath } from './pages/MyHome';
 import { OrgWorkspace } from './pages/OrgWorkspace';
 import { needsPolicyGate, PolicyChangeBanner, PolicyGate } from './pages/Policies';
 import type { RoleKey } from './public/content';
-import { AiGuidePage, HomePage, PartnersPage, PolicyPage, PricingPage, RoleStartPage, SupportPage, WorkFooter } from './public/PublicSite';
+import { AiGuidePage, GuideVideosPage, HomePage, PartnersPage, PolicyPage, PricingPage, RoleStartPage, SupportPage, WorkFooter } from './public/PublicSite';
 import { FindStoresPage } from './public/FindStores';
 import { recordVisit } from './shell/places';
 import { Dropdown, TopBar, signOutToHome } from './shell/TopBar';
@@ -136,6 +136,7 @@ function MainApp({ space }: { space: ReturnType<typeof currentSpace> }) {
   if (path === '/support') return <SupportPage signedIn={signedIn} />;
   if (path === '/partners') return <PartnersPage signedIn={signedIn} />;
   if (path === '/find') return <FindStoresPage signedIn={signedIn} />;
+  if (path === '/guide/videos') return <GuideVideosPage signedIn={signedIn} />;
   const start = path.match(/^\/start\/([a-z]+)$/)?.[1] as RoleKey | undefined;
   if (start && roleKeys.includes(start)) return <RoleStartPage role={start} signedIn={signedIn} />;
 

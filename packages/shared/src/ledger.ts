@@ -315,6 +315,13 @@ export const confirmTradeDocumentInput = z.object({
       reason: z.string().trim().min(5, "사유를 5자 이상 적어 주세요").max(300),
     })
     .optional(),
+  /** 정정 초안을 확정할 때 필수: 무엇을 왜 고쳤는지 (원본은 집계에서 빠지고 기록으로 남는다) */
+  correctionReason: z
+    .string()
+    .trim()
+    .min(5, "정정 사유를 5자 이상 적어 주세요")
+    .max(300)
+    .optional(),
 });
 export type ConfirmTradeDocumentInput = z.infer<
   typeof confirmTradeDocumentInput

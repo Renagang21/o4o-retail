@@ -7,7 +7,7 @@
 > `로그인` = 로그인한 회원, `공개` = 로그인 없이, `처리 코드에서 확인` = 인증 라이브러리·MCP·결제 알림처럼 처리 코드가 따로 확인한다.
 > 로그인·소셜 로그인(`/api/auth/*`)과 MCP OAuth 주소는 인증 라이브러리가 만들어 이 목록에 없다.
 
-전체 393개
+전체 395개
 
 ## /
 
@@ -846,6 +846,7 @@
 | POST | `/api/org/trade-documents` | 사업체 권한 `ledger.write` | modules/ledger.ts |
 | GET | `/api/org/trade-documents/:id` | 사업체 권한 `ledger.read` | modules/ledger.ts |
 | POST | `/api/org/trade-documents/:id/confirm` | 사업체 권한 `ledger.write` | modules/ledger.ts |
+| POST | `/api/org/trade-documents/:id/correction` | 사업체 권한 `ledger.write` | modules/ledger.ts |
 | POST | `/api/org/trade-documents/:id/delete` | 사업체 권한 `ledger.write` | modules/ledger.ts |
 | POST | `/api/org/trade-documents/:id/photos` | 사업체 권한 `ledger.write` | modules/ledger.ts |
 | GET | `/api/org/trade-documents/:id/photos/:page` | 사업체 권한 `ledger.read` | modules/ledger.ts |
@@ -897,6 +898,12 @@
 | 방식 | 주소 | 접근 | 코드 |
 | --- | --- | --- | --- |
 | GET | `/api/public/find` | 공개 | modules/public-pages.ts |
+
+## /api/public/guide-videos
+
+| 방식 | 주소 | 접근 | 코드 |
+| --- | --- | --- | --- |
+| GET | `/api/public/guide-videos` | 공개 | modules/community.ts |
 
 ## /api/public/inquiries
 

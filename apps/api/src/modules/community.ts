@@ -10,11 +10,12 @@ import {
   postQuery,
   reportInput,
   reportResolveInput,
-  type ArticleKind,
   articleKinds,
+  guideVideoOf,
+  type PublicGuideVideo,
   type SiteInfo,
 } from '@o4o-retail/shared';
-import { and, desc, eq, ilike, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { finishAdminTask } from '../admin-tasks.js';
@@ -542,16 +543,34 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
     return db
       .select({ id: communityArticles.id, kind: communityArticles.kind, title: communityArticles.title, summary: communityArticles.summary, linkUrl: communityArticles.linkUrl, publishedAt: communityArticles.publishedAt })
       .from(communityArticles)
-      .where(and(isNotNull(communityArticles.publishedAt), kind ? eq(communityArticles.kind, kind) : undefined))
+      .where(and(isNotNull(communityArticles.publishedAt), ne(communityArticles.kind, 'guide'), kind ? eq(communityArticles.kind, kind) : undefined))
       .orderBy(desc(communityArticles.publishedAt))
       .limit(20)
       .offset((page - 1) * 20);
   });
   app.get('/api/community/articles/:id', async (request) => {
     await requireActor(ctx, request);
-    const [row] = await db.select().from(communityArticles).where(and(eq(communityArticles.id, idParam(request.params)), isNotNull(communityArticles.publishedAt)));
+    // 영상 가이드는 회원 커뮤니티 운영 글이 아니다(공개 영상 가이드 목록에서만)
+    const [row] = await db
+      .select()
+      .from(communityArticles)
+      .where(and(eq(communityArticles.id, idParam(request.params)), isNotNull(communityArticles.publishedAt), ne(communityArticles.kind, 'guide')));
     if (!row) throw notFound('글');
     return row;
+  });
+
+  // ── 영상 가이드(o4o-management #46): 로그인 없이 이 서비스의 게시된 가이드만. 유튜브 개별 시청 주소로 확인되는 것만 낸다 ──
+  app.get('/api/public/guide-videos', async (): Promise<PublicGuideVideo[]> => {
+    const rows = await db
+      .select({ id: communityArticles.id, title: communityArticles.title, summary: communityArticles.summary, linkUrl: communityArticles.linkUrl })
+      .from(communityArticles)
+      .where(and(eq(communityArticles.kind, 'guide'), isNotNull(communityArticles.publishedAt)))
+      .orderBy(asc(communityArticles.publishedAt), asc(communityArticles.id))
+      .limit(50);
+    return rows.flatMap((r) => {
+      const v = r.linkUrl ? guideVideoOf(r.linkUrl) : null;
+      return v ? [{ id: r.id, title: r.title, summary: r.summary, url: v.watchUrl }] : [];
+    });
   });
 
   // ── 플랫폼 운영자 ──
@@ -742,7 +761,7 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
     const actor = await requireAdminWork(ctx, request, 'content.community');
     const { published, ...input } = articleInput.parse(request.body);
     const [row] = await db.insert(communityArticles).values({ ...input, publishedAt: published ? new Date() : null, createdBy: actor.userId }).returning();
-    await audit(db, { actorUserId: actor.userId, action: 'community.article_create', targetType: 'community_article', targetId: row!.id, detail: { kind: input.kind as ArticleKind, published } });
+    await audit(db, { actorUserId: actor.userId, action: 'community.article_create', targetType: 'community_article', targetId: row!.id, detail: { kind: input.kind, published } });
     return reply.status(201).send(row);
   });
   app.post('/api/admin/community/articles/:id', async (request) => {
