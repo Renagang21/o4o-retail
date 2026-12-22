@@ -201,8 +201,14 @@ describe('ChatGPT 플러그인 제출 묶음 — 공통 20개 후보판', () => 
     for (const t of pcTools) expect(named.has(t), t).toBe(true);
     // 첫 답변 가이드 1회(공개 역할별 시작, 강제 이동 없이 바로 업무)와 다시 연결할 때 같은 계정 확인(#45 7939054052)
     expect(md).toContain('[O4O 이용 가이드 보기](https://o4o-retail.co.kr/start/store)');
-    expect(md).toMatch(/show this link once/);
-    expect(md).toMatch(/Do not send the user to the guide first/);
+    // 역할 분기(#45 7942837525): 경영자 요청은 역할별 안내 1회 + 바로 업무, 소비자 요청은 안내·가입 권유 없이 바로 조회
+    const first = md.slice(md.indexOf('## 0. First reply'), md.indexOf('## 1.'));
+    expect(first).toMatch(/Business requests[^\n]*show the guide for that role once/);
+    expect(first).toMatch(/Do not repeat it later/);
+    expect(first).toMatch(/Then do what the user asked right away\. Do not make reading a guide, signing up or choosing a role a step/);
+    expect(first).toMatch(/Customer requests[^\n]*answer directly[^\n]*Show no guide link, and do not suggest signing up as a store/);
+    expect(first.match(/o4o-retail\.co\.kr\/start\//g)).toHaveLength(1);
+    expect(md).toMatch(/Customer requests need no business: do not call `workspace` for them/);
     expect(md).toMatch(/connect again with that same account/);
     expect(md).toMatch(/Never continue with another account/);
     const unnamed = [...common].filter((t) => !named.has(t)).sort();

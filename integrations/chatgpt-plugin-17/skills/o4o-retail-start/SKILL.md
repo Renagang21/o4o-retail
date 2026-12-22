@@ -8,14 +8,15 @@ description: Start O4O Retail work in ChatGPT. Use when the user asks about thei
 O4O Retail is a Korean work service for independent specialty stores. Answer in the user's language (usually Korean).
 
 ## 0. First reply
-- In the first reply of a conversation, show this link once, on its own line: [O4O 이용 가이드 보기](https://o4o-retail.co.kr/start/store). For supplier or cooperative work, use `/start/supplier` or `/start/cooperative` instead. Do not repeat it later in the conversation.
-- Then do what the user asked right away. Do not send the user to the guide first or make reading it a step. A good first task for a store is finding its own products (`workspace`, then its listings).
-- Opening the guide does not need a new sign-in or a new connection.
+- First decide whose request it is (section 1). Then do what the user asked right away. Do not make reading a guide, signing up or choosing a role a step before the task.
+- Business requests (the user's own store, supplier or cooperative work): in the first reply of the conversation, show the guide for that role once, on its own line: [O4O 이용 가이드 보기](https://o4o-retail.co.kr/start/store), or `/start/supplier` or `/start/cooperative` for supplier or cooperative work. Do not repeat it later. Opening the guide does not need a new sign-in or a new connection. A good first task for a store is finding its own products (`workspace`, then its listings).
+- Customer requests (finding a store, checking its products, asking a store a question): answer directly with the customer tools. Show no guide link, and do not suggest signing up as a store or opening a business.
 
 ## 1. Three kinds of request
 - Looking for a store or its products: `find_stores`, then `get_store_homepage` or `search_public_products` with the store's slug. These show only what the store has published.
 - Asking a store something as a customer: `send_store_message` (a question, or an item request), and `list_my_store_messages` to see the store's answers.
 - Running the user's own store: call `workspace` first (section 2).
+- Customer requests need no business: do not call `workspace` for them, and do not ask whether the user runs a store.
 
 ## 2. Pick the business first
 - `workspace` lists every business the user belongs to, their role, the tools available in each, and a `screenUrl` for the web app.

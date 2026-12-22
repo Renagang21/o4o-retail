@@ -14,7 +14,7 @@ const ORIGIN = 'http://localhost:5173';
 const SCOPE = 'retail:read retail:write ledger:write content:write offline_access';
 let t: Awaited<ReturnType<typeof createTestApp>>;
 let m: ReturnType<typeof mcpClient>;
-let A: Client, B: Client, boss: Client;
+let A: Client, B: Client, boss: Client, shopper: Client;
 let a1: string, a2: string, bStore: string, bossStore: string, staffMembership: string;
 
 /** 같은 브라우저의 로그인 쿠키 하나 */
@@ -56,6 +56,7 @@ beforeAll(async () => {
   A = await signUp(t, 'ab-a');
   B = await signUp(t, 'ab-b');
   boss = await signUp(t, 'ab-boss');
+  shopper = await signUp(t, 'ab-shopper');
   a1 = await activeOrg(admin, A, 'store', 'A 첫째 매장');
   a2 = await activeOrg(admin, A, 'store', 'A 둘째 매장');
   bStore = await activeOrg(admin, B, 'store', 'B 체험 매장');
@@ -63,6 +64,7 @@ beforeAll(async () => {
   const inv = await boss.request('POST', '/api/org/invitations', { org: bossStore, body: { email: A.email, role: 'staff' } });
   const acc = await A.request('POST', '/api/invitations/accept', { body: { token: inv.body.token } });
   staffMembership = acc.body.membershipId;
+  expect((await B.request('POST', '/api/org/site', { org: bStore, body: { slug: 'ab-role-store', title: '역할 시험 매장 홈페이지', enabled: true } })).status).toBe(200);
   await boss.request('POST', `/api/org/members/${staffMembership}/approve`, { org: bossStore });
 });
 afterAll(async () => {
@@ -120,5 +122,37 @@ describe('ChatGPT 연결 계정 유지(A/B)', () => {
     const c = await m.connect(A, SCOPE);
     expect((await t.app.inject({ method: 'GET', url: '/api/public/guide-videos' })).statusCode).toBe(200);
     expect((await orgIds(c.accessToken)).ids).toEqual([a1, a2].sort());
+  });
+});
+
+/**
+ * 첫 요청 역할 분기 대표 시나리오(o4o-management #45 7942837525, SKILL 0·1장 순서 그대로 호출).
+ * 소비자는 사업체 없이 workspace 를 거치지 않고 바로 매장·상품 조회와 문의를 끝낸다(도구 결과에 가입 권유 없음).
+ * 경영자는 workspace 하나로 자기 매장을 고르고 바로 업무를 한다. 대화 화면의 안내 문구 자체는 SKILL 문구 시험이 본다.
+ */
+describe('ChatGPT 첫 요청 역할 분기(대표 합성 시나리오)', () => {
+  it('소비자: workspace 없이 매장 찾기 → 상품 조회 → 문의 → 내 문의, 가입·업무 안내 없이 끝난다', async () => {
+    const c = await m.connect(shopper, SCOPE);
+    const steps = [
+      await call(c.accessToken, 'find_stores', { query: '역할 시험' }),
+      await call(c.accessToken, 'search_public_products', { slug: 'ab-role-store', query: '보리차' }),
+      await call(c.accessToken, 'send_store_message', { storeSlug: 'ab-role-store', body: '보리차 티백 있나요?' }),
+      await call(c.accessToken, 'list_my_store_messages'),
+    ];
+    for (const s of steps) expect(s.ok, JSON.stringify(s.data)).toBe(true);
+    expect(steps[0]!.data.stores).toContainEqual(expect.objectContaining({ slug: 'ab-role-store' }));
+    const out = JSON.stringify(steps.map((s) => s.data));
+    expect(out).not.toMatch(/applyUrl|\/my\/services#apply|\/start\//);
+  });
+
+  it('경영자: workspace 한 번으로 자기 매장을 정하고 바로 업무(오늘 할 일·상품)를 한다', async () => {
+    const c = await m.connect(B, SCOPE);
+    const w = await call(c.accessToken, 'workspace');
+    const store = w.data.defaultOrgs?.store as string;
+    expect(store).toBe(bStore);
+    expect((await call(c.accessToken, 'get_today_tasks', { orgId: store })).ok).toBe(true);
+    expect((await call(c.accessToken, 'list_listings', { orgId: store })).ok).toBe(true);
+    // 다른 사람의 매장은 여전히 거절된다
+    expect((await call(c.accessToken, 'list_listings', { orgId: a1 })).code).toBe('FORBIDDEN');
   });
 });
