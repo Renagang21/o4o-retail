@@ -16,6 +16,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import { legalProfile, policyDocuments, user } from '../db/schema/index.js';
+import type { DbOrTx } from '../db/client.js';
 import { requireActor, requireAdminWork, type RequestContext } from '../http/context.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import {
@@ -227,16 +228,7 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
   // ── 운영자 ───────────────────────────────────────
   app.get('/api/admin/policies', async (request) => {
     await requireAdminWork(ctx, request, 'admin.legal');
-    const today = todayKst();
-    const rows = await db.select().from(policyDocuments).orderBy(policyDocuments.kind, policyDocuments.audience, desc(policyDocuments.version));
-    const counts = await responseCounts(db, rows.filter((r) => r.status !== 'draft').map((r) => r.id));
-    return rows.map((d) => ({
-      ...policyBrief(d, today),
-      status: d.status,
-      updatedAt: d.updatedAt,
-      withdrawnAt: d.withdrawnAt,
-      responses: counts.get(d.id) ?? { accepted: 0, rejected: 0, noticed: 0 },
-    }));
+    return adminPolicyList(db, todayKst());
   });
 
   app.get('/api/admin/policies/:id', async (request) => {
@@ -351,4 +343,18 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
     await audit(db, { actorUserId: actor.userId, action: 'legal_profile.update', targetType: 'legal_profile', targetId: '1' });
     return data;
   });
+}
+
+/** 운영자 약관 목록: 모든 판과 응답 수. 화면은 같은 원문(contentHash)을 묶어 현행 목록을 만든다(o4o-management #47) */
+export async function adminPolicyList(db: DbOrTx, today: string) {
+  const rows = await db.select().from(policyDocuments).orderBy(policyDocuments.kind, policyDocuments.audience, desc(policyDocuments.version));
+  const counts = await responseCounts(db, rows.filter((r) => r.status !== 'draft').map((r) => r.id));
+  return rows.map((d) => ({
+    ...policyBrief(d, today),
+    status: d.status,
+    contentHash: d.contentHash,
+    updatedAt: d.updatedAt,
+    withdrawnAt: d.withdrawnAt,
+    responses: counts.get(d.id) ?? { accepted: 0, rejected: 0, noticed: 0 },
+  }));
 }
