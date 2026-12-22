@@ -143,15 +143,18 @@ describe('Muse 심사 전용 자료', () => {
     // 공개 찾기: 카카오 시범매장은 나오고 Muse 매장은 나오지 않는다
     expect(await publicDirectory(t.db, ORIGIN, { slug: museSlug })).toEqual([]);
     expect(await publicDirectory(t.db, ORIGIN, { slug: kakaoSlug })).toHaveLength(1);
-    // 운영 문의 경로는 넓히지 않았다: 실제 회원·다른 시험 계정·Muse 소비자 누구도 Muse(시험·심사용) 매장에 보낼 수 없다
-    for (const userId of [demo.accounts.consumer.userId, otherSandbox.userId, seeded.accounts.consumer.userId]) {
+    // 문의 격리: 실제 회원·다른 시험 계정은 Muse(시험·심사용) 매장에 보낼 수 없다. Muse 소비자는 지정 매장(시드가 첫 문의를 남긴 매장)에만 보낸다
+    for (const userId of [demo.accounts.consumer.userId, otherSandbox.userId]) {
       await expect(sendStoreMessage(t.db, userId, { storeSlug: museSlug, body: '문의' })).rejects.toMatchObject({ code: 'STORE_NOT_FOUND' });
     }
-    // 이어 쓰기도 같은 경로라 시드가 만든 문의에 이어 쓸 수 없다
-    const mine = await listMyStoreMessages(t.db, seeded.accounts.consumer.userId);
-    await expect(sendStoreMessage(t.db, seeded.accounts.consumer.userId, { threadId: mine[0]!.id, body: '이어 쓰기' })).rejects.toMatchObject({ code: 'STORE_NOT_FOUND' });
+    // Muse 소비자는 공개 카카오 시범매장에 보낼 수 없다(#45 개발 1 검증의 틈)
+    await expect(sendStoreMessage(t.db, seeded.accounts.consumer.userId, { storeSlug: kakaoSlug, body: '문의' })).rejects.toMatchObject({ code: 'STORE_NOT_FOUND' });
     // 실패한 시도는 아무 문의도 남기지 않는다
     expect(await listMyStoreMessages(t.db, otherSandbox.userId)).toHaveLength(0);
+    expect(await listMyStoreMessages(t.db, seeded.accounts.consumer.userId)).toHaveLength(MUSE_COUNTS.messages);
+    // 지정 매장에는 이어 쓰기가 된다(수는 그대로, 상세 시험은 review-inquiry-isolation.test)
+    const mine = await listMyStoreMessages(t.db, seeded.accounts.consumer.userId);
+    await sendStoreMessage(t.db, seeded.accounts.consumer.userId, { threadId: mine[0]!.id, body: '이어 쓰기' });
     expect(await listMyStoreMessages(t.db, seeded.accounts.consumer.userId)).toHaveLength(MUSE_COUNTS.messages);
     // OpenAI 심사 정리 대상([심사용])에 Muse 자료가 들어가지 않는다
     const openai = await checkReviewEnvironment(t.db);

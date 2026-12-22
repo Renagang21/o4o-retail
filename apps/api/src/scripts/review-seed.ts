@@ -950,7 +950,8 @@ async function main() {
   }
 }
 
-if (process.argv[1]?.match(/review-seed\.(js|ts)$/)) {
+// 경로 구분자까지 본다: retail-review-seed 처럼 이름이 review-seed 로 끝나는 다른 스크립트에서 이 명령이 함께 실행되지 않게
+if (process.argv[1]?.match(/(^|[\\/])review-seed\.(js|ts)$/)) {
   main().catch((e: unknown) => {
     console.error(e instanceof Error ? e.message : e);
     process.exit(1);

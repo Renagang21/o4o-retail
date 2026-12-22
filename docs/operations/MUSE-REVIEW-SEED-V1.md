@@ -1,6 +1,7 @@
 # Muse 심사 전용 계정·합성 시험 자료 준비 (V1)
 
-> 작성 2026-12-22, 개발 1. 코드: `apps/api/src/scripts/muse-seed.ts`, 시험: `apps/api/test/muse-seed.test.ts`.
+> 작성 2026-12-22, 개발 1. 2026-12-22 개발 2 보완: 심사용 문의 격리(1장)와 O4O Retail 시험 자료(4장).
+> 코드: `apps/api/src/scripts/muse-seed.ts`·`retail-review-seed.ts`, `modules/store-messages.ts`. 시험: `muse-seed.test.ts`·`review-inquiry-isolation.test.ts`·`retail-review-seed.test.ts`.
 > 도구 설명서(영문)는 `docs/reference/MUSE-MCP-20-TOOLS.md`(별도 PR)를 따른다. 이 문서는 계정·자료 준비만 다룬다.
 
 ## 1. 무엇을 만드나
@@ -21,18 +22,19 @@
 - 이름은 `[Muse 심사]` 로 시작하고, 내부 계정은 `muse-…@review.o4o-retail.invalid` 를 쓴다. 그래서 OpenAI 심사 정리(`review-seed --cleanup`, 대상 `[심사용]`·`review-…`)와 Muse 정리(`muse-seed --cleanup`)는 서로의 자료를 지우지 않는다.
 - 다른 심사나 실제 사업체에 속한 계정은 Muse 계정으로 쓰지 않는다(스크립트가 거절).
 
-### 운영 경로는 바꾸지 않는다 (부장 검토 2026-12-22 반영)
+### 심사용 문의 격리 (#45 12/22 결정, 개발 2)
 
-- **문의 보내기**(`modules/store-messages.ts`)는 main 그대로다.
-  - 시험·심사용 매장은 누구의 문의도 받지 않는다. 이 규칙을 두고 회원별로 "어느 시험 매장에 보낼 수 있는지"를 가르려면, 회원과 시험 매장을 잇는 기록이 따로 필요하다. 이 기록은 새 DB 변경이라서 넓히지 않았다.
-  - 소비자 본인 문의 3건은 시드가 직접 기록한다(`seedCustomerMessage`). 기록 대상은 `[Muse 심사]` 시험·심사용 매장으로만 제한한다.
-  - 매장 쪽 답변·예약 확인·닫기는 운영 업무 함수를 그대로 쓴다.
-  - **이 때문에 `send_store_message` 로 Muse 매장에 실제로 보내는 것은 확인하지 않는다(미검증).** `list_my_store_messages` 와 매장 쪽 문의 도구는 시드 자료로 동작한다.
-- **회귀 시험으로 확인한 것**:
-  - 실제 회원, 다른 시험 계정, Muse 소비자 누구도 Muse 매장에 새 문의나 이어 쓰기를 보낼 수 없다(`STORE_NOT_FOUND`). 실패한 시도는 아무 기록도 남기지 않는다.
-- **원래부터 있던 동작(바꾸지 않음)**:
-  - 시험용 계정(Muse 포함)이 실제 공개 매장에 문의하는 것은 main 규칙상 지금도 막히지 않는다.
-  - Muse 심사 진행 중에는 Muse 소비자가 실제 매장에 보내지 않게 해야 한다. 심사 안내에 Muse 매장(`muse-review`)만 쓰라고 적는다. 막으려면 별도 결정이 필요하다.
+- **규칙**(`modules/store-messages.ts` 의 문의 받는 매장 판정. 웹 화면·`/api/me/store-messages`·MCP `send_store_message` 가 모두 이 한 곳을 지난다):
+  - 실제 회원은 실제 쪽 매장에만 보낸다(그대로).
+  - 시험용 계정(시험·심사용 쪽 사람)은 **지정 매장**에만 새 문의·이어 쓰기를 보낸다. 실제 매장·공개 카카오 시범매장·다른 심사의 시험 매장에는 보낼 수 없다(`STORE_NOT_FOUND`).
+  - 지정 매장은 시드가 그 계정의 첫 문의를 남긴 시험·심사용 매장이다(`seedCustomerMessage`). 회원과 매장을 잇는 기록으로 이미 있는 문의 행을 쓰므로 **DB 구조 변경이 없다.**
+- 소비자 본인 문의 3건은 시드가 직접 기록한다. 기록 대상은 그 프로필의 시험·심사용 매장으로만 제한한다. 매장 쪽 답변·예약 확인·닫기는 운영 업무 함수를 그대로 쓴다.
+- 이제 `send_store_message` 로 Muse 매장에 실제로 보내는 것도 된다(자동 시험으로 확인, #212 의 미검증 항목 해소).
+- **회귀 시험으로 확인한 것**(`review-inquiry-isolation.test.ts`, 웹 API·MCP 둘 다):
+  - Muse 소비자: 지정 매장에 새 문의·이어 쓰기·매장 답변 확인은 된다. 카카오 시범매장·실제 매장·다른 심사 매장에는 보낼 수 없고 기록도 남지 않는다.
+  - 다른 심사 소비자·실제 회원: Muse 매장에 보낼 수 없다. 실제 회원은 실제 매장·카카오 시범매장에 그대로 보낸다.
+  - 남의 문의에 이어 쓰기·다른 매장 문의함 보기·다른 매장 문의에 답하기·닫기는 모두 막힌다. 매장 쪽 MCP 도구도 자기 매장 문의만 본다.
+  - Muse 쪽 메일 대기·발송 0, 결제 0, 실제↔시험 섞인 자료 늘지 않음.
 - **계정**: 실제 회원과 다른 심사 계정은 다시 쓰지도, 정리하지도 않는다(`isMuseAccount`).
   - 다시 쓰거나 정리하는 계정은 이 시드가 만든 계정뿐이다: 시험용 표시 + 시드가 붙인 이름 + `[Muse 심사]` 시험 사업체 밖의 구성원 아님.
   - 이미 있는 다른 계정의 이메일을 주면 아무것도 만들지 않고 멈춘다. 정리 때 넘기면 정리하지 않고 `keptUsers` 로 셀 뿐이다.
@@ -58,28 +60,28 @@ export MUSE_SEED_PASSWORD=$(openssl rand -base64 24)
 ```
 
 ```bash
-npx tsx src/scripts/muse-seed.ts --owner muse-owner@example.test --consumer muse-consumer@example.test
+npx tsx src/scripts/muse-seed.ts --service retailtok --owner muse-owner@example.test --consumer muse-consumer@example.test
 ```
 
 ```bash
-npx tsx src/scripts/muse-seed.ts --owner muse-owner@example.test --consumer muse-consumer@example.test --apply
+npx tsx src/scripts/muse-seed.ts --service retailtok --owner muse-owner@example.test --consumer muse-consumer@example.test --apply
 ```
 
 ```bash
-npx tsx src/scripts/muse-seed.ts --check --owner muse-owner@example.test --consumer muse-consumer@example.test
+npx tsx src/scripts/muse-seed.ts --service retailtok --check --owner muse-owner@example.test --consumer muse-consumer@example.test
 ```
 
 ```bash
 npx tsx src/scripts/review-seed.ts --isolation-check
 ```
 
-각 명령이 하는 일:
+각 명령이 하는 일(`--service` 는 꼭 적어야 하고 `APP_SERVICE` 와 같아야 한다. 다르면 아무것도 하지 않고 멈춘다):
 - `--apply` 없이 실행하면 미리 보기만 한다.
 - `--apply` 로 만든다. 다시 실행해도 늘지 않는다.
 - `--check` 는 남은 Muse 자료 수만 보여 준다(읽기 전용).
 - `review-seed --isolation-check` 는 실제↔시험 쪽이 섞인 자료 수를 보여 준다. 0 이어야 한다.
 
-정리할 때는 `muse-seed.ts --cleanup --owner … --consumer … --apply` 를 실행한다. Muse 사업체와 그 자료만 지우고, Muse 계정은 탈퇴 처리(익명화)한다.
+정리할 때는 `muse-seed.ts --service retailtok --cleanup --owner … --consumer … --apply` 를 실행한다. Muse 사업체와 그 자료만 지우고, Muse 계정은 탈퇴 처리(익명화)한다.
 
 - 출력은 계정·사업체 ID와 건수뿐이다. 이메일·비밀번호·토큰은 출력하지 않는다.
 - 비밀번호는 환경변수로만 넘긴다. 문서·이슈·채팅에 적지 않는다.
@@ -98,7 +100,7 @@ npx tsx src/scripts/review-seed.ts --isolation-check
 자동 시험(`muse-seed.test.ts`, 실제 PostgreSQL)에서 확인한 것:
 - 카카오 시범매장이 이미 있는 DB 에 만들어도 서로 섞이지 않는다.
 - 다시 실행해도 늘지 않는다. 다른 비밀번호, 실제 회원, 다른 심사·시험 계정 이메일로는 실행이 거절되고 아무 계정도 만들지 않는다.
-- 운영 문의 경로를 넓히지 않았다. 실제·다른 시험·Muse 회원 누구도 Muse 매장에 새 문의나 이어 쓰기를 보낼 수 없다.
+- 문의 격리: 실제 회원·다른 시험 계정은 Muse 매장에 보낼 수 없고, Muse 소비자는 카카오 시범매장에 보낼 수 없다. Muse 소비자는 지정 매장 문의에 이어 쓸 수 있다.
 - 경영자는 업무 화면 API 를 쓰고, PC 연결 코드를 받는다.
 - 소비자는 본인 문의만 본다.
 - MCP(공통 20개, `/mcp` resource JWT)에서 `workspace`·`list_listings`·`list_customer_messages`·`list_my_store_messages`·`get_pc_connection` 이 동작한다. 가상 PC 프로그램으로 연결하면 지정 PC 가 된다(실제 PC 아님).
@@ -121,7 +123,52 @@ npx tsx src/scripts/review-seed.ts --isolation-check
 
 ### 남는 제약
 
-- **공개 도구 3개는 Muse 매장을 찾지 못한다.** `find_stores`·`get_store_homepage`·`search_public_products` 가 그렇다. Muse 매장이 시험·심사용이라 공개 목록에서 빠지기 때문이다. 공개 도구는 실제 공개 매장(예: 카카오 시범매장)을 읽기만 하게 된다. `list_my_store_messages` 는 시드 문의로 동작하지만, `send_store_message` 는 Muse 매장에 보낼 수 없다(위 1장, 미검증). 공개 도구도 Muse 매장으로 시험해야 한다면 공개 매장으로 따로 만들어야 하고, 그러면 실제 회원에게도 보인다. 이 부분은 대표자 결정이 필요하다.
+- **공개 도구 3개는 Muse 매장을 찾지 못한다.** `find_stores`·`get_store_homepage`·`search_public_products` 가 그렇다. Muse 매장이 시험·심사용이라 공개 목록에서 빠지기 때문이다. 공개 도구는 실제 공개 매장(예: 카카오 시범매장)을 읽기만 하게 된다. `list_my_store_messages`·`send_store_message` 는 Muse 소비자의 지정 매장(Muse 매장)으로 동작한다(위 1장). 공개 도구도 Muse 매장으로 시험해야 한다면 공개 매장으로 따로 만들어야 하고, 그러면 실제 회원에게도 보인다. 이 부분은 대표자 결정이 필요하다.
 - **운영 `https://retailtok.co.kr/mcp` 는 지금 공통 17개다.** PC 도구 3개(`get_pc_connection`·`request_pc_task`·`get_pc_task`)는 20개 전환(`MCP_TOOLSET=unified`, 별도 승인) 전에는 운영에서 시험할 수 없다.
 - **심사용 지정 PC 는 없다.** 실제 Windows PC 에 연결 프로그램을 설치하고 Muse 경영자 계정으로 연결해야 한다. 실제 PC 시험은 통합 운영 검증 때 한다.
 - **Muse 실제 연결**(클라이언트 등록·로그인·토큰)은 확인하지 않았다.
+
+## 4. O4O Retail 심사 시험 자료 (`retail-review-seed`, #45 12/22 결정, 개발 2)
+
+Muse 시드의 생성·초기화 로직을 프로필(`RETAIL_REVIEW`)로 나눠 O4O Retail 에서도 별도 합성 매장·계정으로 시험한다.
+
+| 구분 | Muse(`MUSE_REVIEW`) | O4O Retail(`RETAIL_REVIEW`) |
+| --- | --- | --- |
+| 서비스·DB | retailtok(`APP_SERVICE=retailtok`) | O4O Retail(`APP_SERVICE=o4o-retail`) |
+| 이름 | `[Muse 심사] 시범매장`·`시범 공급자` | `[Retail 심사] 시범매장`·`시범 공급자` |
+| 계정 이름 | `Muse 심사 경영자`·`소비자` | `Retail 심사 경영자`·`소비자` |
+| 내부 계정 | `muse-…@review.o4o-retail.invalid` | `rtrv-…@review.o4o-retail.invalid` |
+| 홈페이지 주소 | `muse-review` | `retail-review` |
+| 비밀번호 환경변수 | `MUSE_SEED_PASSWORD` | `RETAIL_REVIEW_SEED_PASSWORD` |
+| 구독 | 없음(retailtok 은 구독 없음) | 매장 구독을 결제 없이 1년 활성, 자동결제 없음(`role-test-seed` 와 같음) |
+
+- 만드는 자료와 건수는 같다: 진열 4, 보낸 발주 1·초안 1, 소식 초안 1, 소비자 본인 문의 3. 문의 격리 규칙(1장)도 같다.
+- **서비스 혼동·오실행 방지**:
+  - 명령줄은 `--service <서비스>` 가 `APP_SERVICE`·프로필 서비스와 모두 같아야 실행한다.
+  - 시드 함수도 서버가 다른 서비스로 떠 있으면 멈춘다. retailtok 서버에서 `[Retail 심사]`, O4O Retail 서버에서 `[Muse 심사]` 는 만들지 않는다.
+  - `--apply` 가 없으면 미리 보기만 한다.
+  - `review-seed` 의 직접 실행 판정이 `retail-review-seed` 이름에도 맞아 두 명령이 함께 돌던 문제를 고쳤다(경로 구분자 기준, 시험으로 확인).
+  - 프로필마다 이름·내부 계정·바코드(`reviewGtin` 601~ / 621~)가 달라 서로의 계정·자료를 다시 쓰거나 지우지 않는다.
+- 사용법(로컬 격리 DB, `APP_SERVICE=o4o-retail`):
+
+```bash
+npx tsx src/scripts/retail-review-seed.ts --service o4o-retail --owner retail-owner@example.test --consumer retail-consumer@example.test --apply
+```
+
+```bash
+npx tsx src/scripts/retail-review-seed.ts --service o4o-retail --check
+```
+
+```bash
+npx tsx src/scripts/retail-review-seed.ts --service o4o-retail --cleanup --owner retail-owner@example.test --consumer retail-consumer@example.test --apply
+```
+
+- **로컬 격리 DB 실제 명령 실행**(2026-12-22, 개발 2, `APP_SERVICE=o4o-retail`): `--service` 없음·`APP_SERVICE=retailtok` 은 거절. 미리 보기 → `--apply`(계정 2·사업체 2, 진열 4, 문의 3) → 다시 `--apply`(모두 `created: false`, 0·0) → `--check`(사업체 2, 전부 sandbox). 메일 대기열 0, 결제 0, 카드 0, 구독 활성·자동결제 없음. `--isolation-check` total 0. `--cleanup --apply` 뒤 0, 다시 만들면 같은 건수. 같은 DB 에서 Muse 명령은 거절.
+- **자동 시험**(`retail-review-seed.test.ts`, 구독 제한을 켠 O4O Retail 서버, 실제 PostgreSQL) [모의]:
+  - 생성, 다시 실행해도 늘지 않음, 실제 회원 이메일 거절, Muse 프로필 거절, `--service` 검사.
+  - 경영자 업무 API, 소비자 본인 문의 3(웹 API·MCP).
+  - 문의 격리(웹 API·MCP).
+  - 메일: Retail 계정에게 0통이고, 실제 매장 경영자에게는 평소대로 갔다. 결제·카드 0, 섞인 자료 늘지 않음.
+  - 정리: 실제 자료 지문(사업체·문의·진열·회원 수, 실제 매장 문의 본문)이 정리 전후로 같다.
+  - 같은 이메일로 다시 만들면 같은 건수로 복원된다.
+- **운영 생성은 하지 않았다.** 조건은 3장과 같다(이 PR·#212 병합과 배포, 대표자가 정한 전용 이메일 2개, 새 비밀값 `RETAIL_REVIEW_SEED_PASSWORD`, 운영 DB 백업 뒤 병합·배포 세션 실행). O4O Retail 일반 연결의 MCP 는 지금 기존 도구 구성(legacy)이라 소비자 문의 도구가 없다. MCP 로 소비자 문의를 시험하려면 공통 20개 전환(`MCP_TOOLSET=unified`)이 필요하고, 이것은 별도 결정이다.
