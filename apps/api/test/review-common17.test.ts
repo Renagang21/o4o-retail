@@ -5,7 +5,7 @@ import { REVIEW_NAMES, seedReviewEnvironment, type ReviewSeedResult } from '../s
 import { createTestApp } from './helpers.js';
 
 /**
- * ChatGPT 공통 17개 판 심사 사례(integrations/chatgpt-plugin-17/plugin.json)를 심사 환경 자료로 실제 호출한다.
+ * ChatGPT 공통 20개 후보판 심사 사례(integrations/chatgpt-plugin-17/plugin.json)를 심사 환경 자료로 실제 호출한다.
  * 운영 전환과 같은 조건: MCP_TOOLSET=unified(공통 17개 + PC 3개), ChatGPT 공식 콜백, 매장 구독 제한 켬.
  */
 type App = Awaited<ReturnType<typeof createTestApp>>;
@@ -20,7 +20,7 @@ const password = randomBytes(18).toString('base64url');
 const plugin = JSON.parse(readFileSync(new URL('../../../integrations/chatgpt-plugin-17/plugin.json', import.meta.url), 'utf8'));
 const cases = plugin.extensions['com.openai'].review.test_cases;
 
-async function connect() {
+async function connect(scope = 'retail:read retail:write ledger:read ledger:write content:read content:write') {
   const login = await t.app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { origin: ORIGIN }, payload: { email: reviewerEmail, password } });
   expect(login.statusCode).toBe(200);
   const set = login.headers['set-cookie'];
@@ -34,7 +34,7 @@ async function connect() {
   const verifier = randomBytes(32).toString('base64url');
   const q = new URLSearchParams({
     response_type: 'code', client_id: clientId, redirect_uri: REDIRECT, state: 'st', resource: RESOURCE,
-    scope: 'retail:read retail:write ledger:read ledger:write content:read content:write',
+    scope,
     code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
   });
   const authz = await t.app.inject({ method: 'GET', url: `/api/auth/oauth2/authorize?${q}`, headers: { cookie } });
@@ -49,18 +49,18 @@ async function connect() {
   return JSON.parse(token.body).access_token as string;
 }
 
-async function rpc(method: string, params: object = {}) {
+async function rpc(method: string, params: object = {}, token = access) {
   const res = await t.app.inject({
     method: 'POST', url: '/mcp',
-    headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     payload: { jsonrpc: '2.0', id: 1, method, params },
   });
   expect(res.statusCode).toBe(200);
   return JSON.parse(res.body);
 }
 /** 공통 묶음: 글은 마크다운, 값은 structuredContent */
-async function tool(name: string, args: object = {}) {
-  const body = await rpc('tools/call', { name, arguments: args });
+async function tool(name: string, args: object = {}, token = access) {
+  const body = await rpc('tools/call', { name, arguments: args }, token);
   if (body.error) return { ok: false as const, code: 'RPC', text: JSON.stringify(body.error) };
   const r = body.result;
   return r.isError
@@ -130,8 +130,27 @@ describe('ChatGPT 공통 17개 판 심사 사례(심사 환경)', () => {
     expect(JSON.stringify(r.ok && r.data)).toMatch(/draft/);
   });
 
+  it('양성 6: 매장 PC(선택 동의) — PC 가 연결되지 않은 심사 매장은 연결 안내와 웹 링크만, 동의하지 않은 연결은 SCOPE_REQUIRED', async () => {
+    const withPc = await connect('retail:read retail:write ledger:write content:write pc:use');
+    const conn = await tool('get_pc_connection', { orgId: seeded.orgs.store }, withPc);
+    expect(conn.ok && conn.data.designated).toBeNull();
+    expect(conn.ok && conn.data.guide).toMatch(/연결/);
+    expect(conn.ok && conn.data.screenUrl).toContain('item=pc');
+    // 지정 PC 가 없으면 작업을 요청하지 않는다(요청해도 PC_NOT_DESIGNATED)
+    expect((await tool('request_pc_task', { orgId: seeded.orgs.store, requestId: randomUUID(), kind: 'files.list', folder: '거래처' }, withPc)).code).toBe('PC_NOT_DESIGNATED');
+    // 처음 연결(PC 동의 없음)에서는 PC 도구만 막힌다
+    expect((await tool('get_pc_connection', { orgId: seeded.orgs.store })).code).toBe('SCOPE_REQUIRED');
+  });
+
   it('음성 1: 협업체 업무 도구는 이 묶음에 없다(웹 화면에서 함)', async () => {
     const r = await tool('list_coop_members', { orgId: seeded.orgs.coopA });
     expect(r.ok).toBe(false);
+  });
+
+  it('음성 4: 매장 PC 는 고정 목록 업무만(명령 실행·파일 삭제 업무는 없다)', async () => {
+    const withPc = await connect('retail:read pc:use');
+    const r = await tool('request_pc_task', { orgId: seeded.orgs.store, requestId: randomUUID(), kind: 'command.run' }, withPc);
+    expect(r.ok).toBe(false);
+    expect(r.code).toBe('INVALID_TOOL_INPUT');
   });
 });

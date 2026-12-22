@@ -41,7 +41,7 @@ describe('ChatGPT 신규 심사 후보: 제출 묶음과 실제 도구 정의', 
     expect(missing).toEqual([]);
   });
 
-  it('공통 20개(unified) 후보: 2.0.0 묶음 심사 사례는 20개 안의 도구만 쓰고, 연결 범위에 pc:use 만 빠져 있다', () => {
+  it('공통 20개(unified) 후보: 2.0.0 묶음 심사 사례는 20개 안의 도구만 쓰고, 연결 범위가 20개가 쓰는 범위를 모두 요청한다(pc:use 는 동의 화면에서 선택)', () => {
     const unified = mcpToolCatalog('chatgpt', 'unified');
     const plugin = read('integrations/chatgpt-plugin-17/plugin.json');
     const mcp = read('integrations/chatgpt-plugin-17/mcp.json');
@@ -59,8 +59,10 @@ describe('ChatGPT 신규 심사 후보: 제출 묶음과 실제 도구 정의', 
     };
     expect(unified.length).toBe(20);
     expect(missing).toEqual([]);
-    // 2.0.0 묶음은 17개 기준으로 만든 것이라 PC 동의 범위와 PC 심사 사례가 없다(후보로 쓰려면 보완 필요)
-    expect(scopeGap).toEqual(['pc:use']);
+    // 2.0.0 묶음을 20개 후보로 맞췄다(#45 7938058147): PC 동의 범위를 요청하고(동의 화면에서 선택·기본 꺼짐), PC 3개를 쓰는 심사 사례가 있다.
+    // #216(main a6be036) 단독 시점에는 scopeGap ['pc:use']·PC 사례 없음이었다
+    expect(scopeGap).toEqual([]);
+    expect([...new Set(testCaseTools(plugin).filter((n: string) => n.includes("pc")))].sort()).toEqual(['get_pc_connection', 'get_pc_task', 'request_pc_task']);
   });
 });
 
