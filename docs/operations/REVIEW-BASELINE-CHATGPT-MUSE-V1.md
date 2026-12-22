@@ -1,0 +1,99 @@
+# ChatGPT Retail 신규 심사 기준본·Muse 공통 권한·카카오툴즈 점주 시연 검수표 (2026-12-22)
+
+작성: 개발 1, o4o-management #45 지시(2026-12-22 04:37Z) 5항. 기준 main `0c9bcbd`. 대조 PR #210 `6f9b731`·#212 `3e1d97f`(둘 다 미병합, 기준 `25450ae`), 참고 #211 `e73d599`·#213 `9bbe8d7`.
+이 문서는 결정 자료다. 운영 설정·기존 PR·PlayMCP 심사본·약관은 바꾸지 않았고, 실발송·병합·배포·제출은 하지 않았다.
+
+**검증 구분**
+- **실제 플랫폼**: 운영 주소에 공개 GET·토큰 없는 POST만 보낸 읽기 확인(2026-12-22T04:43:02Z). 아무것도 바꾸지 않았다.
+- **로컬 모의**: 격리 작업 폴더(main + #211 + #213 + #212 + #210 로컬 병합)와 빈 시험 DB. 실제 ChatGPT·Muse·카카오 화면이 아니다.
+
+## 1. ChatGPT O4O Retail 신규 심사 후보
+
+| 항목 | 후보 A: 공통 20 (권장, 12-19 결정) | 후보 B: 기존 55 |
+|---|---|---|
+| 커밋 | main `0c9bcbd` | main `0c9bcbd` |
+| 패키지 | `integrations/chatgpt-plugin-17` 2.0.0 | `integrations/chatgpt-plugin` 1.1.0 |
+| 서버 도구 선택 | o4o-retail 서비스에 `MCP_TOOLSET=unified` | 미설정(지금 운영) |
+| 도구 | 20개: workspace, search_products, list_listings, list_orders, add_listings, update_listing_price, create_order_draft, prepare_trade_document, save_content_draft, get_today_tasks, list_customer_messages, reply_customer_message, get_pc_connection, request_pc_task, get_pc_task, find_stores, get_store_homepage, search_public_products, send_store_message, list_my_store_messages | 55개 |
+| 목록 해시(sha256, 앞 8자리) | 도구 정의 `3d8af211`, 안내문 `b3b2c80e` | 도구 정의 `d7645083`, 안내문 `3575594b` |
+| 패키지 시험 문장의 도구가 서버에 있음 | 예(빠진 것 없음) | 예(빠진 것 없음) |
+| 패키지·문서와 실제 차이 | 패키지 기본 범위에 `pc:use` 없음, PC 시험 문장 없음, 설명이 17개 기준 | 없음 |
+| 방침과 차이 | 공개 방침(제1판, 2026-12-17 시행) "ChatGPT 연결에는 매장 PC 도구를 제공하지 않습니다"와 충돌 | 없음 |
+| 다른 연결 영향 | 같은 값이 o4o-retail 일반 연결(62→20)과 o4o-retail `/mcp/play`(17→20)도 바꾼다. retailtok·PlayMCP 심사본은 다른 서비스라 영향 없음 | 없음 |
+| 측정 | 로컬 모의, `apps/api/test/review-baseline.test.ts`(이 PR), 2026-12-22 | 실제 플랫폼 `/api/public/ai-connect` chatgptTools 55 + 로컬 모의 |
+
+실제 플랫폼 읽기 확인(o4o-retail.co.kr): `/mcp` 토큰 없음 401 + `resource_metadata`, 보호 자원·인가 서버 메타데이터 200(`scopes_supported` 에 `pc:use` 있음), `/privacy`·`/terms`·`/support` 200, `/.well-known/openai-apps-challenge` **404**(도메인 확인 값 미게시), `chatgptAppUrl` 없음(제출 전). retailtok `/mcp` 토큰 없는 목록 17개(PlayMCP 그대로).
+
+## 2. Muse 공통 업무·인증·도구·안내와 플랫폼 차이 (로컬 모의, 후보 A 설정)
+
+같은 것: 도구 목록(해시 `a848f7ab`)과 AI 안내문이 ChatGPT·Muse 후보(일반 OAuth, 임의 콜백)·PlayMCP 세 경로에서 같다. 업무 함수·권한 판정도 같다.
+
+| 역할 | 허용 | 거절 |
+|---|---|---|
+| 경영자 | workspace, list_listings, save_content_draft, list_customer_messages, get_pc_connection(`pc:use` 동의 때) | 다른 매장 자료 |
+| 직원 | workspace, list_listings, list_customer_messages | save_content_draft (FORBIDDEN, 콘텐츠 쓰기는 경영자·관리자) |
+| 소비자 | workspace, find_stores, list_my_store_messages | list_listings, save_content_draft, list_customer_messages, get_pc_connection (FORBIDDEN) |
+| 다른 매장 경영자 | 자기 매장 | 이 매장 list_listings, list_customer_messages (FORBIDDEN) |
+| 비로그인 | PlayMCP 경로의 공개 도구(find_stores 등) | ChatGPT·Muse 경로는 모두 401(로그인 필요) |
+| `pc:use` 미동의 | 다른 도구 | get_pc_connection → SCOPE_REQUIRED |
+
+플랫폼 차이와 이유
+- 비로그인 공개 도구: PlayMCP만 허용(카카오 심사 조건). ChatGPT·Muse 는 `/mcp` 전체가 로그인 필요.
+- ChatGPT만 취급 제한 상품을 거른다(OpenAI 정책). retailtok 은 이름만 바꾼다.
+- 알 수 없는 도구 호출: #211 이 INVALID_TOOL_INPUT 으로 바꾼다(main 은 INTERNAL). #213 은 OAuth → MCP → PC 요청 흐름 시험.
+- Muse 이름·주소·첫 범위는 정하지 않았다(대표 결정 대기). 공개 방침의 국외 이전 대상에 Muse 가 없다.
+
+## 3. Muse 전용 데모 격리 (로컬 모의, #212 시드)
+
+| 점검 | 결과 |
+|---|---|
+| 합성 계정 로그인·자기 자료 | 통과(경영자 상품 4, 문의 3) |
+| 다른 매장 차단 | 통과(공개 데모 소비자 → Muse 매장 STORE_NOT_FOUND, 공개 목록에서 Muse 제외) |
+| 실발송 방지 | 통과(시험 계정 메일 전부 skipped, 알림톡 기본 꺼짐) |
+| 실과금 방지 | 통과(구독·결제 수단 없음, 결제 0건) |
+| 초기화 | 통과(정리 후 다시 넣으면 같은 건수, 공개 데모 매장 보존) |
+| 공개 체험과 분리 | **틈**: Muse 소비자가 공개 카카오 데모 매장에 문의를 보낼 수 있다(시험 계정의 실제 매장 문의를 막지 않는 기존 규칙) |
+
+## 4. 카카오툴즈 점주 시연 (로컬 모의, 실제 웹 화면)
+
+빈 격리 DB + 실제 API + 빌드한 웹, #212 시드 자료의 이름만 '[시연]' 으로 바꿨다. PC 1280·휴대폰 390 두 번 실행해 모두 통과했다.
+
+시연 순서
+1. 점주 로그인 → My Home(처리할 일: 답하지 않은 고객 문의 1건).
+2. 상품·거래 → 취급상품 → 상품 찾기 '보리차' → '[시연] 보리차 1L' 확인.
+3. 매장 콘텐츠 → 우리 자료함 → 새 콘텐츠 → 제목·본문 → '초안으로 저장'. DB 상태 `draft`, 홈페이지 올리기 꺼짐.
+4. 매장 운영·활용 → 고객 문의 → 합성 문의 '[시연] 주말에도 문을 여나요?' → 답하기 → 보내기 → '답할 문의가 없습니다'.
+5. 외부 발송 확인: 메일 대기열 10건 모두 `skipped`(시험 계정), 알림톡 0건.
+
+캡처는 비식별(합성 이름, 이메일 가림)로 개발 세션에서 부장에게 보냈다. 저장소에는 넣지 않았다.
+
+미검증: 카카오툴즈 제휴 수락, 실제 카카오 연동, 카카오툴즈 화면 안의 동작.
+
+제안 문안(초안)
+> O4O Retail 은 동네 매장 점주의 하루 업무를 한곳에서 처리하는 업무 도구입니다. 카카오툴즈에서 점주가 말로 요청하면 ① 자기 매장 취급상품 찾기, ② 매장 안내문을 비공개 초안으로 저장, ③ 손님 문의 확인·답변을 O4O Retail 의 기존 화면·권한 그대로 처리합니다. 점주·직원 역할에 따라 할 수 있는 일이 나뉘고, 다른 매장 자료는 보이지 않습니다. 공개는 점주가 화면에서 직접 하며, 대금은 받지 않습니다.
+
+## 5. #210·#212 재사용·보완과 GOV 검수표
+
+| PR | 그대로 쓸 것 | 보완할 것 |
+|---|---|---|
+| #210 Muse MCP 20 영문 안내 | 20개 도구 영문 설명·연결 안내 | Muse 이름·주소 미정 자리, 방침 국외 이전 목록(Muse) |
+| #212 Muse 시드 | 합성 계정·가상 매장·시드 전용 문의·초기화·격리 시험 | `APP_SERVICE=retailtok` 에서만 실행(O4O Retail 시연은 로컬에서 이름을 바꿔 썼다), 시험 계정 → 공개 데모 매장 문의 틈 |
+
+| # | 항목 | 구분 | 결과 | 막힌 이유 | 복구·통과 기준 |
+|---|---|---|---|---|---|
+| G1 | 후보 A 도구 20·세 경로 같은 목록 | 로컬 모의 | 통과 | - | `review-baseline.test.ts` 통과 |
+| G2 | 역할별 허용·거절 21건 | 로컬 모의 | 통과 | - | 같은 시험 |
+| G3 | 후보 A 패키지 `pc:use`·PC 시험 문장 | 로컬 모의 | 실패 | 2.0.0 이 17개 기준 | 대표 결정 후 패키지 보완, 시험 통과 |
+| G4 | 방침과 후보 A 일치 | 실제 플랫폼 | 실패 | ChatGPT PC 미제공 문구, Muse 미기재 | 결정 후 방침 덮어쓰기(서비스 전 규칙) |
+| G5 | 도메인 확인 값 | 실제 플랫폼 | 미검증 | 404, OpenAI 값 미발급 | 대표자 발급 → 게시 후 200 |
+| G6 | 운영 `MCP_TOOLSET` | 실제 플랫폼 | 미검증 | 운영 변경 금지 | 결정 → 병합·배포 세션 적용 후 tools/list 20 |
+| G7 | Muse 데모 격리(로그인·차단·발송·과금·초기화) | 로컬 모의 | 통과 | - | `muse-seed` 시험 |
+| G8 | 시험 계정 → 공개 데모 매장 문의 | 로컬 모의 | 실패 | 기존 규칙 | 시험 계정의 공개 매장 문의 막기 또는 허용 결정 |
+| G9 | 점주 시연 4단계 | 로컬 모의 | 통과 | - | 이 문서 4장 |
+| G10 | 카카오툴즈 제휴·실연동 | 실제 플랫폼 | 미검증 | 제휴 미수락, 문의 금지 | GOV 창구 결정 후 |
+| G11 | Muse 실제 연결 | 실제 플랫폼 | 미검증 | 이름·주소·범위 미정 | 대표 결정 후 |
+
+## 6. 필요한 결정
+1. ChatGPT 신규 후보: 공통 20(A) 또는 기존 55(B).
+2. A 이면: 방침 ChatGPT PC 문구·Muse 국외 이전 기재, 2.0.0 패키지 `pc:use`·PC 시험 문장 보완, `MCP_TOOLSET=unified` 를 o4o-retail 에 켤 때 일반 연결·`/mcp/play` 도 함께 20이 되는 것 수용.
+3. 시험 계정의 공개 데모 매장 문의를 막을지.
