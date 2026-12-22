@@ -2,7 +2,14 @@
 // 시험(test/reference.test.ts)이 문서와 코드가 같은지 확인한다.
 import { permissions, type Permission } from './http/permissions.js';
 import type { AiChannel } from '@o4o-retail/shared';
-import { mcpToolCatalog, type McpToolset } from './mcp.js';
+import { readFileSync } from 'node:fs';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { MCP_SCOPES } from '@o4o-retail/shared';
+import { buildServer, mcpToolCatalog, PLAY_RESULT_MAX_CHARS, type McpToolset } from './mcp.js';
+import { LIMIT_RULES } from './http/rate-limit.js';
+import { AI_FILES_MAX, AI_PC_TASKS, AI_ROWS_MAX } from './mcp/tools/pc-common.js';
+import { COMMON_INPUT_EN, COMMON_OUTPUT_EN, ERROR_EN, READINESS_EN, SCOPE_EN, TOOL_DOCS_EN } from './mcp-reference-en.js';
 
 export type ToolArea = '공통' | '매장' | '공급자' | '협업체' | 'PC 업무 자동화';
 export type ToolRisk = '읽기 전용' | '작성·수정' | '위험(사람 확인 후 실행)';
@@ -162,43 +169,243 @@ export function renderSubmissionTools(srcDir: string): string {
 }
 
 /*
- * 공통 17개 도구 설명서(docs/reference/COMMON-MCP-TOOLS.md, 영어). PlayMCP 심사와 ChatGPT 17개 재제출에 같이 쓴다.
- * 공통 묶음은 PlayMCP·ChatGPT 가 같은 정의라 연결 종류 하나(play)로 만든다.
+ * 공통 MCP 도구 설명서(docs/reference/COMMON-MCP-TOOLS.md, 영어). 외부 에이전트 심사(PlayMCP·ChatGPT·Muse 등)에 같이 쓴다.
+ * - 지금 운영·카카오 제출본(공통 17개, PlayMCP)과 목표 묶음(공통 20개 = 17 + PC 3, MCP_TOOLSET=unified)을 나눠 적는다.
+ * - 입력·출력 칸 형식·필수·범위는 실제 tools/list(메모리 안 MCP 연결, DB 없음)에서, 영어 뜻·시험 예시는 mcp-reference-en.ts 에서.
+ * - 도구 정의·영어 원본이 바뀌면 다시 만들어야 시험(test/reference.test.ts)을 통과한다.
  */
-export function renderCommonTools(srcDir: string): string {
-  const rows = mcpToolRows(srcDir, 'play', 'common');
-  const who = (r: (typeof rows)[number]) =>
-    r.permission
-      ? `${(permissions[r.permission].kinds as readonly string[]).join(', ')} — ${(permissions[r.permission].roles as readonly string[]).join(', ')}`
-      : r.consent === null
-        ? 'anyone (no sign-in)'
-        : 'any signed-in user';
-  const group = (r: (typeof rows)[number]) => (r.consent === null ? 'Public' : r.permission ? 'Business' : r.name === 'workspace' ? 'Business' : 'Consumer');
-  const order = ['Public', 'Consumer', 'Business'];
-  const sorted = [...rows].sort((x, y) => order.indexOf(group(x)) - order.indexOf(group(y)) || x.name.localeCompare(y.name));
-  const yn = (v: boolean | undefined) => (v ? 'true' : 'false');
-  const lines = [
-    '# O4O Retail (오포오 리테일) — common MCP tools',
-    '',
-    '> Generated from code (`apps/api/src/mcp/tools/*`, `mcp/common-tools.ts`, `http/permissions.ts`). Do not edit by hand: run `pnpm --filter @o4o-retail/api docs:reference`. A test fails when this file and the tool definitions differ.',
-    '',
-    `The same ${rows.length} tools are served today to Kakao PlayMCP (\`https://retailtok.co.kr/mcp\`). After the planned switch (\`MCP_TOOLSET=unified\`) every connection — ChatGPT, Claude and other clients, PlayMCP — gets these tools plus 3 store-PC tools (20 in total): same names, descriptions, input and output schemas, annotations, permission checks and business functions. Read-only ${rows.filter((r) => r.annotations.readOnlyHint).length}, write ${rows.filter((r) => !r.annotations.readOnlyHint).length}. No tool deletes data, sends an order to a supplier, publishes content, or makes a payment.`,
-    '',
-    '- Public tools work without sign-in and return only what a store has published on its O4O homepage. Every other tool needs OAuth sign-in; the server checks the consent scope, the user’s membership and role in the given `orgId`, and the business kind on every call.',
-    '- Results: a Markdown text for the user and the same values as JSON in `structuredContent`. Errors are Markdown text with a next step (`isError: true`).',
-    '- Create tools accept a `requestId`; resending the same request returns the same result instead of creating a duplicate.',
-    '- Results carry no user IDs, email addresses, phone numbers or account numbers. Products the service does not carry are excluded from search results and refused by write tools.',
-    '- Photos: the AI reads a barcode, product name or statement from the photo and passes text; the tools do not receive images.',
-    '',
-    '| Tool | Group | Title | Purpose | readOnly | destructive | idempotent | openWorld | Rationale | OAuth scope | Who can use it |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
-  ];
-  for (const r of sorted) {
-    const a = r.annotations;
-    lines.push(
-      `| \`${r.name}\` | ${group(r)} | ${esc(String(a.title ?? ''))} | ${esc(r.description)} | ${yn(a.readOnlyHint)} | ${yn(a.destructiveHint)} | ${yn(a.idempotentHint)} | ${yn(a.openWorldHint)} | ${esc(submissionRationale(r, true))} | \`${r.scope}\` | ${who(r)} |`,
-    );
+type JsonSchema = { type?: string | string[]; description?: string; enum?: unknown[]; format?: string; pattern?: string; minLength?: number; maxLength?: number; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; default?: unknown; items?: JsonSchema; properties?: Record<string, JsonSchema>; required?: string[]; anyOf?: JsonSchema[] };
+export type ListedTool = { name: string; inputSchema: JsonSchema; outputSchema?: JsonSchema; annotations?: Record<string, unknown>; _meta?: { securitySchemes?: { type: string; scopes?: string[] }[] } };
+
+/** 실제 등록 그대로의 tools/list(o4o-retail 서비스 이름). PlayMCP 연결 기준: common = 공통 17개, unified = 공통 20개 */
+export async function listedTools(toolset: 'common' | 'unified'): Promise<ListedTool[]> {
+  const site = { service: 'o4o-retail' as const, apex: 'example.test', publicOrigin: 'https://example.test', spaces: null, offSpaces: [] };
+  const server = buildServer({} as never, { userId: 'u', email: 'u@example.test', name: 'u' } as never, new Set(MCP_SCOPES), 'mcp:reference', site as never, 'https://example.test/.well-known/oauth-protected-resource', 'play', undefined, toolset);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'reference', version: '1' });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  const { tools } = await client.listTools();
+  await client.close();
+  return JSON.parse(JSON.stringify(tools)) as ListedTool[];
+}
+
+const typeOf = (s: JsonSchema): string => {
+  if (s.anyOf) return s.anyOf.map(typeOf).join(' or ');
+  if (s.type === 'array') return `array of ${s.items ? typeOf(s.items) : 'any'}`;
+  if (Array.isArray(s.type)) return s.type.join(' or ');
+  return s.format ? `${s.type} (${s.format})` : (s.type ?? 'any');
+};
+const rangeOf = (s: JsonSchema): string => {
+  const parts: string[] = [];
+  const all = s.anyOf ? [s, ...s.anyOf] : [s];
+  for (const x of all) {
+    if (x.enum) parts.push(`one of ${x.enum.map((v) => `\`${String(v)}\``).join(', ')}`);
+    if (x.minLength !== undefined || x.maxLength !== undefined) parts.push(`length ${x.minLength ?? 0}–${x.maxLength ?? '∞'}`);
+    if (x.minimum !== undefined || x.maximum !== undefined) parts.push(`${x.minimum ?? '−∞'}–${x.maximum !== undefined && x.maximum > 1e12 ? '∞' : (x.maximum ?? '∞')}`);
+    if (x.minItems !== undefined || x.maxItems !== undefined) parts.push(`${x.minItems ?? 0}–${x.maxItems ?? '∞'} items`);
+    if (x.pattern && !x.format) parts.push(`pattern \`${x.pattern}\``);
   }
-  lines.push('');
-  return lines.join('\n');
+  if (s.default !== undefined) parts.push(`default \`${JSON.stringify(s.default)}\``);
+  return parts.join('; ') || '-';
+};
+
+/** 입력 칸을 점 경로로 펼친다(배열 안은 [], 객체는 .) */
+function flatten(s: JsonSchema, prefix = '', parentRequired = true): { path: string; schema: JsonSchema; required: boolean }[] {
+  const out: { path: string; schema: JsonSchema; required: boolean }[] = [];
+  for (const [k, v] of Object.entries(s.properties ?? {})) {
+    const path = prefix ? `${prefix}.${k}` : k;
+    const required = parentRequired && (s.required ?? []).includes(k);
+    out.push({ path, schema: v, required });
+    const obj = v.type === 'object' ? v : v.anyOf?.find((x) => x.type === 'object');
+    if (obj) out.push(...flatten(obj, path, required));
+    if (v.type === 'array' && v.items?.type === 'object') out.push(...flatten(v.items, `${path}[]`, required));
+  }
+  return out;
+}
+
+/** 서버 코드의 숫자 상수(내보내지 않는 한도 값). 없으면 생성 실패 */
+const constOf = (srcDir: string, file: string, name: string) => {
+  const m = new RegExp(`const ${name} = ([\\d_]+)`).exec(readFileSync(`${srcDir}${file}`, 'utf8'));
+  if (!m) throw new Error(`${file}: ${name} 를 찾지 못했습니다`);
+  return Number(m[1]!.replaceAll('_', ''));
+};
+
+export async function renderCommonTools(srcDir: string): Promise<string> {
+  const [now17, target20] = await Promise.all([listedTools('common'), listedTools('unified')]);
+  const in17 = new Set(now17.map((t) => t.name));
+  const catalog = new Map(mcpToolCatalog('play', 'unified').map((t) => [t.name, t]));
+  const groupOf = (name: string) => {
+    const c = catalog.get(name)!;
+    return c.permission?.startsWith('pc.') ? 'Store PC' : c.consent === null ? 'Public' : c.permission || name === 'workspace' ? 'Business' : 'Consumer';
+  };
+  const ORDER = ['Public', 'Consumer', 'Business', 'Store PC'];
+  const tools = [...target20].sort((x, y) => ORDER.indexOf(groupOf(x.name)) - ORDER.indexOf(groupOf(y.name)) || x.name.localeCompare(y.name));
+  const doc = (name: string) => {
+    const d = TOOL_DOCS_EN[name];
+    if (!d) throw new Error(`mcp-reference-en.ts: ${name} 의 영어 설명이 없습니다`);
+    return d;
+  };
+  const who = (name: string) => {
+    const c = catalog.get(name)!;
+    if (c.permission) return `${(permissions[c.permission].kinds as readonly string[]).join(', ')} — ${(permissions[c.permission].roles as readonly string[]).join(', ')}`;
+    return c.consent === null ? 'anyone (no sign-in)' : 'any signed-in user (own data only)';
+  };
+  const scopeOf = (t: ListedTool) => {
+    const sc = t._meta?.securitySchemes ?? [];
+    return sc.some((x) => x.type === 'noauth') ? 'none (public)' : sc.flatMap((x) => x.scopes ?? []).join(', ');
+  };
+  const kindOf = (name: string) => {
+    const c = catalog.get(name)!;
+    const a = c.annotations;
+    if (a.readOnlyHint) return 'Read-only';
+    if (c.confirm === 'screen') return 'Sensitive write — confirmed in the web app';
+    if (a.destructiveHint) return 'Sensitive write — overwrites (confirm in chat first)';
+    return 'Write — adds a new record';
+  };
+  const yn = (v: unknown) => (v ? 'true' : 'false');
+  const reads = target20.filter((t) => t.annotations?.readOnlyHint).length;
+  const pcScope = 'pc:use';
+  const pcPerm = 'pc.use' as Permission;
+  const usedScopes = [...new Set(target20.map(scopeOf))].filter((s) => s !== 'none (public)').sort();
+  const mcpRules = LIMIT_RULES.filter((r) => r.name.startsWith('mcp-'));
+  const pcActive = constOf(srcDir, 'modules/pc.ts', 'PC_ACTIVE_JOBS_MAX');
+  const pcDaily = constOf(srcDir, 'modules/pc.ts', 'PC_JOBS_PER_DAY_MAX');
+
+  const L: string[] = [
+    '# O4O Retail (오포오 리테일) — common MCP tools (agent review reference)',
+    '',
+    '> Generated from code (`apps/api/src/mcp/tools/*`, `mcp/common-tools.ts`, `mcp/tools/pc-common.ts`, `http/permissions.ts`, `http/rate-limit.ts`) and the English source `apps/api/src/mcp-reference-en.ts`. Do not edit by hand: run `pnpm --filter @o4o-retail/api docs:reference`. A test fails when this file differs from the tool definitions, when a schema field has no English description, or when a test example does not pass the tool’s input validation.',
+    '',
+    'Input field types, required flags and limits below are copied from the live `tools/list` response. Field explanations are written in English for reviewers; the tool definitions themselves keep their Korean field descriptions. The service is named “O4O Retail(오포오 리테일)” on the O4O Retail server and “retailtok(리테일톡)” on the retailtok server; tool names, inputs and behaviour are the same.',
+    '',
+    '## 1. Two tool sets: today (17) and target (20)',
+    '',
+    '| Set | Tools | Where it is served now | Status |',
+    '| --- | --- | --- | --- |',
+    `| Common 17 | ${now17.length} | Kakao PlayMCP connections (retailtok \`/mcp\`, O4O Retail \`/mcp/play\`) | In production. This is the set submitted to Kakao PlayMCP; this document does not change it. |`,
+    `| Common 20 | ${target20.length} = the ${now17.length} above + ${target20.length - now17.length} store-PC tools | Every external AI connection (ChatGPT, Claude and other clients, PlayMCP) after the switch \`MCP_TOOLSET=unified\` | Target. Implemented and tested, **not enabled in production**. Until the switch, ChatGPT and general clients keep their earlier tool sets. |`,
+    '',
+    `Within the 20-tool set: read-only ${reads}, write ${target20.length - reads}. The ${now17.length} shared tools have identical definitions in both sets (same names, descriptions, schemas, annotations and permission checks). No tool deletes data, sends an order to a supplier, publishes content, makes a purchase or payment, or sends SMS/e-mail.`,
+    '',
+    '| Tool | Group | Title | Common 17 (today) | Common 20 (target) | Kind | readOnly | destructive | idempotent | openWorld | OAuth scope | Who can use it |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    ...tools.map((t) => {
+      const a = t.annotations ?? {};
+      return `| \`${t.name}\` | ${groupOf(t.name)} | ${esc(doc(t.name).title)} | ${in17.has(t.name) ? 'yes' : '—'} | yes | ${kindOf(t.name)} | ${yn(a.readOnlyHint)} | ${yn(a.destructiveHint)} | ${yn(a.idempotentHint)} | ${yn(a.openWorldHint)} | \`${scopeOf(t)}\` | ${who(t.name)} |`;
+    }),
+    '',
+    '## 2. Authentication, consent and permissions',
+    '',
+    '- **Public tools** (`find_stores`, `get_store_homepage`, `search_public_products`) need no sign-in (`securitySchemes: noauth`) and return only what a store published on its O4O homepage.',
+    '- **All other tools** need OAuth 2.1 sign-in (authorization code flow; `securitySchemes: oauth2` with the scope listed per tool). The user signs in to O4O Retail itself; the AI never receives the password. Kakao PlayMCP connections use the token PlayMCP obtains through the same O4O sign-in and consent.',
+    '- On **every call** the server checks: the consent scope of the connection, the user’s membership and role in the given `orgId`, the business kind, and the store’s service period. Data of one business is never returned for another; another business’s ID returns `FORBIDDEN` or `NOT_FOUND`.',
+    '- **Consent refused**: if the user declines the consent screen, no token is issued and no tool is connected. Disconnecting later in the web app (or removing a membership, or suspending a business) takes effect on the next call.',
+    '',
+    '| OAuth scope | Meaning | Used by (common 20) |',
+    '| --- | --- | --- |',
+    ...usedScopes.map((sc) => `| \`${sc}\` | ${esc(SCOPE_EN[sc] ?? '')} | ${target20.filter((t) => scopeOf(t) === sc).map((t) => `\`${t.name}\``).join(', ')} |`),
+    '',
+    `### Store PC: optional \`${pcScope}\` scope and \`${pcPerm}\` business permission`,
+    '',
+    `- \`${pcScope}\` is **optional**. The consent screen shows a separate “Store PC use (optional)” box that is **off by default**. If the user leaves it off, the connection is made without \`${pcScope}\`: the three PC tools return \`SCOPE_REQUIRED\` and every other tool works normally. The user can allow it later by reconnecting.`,
+    `- \`${pcPerm}\` is the business permission checked on each PC call: business kinds ${(permissions[pcPerm].kinds as readonly string[]).join(', ')}; roles ${(permissions[pcPerm].roles as readonly string[]).join(', ')}.`,
+    `- A PC call therefore needs all of: the \`${pcScope}\` consent, the \`${pcPerm}\` permission in that business, and a **designated store PC** paired from the web “Store PC” screen with the O4O PC agent. Without a paired PC, \`request_pc_task\` returns \`PC_NOT_DESIGNATED\`.`,
+    `- The AI can request only these fixed tasks: ${AI_PC_TASKS.map((k) => `\`${k}\``).join(', ')}. There is no command, path, script or program-launch execution, and no login, password, payment or final confirmation.`,
+    '',
+    '## 3. User confirmation, sensitive writes and side effects',
+    '',
+    '| Kind | Tools | What happens |',
+    '| --- | --- | --- |',
+    `| Read-only | ${tools.filter((t) => kindOf(t.name) === 'Read-only').map((t) => `\`${t.name}\``).join(', ')} | Returns data only. |`,
+    `| Write — adds a new record | ${tools.filter((t) => kindOf(t.name).startsWith('Write')).map((t) => `\`${t.name}\``).join(', ')} | Adds a draft, request, listing or message inside O4O Retail; never overwrites or deletes. |`,
+    `| Sensitive write — overwrites | ${tools.filter((t) => kindOf(t.name).includes('overwrites')).map((t) => `\`${t.name}\``).join(', ')} | \`destructiveHint: true\`: the AI confirms with the user in the chat before calling. |`,
+    `| Sensitive write — confirmed in the web app | ${tools.filter((t) => kindOf(t.name).includes('web app')).map((t) => `\`${t.name}\``).join(', ')} | Only creates a request. State-changing PC tasks wait as \`waiting_for_user\` until the user confirms them in the O4O Retail web app. |`,
+    '',
+    '- Every successful write is recorded in the audit log (`mcp.write`, with the connection).',
+    '- Results carry no user IDs, e-mail addresses, phone numbers or account numbers. Customer names and contacts are not returned to stores. PC Excel results mask phone, e-mail, resident-registration and card numbers.',
+    '- Photos: the AI reads a barcode, product name or invoice from the user’s photo and passes text; tools do not receive images.',
+    '',
+    '## 4. Errors and limits',
+    '',
+    '- Results: a Markdown text for the user plus the same values as JSON in `structuredContent`. Lists are `{ items, count, hasMore }`.',
+    '- Errors: `isError: true`, Markdown text and `structuredContent.error = { code, message, nextAction }`.',
+    '',
+    '| Code | Meaning |',
+    '| --- | --- |',
+    ...ERROR_EN.map(([c, m]) => `| \`${c}\` | ${esc(m)} |`),
+    '',
+    '| Limit | Value |',
+    '| --- | --- |',
+    `| Response size | ${PLAY_RESULT_MAX_CHARS.toLocaleString('en-US')} characters per result (Kakao limit 24,000); larger results return \`RESULT_TOO_LARGE\` |`,
+    '| Duplicate protection | Create tools accept `requestId`; the same request within 24 hours returns the first result |',
+    ...mcpRules.map((r) => `| Rate limit \`${r.name}\` | ${r.max} requests per ${r.windowSeconds} s (${r.by === 'subject' ? 'per user/connection/token' : r.by === 'instance' ? 'per server instance' : 'per IP'}) |`),
+    `| Store PC queue | ${pcActive} waiting tasks per store (\`PC_QUEUE_FULL\`) |`,
+    `| Store PC daily | ${pcDaily} tasks per store per day (\`PC_DAILY_LIMIT\`) |`,
+    `| PC results to the AI | ${AI_FILES_MAX} newest spreadsheet files; ${AI_ROWS_MAX} rows per Excel read |`,
+    '',
+    '## 5. Review readiness (test accounts, designated PC)',
+    '',
+    '| Item | Status | Detail |',
+    '| --- | --- | --- |',
+    ...READINESS_EN.map(([a, b, c]) => `| ${esc(a)} | ${esc(b)} | ${esc(c)} |`),
+    '',
+    '## 6. Tool reference',
+    '',
+  ];
+
+  for (const t of tools) {
+    const d = doc(t.name);
+    const c = catalog.get(t.name)!;
+    const a = t.annotations ?? {};
+    const purpose = d.purpose ?? c.description;
+    L.push(
+      `### \`${t.name}\` — ${d.title}`,
+      '',
+      esc(purpose),
+      '',
+      `- Sets: common 17 ${in17.has(t.name) ? 'yes' : 'no (added in the 20-tool set)'}; common 20 yes.`,
+      `- Kind: ${kindOf(t.name)} (readOnly ${yn(a.readOnlyHint)}, destructive ${yn(a.destructiveHint)}, idempotent ${yn(a.idempotentHint)}, openWorld ${yn(a.openWorldHint)}).`,
+      `- Sign-in and scope: \`${scopeOf(t)}\`. Business permission: ${c.permission ? `\`${c.permission}\`` : '—'}. Who: ${who(t.name)}.`,
+      `- User confirmation: ${esc(d.confirmation)}`,
+      `- Side effects: ${esc(d.sideEffects)}`,
+      '',
+    );
+    const fields = flatten(t.inputSchema);
+    if (fields.length) {
+      L.push('| Input | Type | Required | Limits | Description |', '| --- | --- | --- | --- | --- |');
+      for (const f of fields) {
+        const en = d.input[f.path] ?? COMMON_INPUT_EN[f.path];
+        if (!en) throw new Error(`mcp-reference-en.ts: ${t.name}.${f.path} 입력 칸의 영어 설명이 없습니다`);
+        L.push(`| \`${f.path}\` | ${typeOf(f.schema)} | ${f.required ? 'yes' : 'no'} | ${esc(rangeOf(f.schema))} | ${esc(en)} |`);
+      }
+    } else {
+      L.push('Input: none.');
+    }
+    for (const k of Object.keys(d.input)) {
+      if (!fields.some((f) => f.path === k)) throw new Error(`mcp-reference-en.ts: ${t.name}.${k} 는 지금 입력 칸이 아닙니다`);
+    }
+    L.push('', '| Output (`structuredContent`) | Description |', '| --- | --- |');
+    const outKeys = Object.keys(t.outputSchema?.properties ?? {});
+    for (const k of outKeys) {
+      const en = d.output[k] ?? (COMMON_OUTPUT_EN as Record<string, string>)[k];
+      if (!en) throw new Error(`mcp-reference-en.ts: ${t.name} 출력 ${k} 의 영어 설명이 없습니다`);
+      L.push(`| \`${k}\` | ${esc(en)} |`);
+    }
+    for (const k of Object.keys(d.output)) {
+      if (!outKeys.includes(k)) throw new Error(`mcp-reference-en.ts: ${t.name} 출력 ${k} 는 지금 출력 칸이 아닙니다`);
+    }
+    L.push(
+      '',
+      `Test example — user: “${d.example.prompt}”`,
+      '',
+      '```json',
+      JSON.stringify({ name: t.name, arguments: d.example.input }),
+      '```',
+      '',
+      `Expected: ${d.example.expect}`,
+      '',
+    );
+    if (d.errors?.length) L.push(`Tool-specific errors: ${d.errors.map((e) => `\`${e}\``).join(', ')}.`, '');
+  }
+  return L.join('\n');
 }

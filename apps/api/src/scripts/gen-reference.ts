@@ -10,5 +10,5 @@ writeFileSync(`${out}API-ROUTES.md`, renderApiReference(src));
 writeFileSync(`${out}ERD.md`, renderErd());
 writeFileSync(`${out}MCP-TOOLS.md`, renderMcpTools(src));
 writeFileSync(`${out}CHATGPT-SUBMISSION-TOOLS.md`, renderSubmissionTools(src));
-writeFileSync(`${out}COMMON-MCP-TOOLS.md`, renderCommonTools(src));
+writeFileSync(`${out}COMMON-MCP-TOOLS.md`, await renderCommonTools(src));
 console.log('docs/reference 갱신');

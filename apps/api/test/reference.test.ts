@@ -3,18 +3,21 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { collectRoutes, renderApiReference, renderErd } from '../src/reference.js';
-import { mcpToolRows, renderCommonTools, renderMcpTools, renderSubmissionTools } from '../src/mcp-reference.js';
+import { z } from 'zod';
+import { listedTools, mcpToolRows, renderCommonTools, renderMcpTools, renderSubmissionTools } from '../src/mcp-reference.js';
+import { TOOL_DOCS_EN } from '../src/mcp-reference-en.js';
+import { accountToolsFor, mcpToolCatalog, mcpToolsFor } from '../src/mcp.js';
 
 const src = fileURLToPath(new URL('../src/', import.meta.url));
 const doc = (n: string) => readFileSync(fileURLToPath(new URL(`../../../docs/reference/${n}`, import.meta.url)), 'utf8');
 
 describe('코드에서 만든 참고 문서', () => {
-  it('API 목록·ERD 가 코드와 같다(다르면 pnpm --filter @o4o-retail/api docs:reference)', () => {
+  it('API 목록·ERD 가 코드와 같다(다르면 pnpm --filter @o4o-retail/api docs:reference)', async () => {
     expect(doc('API-ROUTES.md')).toBe(renderApiReference(src));
     expect(doc('ERD.md')).toBe(renderErd());
     expect(doc('MCP-TOOLS.md')).toBe(renderMcpTools(src));
     expect(doc('CHATGPT-SUBMISSION-TOOLS.md')).toBe(renderSubmissionTools(src));
-    expect(doc('COMMON-MCP-TOOLS.md')).toBe(renderCommonTools(src));
+    expect(doc('COMMON-MCP-TOOLS.md')).toBe(await renderCommonTools(src));
   });
 
   it('외부 AI 도구는 모두 읽기·삭제·외부 영향 표시를 명시하고, 동의 범위·권한이 정해져 있다(ChatGPT 심사 조건)', () => {
@@ -53,5 +56,29 @@ describe('코드에서 만든 참고 문서', () => {
       }
       expect(Object.keys(adminWorks), `${r.method} ${r.path}`).toContain(key);
     }
+  });
+
+  it('공통 20개 영문 설명서: 영어 원본이 20개와 같고, 시험 예시가 실제 입력 규칙을 통과하고, 17개는 두 묶음에서 정의가 같다', async () => {
+    const names = mcpToolCatalog('play', 'unified').map((t) => t.name).sort();
+    expect(Object.keys(TOOL_DOCS_EN).sort()).toEqual(names);
+    // 등록과 같은 입력 모양(orgId·requestId·사업체 없이 쓰는 칸 포함)으로 예시를 엄격 검사한다(모르는 칸도 실패)
+    const orgId = z.uuid();
+    const requestId = z.uuid().optional();
+    const shapes: Record<string, z.ZodRawShape> = { workspace: {} };
+    for (const t of mcpToolsFor('play', 'unified')) {
+      const personal = t.personal;
+      shapes[t.name] = personal ? { orgId: orgId.optional(), ...t.input, ...personal.input, ...(t.replay ? { requestId } : {}) } : { orgId, ...t.input, ...(t.replay ? { requestId } : {}) };
+    }
+    for (const t of accountToolsFor('unified')) shapes[t.name] = t.input as z.ZodRawShape;
+    for (const name of names) {
+      const r = z.object(shapes[name]!).strict().safeParse(TOOL_DOCS_EN[name]!.example.input);
+      expect(r.success, `${name}: ${r.error?.message}`).toBe(true);
+    }
+    const [now17, target20] = await Promise.all([listedTools('common'), listedTools('unified')]);
+    expect(now17).toHaveLength(17);
+    expect(target20).toHaveLength(20);
+    const byName = new Map(target20.map((t) => [t.name, t]));
+    for (const t of now17) expect(byName.get(t.name), t.name).toEqual(t);
+    expect(target20.filter((t) => !now17.some((x) => x.name === t.name)).map((t) => t.name).sort()).toEqual(['get_pc_connection', 'get_pc_task', 'request_pc_task']);
   });
 });
