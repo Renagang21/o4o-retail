@@ -344,6 +344,20 @@
       "when": 1797390692259,
       "tag": "0048_visit_purchase",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797840267146,
+      "tag": "0049_ledger_corrects",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797908280981,
+      "tag": "0050_guide_article_kind",
+      "breakpoints": true
     }
   ]
 }

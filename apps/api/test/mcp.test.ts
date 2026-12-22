@@ -343,6 +343,26 @@ describe('MCP 도구', () => {
     expect((await tool(ledger, 'list_orders', { orgId: storeId })).ok).toBe(false);
     // 다른 매장의 거래장은 쓸 수 없다
     expect((await tool(ledger, 'list_trade_documents', { orgId: otherStoreId })).ok).toBe(false);
+
+    // 정정(화면 전용) 뒤에도 외부 AI 응답 모양은 그대로이고, 정정 초안을 고쳐도 원본 연결이 남는다
+    const keysBefore = Object.keys((got.ok && got.data) || {}).sort();
+    const listKeys = Object.keys((list.ok && list.data[0]) || {}).sort();
+    const draft = (await owner.request('GET', `/api/org/trade-documents/${made.ok && made.data.id}`, { org: storeId })).body as { id: string; version: number; revision: string };
+    const done = await owner.request('POST', `/api/org/trade-documents/${draft!.id}/confirm`, { org: storeId, body: { expectedVersion: draft!.version, expectedRevision: draft!.revision, acknowledgeMissingOriginal: true } });
+    expect(done.body).toMatchObject({ state: 'confirmed' });
+    const fix = await owner.request('POST', `/api/org/trade-documents/${draft!.id}/correction`, { org: storeId });
+    const viaAi = await tool(ledger, 'prepare_trade_document', { orgId: storeId, requestId: randomUUID(), documentId: fix.body.id, expectedVersion: 1, document: { ...document, sellerName: 'AI 유통 정정' } });
+    expect(viaAi.ok && Object.keys(viaAi.data).sort()).toEqual(Object.keys((made.ok && made.data) || {}).sort());
+    const fixed = await owner.request('POST', `/api/org/trade-documents/${fix.body.id}/confirm`, { org: storeId, body: { expectedVersion: 2, expectedRevision: (await owner.request('GET', `/api/org/trade-documents/${fix.body.id}`, { org: storeId })).body.revision, correctionReason: '거래처 이름 정정', acknowledgeMissingOriginal: true } });
+    expect(fixed.body).toMatchObject({ state: 'confirmed', correction: { of: { id: draft!.id } } });
+    for (const id of [draft!.id, fix.body.id]) {
+      const r = await tool(ledger, 'get_trade_document', { orgId: storeId, documentId: id });
+      expect(r.ok && Object.keys(r.data).sort()).toEqual(keysBefore);
+    }
+    const all = await tool(ledger, 'list_trade_documents', { orgId: storeId });
+    expect(all.ok && all.data.every((r: object) => JSON.stringify(Object.keys(r).sort()) === JSON.stringify(listKeys))).toBe(true);
+    const st = await tool(ledger, 'get_trade_stats', { orgId: storeId });
+    expect(st.ok).toBe(true);
   });
 
   it('콘텐츠 도구는 별도 범위로 비공개 초안만 저장하고, 사용 중인 콘텐츠는 고치지 못한다', async () => {

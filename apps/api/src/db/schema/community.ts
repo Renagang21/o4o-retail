@@ -151,7 +151,7 @@ export const communityReports = pgTable(
   ],
 );
 
-/** 운영 글: 공지·소식·콘텐츠·자료(플랫폼 운영자) */
+/** 운영 글: 공지·소식·콘텐츠·자료·영상 가이드(플랫폼 운영자). 영상 가이드(guide)는 비로그인 공개 목록에만(o4o-management #46) */
 export const communityArticles = pgTable(
   'community_articles',
   {
@@ -166,5 +166,5 @@ export const communityArticles = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('community_articles_kind_idx').on(t.kind, t.publishedAt), check('community_articles_kind_ck', sql`${t.kind} in ('notice','news','content','resource')`)],
+  (t) => [index('community_articles_kind_idx').on(t.kind, t.publishedAt), check('community_articles_kind_ck', sql`${t.kind} in ('notice','news','content','resource','guide')`)],
 );
