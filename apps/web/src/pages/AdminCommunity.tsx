@@ -1,4 +1,4 @@
-import { articleKindLabel, articleKinds, type ArticleKind } from '@o4o-retail/shared';
+import { adminArticleKindLabel as articleKindLabel, adminArticleKinds as articleKinds, guideVideoOf, type AdminArticleKind as ArticleKind } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api } from '../api';
 import { useCan } from './adminNav';
@@ -253,9 +253,24 @@ export function AdminCommunity() {
             </div>
             <input placeholder="요약(선택)" value={form.summary} maxLength={500} onChange={(e) => setForm({ ...form, summary: e.target.value })} aria-label="운영 글 요약" />
             <textarea rows={5} maxLength={20000} placeholder="내용" value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} aria-label="운영 글 내용" />
-            <input type="url" placeholder="자료 링크(https, 선택)" value={form.linkUrl} onChange={(e) => setForm({ ...form, linkUrl: e.target.value })} aria-label="자료 링크" />
+            {form.kind === 'guide' ? (
+              <>
+                <input
+                  type="url"
+                  required
+                  placeholder="유튜브 영상 주소(youtube.com/watch?v=… 또는 youtu.be/…)"
+                  value={form.linkUrl}
+                  onChange={(e) => setForm({ ...form, linkUrl: e.target.value })}
+                  aria-label="유튜브 영상 주소"
+                  aria-invalid={form.linkUrl.trim() !== '' && !guideVideoOf(form.linkUrl)}
+                />
+                <p className="small muted">채널·재생목록 주소는 받지 않습니다. 게시하면 로그인하지 않은 방문자도 이 서비스의 ‘영상 가이드’에서 봅니다. 게시를 끄면 목록에서 빠집니다.</p>
+              </>
+            ) : (
+              <input type="url" placeholder="자료 링크(https, 선택)" value={form.linkUrl} onChange={(e) => setForm({ ...form, linkUrl: e.target.value })} aria-label="자료 링크" />
+            )}
             <label className="check">
-              <input type="checkbox" checked={form.published} onChange={(e) => setForm({ ...form, published: e.target.checked })} /> 게시(회원에게 보임)
+              <input type="checkbox" checked={form.published} onChange={(e) => setForm({ ...form, published: e.target.checked })} /> {form.kind === 'guide' ? '게시(영상 가이드 목록에 보임)' : '게시(회원에게 보임)'}
             </label>
             <div className="form-inline">
               <button className="btn btn-primary" disabled={action.busy}>
@@ -269,7 +284,7 @@ export function AdminCommunity() {
         </section>
       )}
       <ListWorkspace
-        title="커뮤니티 운영 글(공지·소식·콘텐츠·자료)"
+        title="커뮤니티 운영 글(공지·소식·콘텐츠·자료·영상 가이드)"
         actions={
           !formOpen ? (
             <button

@@ -11,7 +11,7 @@ import { ADMIN, BASE, activeOrg, call, openWork, signIn, signUp } from './helper
 const WIDTHS = [1280, 1024, 768, 390, 320];
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-for (const path of ['/about', '/ai', '/pricing', '/support', '/find', '/login', '/terms', '/privacy']) {
+for (const path of ['/about', '/ai', '/pricing', '/support', '/find', '/guide/videos', '/login', '/terms', '/privacy']) {
   test(`화면 폭 ${path}`, async ({ page }) => {
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 900 });
