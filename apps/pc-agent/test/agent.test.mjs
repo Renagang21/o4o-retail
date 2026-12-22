@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import {
   AGENT_VERSION,
+  PC_TASK_FAILED_MESSAGE,
   PENDING_ATTEMPTS,
   UPDATE_QUIET_MS,
   confirmRunning,
@@ -382,4 +383,35 @@ test('Windows PowerShell 5.1 이 한글을 바로 읽도록 스크립트는 UTF-
 test('배포판 번호(package.json)와 연결 프로그램이 알리는 번호가 같다', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(pkg.version, AGENT_VERSION);
+});
+
+test('등록 폴더를 열 수 없으면 별칭만 적은 PC_FOLDER_UNAVAILABLE(전체 경로·사용자 이름을 내보내지 않음)', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const gone = join(dir, 'SYNTX-사용자', '지워진 폴더');
+  const cfg = { folders: { 거래처: gone } };
+  for (const [kind, input] of [['files.list', { folder: '거래처' }], ['excel.read', { folder: '거래처', file: '발주.xlsx' }]]) {
+    const e = await runTask(cfg, kind, input).then(() => null, (x) => x);
+    assert.equal(e?.code, 'PC_FOLDER_UNAVAILABLE', kind);
+    assert.match(e.message, /'거래처' 폴더를 열 수 없습니다/);
+    assert.ok(!e.message.includes(gone) && !e.message.includes('SYNTX') && !e.message.includes(dir), e.message);
+  }
+});
+
+test('알 수 없는 오류는 서버에 고정 안내만 보낸다(원문 경로는 PC 기록에만)', async (t) => {
+  const sent = [];
+  const logs = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push({ url: String(url), body });
+    if (String(url).endsWith('/heartbeat')) return new Response(JSON.stringify({ job: { id: 'j1', kind: 'excel.read', input: { folder: '상품', file: { path: `${dir}\\SYNTX 010-0000-1234` } } }, pollAfterMs: 1000, update: null }), { status: 200 });
+    return new Response('{}', { status: 200 });
+  });
+  const r = await pollOnce({ server: 'https://example.com', folders: config.folders }, 'cred', (m) => logs.push(m), null);
+  assert.equal(r.job.status, 'failed');
+  const result = sent.find((s) => s.url.endsWith('/jobs/j1/result'));
+  assert.equal(result.body.error.code, 'PC_TASK_FAILED');
+  assert.equal(result.body.error.message, PC_TASK_FAILED_MESSAGE);
+  assert.ok(!JSON.stringify(result.body).includes(dir));
+  // 원문은 이 PC 기록에만
+  assert.ok(logs.some((m) => m.includes('오류 원문')));
 });
