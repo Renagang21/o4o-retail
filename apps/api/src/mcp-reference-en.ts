@@ -23,9 +23,15 @@ export interface ToolDocEn {
   output: Record<string, string>;
   /** 시험 예시: 사용자 문장, 입력(실제 입력 규칙으로 시험), 기대 결과 */
   example: { prompt: string; input: Record<string, unknown>; expect: string };
+  /** 쓰기 도구만: 심사상 민감(매번 승인)으로 보는 이유. MCP 표시(annotations)와 별개 */
+  review?: string;
   /** 이 도구에서 자주 나는 오류 코드(공통 오류 밖) */
   errors?: string[];
 }
+
+/** Muse 심사 대상 연결 주소(retailtok 운영). 일반 클라이언트 토큰의 resource 도 이 값 */
+export const MUSE_ENDPOINT = 'https://retailtok.co.kr/mcp';
+export const MUSE_DOCS = 'https://platform.muse.ai/docs';
 
 /** 시험 예시에 쓰는 가상 ID(실제 자료 아님) */
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -98,6 +104,7 @@ export const TOOL_DOCS_EN: Record<string, ToolDocEn> = {
     example: { prompt: 'Show the products my store sells.', input: { orgId: ORG }, expect: 'Up to 200 listings with selling prices.' },
   },
   add_listings: {
+    review: 'Changes the store’s own product list, which feeds its public homepage.',
     title: 'Add store products',
     confirmation: 'The AI confirms the product list with the user in the chat before calling.',
     sideEffects: 'Adds catalog products to the store’s own product list. Existing listings are left as they are (`already`). No price is published elsewhere, nothing is ordered or paid.',
@@ -106,6 +113,7 @@ export const TOOL_DOCS_EN: Record<string, ToolDocEn> = {
     example: { prompt: 'Add this product to my store at 3,000 won.', input: { orgId: ORG, requestId: REQ, items: [{ productId: ID(1), priceWon: 3000 }] }, expect: 'summary created 1; calling again with the same requestId returns the same result.' },
   },
   update_listing_price: {
+    review: 'Overwrites a selling price customers may see; the old value is not restored automatically.',
     title: 'Change selling price',
     confirmation: 'The AI confirms the new price with the user before calling (destructive: the old price is overwritten).',
     sideEffects: 'Overwrites the selling price of one listing in the store (or clears it with null). The previous price is not restored automatically.',
@@ -122,6 +130,7 @@ export const TOOL_DOCS_EN: Record<string, ToolDocEn> = {
     example: { prompt: 'Show my orders sent this month.', input: { orgId: ORG, status: 'submitted', from: '2026-12-01' }, expect: 'Orders with status submitted from 1 December.' },
   },
   create_order_draft: {
+    review: 'Creates a business record addressed to a supplier (sending stays a separate step in the web app).',
     title: 'Create order draft',
     confirmation: 'The draft is not sent. The user reviews it and sends it to the supplier in the O4O Retail web app.',
     sideEffects: 'Saves one unsent purchase order draft in the store. Nothing is sent to the supplier and no payment is made (payment happens directly between store and supplier, outside O4O Retail).',
@@ -136,6 +145,7 @@ export const TOOL_DOCS_EN: Record<string, ToolDocEn> = {
     example: { prompt: 'Make an order draft for 10 boxes of this product.', input: { orgId: ORG, requestId: REQ, items: [{ productId: ID(1), quantity: 10 }] }, expect: 'created true, a draft order and the web link to review and send it.' },
   },
   prepare_trade_document: {
+    review: 'Saves or overwrites a business ledger draft built from a document photo.',
     title: 'Prepare supplier invoice',
     confirmation: 'Saved as a draft only. Stock and ledger change only after the user confirms it in the web app.',
     sideEffects: 'Saves or replaces a draft ledger entry from values the AI read from the user’s photo (destructive: a resend with documentId overwrites the draft). Account numbers are not requested or returned. The photo itself is not sent to the tool.',
@@ -177,6 +187,7 @@ export const TOOL_DOCS_EN: Record<string, ToolDocEn> = {
     },
   },
   save_content_draft: {
+    review: 'Saves or overwrites a draft that may later be published.',
     title: 'Save post draft',
     confirmation: 'Drafts are private. Publishing happens only in the web app by the user.',
     sideEffects: 'Saves or replaces a private draft for the business (orgId) or the user’s own forum post draft (forumSlug). Replacing overwrites the draft text (destructive). HTML is sanitized; removed parts are listed. Nothing is published.',
@@ -202,6 +213,7 @@ export const TOOL_DOCS_EN: Record<string, ToolDocEn> = {
     example: { prompt: 'Any customer questions I haven’t answered?', input: { orgId: ORG, open: true }, expect: 'Up to 50 open conversations without customer contact details.' },
   },
   reply_customer_message: {
+    review: 'Delivers the store’s reply to a customer (a recipient other than the user); a sent reply cannot be edited.',
     title: 'Reply to customer',
     confirmation: 'The AI confirms the reply text with the user before sending (a sent reply cannot be edited).',
     sideEffects: 'Adds the store’s reply to the conversation inside O4O Retail; the customer sees it in their O4O inbox. No SMS, e-mail or external message is sent by the tool.',
@@ -225,6 +237,7 @@ export const TOOL_DOCS_EN: Record<string, ToolDocEn> = {
     example: { prompt: 'Is my store PC connected?', input: { orgId: ORG }, expect: 'With no paired PC: designated null plus the guide and web link (the review environment has no designated PC).' },
   },
   request_pc_task: {
+    review: 'Acts on the store’s own Windows PC (open-world). Muse per-call approval and the retailtok web confirmation are both required for state-changing tasks.',
     title: 'Request store PC task',
     purpose:
       'Requests one task from a fixed list (kind) or one saved procedure (procedureId) on the caller’s designated store PC. It is not a general executor: no commands, file paths, scripts, program launches, logins, passwords, payments or final confirmations. Folders are aliases the user registered on the PC; window tasks work only in programs the user already opened (Windows only); web.open accepts https only. Tasks that change something on the PC (web.open, window.focus, window.input, window.invoke) wait as `waiting_for_user` until the user confirms them in the O4O Retail web app.',
@@ -295,6 +308,7 @@ export const TOOL_DOCS_EN: Record<string, ToolDocEn> = {
     example: { prompt: 'Does that store have tissue?', input: { slug: 'test-store', query: 'tissue' }, expect: 'Published matching products, or guidance to ask the store with `send_store_message`.' },
   },
   send_store_message: {
+    review: 'Delivers the user’s message to a store (a recipient other than the user), although the MCP annotation is non-destructive.',
     title: 'Ask a store',
     confirmation: 'No separate confirmation step: the tool only adds a new message (not destructive) for the signed-in consumer.',
     sideEffects: 'Adds a question or item request to the store’s O4O inbox (or continues the user’s own conversation). Nothing is bought, reserved or paid; no external message is sent. The input description asks the AI not to include long number sequences such as phone or account numbers.',
@@ -353,10 +367,10 @@ export const ERROR_EN: Array<[string, string]> = [
  * 비밀번호·이메일·키 값은 적지 않는다.
  */
 export const READINESS_EN: Array<[string, string, string]> = [
-  ['20-tool set on production', 'Not enabled', 'Production runs without `MCP_TOOLSET`; ChatGPT 55, general clients 62 and PlayMCP 17 tools are served. Switching to the 20-tool set needs a separate approval.'],
-  ['Kakao PlayMCP (retailtok) submission', 'Unchanged', 'The 17-tool definition submitted to Kakao is not changed by this document.'],
-  ['retailtok test accounts', 'Exist', 'A pilot store owner and a pilot consumer created by `retailtok-seed`. Credentials are given only in the review console, never in documents.'],
-  ['O4O Retail review account', 'Prepared in code, not created', '`review-seed` creates a sandbox store and review account (excluded from real member lists). Running it on production needs the representative’s approval through the `review-env` workflow.'],
-  ['Designated store PC for review', 'Not prepared', 'No seed pairs a PC. Without one, `get_pc_connection` returns `designated: null` with the pairing guide and `request_pc_task` returns `PC_NOT_DESIGNATED`. A real Windows PC test is scheduled with the integrated operational check.'],
-  ['Payments, orders, outbound messages', 'Not involved', 'No tool charges, pays, sends an order to a supplier or sends SMS/e-mail. Muse review can be done without any payment.'],
+  ['Live endpoint', 'Common 17', `${MUSE_ENDPOINT} serves the common 17 tools today. The 20-tool set in this document is generated from code and is not enabled in production; switching needs a separate approval.`],
+  ['Muse connection', 'Not verified', `A real Muse connection to ${MUSE_ENDPOINT} (client registration, OAuth sign-in, token with resource ${MUSE_ENDPOINT}, tool listing) has not been tested.`],
+  ['Kakao PlayMCP review', 'Unchanged', 'The 17-tool submission, its accounts and `COMMON-MCP-TOOLS.md` are not changed by this document.'],
+  ['Muse test accounts', 'Not confirmed', 'Muse needs its own test accounts, separate from the existing Kakao PlayMCP review accounts. They have not been created or confirmed. Credentials are never written in documents.'],
+  ['Designated store PC for review', 'Not confirmed', 'No store PC is paired for the review. Without one, `get_pc_connection` returns `designated: null` with the pairing guide and `request_pc_task` returns `PC_NOT_DESIGNATED`. A real Windows PC test is scheduled with the integrated operational check.'],
+  ['Payments, orders, outbound messages', 'Not involved', 'No tool charges, pays, sends an order to a supplier or sends SMS/e-mail. The Muse review needs no payment.'],
 ];

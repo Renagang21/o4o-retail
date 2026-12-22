@@ -9,7 +9,8 @@ import { MCP_SCOPES } from '@o4o-retail/shared';
 import { buildServer, mcpToolCatalog, PLAY_RESULT_MAX_CHARS, type McpToolset } from './mcp.js';
 import { LIMIT_RULES } from './http/rate-limit.js';
 import { AI_FILES_MAX, AI_PC_TASKS, AI_ROWS_MAX } from './mcp/tools/pc-common.js';
-import { COMMON_INPUT_EN, COMMON_OUTPUT_EN, ERROR_EN, READINESS_EN, SCOPE_EN, TOOL_DOCS_EN } from './mcp-reference-en.js';
+import { COMMON_INPUT_EN, COMMON_OUTPUT_EN, ERROR_EN, MUSE_DOCS, MUSE_ENDPOINT, READINESS_EN, SCOPE_EN, TOOL_DOCS_EN } from './mcp-reference-en.js';
+import { brandFor } from './mcp/define.js';
 
 export type ToolArea = '공통' | '매장' | '공급자' | '협업체' | 'PC 업무 자동화';
 export type ToolRisk = '읽기 전용' | '작성·수정' | '위험(사람 확인 후 실행)';
@@ -169,17 +170,60 @@ export function renderSubmissionTools(srcDir: string): string {
 }
 
 /*
- * 공통 MCP 도구 설명서(docs/reference/COMMON-MCP-TOOLS.md, 영어). 외부 에이전트 심사(PlayMCP·ChatGPT·Muse 등)에 같이 쓴다.
- * - 지금 운영·카카오 제출본(공통 17개, PlayMCP)과 목표 묶음(공통 20개 = 17 + PC 3, MCP_TOOLSET=unified)을 나눠 적는다.
+ * 공통 17개 도구 설명서(docs/reference/COMMON-MCP-TOOLS.md, 영어). PlayMCP 심사와 ChatGPT 17개 재제출에 같이 쓴다.
+ * 공통 묶음은 PlayMCP·ChatGPT 가 같은 정의라 연결 종류 하나(play)로 만든다.
+ */
+export function renderCommonTools(srcDir: string): string {
+  const rows = mcpToolRows(srcDir, 'play', 'common');
+  const who = (r: (typeof rows)[number]) =>
+    r.permission
+      ? `${(permissions[r.permission].kinds as readonly string[]).join(', ')} — ${(permissions[r.permission].roles as readonly string[]).join(', ')}`
+      : r.consent === null
+        ? 'anyone (no sign-in)'
+        : 'any signed-in user';
+  const group = (r: (typeof rows)[number]) => (r.consent === null ? 'Public' : r.permission ? 'Business' : r.name === 'workspace' ? 'Business' : 'Consumer');
+  const order = ['Public', 'Consumer', 'Business'];
+  const sorted = [...rows].sort((x, y) => order.indexOf(group(x)) - order.indexOf(group(y)) || x.name.localeCompare(y.name));
+  const yn = (v: boolean | undefined) => (v ? 'true' : 'false');
+  const lines = [
+    '# O4O Retail (오포오 리테일) — common MCP tools',
+    '',
+    '> Generated from code (`apps/api/src/mcp/tools/*`, `mcp/common-tools.ts`, `http/permissions.ts`). Do not edit by hand: run `pnpm --filter @o4o-retail/api docs:reference`. A test fails when this file and the tool definitions differ.',
+    '',
+    `The same ${rows.length} tools are served today to Kakao PlayMCP (\`https://retailtok.co.kr/mcp\`). After the planned switch (\`MCP_TOOLSET=unified\`) every connection — ChatGPT, Claude and other clients, PlayMCP — gets these tools plus 3 store-PC tools (20 in total): same names, descriptions, input and output schemas, annotations, permission checks and business functions. Read-only ${rows.filter((r) => r.annotations.readOnlyHint).length}, write ${rows.filter((r) => !r.annotations.readOnlyHint).length}. No tool deletes data, sends an order to a supplier, publishes content, or makes a payment.`,
+    '',
+    '- Public tools work without sign-in and return only what a store has published on its O4O homepage. Every other tool needs OAuth sign-in; the server checks the consent scope, the user’s membership and role in the given `orgId`, and the business kind on every call.',
+    '- Results: a Markdown text for the user and the same values as JSON in `structuredContent`. Errors are Markdown text with a next step (`isError: true`).',
+    '- Create tools accept a `requestId`; resending the same request returns the same result instead of creating a duplicate.',
+    '- Results carry no user IDs, email addresses, phone numbers or account numbers. Products the service does not carry are excluded from search results and refused by write tools.',
+    '- Photos: the AI reads a barcode, product name or statement from the photo and passes text; the tools do not receive images.',
+    '',
+    '| Tool | Group | Title | Purpose | readOnly | destructive | idempotent | openWorld | Rationale | OAuth scope | Who can use it |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+  ];
+  for (const r of sorted) {
+    const a = r.annotations;
+    lines.push(
+      `| \`${r.name}\` | ${group(r)} | ${esc(String(a.title ?? ''))} | ${esc(r.description)} | ${yn(a.readOnlyHint)} | ${yn(a.destructiveHint)} | ${yn(a.idempotentHint)} | ${yn(a.openWorldHint)} | ${esc(submissionRationale(r, true))} | \`${r.scope}\` | ${who(r)} |`,
+    );
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+/*
+ * Muse 심사용 공통 MCP 20개 영문 설명서(docs/reference/MUSE-MCP-20-TOOLS.md). 카카오 심사에 연결된 COMMON-MCP-TOOLS.md(위)는 그대로 둔다.
+ * - 운영 https://retailtok.co.kr/mcp 의 지금 묶음(공통 17개)과, 코드에서 메모리 안 연결로 만든 목표 묶음(공통 20개 = 17 + PC 3,
+ *   MCP_TOOLSET=unified, 운영 미적용)을 나눠 적는다. 20개 목록은 운영 tools/list 응답이 아니다.
  * - 입력·출력 칸 형식·필수·범위는 실제 tools/list(메모리 안 MCP 연결, DB 없음)에서, 영어 뜻·시험 예시는 mcp-reference-en.ts 에서.
  * - 도구 정의·영어 원본이 바뀌면 다시 만들어야 시험(test/reference.test.ts)을 통과한다.
  */
 type JsonSchema = { type?: string | string[]; description?: string; enum?: unknown[]; format?: string; pattern?: string; minLength?: number; maxLength?: number; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; default?: unknown; items?: JsonSchema; properties?: Record<string, JsonSchema>; required?: string[]; anyOf?: JsonSchema[] };
 export type ListedTool = { name: string; inputSchema: JsonSchema; outputSchema?: JsonSchema; annotations?: Record<string, unknown>; _meta?: { securitySchemes?: { type: string; scopes?: string[] }[] } };
 
-/** 실제 등록 그대로의 tools/list(o4o-retail 서비스 이름). PlayMCP 연결 기준: common = 공통 17개, unified = 공통 20개 */
-export async function listedTools(toolset: 'common' | 'unified'): Promise<ListedTool[]> {
-  const site = { service: 'o4o-retail' as const, apex: 'example.test', publicOrigin: 'https://example.test', spaces: null, offSpaces: [] };
+/** 코드에서 메모리 안 MCP 연결로 만든 tools/list(운영 응답 아님). PlayMCP 연결 기준: common = 공통 17개, unified = 공통 20개 */
+export async function listedTools(toolset: 'common' | 'unified', service: 'o4o-retail' | 'retailtok' = 'retailtok'): Promise<ListedTool[]> {
+  const site = { service, apex: 'example.test', publicOrigin: 'https://example.test', spaces: null, offSpaces: [] };
   const server = buildServer({} as never, { userId: 'u', email: 'u@example.test', name: 'u' } as never, new Set(MCP_SCOPES), 'mcp:reference', site as never, 'https://example.test/.well-known/oauth-protected-resource', 'play', undefined, toolset);
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'reference', version: '1' });
@@ -230,7 +274,7 @@ const constOf = (srcDir: string, file: string, name: string) => {
   return Number(m[1]!.replaceAll('_', ''));
 };
 
-export async function renderCommonTools(srcDir: string): Promise<string> {
+export async function renderMuseTools(srcDir: string): Promise<string> {
   const [now17, target20] = await Promise.all([listedTools('common'), listedTools('unified')]);
   const in17 = new Set(now17.map((t) => t.name));
   const catalog = new Map(mcpToolCatalog('play', 'unified').map((t) => [t.name, t]));
@@ -262,6 +306,14 @@ export async function renderCommonTools(srcDir: string): Promise<string> {
     if (a.destructiveHint) return 'Sensitive write — overwrites (confirm in chat first)';
     return 'Write — adds a new record';
   };
+  /** 심사상 민감도(MCP 표시와 별개). 쓰기 도구는 모두 영어 원본에 근거를 적는다 */
+  const review = (name: string) => {
+    const r = doc(name).review;
+    const ro = Boolean(catalog.get(name)!.annotations.readOnlyHint);
+    if (ro && r) throw new Error(`mcp-reference-en.ts: 읽기 도구 ${name} 에 심사 민감도가 있습니다`);
+    if (!ro && !r) throw new Error(`mcp-reference-en.ts: 쓰기 도구 ${name} 의 심사 민감도가 없습니다`);
+    return r ? `Sensitive — approve each use` : 'Not sensitive (read-only)';
+  };
   const yn = (v: unknown) => (v ? 'true' : 'false');
   const reads = target20.filter((t) => t.annotations?.readOnlyHint).length;
   const pcScope = 'pc:use';
@@ -272,32 +324,41 @@ export async function renderCommonTools(srcDir: string): Promise<string> {
   const pcDaily = constOf(srcDir, 'modules/pc.ts', 'PC_JOBS_PER_DAY_MAX');
 
   const L: string[] = [
-    '# O4O Retail (오포오 리테일) — common MCP tools (agent review reference)',
+    '# retailtok (리테일톡) — common MCP 20 tools (Muse review reference)',
     '',
-    '> Generated from code (`apps/api/src/mcp/tools/*`, `mcp/common-tools.ts`, `mcp/tools/pc-common.ts`, `http/permissions.ts`, `http/rate-limit.ts`) and the English source `apps/api/src/mcp-reference-en.ts`. Do not edit by hand: run `pnpm --filter @o4o-retail/api docs:reference`. A test fails when this file differs from the tool definitions, when a schema field has no English description, or when a test example does not pass the tool’s input validation.',
+    '> Generated from code (`apps/api/src/mcp/tools/*`, `mcp/common-tools.ts`, `mcp/tools/pc-common.ts`, `mcp/play.ts`, `http/permissions.ts`, `http/rate-limit.ts`) and the English source `apps/api/src/mcp-reference-en.ts`. Do not edit by hand: run `pnpm --filter @o4o-retail/api docs:reference`. A test fails when this file differs from the code, when a schema field has no English description, or when a test example does not pass the tool’s input validation.',
+    '>',
+    '> This document is for the Muse review only. The English tool guide linked to the Kakao PlayMCP review, `COMMON-MCP-TOOLS.md`, is a separate file and is not changed.',
     '',
-    'Input field types, required flags and limits below are copied from the live `tools/list` response. Field explanations are written in English for reviewers; the tool definitions themselves keep their Korean field descriptions. The service is named “O4O Retail(오포오 리테일)” on the O4O Retail server and “retailtok(리테일톡)” on the retailtok server; tool names, inputs and behaviour are the same.',
+    `MCP endpoint: **${MUSE_ENDPOINT}** (Streamable HTTP, POST).`,
     '',
-    '## 1. Two tool sets: today (17) and target (20)',
+    '## 1. Live 17 tools and the generated 20-tool target',
     '',
-    '| Set | Tools | Where it is served now | Status |',
+    `> **Important:** the 20-tool list in this document is **generated in memory from the code** with \`MCP_TOOLSET=unified\`. It is **not** a capture of the live \`tools/list\` of ${MUSE_ENDPOINT}. Today that endpoint serves the ${now17.length} tools of the common set; the 20-tool set appears there only after the switch is approved and deployed.`,
+    '',
+    '| Set | Tools | Source of this list | Status |',
     '| --- | --- | --- | --- |',
-    `| Common 17 | ${now17.length} | Kakao PlayMCP connections (retailtok \`/mcp\`, O4O Retail \`/mcp/play\`) | In production. This is the set submitted to Kakao PlayMCP; this document does not change it. |`,
-    `| Common 20 | ${target20.length} = the ${now17.length} above + ${target20.length - now17.length} store-PC tools | Every external AI connection (ChatGPT, Claude and other clients, PlayMCP) after the switch \`MCP_TOOLSET=unified\` | Target. Implemented and tested, **not enabled in production**. Until the switch, ChatGPT and general clients keep their earlier tool sets. |`,
+    `| Common 17 (live) | ${now17.length} | Same definitions as the live ${MUSE_ENDPOINT} (also submitted to Kakao PlayMCP) | In production; unchanged by this document |`,
+    `| Common 20 (target) | ${target20.length} = ${now17.length} + ${target20.length - now17.length} store-PC tools | Generated in memory from code (\`MCP_TOOLSET=unified\`), not from the live endpoint | **Not enabled in production**; switching needs a separate approval |`,
     '',
-    `Within the 20-tool set: read-only ${reads}, write ${target20.length - reads}. The ${now17.length} shared tools have identical definitions in both sets (same names, descriptions, schemas, annotations and permission checks). No tool deletes data, sends an order to a supplier, publishes content, makes a purchase or payment, or sends SMS/e-mail.`,
+    `Within the 20-tool set: read-only ${reads}, write ${target20.length - reads}. The ${now17.length} shared tools have identical definitions in both sets (a test compares both generated \`tools/list\` responses). No tool deletes data, sends an order to a supplier, publishes content, makes a purchase or payment, or sends SMS/e-mail.`,
     '',
-    '| Tool | Group | Title | Common 17 (today) | Common 20 (target) | Kind | readOnly | destructive | idempotent | openWorld | OAuth scope | Who can use it |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '“MCP annotations” are the hints the server declares (`readOnlyHint`, `destructiveHint`, …). “Review sensitivity” is our recommendation for Muse’s own approval policy and is stricter: every write tool is marked sensitive, including tools whose annotation says non-destructive (see section 3).',
+    '',
+    '| Tool | Group | Title | Common 17 (live) | Common 20 (target) | MCP annotation kind | readOnly | destructive | idempotent | openWorld | Review sensitivity | OAuth scope | Who can use it |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...tools.map((t) => {
       const a = t.annotations ?? {};
-      return `| \`${t.name}\` | ${groupOf(t.name)} | ${esc(doc(t.name).title)} | ${in17.has(t.name) ? 'yes' : '—'} | yes | ${kindOf(t.name)} | ${yn(a.readOnlyHint)} | ${yn(a.destructiveHint)} | ${yn(a.idempotentHint)} | ${yn(a.openWorldHint)} | \`${scopeOf(t)}\` | ${who(t.name)} |`;
+      return `| \`${t.name}\` | ${groupOf(t.name)} | ${esc(doc(t.name).title)} | ${in17.has(t.name) ? 'yes' : '—'} | yes | ${kindOf(t.name)} | ${yn(a.readOnlyHint)} | ${yn(a.destructiveHint)} | ${yn(a.idempotentHint)} | ${yn(a.openWorldHint)} | ${review(t.name)} | \`${scopeOf(t)}\` | ${who(t.name)} |`;
     }),
     '',
     '## 2. Authentication, consent and permissions',
     '',
     '- **Public tools** (`find_stores`, `get_store_homepage`, `search_public_products`) need no sign-in (`securitySchemes: noauth`) and return only what a store published on its O4O homepage.',
-    '- **All other tools** need OAuth 2.1 sign-in (authorization code flow; `securitySchemes: oauth2` with the scope listed per tool). The user signs in to O4O Retail itself; the AI never receives the password. Kakao PlayMCP connections use the token PlayMCP obtains through the same O4O sign-in and consent.',
+    '- **All other tools** need OAuth 2.1 sign-in (authorization code flow; `securitySchemes: oauth2` with the scope listed per tool). The user signs in to retailtok itself; the AI never receives the password.',
+    `- **Token for a general client such as Muse:** an OAuth access token (JWT) issued for the resource \`${MUSE_ENDPOINT}\` (request it with \`resource=${MUSE_ENDPOINT}\`; the token audience must be that resource). Protected-resource metadata: \`${new URL(MUSE_ENDPOINT).origin}/.well-known/oauth-protected-resource/mcp\`.`,
+    '- **Kakao tokens are different:** the opaque (non-JWT) tokens issued to Kakao PlayMCP are accepted only for clients registered with the PlayMCP callback. A general client cannot use them and must use its own JWT as above; an invalid, expired or revoked token returns HTTP 401 with `WWW-Authenticate`.',
+    `- **Origin:** a request that carries an \`Origin\` header other than \`${new URL(MUSE_ENDPOINT).origin}\` is rejected with HTTP 403. Server-to-server calls without an \`Origin\` header are not affected.`,
     '- On **every call** the server checks: the consent scope of the connection, the user’s membership and role in the given `orgId`, the business kind, and the store’s service period. Data of one business is never returned for another; another business’s ID returns `FORBIDDEN` or `NOT_FOUND`.',
     '- **Consent refused**: if the user declines the consent screen, no token is issued and no tool is connected. Disconnecting later in the web app (or removing a membership, or suspending a business) takes effect on the next call.',
     '',
@@ -321,6 +382,16 @@ export async function renderCommonTools(srcDir: string): Promise<string> {
     `| Sensitive write — overwrites | ${tools.filter((t) => kindOf(t.name).includes('overwrites')).map((t) => `\`${t.name}\``).join(', ')} | \`destructiveHint: true\`: the AI confirms with the user in the chat before calling. |`,
     `| Sensitive write — confirmed in the web app | ${tools.filter((t) => kindOf(t.name).includes('web app')).map((t) => `\`${t.name}\``).join(', ')} | Only creates a request. State-changing PC tasks wait as \`waiting_for_user\` until the user confirms them in the O4O Retail web app. |`,
     '',
+    '### Review sensitivity (recommended Muse approval policy)',
+    '',
+    `Following the Muse platform documentation (${MUSE_DOCS} §§3, 5), we recommend that Muse treats **every write tool as a sensitive action and asks the user to approve each use**. This is independent of the MCP annotations above: for example \`send_store_message\` is annotated non-destructive (it only adds a message) but it **delivers the message to the store, a recipient other than the user**, so it is listed as sensitive.`,
+    '',
+    '| Tool | MCP annotation kind | Review sensitivity | Why |',
+    '| --- | --- | --- | --- |',
+    ...tools.filter((t) => !t.annotations?.readOnlyHint).map((t) => `| \`${t.name}\` | ${kindOf(t.name)} | ${review(t.name)} | ${esc(doc(t.name).review!)} |`),
+    '',
+    '**Two different confirmations for `request_pc_task`.** (1) Muse asks the user to approve **each call** before the request is sent to retailtok. (2) For state-changing PC tasks (`web.open`, `window.focus`, `window.input`, `window.invoke`, and procedures containing them) retailtok additionally keeps the task as `waiting_for_user` until the user confirms it **in the retailtok web app**. One does not replace the other: Muse approval only creates the request; nothing changes on the PC until the web confirmation.',
+    '',
     '- Every successful write is recorded in the audit log (`mcp.write`, with the connection).',
     '- Results carry no user IDs, e-mail addresses, phone numbers or account numbers. Customer names and contacts are not returned to stores. PC Excel results mask phone, e-mail, resident-registration and card numbers.',
     '- Photos: the AI reads a barcode, product name or invoice from the user’s photo and passes text; tools do not receive images.',
@@ -343,7 +414,7 @@ export async function renderCommonTools(srcDir: string): Promise<string> {
     `| Store PC daily | ${pcDaily} tasks per store per day (\`PC_DAILY_LIMIT\`) |`,
     `| PC results to the AI | ${AI_FILES_MAX} newest spreadsheet files; ${AI_ROWS_MAX} rows per Excel read |`,
     '',
-    '## 5. Review readiness (test accounts, designated PC)',
+    '## 5. Review readiness (connection, test accounts, designated PC)',
     '',
     '| Item | Status | Detail |',
     '| --- | --- | --- |',
@@ -364,7 +435,8 @@ export async function renderCommonTools(srcDir: string): Promise<string> {
       esc(purpose),
       '',
       `- Sets: common 17 ${in17.has(t.name) ? 'yes' : 'no (added in the 20-tool set)'}; common 20 yes.`,
-      `- Kind: ${kindOf(t.name)} (readOnly ${yn(a.readOnlyHint)}, destructive ${yn(a.destructiveHint)}, idempotent ${yn(a.idempotentHint)}, openWorld ${yn(a.openWorldHint)}).`,
+      `- MCP annotation kind: ${kindOf(t.name)} (readOnly ${yn(a.readOnlyHint)}, destructive ${yn(a.destructiveHint)}, idempotent ${yn(a.idempotentHint)}, openWorld ${yn(a.openWorldHint)}).`,
+      `- Review sensitivity: ${review(t.name)}.`,
       `- Sign-in and scope: \`${scopeOf(t)}\`. Business permission: ${c.permission ? `\`${c.permission}\`` : '—'}. Who: ${who(t.name)}.`,
       `- User confirmation: ${esc(d.confirmation)}`,
       `- Side effects: ${esc(d.sideEffects)}`,
@@ -407,5 +479,5 @@ export async function renderCommonTools(srcDir: string): Promise<string> {
     );
     if (d.errors?.length) L.push(`Tool-specific errors: ${d.errors.map((e) => `\`${e}\``).join(', ')}.`, '');
   }
-  return L.join('\n');
+  return brandFor('retailtok')(L.join('\n'));
 }
