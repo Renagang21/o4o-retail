@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const PLUGIN_DIR = join(root, 'integrations/chatgpt-plugin');
 export const PLUGIN_FILES = ['plugin.json', 'mcp.json', 'assets/logo.png', 'skills/o4o-retail-start/SKILL.md'];
-/** 공통 17개 판에서 바뀌는 파일만 담은 폴더(대표자 결정 2026-12-16: ChatGPT 최종 구성은 PlayMCP 와 같은 17개) */
+/** 공통 20개 후보판(2.0.0)에서 바뀌는 파일만 담은 폴더(폴더 이름은 그대로). 모든 외부 AI 연결에 공통 17 + PC 3(대표자 결정 2026-12-19), #45 검증 후보 */
 export const NEXT_DIR = join(root, 'integrations/chatgpt-plugin-17');
 /** overlay 에 있으면 그 파일, 없으면 dir 의 파일 */
 const pathOf = (dir, overlay, f) => (overlay && listFiles(overlay).includes(f) ? join(overlay, f) : join(dir, f));
@@ -114,7 +114,7 @@ export function zipFiles(entries) {
   return Buffer.concat([...local, centralBuf, end]);
 }
 
-/** ChatGPT 연결에 쓰지 않는 동의 범위(범용 PC 도구는 ChatGPT 도구 묶음에서 뺐다, R1-6) */
+/** 지금 심사본(55개, legacy)의 ChatGPT 연결에 쓰지 않는 동의 범위(범용 PC 도구는 그 묶음에서 뺐다, R1-6). 20개 후보판(overlay)은 PC 3개가 pc:use 를 쓴다(동의 화면에서 선택) */
 export const CHATGPT_EXCLUDED_SCOPES = ['pc:use'];
 const SUBTITLE_MAX = 30;
 const DESCRIPTION_MAX = 4000;
@@ -125,7 +125,7 @@ const DESCRIPTION_MAX = 4000;
  * - 번역: subtitle 30자, description 4000자 이하, 비어 있지 않음
  * - defaultPrompt: '@' 금지(ChatGPT 가 다른 앱 호출로 읽는다)
  * - 임시 문구(TODO·TBD·placeholder·임시·작성 중) 금지
- * - mcp.json baseScopes 에 ChatGPT 에서 쓰지 않는 범위가 없어야 한다
+ * - 지금 심사본(overlay 없음): mcp.json baseScopes 에 그 묶음에서 쓰지 않는 범위가 없어야 한다
  */
 export function checkSubmission(dir = PLUGIN_DIR, overlay = undefined) {
   const problems = [];
@@ -153,7 +153,7 @@ export function checkSubmission(dir = PLUGIN_DIR, overlay = undefined) {
     problems.push(`onboardingSkill 은 묶음에 든 SKILL.md 의 ./ 상대 경로여야 합니다: ${onboarding}`);
   }
   const scopes = mcp?.mcpServers?.['o4o-retail']?.extensions?.['com.openai']?.auth?.baseScopes ?? [];
-  for (const sc of CHATGPT_EXCLUDED_SCOPES) if (scopes.includes(sc)) problems.push(`mcp.json baseScopes 에 ChatGPT 에서 쓰지 않는 범위가 있습니다: ${sc}`);
+  if (!overlay) for (const sc of CHATGPT_EXCLUDED_SCOPES) if (scopes.includes(sc)) problems.push(`mcp.json baseScopes 에 ChatGPT 에서 쓰지 않는 범위가 있습니다: ${sc}`);
   return problems;
 }
 

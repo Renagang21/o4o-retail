@@ -19,6 +19,7 @@
               "retail:write",
               "ledger:write",
               "content:write",
+              "pc:use",
               "offline_access"
             ]
           }

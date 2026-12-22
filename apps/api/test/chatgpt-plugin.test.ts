@@ -141,14 +141,15 @@ describe('제출 ZIP 스크립트(scripts/build-chatgpt-plugin-zip.mjs)', () => 
 });
 
 /**
- * 공통 17개 판(integrations/chatgpt-plugin-17, 전환 준비). ChatGPT 최종 구성은 PlayMCP 와 같은 17개(대표자 결정 2026-12-16).
- * 바뀌는 파일(plugin.json·SKILL.md·mcp.json)만 두고 나머지는 지금 심사본을 쓴다.
+ * 공통 20개 후보판(integrations/chatgpt-plugin-17, 2.0.0, 폴더 이름은 그대로). 모든 외부 AI 연결에 공통 17 + PC 3(대표자 결정 2026-12-19).
+ * o4o-management #45(2026-12-22): 검증 후보. 개수·제출 범위 최종 확정은 별도. 바뀌는 파일(plugin.json·SKILL.md·mcp.json)만 두고 나머지는 지금 심사본을 쓴다.
  */
-describe('ChatGPT 플러그인 제출 묶음 — 공통 17개 판', () => {
+describe('ChatGPT 플러그인 제출 묶음 — 공통 20개 후보판', () => {
   const next = resolve(__dirname, '../../../integrations/chatgpt-plugin-17');
   const p17 = JSON.parse(readFileSync(resolve(next, 'plugin.json'), 'utf8'));
   const e17 = p17.extensions['com.openai'];
-  const common = new Set(mcpToolCatalog('chatgpt', 'common').map((t) => t.name));
+  const common = new Set(mcpToolCatalog('chatgpt', 'unified').map((t) => t.name));
+  const pcTools = new Set(mcpToolCatalog('chatgpt', 'unified').filter((t) => t.consent === 'pc:use').map((t) => t.name));
   const script = pathToFileURL(resolve(__dirname, '../../../scripts/build-chatgpt-plugin-zip.mjs')).href;
 
   it('목록 문구 길이·주소·이름은 심사본과 같은 규칙, 이름·주소·로고는 심사본과 같다', () => {
@@ -165,10 +166,15 @@ describe('ChatGPT 플러그인 제출 묶음 — 공통 17개 판', () => {
     expect(JSON.stringify(p17)).not.toMatch(/password|비밀번호|test_credentials|무료|할인|약국|pharmac/i);
   });
 
-  it('심사 사례: 양성 5(도구는 모두 공통 17개 안)·음성 3', () => {
+  it('심사 사례: 양성 6(도구는 모두 공통 20개 안, PC 3개를 쓰는 사례 하나)·음성 4(PC 범위 밖 요청 하나)', () => {
     const { positive, negative } = e17.review.test_cases;
-    expect(positive).toHaveLength(5);
-    expect(negative).toHaveLength(3);
+    expect(common.size).toBe(20);
+    expect([...pcTools].sort()).toEqual(['get_pc_connection', 'get_pc_task', 'request_pc_task']);
+    expect(positive).toHaveLength(6);
+    expect(negative).toHaveLength(4);
+    const triggered = positive.flatMap((c: { tools_triggered: string }) => c.tools_triggered.split(',').map((x) => x.trim()));
+    for (const t of pcTools) expect(triggered, t).toContain(t);
+    expect(JSON.stringify(e17)).not.toMatch(/\b17 tools\b/);
     for (const c of positive) {
       expect(c.description && c.prompt && c.expected_behavior).toBeTruthy();
       for (const t of String(c.tools_triggered).split(',').map((s) => s.trim())) expect(common.has(t), t).toBe(true);
@@ -180,24 +186,25 @@ describe('ChatGPT 플러그인 제출 묶음 — 공통 17개 판', () => {
     }
   });
 
-  it('첫 사용 안내는 공통 17개 도구만 가리키고 17개 모두를 다룬다', () => {
+  it('첫 사용 안내는 공통 20개 도구만 가리키고 PC 3개를 포함해 모두를 다룬다', () => {
     const md = readFileSync(resolve(next, 'skills/o4o-retail-start/SKILL.md'), 'utf8');
     const front = /^---\nname: ([a-z0-9-]+)\ndescription: (.+)\n---\n/.exec(md);
     expect(front?.[1]).toBe('o4o-retail-start');
     expect(front![2]!.length).toBeLessThanOrEqual(1024);
     const named = new Set<string>();
     for (const m of md.matchAll(/`([a-z_]+)`/g)) {
-      if (/^(orgId|requestId|screenUrl|nextAction|hasMore|defaultOrgs|applyUrl|tools)$/.test(m[1]!)) continue;
+      if (/^(orgId|requestId|screenUrl|nextAction|hasMore|defaultOrgs|applyUrl|tools|waiting_for_user)$/.test(m[1]!)) continue;
       expect(common.has(m[1]!), m[1]).toBe(true);
       named.add(m[1]!);
     }
     // 첫 사용 안내에 이름이 없어도 되는 도구: 설명만으로 고르는 조회·답하기 도구
+    for (const t of pcTools) expect(named.has(t), t).toBe(true);
     const unnamed = [...common].filter((t) => !named.has(t)).sort();
     const quiet = ['add_listings', 'list_customer_messages', 'list_listings', 'list_orders', 'reply_customer_message'];
     for (const t of unnamed) expect(quiet, t).toContain(t);
   });
 
-  it('mcp.json: 주소·OAuth 는 심사본과 같고, 동의 범위는 17개 도구가 실제로 쓰는 것과 offline_access 만', () => {
+  it('mcp.json: 주소·OAuth 는 심사본과 같고, 동의 범위는 20개 도구가 실제로 쓰는 것(pc:use 포함, 동의 화면에서 선택·기본 꺼짐)과 offline_access 만', () => {
     const base = JSON.parse(readFileSync(resolve(__dirname, '../../../integrations/chatgpt-plugin/mcp.json'), 'utf8'));
     const m17 = JSON.parse(readFileSync(resolve(next, 'mcp.json'), 'utf8'));
     const auth = (m: typeof base) => m.mcpServers['o4o-retail'].extensions['com.openai'].auth;
@@ -205,11 +212,12 @@ describe('ChatGPT 플러그인 제출 묶음 — 공통 17개 판', () => {
     const { baseScopes: _b, ...baseRest } = auth(base);
     expect(rest).toEqual(baseRest);
     expect(m17.mcpServers['o4o-retail'].url).toBe(base.mcpServers['o4o-retail'].url);
-    const used = new Set(mcpToolCatalog('chatgpt', 'common').map((t) => t.consent).filter(Boolean));
+    const used = new Set(mcpToolCatalog('chatgpt', 'unified').map((t) => t.consent).filter(Boolean));
+    expect(used.has('pc:use')).toBe(true);
     expect(baseScopes).toEqual([...MCP_SCOPES.filter((sc) => used.has(sc)), MCP_OFFLINE_SCOPE]);
   });
 
-  it('--next ZIP: 17개 판 파일을 우선하고 나머지는 심사본에서 가져와 검사를 통과한다', async () => {
+  it('--next ZIP: 20개 후보판 파일을 우선하고 나머지는 심사본에서 가져와 검사를 통과한다', async () => {
     const m = await import(script);
     expect(m.checkPluginFiles(dir, m.NEXT_DIR)).toEqual([]);
     const r = m.buildPluginZip({ overlay: m.NEXT_DIR });
