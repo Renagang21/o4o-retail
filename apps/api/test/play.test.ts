@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { outcomeOf } from '../src/mcp.js';
 import { aiChannelOf } from '../src/mcp/channel.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 import { mcpClient } from './mcp-client.js';
@@ -119,6 +120,12 @@ describe('PlayMCP 지연 인증·토큰', () => {
     // 다른 사업체는 권한 오류(사업체 범위 확인은 /mcp 와 같다)
     const other = result(await play(accessToken, 'tools/call', { name: 'list_listings', arguments: { orgId: '00000000-0000-4000-8000-000000000000' } }));
     expect(other.isError).toBe(true);
+
+    // 이 묶음에 없는 도구(옛 목록·다른 묶음의 PC 도구)는 서버 오류·재시도 안내가 아니라 입력 오류로 돌려준다
+    const unknown = result(await play(accessToken, 'tools/call', { name: 'request_pc_task', arguments: { orgId: storeId } }));
+    expect(unknown.isError).toBe(true);
+    expect(unknown.structuredContent?.error).toMatchObject({ code: 'INVALID_TOOL_INPUT', message: '이 연결에 없는 도구입니다.' });
+    expect(outcomeOf(unknown)).toEqual({ ok: false, code: 'INVALID_TOOL_INPUT', kind: 'request' });
 
     // 연결을 해제하면 다음 호출부터 401
     await c.revokeConsent(owner, clientId);

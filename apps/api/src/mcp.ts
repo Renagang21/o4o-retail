@@ -388,6 +388,7 @@ export function outputSchemaOf(output: ToolOutput) {
 export const INVALID_TOOL_INPUT_NEXT =
   '입력 형식이 지금 도구 정의와 다릅니다. ChatGPT 는 앱(플러그인) 설정에서 O4O Retail 을 새로 고침(Refresh)한 뒤 다시 시도하고, 그래도 같으면 입력값을 확인하세요.';
 /** PlayMCP 용(ChatGPT 안내를 싣지 않는다) */
+export const UNKNOWN_TOOL_NEXT = '도구 목록을 다시 받아 그 안에 있는 도구만 쓰세요.';
 export const PLAY_INVALID_TOOL_INPUT_NEXT = '입력 형식이 지금 도구 정의와 다릅니다. 도구 설명의 입력 항목을 확인해 다시 시도하세요.';
 
 /** 업무 함수가 다음 할 일을 따로 적지 않은 오류의 기본 안내(외부 AI 가 멈추지 않고 다음 행동을 고르게) */
@@ -570,7 +571,10 @@ export function buildServer(
   const toolErrorOf = (message: string) =>
     /Input validation error/.test(message)
       ? errorResult({ code: 'INVALID_TOOL_INPUT', message: message.replace(/^MCP error -?\d+: /, ''), nextAction: play ? PLAY_INVALID_TOOL_INPUT_NEXT : INVALID_TOOL_INPUT_NEXT })
-      : errorResult({ code: 'INTERNAL', message: '처리 중 오류가 발생했습니다.', nextAction: '잠시 후 다시 시도하세요.' });
+      : /^MCP error -?\d+: Tool .+ (not found|disabled)$/.test(message)
+        ? // 이 연결의 도구 목록에 없는 이름(예: 옛 목록을 쓰는 AI). 서버 오류로 세거나 다시 시도하라고 하지 않는다
+          errorResult({ code: 'INVALID_TOOL_INPUT', message: '이 연결에 없는 도구입니다.', nextAction: UNKNOWN_TOOL_NEXT })
+        : errorResult({ code: 'INTERNAL', message: '처리 중 오류가 발생했습니다.', nextAction: '잠시 후 다시 시도하세요.' });
 
   const requireConsent = (need: McpScope) => {
     if (!granted.has(need)) {
