@@ -125,6 +125,40 @@ export function screenVideoEmbed(url: string): string | null {
   return null;
 }
 
+/**
+ * 이용 가이드 영상(o4o-management #46): 유튜브 **개별 영상 시청 주소**만 받는다.
+ * - 받는 것: https://www.youtube.com/watch?v=ID (youtube.com·m.youtube.com 포함), https://youtu.be/ID. ID 는 유튜브 영상 ID 11자.
+ * - 받지 않는 것: 채널(@이름·/channel/)·재생목록 전용(list 만)·쇼츠·embed·다른 사이트·http.
+ * - 시청 주소는 ID 로 다시 만든다(재생목록·시작 시각 같은 덧붙은 값은 버린다). 재생 칸은 youtube-nocookie, 자동재생 없음.
+ * 매장 TV 화면 영상(screenVideoEmbed: 자동재생·소리 끔·반복)과는 따로 둔다.
+ */
+export interface GuideVideo {
+  id: string;
+  watchUrl: string;
+  embedUrl: string;
+}
+const YOUTUBE_WATCH_HOSTS = new Set(['www.youtube.com', 'youtube.com', 'm.youtube.com']);
+export function guideVideoOf(url: string): GuideVideo | null {
+  let u: URL;
+  try {
+    u = new URL(url.trim());
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
+  let id: string | null = null;
+  if (u.hostname === 'youtu.be') id = /^\/([^/]+)\/?$/.exec(u.pathname)?.[1] ?? null;
+  else if (YOUTUBE_WATCH_HOSTS.has(u.hostname) && /^\/watch\/?$/.test(u.pathname)) id = u.searchParams.get('v');
+  if (!id || !/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
+  return { id, watchUrl: `https://www.youtube.com/watch?v=${id}`, embedUrl: `https://www.youtube-nocookie.com/embed/${id}?rel=0&playsinline=1` };
+}
+/** 가이드 영상 주소 입력값(저장 연동 때 쓴다). 통과하면 다시 만든 시청 주소로 바꾼다 */
+export const guideVideoUrl = z
+  .string()
+  .max(500)
+  .refine((v) => guideVideoOf(v) !== null, '유튜브 개별 영상 주소(youtube.com/watch?v=… 또는 youtu.be/…)를 넣어 주세요')
+  .transform((v) => guideVideoOf(v)!.watchUrl);
+
 const hhmm = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, '시각은 00:00~23:59');
 
 /** 화면 한 칸: 콘텐츠 또는 외부 영상. 요일·시간대를 정하면 그때만 보인다(한국 시간) */

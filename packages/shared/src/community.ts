@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { guideVideoOf } from './content.js';
 
 /*
  * 커뮤니티 (대표자 결정 2026-12-09 C5, 약국 forum-core 설계 계승: 포럼·글·댓글·좋아요·신고·포럼 개설 요청·회원 전용 포럼).
@@ -19,6 +20,13 @@ export const postTypeLabel: Record<PostType, string> = { discussion: '이야기'
 export const articleKinds = ['notice', 'news', 'content', 'resource'] as const;
 export type ArticleKind = (typeof articleKinds)[number];
 export const articleKindLabel: Record<ArticleKind, string> = { notice: '공지', news: '소식', content: '콘텐츠', resource: '자료' };
+/**
+ * 운영자가 쓰는 글 종류. 'guide'(영상 가이드, o4o-management #46)는 비로그인 공개 '영상 가이드' 목록에만 나오고
+ * 회원 커뮤니티 운영 글 목록·상세에는 나오지 않는다. 바깥 링크는 유튜브 개별 시청 주소만(guideVideoOf).
+ */
+export const adminArticleKinds = [...articleKinds, 'guide'] as const;
+export type AdminArticleKind = (typeof adminArticleKinds)[number];
+export const adminArticleKindLabel: Record<AdminArticleKind, string> = { ...articleKindLabel, guide: '영상 가이드' };
 
 const text = (min: number, max: number) => z.string().trim().min(min).max(max);
 
@@ -47,12 +55,25 @@ export const postQuery = z.object({
   size: z.coerce.number().int().min(5).max(50).default(20),
 });
 export const articleInput = z.object({
-  kind: z.enum(articleKinds),
+  kind: z.enum(adminArticleKinds),
   title: text(2, 200),
   summary: text(0, 500).default(''),
   body: text(0, 20000).default(''),
   /** 자료·콘텐츠: 바깥 링크(https) */
   linkUrl: z.url({ protocol: /^https$/ }).max(500).nullable().default(null),
   published: z.boolean().default(false),
-});
+})
+  .superRefine((v, ctx) => {
+    if (v.kind === 'guide' && !(v.linkUrl && guideVideoOf(v.linkUrl)))
+      ctx.addIssue({ code: 'custom', path: ['linkUrl'], message: '영상 가이드는 유튜브 개별 영상 주소(youtube.com/watch?v=… 또는 youtu.be/…)가 필요합니다' });
+  })
+  // 영상 가이드 주소는 다시 만든 시청 주소로 저장한다(재생목록·시작 시각 같은 덧붙은 값은 버림)
+  .transform((v) => (v.kind === 'guide' && v.linkUrl ? { ...v, linkUrl: guideVideoOf(v.linkUrl)!.watchUrl } : v));
 export type ArticleInput = z.infer<typeof articleInput>;
+/** 비로그인 공개 영상 가이드 목록의 한 줄 */
+export interface PublicGuideVideo {
+  id: string;
+  title: string;
+  summary: string;
+  url: string;
+}

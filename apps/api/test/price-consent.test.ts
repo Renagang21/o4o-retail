@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TossClient, TossPayment } from '../src/billing/toss.js';
 import { notifications, subscriptionPrices, subscriptions } from '../src/db/schema/index.js';
@@ -34,18 +34,26 @@ const advance = (iso: string) => {
 
 let t: Awaited<ReturnType<typeof createTestApp>>;
 let admin: Client;
+let priceIds: string[] = [];
 
 beforeAll(async () => {
   t = await createTestApp({ toss, now: () => clock });
   admin = await signUp(t, 'pc-admin');
   await makeAdmin(t, admin);
   // 30,000원 → 2027-02-15부터 40,000원 (가격 이력은 시계와 무관하게 직접 넣는다)
-  await t.db.insert(subscriptionPrices).values([
-    { amountWon: 30000, effectiveFrom: new Date('2027-01-01T00:00:00Z') },
-    { amountWon: 40000, effectiveFrom: new Date('2027-02-15T00:00:00Z') },
-  ]);
+  priceIds = (
+    await t.db
+      .insert(subscriptionPrices)
+      .values([
+        { amountWon: 30000, effectiveFrom: new Date('2027-01-01T00:00:00Z') },
+        { amountWon: 40000, effectiveFrom: new Date('2027-02-15T00:00:00Z') },
+      ])
+      .returning({ id: subscriptionPrices.id })
+  ).map((r) => r.id);
 });
 afterAll(async () => {
+  // 시험 파일들이 한 DB 를 함께 쓴다. 이 파일의 인상 가격이 남으면 뒤 파일(billing 등)의 갱신이 '동의 대기'가 된다
+  if (priceIds.length) await t.db.delete(subscriptionPrices).where(inArray(subscriptionPrices.id, priceIds));
   await t.app.close();
 });
 
@@ -58,6 +66,8 @@ async function subscribed(label: string) {
   return { owner, org };
 }
 const subOf = async (org: string) => (await t.db.query.subscriptions.findFirst({ where: eq(subscriptions.orgId, org) }))!;
+// 동의 요청 작업은 DB 의 모든 구독을 본다. 다른 시험 파일이 실제 날짜로 만든 구독도 있으므로 이 시험이 만든 구독만 확인한다
+const requestedFor = async (org: string) => (await subOf(org)).priceConsentRequestedFor?.toISOString() ?? null;
 const kinds = async (org: string, kind: string) =>
   (await t.db.select().from(notifications).where(and(eq(notifications.orgId, org), eq(notifications.kind, kind)))).map((n) => n.message);
 
@@ -81,7 +91,9 @@ describe('이용료 인상 동의', () => {
     });
     expect(tooEarly.body.error.code).toBe('PRICE_CONSENT_NOT_OPEN');
     // 동의 요청도 아직 보내지 않는다
-    expect((await t.billing.runPriceConsentRequests()).requested).toBe(0);
+    await t.billing.runPriceConsentRequests();
+    expect(await requestedFor(early.org)).toBeNull();
+    expect(await kinds(early.org, 'billing.price_change')).toEqual([]);
   });
 
   it('결제일 전 30일 안에 들어오면 한 번만 동의를 요청한다', async () => {
@@ -89,8 +101,14 @@ describe('이용료 인상 동의', () => {
     rejecter = await subscribed('pc-reject');
     accepter = await subscribed('pc-accept');
     // early(2/20), rejecter·accepter(2/28) 모두 30일 안
-    expect((await t.billing.runPriceConsentRequests()).requested).toBe(3);
-    expect((await t.billing.runPriceConsentRequests()).requested).toBe(0);
+    expect((await t.billing.runPriceConsentRequests()).requested).toBeGreaterThanOrEqual(3);
+    await t.billing.runPriceConsentRequests();
+    expect(await requestedFor(early.org)).toBe('2027-02-20T01:00:00.000Z');
+    for (const s of [early, rejecter, accepter]) {
+      if (s !== early) expect(await requestedFor(s.org)).toBe('2027-02-28T01:00:00.000Z');
+      // 두 번 돌려도 한 번만 알린다
+      expect(await kinds(s.org, 'billing.price_change')).toHaveLength(1);
+    }
     const [msg] = await kinds(rejecter.org, 'billing.price_change');
     expect(msg).toContain('40,000원');
     expect(msg).toContain('동의하지 않으면 결제되지 않고');
@@ -152,8 +170,11 @@ describe('이용료 인상 동의', () => {
     advance('2027-03-05T01:00:00Z');
     const view = await owner.request('GET', '/api/org/billing', { org });
     expect(view.body.priceConsent).toMatchObject({ amountWon: 40000, previousWon: null, open: true });
-    expect((await t.billing.runPriceConsentRequests()).requested).toBe(1);
-    expect((await kinds(org, 'billing.price_change'))[0]).toContain('무료 이용에서');
+    await t.billing.runPriceConsentRequests();
+    expect(await requestedFor(org)).toBe('2027-04-01T01:00:00.000Z');
+    const changed = await kinds(org, 'billing.price_change');
+    expect(changed).toHaveLength(1);
+    expect(changed[0]).toContain('무료 이용에서');
     converted = { owner, org };
 
     advance('2027-04-01T02:00:00Z');
