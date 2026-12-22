@@ -1,4 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { adminScreens } from '@o4o-retail/shared';
 import { ADMIN, BASE, activeOrg, call, openWork, signIn, signUp } from './helpers';
 
@@ -434,5 +435,67 @@ test('매장 홈페이지 → 이 매장에 문의하기 → 내 문의에서 �
   await openWork(page, '고객 문의');
   await expect(page.getByText('건전지 AA 상품을 들여 주실 수 있을까요?')).toBeVisible();
   await consumerCtx.close();
+  await admin.dispose();
+});
+
+test('거래장 초안·정정 초안 편집: 휴대폰 320~412·PC 에서 문서가 가로로 넘치지 않고 줄 표 안에서만 밀린다', async ({ page }) => {
+  test.setTimeout(90_000);
+  const admin = await request.newContext({ baseURL: BASE });
+  await signIn(admin, ADMIN.email, ADMIN.password);
+  await signUp(page.request, 'ds-ledger');
+  const store = await activeOrg(page.request, admin, 'store', '폭 시험 거래장');
+  const doc = (no: string) => ({
+    documentType: 'purchase', sellerName: '가상유통', documentNumber: no, issuedOn: '2026-12-03', statedLineTotal: '29000',
+    rows: [
+      { id: 'r1', productName: '가상 수분크림 50ml', quantity: '2', unit: '개', unitPrice: '12000', amount: '24000' },
+      { id: 'r2', productName: '가상 핸드크림', quantity: '1', unit: '박스', unitPrice: '5000', amount: '5000' },
+    ],
+  });
+  const c = await call<any>(page.request, 'POST', '/api/org/trade-documents', { org: store, body: { requestId: randomUUID(), document: doc('W-C') } });
+  await call(page.request, 'POST', `/api/org/trade-documents/${c.id}/confirm`, { org: store, body: { expectedVersion: c.version, expectedRevision: c.revision, acknowledgeMissingOriginal: true } });
+  await call(page.request, 'POST', '/api/org/trade-documents', { org: store, body: { requestId: randomUUID(), document: doc('W-D') } });
+
+  const open = async (button: string) => {
+    await page.goto(`/?org=${store}`);
+    await openWork(page, '거래장');
+    await page.getByRole('table', { name: '거래장 기록' }).getByRole('button', { name: button }).first().click();
+    await expect(page.getByLabel('r1 단가')).toBeVisible();
+  };
+  // 줄 표 안의 칸·저장 단추가 화면 안으로 들어오는지(표 안 가로 밀기로 닿는지)
+  const reachable = async (name: string, width: number) => {
+    const el = page.getByLabel(name).or(page.getByRole('button', { name })).first();
+    await el.scrollIntoViewIfNeeded();
+    const box = (await el.boundingBox())!;
+    expect(box.x, `${name} @${width}`).toBeGreaterThanOrEqual(0);
+    expect(box.x + Math.min(box.width, 40), `${name} @${width}`).toBeLessThanOrEqual(width);
+  };
+
+  for (const width of [320, 360, 390, 412, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await open('확인하기'); // 일반 초안
+    expect(await overflow(page), `초안 @${width}`).toBeLessThanOrEqual(1);
+    for (const name of ['r1 수량', 'r1 단가', 'r1 금액', 'r2 금액', '고친 내용 저장']) await reachable(name, width);
+    await open('보기'); // 확정 상세
+    expect(await overflow(page), `확정 @${width}`).toBeLessThanOrEqual(1);
+    await expect(page.getByRole('button', { name: '정정 초안 만들기' })).toBeVisible();
+  }
+
+  // 휴대폰 390: 정정 초안에서 표 안 칸을 고쳐 저장하고, 사유를 적어 확정 단추까지 닿는다
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: '정정 초안 만들기' }).click();
+  await expect(page.getByRole('button', { name: '정정해서 확정합니다' })).toBeVisible();
+  expect(await overflow(page), '정정 초안 @390').toBeLessThanOrEqual(1);
+  await page.getByLabel('r2 단가').fill('10000');
+  await page.getByLabel('r2 금액').fill('10000');
+  await page.getByLabel('품목 합계').fill('34000');
+  await page.getByRole('button', { name: '고친 내용 저장' }).click();
+  await expect(page.getByRole('button', { name: '고친 내용 저장' })).toBeDisabled();
+  const original = await call<any>(page.request, 'GET', `/api/org/trade-documents/${c.id}`, { org: store });
+  const draft = await call<any>(page.request, 'GET', `/api/org/trade-documents/${original.correction.draftId}`, { org: store });
+  expect(draft.document.rows.find((r: any) => r.id === 'r2').unitPrice).toBe('10000');
+  await page.getByLabel('정정 사유').fill('핸드크림 단가 오독 정정');
+  await reachable('정정해서 확정합니다', 390);
+  await expect(page.getByRole('button', { name: '정정해서 확정합니다' })).toBeEnabled();
+  expect(await overflow(page), '정정 초안 저장 뒤 @390').toBeLessThanOrEqual(1);
   await admin.dispose();
 });
