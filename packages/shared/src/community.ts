@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { guideVideoOf } from './content.js';
+import { GUIDE_VIDEO_URL_HINT, guideVideoOf } from './content.js';
 
 /*
  * 커뮤니티 (대표자 결정 2026-12-09 C5, 약국 forum-core 설계 계승: 포럼·글·댓글·좋아요·신고·포럼 개설 요청·회원 전용 포럼).
@@ -22,7 +22,8 @@ export type ArticleKind = (typeof articleKinds)[number];
 export const articleKindLabel: Record<ArticleKind, string> = { notice: '공지', news: '소식', content: '콘텐츠', resource: '자료' };
 /**
  * 운영자가 쓰는 글 종류. 'guide'(영상 가이드, o4o-management #46)는 비로그인 공개 '영상 가이드' 목록에만 나오고
- * 회원 커뮤니티 운영 글 목록·상세에는 나오지 않는다. 바깥 링크는 유튜브 개별 시청 주소만(guideVideoOf).
+ * 회원 커뮤니티 운영 글 목록·상세에는 나오지 않는다. 바깥 링크는 유튜브 개별 시청 주소나 외부 HTTPS MP4 주소만(guideVideoOf).
+ * 주소를 비우면 영상만 빠지고 글(제목·요약·본문)은 남는다. 영상이 없는 가이드는 공개 목록에 나오지 않는다.
  */
 export const adminArticleKinds = [...articleKinds, 'guide'] as const;
 export type AdminArticleKind = (typeof adminArticleKinds)[number];
@@ -64,10 +65,9 @@ export const articleInput = z.object({
   published: z.boolean().default(false),
 })
   .superRefine((v, ctx) => {
-    if (v.kind === 'guide' && !(v.linkUrl && guideVideoOf(v.linkUrl)))
-      ctx.addIssue({ code: 'custom', path: ['linkUrl'], message: '영상 가이드는 유튜브 개별 영상 주소(youtube.com/watch?v=… 또는 youtu.be/…)가 필요합니다' });
+    if (v.kind === 'guide' && v.linkUrl && !guideVideoOf(v.linkUrl)) ctx.addIssue({ code: 'custom', path: ['linkUrl'], message: GUIDE_VIDEO_URL_HINT });
   })
-  // 영상 가이드 주소는 다시 만든 시청 주소로 저장한다(재생목록·시작 시각 같은 덧붙은 값은 버림)
+  // 영상 가이드 주소는 다시 만든 주소로 저장한다(유튜브는 재생목록·시작 시각 같은 덧붙은 값, MP4 는 # 뒤를 버림)
   .transform((v) => (v.kind === 'guide' && v.linkUrl ? { ...v, linkUrl: guideVideoOf(v.linkUrl)!.watchUrl } : v));
 export type ArticleInput = z.infer<typeof articleInput>;
 /** 비로그인 공개 영상 가이드 목록의 한 줄 */

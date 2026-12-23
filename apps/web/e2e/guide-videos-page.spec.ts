@@ -1,4 +1,6 @@
-import { expect, request, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { devices, expect, request, test, type Page } from '@playwright/test';
 import { ADMIN, BASE, signIn } from './helpers';
 
 /*
@@ -81,6 +83,77 @@ test('영상 가이드: 등록·교체·게시 해제가 비로그인 화면에 
       await admin.post(`/api/admin/community/articles/${id}`, { headers: { origin: BASE }, data: guide(t, u, false) });
     }
     await admin.post(`/api/admin/community/articles/${notice.id}`, { headers: { origin: BASE }, data: { kind: 'notice', title: '[시험] 일반 공지(가이드 아님)', summary: '', body: '본문', linkUrl: null, published: false } });
+    await admin.dispose();
+  }
+});
+
+/*
+ * 외부 HTTPS MP4 가이드(#46 7973020350): 합성 MP4(e2e/fixtures/guide-sample.mp4, 160×90·2초·VP9, 소리 없음)를
+ * 시험 안에서 가상 HTTPS 주소로 내준다(외부 업로드·접속 없음). 실제 외부 저장소 주소 재생은 이 시험 밖(미확인)이다.
+ */
+const MP4 = readFileSync(fileURLToPath(new URL('./fixtures/guide-sample.mp4', import.meta.url)));
+const MP4_URL = 'https://media.example.com/o4o-e2e/guide-sample.mp4';
+
+async function serveMp4(page: Page) {
+  const hits: string[] = [];
+  await page.route(/^https:\/\/media\.example\.com\//, (r) => {
+    hits.push(r.request().url());
+    return r.request().url() === MP4_URL ? r.fulfill({ status: 200, contentType: 'video/mp4', body: MP4 }) : r.fulfill({ status: 404, body: '' });
+  });
+  return hits;
+}
+
+test('영상 가이드 MP4: 등록 → 교체 → 영상만 제거(본문 유지), 비로그인 PC·휴대폰에서 재생된다', async ({ page, browser }) => {
+  const admin = await request.newContext({ baseURL: BASE });
+  await signIn(admin, ADMIN.email, ADMIN.password);
+  const body = '[시험] 본문: 1. 상품 엑셀 올리기 2. 가격 확인';
+  const save = async (id: string | null, linkUrl: string | null, published = true) => {
+    const res = await admin.post(id ? `/api/admin/community/articles/${id}` : '/api/admin/community/articles', {
+      headers: { origin: BASE },
+      data: { kind: 'guide', title: '[시험] MP4 매장 첫 설정', summary: '[시험] MP4 화면 확인용', body, linkUrl, published },
+    });
+    expect(res.ok(), await res.text()).toBe(true);
+    return (await res.json()) as { id: string; body: string; linkUrl: string | null };
+  };
+  const g = await save(null, 'https://youtu.be/E2eMp4Yt01X');
+  await stubYoutube(page);
+  const phone = await browser.newContext({ ...devices['Pixel 7'], baseURL: BASE, locale: 'ko-KR' });
+  try {
+    // 교체: 유튜브 → MP4(같은 글)
+    expect((await save(g.id, `${MP4_URL}#t=1`)).linkUrl).toBe(MP4_URL);
+    for (const [name, p] of [['pc', page], ['phone', await phone.newPage()]] as const) {
+      if (name === 'pc') await page.setViewportSize({ width: 1280, height: 900 });
+      const hits = await serveMp4(p);
+      await p.goto('/guide/videos');
+      const item = p.getByRole('listitem').filter({ hasText: '[시험] MP4 매장 첫 설정' });
+      const video = item.locator('video');
+      await expect(video).toHaveAttribute('src', MP4_URL);
+      await expect(item.locator('iframe')).toHaveCount(0);
+      // 자동재생·소리 끔·반복 없음, 기본 조작 단추와 휴대폰 화면 안 재생
+      for (const attr of ['autoplay', 'muted', 'loop']) expect(await video.getAttribute(attr)).toBeNull();
+      expect(await video.getAttribute('controls')).not.toBeNull();
+      expect(await video.getAttribute('playsinline')).not.toBeNull();
+      await expect(item.getByRole('link', { name: '영상 파일로 보기' })).toHaveAttribute('href', MP4_URL);
+      expect(await video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
+      // 로그인 없이 실제로 재생된다(합성 파일): 사람이 누른 것처럼 재생 → 시간이 흐르고 화면 크기를 읽는다
+      await video.evaluate((v: HTMLVideoElement) => { v.muted = true; return v.play(); });
+      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 10_000 }).toBeGreaterThan(0);
+      expect(await video.evaluate((v: HTMLVideoElement) => [v.videoWidth, v.videoHeight, v.error])).toEqual([160, 90, null]);
+      expect(hits.length).toBeGreaterThan(0);
+      expect(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+      const box = (await item.locator('.guide-video-frame').boundingBox())!;
+      expect(Math.abs(box.width / box.height - 16 / 9)).toBeLessThan(0.05);
+      if (process.env.CAPTURE_DIR) await p.screenshot({ path: `${process.env.CAPTURE_DIR}/guide-mp4-${name}.png`, fullPage: true });
+    }
+    // 영상만 제거: 글은 남고(본문 그대로) 공개 목록에서만 빠진다
+    const removed = await save(g.id, null);
+    expect(removed).toMatchObject({ body, linkUrl: null });
+    await page.goto('/guide/videos');
+    await expect(page.getByText('[시험] MP4 매장 첫 설정')).toHaveCount(0);
+    await expect(page.locator('video')).toHaveCount(0);
+  } finally {
+    await save(g.id, null, false);
+    await phone.close();
     await admin.dispose();
   }
 });

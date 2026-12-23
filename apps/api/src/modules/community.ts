@@ -559,7 +559,7 @@ export function communityRoutes(app: FastifyInstance, ctx: RequestContext) {
     return row;
   });
 
-  // ── 영상 가이드(o4o-management #46): 로그인 없이 이 서비스의 게시된 가이드만. 유튜브 개별 시청 주소로 확인되는 것만 낸다 ──
+  // ── 영상 가이드(o4o-management #46): 로그인 없이 이 서비스의 게시된 가이드만. 유튜브 개별 시청 주소·외부 HTTPS MP4 로 확인되는 것만 낸다(영상을 뺀 가이드는 빠진다) ──
   app.get('/api/public/guide-videos', async (): Promise<PublicGuideVideo[]> => {
     const rows = await db
       .select({ id: communityArticles.id, title: communityArticles.title, summary: communityArticles.summary, linkUrl: communityArticles.linkUrl })

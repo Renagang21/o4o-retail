@@ -17,9 +17,14 @@ export function HomeConnections({ signedIn, me }: { signedIn: boolean; me: Pick<
     <section className="pub-section" aria-label="PC·외부 AI 연결">
       <h2>PC·외부 AI 연결</h2>
       <div className="pub-grid">
+        {signedIn ? (
+          <MemberAiCards chatgptUrl={chatgptUrl} playmcpUrl={playmcpUrl} checking={cfg.loading} configError={!!cfg.error} />
+        ) : (
+          <AiCards chatgptUrl={chatgptUrl} playmcpUrl={playmcpUrl} checking={cfg.loading} configError={!!cfg.error} signedIn={false} />
+        )}
         <div className="pub-card">
           <strong>PC 연결·설정</strong>
-          <span>실제 업무용 PC에서 연결 프로그램을 설치하고 연결합니다.</span>
+          <span>매장 PC 의 엑셀 읽기·프로그램 창 업무를 맡길 매장만, 그 업무용 PC 에 연결 프로그램을 설치합니다. 다른 업무에는 필요 없습니다.</span>
           <div className="stack-sm">
             {signedIn && pcOrgs.length ? pcOrgs.map((m) => (
               <a key={m.orgId} className="btn" href={`${orgHref(m.kind, m.orgId)}&item=pc`}>
@@ -30,11 +35,6 @@ export function HomeConnections({ signedIn, me }: { signedIn: boolean; me: Pick<
             )}
           </div>
         </div>
-        {signedIn ? (
-          <MemberAiCards chatgptUrl={chatgptUrl} playmcpUrl={playmcpUrl} checking={cfg.loading} configError={!!cfg.error} />
-        ) : (
-          <AiCards chatgptUrl={chatgptUrl} playmcpUrl={playmcpUrl} checking={cfg.loading} configError={!!cfg.error} signedIn={false} />
-        )}
       </div>
     </section>
   );
