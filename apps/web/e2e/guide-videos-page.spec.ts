@@ -88,7 +88,8 @@ test('영상 가이드: 등록·교체·게시 해제가 비로그인 화면에 
 });
 
 /*
- * 외부 HTTPS MP4 가이드(#46 7973020350): 합성 MP4(e2e/fixtures/guide-sample.mp4, 160×90·2초·VP9, 소리 없음)를
+ * 외부 HTTPS MP4 가이드(#46 7973020350): 합성 MP4(e2e/fixtures/guide-sample.mp4, 160×90·2초, 일반 영상 형식
+ * H.264 Baseline + AAC 무음, 3KB)를
  * 시험 안에서 가상 HTTPS 주소로 내준다(외부 업로드·접속 없음). 실제 외부 저장소 주소 재생은 이 시험 밖(미확인)이다.
  */
 const MP4 = readFileSync(fileURLToPath(new URL('./fixtures/guide-sample.mp4', import.meta.url)));
@@ -98,7 +99,12 @@ async function serveMp4(page: Page) {
   const hits: string[] = [];
   await page.route(/^https:\/\/media\.example\.com\//, (r) => {
     hits.push(r.request().url());
-    return r.request().url() === MP4_URL ? r.fulfill({ status: 200, contentType: 'video/mp4', body: MP4 }) : r.fulfill({ status: 404, body: '' });
+    if (r.request().url() !== MP4_URL) return r.fulfill({ status: 404, body: '' });
+    // 일반 파일 저장소처럼 범위 요청(206)에 답한다
+    const m = /bytes=(\d+)-(\d*)/.exec(r.request().headers()['range'] ?? '');
+    if (!m) return r.fulfill({ status: 200, contentType: 'video/mp4', headers: { 'accept-ranges': 'bytes' }, body: MP4 });
+    const start = Number(m[1]); const end = m[2] ? Math.min(Number(m[2]), MP4.length - 1) : MP4.length - 1;
+    return r.fulfill({ status: 206, contentType: 'video/mp4', headers: { 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${MP4.length}` }, body: MP4.subarray(start, end + 1) });
   });
   return hits;
 }
@@ -139,6 +145,8 @@ test('영상 가이드 MP4: 등록 → 교체 → 영상만 제거(본문 유지
       await video.evaluate((v: HTMLVideoElement) => { v.muted = true; return v.play(); });
       await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 10_000 }).toBeGreaterThan(0);
       expect(await video.evaluate((v: HTMLVideoElement) => [v.videoWidth, v.videoHeight, v.error])).toEqual([160, 90, null]);
+      // 일반 영상 형식(H.264·AAC)을 이 브라우저가 재생할 수 있다고 답한다
+      expect(await video.evaluate((v: HTMLVideoElement) => v.canPlayType('video/mp4; codecs="avc1.42E01E, mp4a.40.2"'))).not.toBe('');
       expect(hits.length).toBeGreaterThan(0);
       expect(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
       const box = (await item.locator('.guide-video-frame').boundingBox())!;
