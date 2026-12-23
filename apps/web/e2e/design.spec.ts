@@ -1,7 +1,7 @@
 import { expect, request, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { adminScreens } from '@o4o-retail/shared';
-import { ADMIN, BASE, activeOrg, call, openWork, signIn, signUp } from './helpers';
+import { ADMIN, BASE, activeOrg, call, gtin, openWork, signIn, signUp, supplierWithOffers } from './helpers';
 
 /*
  * 디자인 기준 점검(기준서 docs/design/RETAIL-DESIGN-SYSTEM-V1.md 7장)
@@ -43,6 +43,53 @@ test('화면 폭: My Home·매장 업무 공간의 모든 영역(1024·768)', as
       expect(await overflow(page), `store tab ${i} @${width}`).toBeLessThanOrEqual(1);
     }
   }
+  await admin.dispose();
+});
+
+test('화면 폭: 공급자 주요 화면(받은 발주·공급 상품·콘텐츠), 휴대폰은 받은 발주 목록이 설정보다 먼저, 검수 반려 표시', async ({ page }) => {
+  const admin = await request.newContext({ baseURL: BASE });
+  await signIn(admin, ADMIN.email, ADMIN.password);
+  await signUp(page.request, 'ds-sup');
+  const sup = await activeOrg(page.request, admin, 'supplier', '폭 시험 공급');
+  const [cream] = await supplierWithOffers(page.request, admin, sup, 'dsw');
+  // 운영자가 반려한 공급 상품은 '검수 대기'가 아니라 '반려'로 보인다(o4o-management #50)
+  const rej = await call<{ rows: { productId: string }[] }>(page.request, 'POST', '/api/org/supplier-import/submit', {
+    org: sup,
+    body: { requestId: randomUUID(), rows: [{ name: 'dsw 반려 세럼', barcode: gtin(), supplierCode: 'dsw-3', supplyPriceWon: 3000, stock: 5 }] },
+  });
+  await call(admin, 'POST', `/api/admin/products/${rej.rows[0]!.productId}/review`, { body: { decision: 'rejected', reason: '중복 상품' } });
+  const stCtx = await request.newContext({ baseURL: BASE });
+  await signUp(stCtx, 'ds-sup-store');
+  const store = await activeOrg(stCtx, admin, 'store', '폭 시험 발주 매장');
+  const d = await call<{ id: string }>(stCtx, 'POST', '/api/org/orders', { org: store, body: { requestId: randomUUID(), supplierOrgId: sup, items: [{ productId: cream, quantity: 1 }] } });
+  await call(stCtx, 'POST', `/api/org/orders/${d.id}/submit`, { org: store, body: {} });
+
+  await page.goto(`/?org=${sup}`);
+  await openWork(page, '공급 상품');
+  const offers = page.getByRole('table', { name: '공급 상품' });
+  await expect(offers.getByRole('row').filter({ hasText: 'dsw 반려 세럼' })).toContainText('반려');
+  await expect(offers.getByRole('row').filter({ hasText: 'dsw 반려 세럼' })).not.toContainText('검수 대기');
+  await expect(offers.getByRole('row').filter({ hasText: 'dsw 수분크림' })).toContainText('검수 완료');
+  for (const [area, item] of [['상품·주문', '받은 발주'], ['상품·주문', '공급 상품'], ['콘텐츠', '콘텐츠']] as const) {
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?org=${sup}`);
+      const areas = page.getByRole('tablist', { name: '업무 영역' });
+      await areas.getByRole('tab', { name: area, exact: true }).click();
+      await page.getByRole('tablist', { name: /세부 업무/ }).getByRole('tab', { name: item, exact: true }).click();
+      await expect(page.locator('main')).toBeVisible();
+      if (item === '받은 발주') {
+        // 매일 보는 목록이 먼저, 가끔 바꾸는 설정은 접혀서 목록 아래
+        const table = page.getByRole('table', { name: '받은 발주', exact: true });
+        const settings = page.getByText('발주 설정(재고 적음 기준·발주 조건 안내)');
+        await expect(table).toBeVisible();
+        await expect(page.getByLabel('재고 적음 기준')).toBeHidden();
+        expect((await table.boundingBox())!.y, `받은 발주 목록이 설정보다 위 @${width}`).toBeLessThan((await settings.boundingBox())!.y);
+      }
+      expect(await overflow(page), `공급자 ${item} @${width}`).toBeLessThanOrEqual(1);
+    }
+  }
+  await stCtx.dispose();
   await admin.dispose();
 });
 

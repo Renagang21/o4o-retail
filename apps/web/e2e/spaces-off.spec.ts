@@ -66,3 +66,28 @@ test('retailtok 하위 주소: 매장 업무는 store., 상품 런칭·캠페인
 
   // 꺼진 공간 주소·공개 주소(pub.)의 서버 처리는 API 시험(spaces-off.test.ts)이 확인한다
 });
+
+test('retailtok 공개 시작 화면: 끈 상품 런칭·크리에이터 캠페인은 안내하지 않는다(o4o-management #50)', async ({ page }) => {
+  await page.goto(`${at()}/start/supplier`);
+  await expect(page.getByRole('heading', { name: '승인되면 바로 하는 일' })).toBeVisible();
+  await expect(page.getByText('받은 발주 처리')).toBeVisible();
+  // 본문 안내만 본다(아래 공통 안내의 '대금은 당사자끼리' 문구는 지급 책임 안내라 그대로 둔다)
+  await expect(page.locator('main').getByText(/상품 런칭|크리에이터 캠페인/)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '함께 하는 일' })).toHaveCount(0);
+  await page.goto(`${at()}/start/store`);
+  await expect(page.getByText('공급자 판매 매장 모집 신청')).toBeVisible();
+  await expect(page.locator('main').getByText(/상품 런칭/)).toHaveCount(0);
+  // 공개 메뉴·역할 안내에 크리에이터가 없고, 시작 화면 주소로 와도 서비스 소개로 간다
+  await page.goto(`${at()}/about`);
+  await expect(page.getByRole('heading', { name: '어떤 일로 오셨나요?' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /크리에이터/ })).toHaveCount(0);
+  await page.goto(`${at()}/start/creator`);
+  await expect(page).toHaveURL(/\/about$/);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${at()}/start/supplier`);
+    await expect(page.getByText('받은 발주 처리')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `@${width}`).toBeLessThanOrEqual(1);
+    if (process.env.CAPTURE_DIR) await page.screenshot({ path: `${process.env.CAPTURE_DIR}/rt-start-supplier-${width}.png`, fullPage: true });
+  }
+});

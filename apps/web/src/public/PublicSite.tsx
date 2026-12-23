@@ -26,6 +26,12 @@ import { adminOnly, apexHref, serviceName, spaceOff, subscriptionOffered } from 
 import { PlaceLink, UserMenus } from '../shell/TopBar';
 import { placesOf, sharedHref } from '../shell/places';
 import { roles, workAreas, type RoleKey } from './content';
+import type { SpaceKey } from '@o4o-retail/shared';
+
+/** 이 서비스에서 끈 업무 공간(offSpaces)의 안내는 공개 시작 화면에 내지 않는다(retailtok 의 상품 런칭·캠페인, 대표자 결정 2026-12-17) */
+const shown = <T extends { space?: SpaceKey }>(items: T[]) => items.filter((x) => !x.space || !spaceOff(x.space));
+/** 공개 시작 화면을 내는 역할인지(크리에이터는 캠페인 공간을 끈 서비스에서 내지 않는다) */
+export const roleShown = (key: RoleKey) => shown(roles).some((r) => r.key === key);
 
 /*
  * 대표 서비스 공개 화면 (약국 O4O neture 홈 구성 계승):
@@ -88,7 +94,7 @@ export function PublicLayout({ signedIn, children }: { signedIn: boolean; childr
     ['/start/supplier', '공급자'],
     ['/start/cooperative', '협동조합'],
     ['/partners', '협업체 사업'],
-    ['/start/creator', '크리에이터'],
+    ...(roleShown('creator') ? ([['/start/creator', '크리에이터']] as const) : []),
     ['/ai', 'AI 활용'],
     ...(subscriptionOffered() ? ([['/pricing', '이용요금']] as const) : []),
   ];
@@ -327,7 +333,7 @@ export function HomePage({ signedIn }: { signedIn: boolean }) {
       <section className="pub-section">
         <h2>어떤 일로 오셨나요?</h2>
         <div className="pub-cards">
-          {roles.map((r) => (
+          {shown(roles).map((r) => (
             <Link key={r.key} href={`/start/${r.key}`} className="pub-card pub-card-link">
               <strong>{r.label}</strong>
               <span>{r.headline}</span>
@@ -393,7 +399,7 @@ export function RoleStartPage({ role, signedIn }: { role: RoleKey; signedIn: boo
       <section className="pub-section">
         <h2>{role === 'creator' ? '프로필만 만들면 바로' : '승인되면 바로 하는 일'}</h2>
         <div className="pub-grid">
-          {r.now.map((w) => (
+          {shown(r.now).map((w) => (
             <div key={w.title} className="pub-card">
               <strong>{w.title}</strong>
               <span>{w.body}</span>
@@ -401,17 +407,19 @@ export function RoleStartPage({ role, signedIn }: { role: RoleKey; signedIn: boo
           ))}
         </div>
       </section>
-      <section className="pub-section">
-        <h2>함께 하는 일</h2>
-        <div className="pub-grid">
-          {r.more.map((w) => (
-            <div key={w.title} className="pub-card">
-              <strong>{w.title}</strong>
-              <span>{w.body}</span>
-            </div>
-          ))}
-        </div>
-      </section>
+      {shown(r.more).length > 0 && (
+        <section className="pub-section">
+          <h2>함께 하는 일</h2>
+          <div className="pub-grid">
+            {shown(r.more).map((w) => (
+              <div key={w.title} className="pub-card">
+                <strong>{w.title}</strong>
+                <span>{w.body}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       <section className="pub-section pub-band">
         <h2>시작하는 순서</h2>
         <ol className="pub-steps">

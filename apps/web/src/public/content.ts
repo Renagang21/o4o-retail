@@ -3,17 +3,28 @@
  * 여기 적는 업무는 실제로 구현된 것만 적는다 (준비 중인 것은 표시한다).
  */
 
+import type { SpaceKey } from '@o4o-retail/shared';
+
 export type RoleKey = 'store' | 'supplier' | 'cooperative' | 'creator';
+
+/** space: 그 업무 공간을 끈 서비스(예: retailtok 의 런칭·캠페인, offSpaces)에서는 공개 시작 화면에 내지 않는다 */
+export interface StartItem {
+  title: string;
+  body: string;
+  space?: SpaceKey;
+}
 
 export interface RoleGuide {
   key: RoleKey;
   label: string;
   who: string;
   headline: string;
+  /** 이 역할 전체가 한 업무 공간에 속하면(크리에이터 = 캠페인) 그 공간을 끈 서비스에서는 역할 안내를 내지 않는다 */
+  space?: SpaceKey;
   /** 가입·승인 후 바로 하는 일 */
-  now: { title: string; body: string }[];
+  now: StartItem[];
   /** 신청·참여해서 하는 일 */
-  more: { title: string; body: string }[];
+  more: StartItem[];
   steps: string[];
   cta: string;
 }
@@ -35,7 +46,7 @@ export const roles: RoleGuide[] = [
     ],
     more: [
       { title: '공급자 판매 매장 모집 신청', body: '공급자가 취급 매장을 모집하면 조건을 보고 신청합니다. 승인되면 취급상품에 들어갑니다.' },
-      { title: '상품 런칭 참여', body: '신제품 유통에 참여 의사를 등록합니다. 결제가 아니며, 입금 계좌는 운영자가 검토한 계좌로 안내됩니다.' },
+      { space: 'funding', title: '상품 런칭 참여', body: '신제품 유통에 참여 의사를 등록합니다. 결제가 아니며, 입금 계좌는 운영자가 검토한 계좌로 안내됩니다.' },
       { title: '협동조합 가입', body: '지역·업종 협동조합에 가입을 신청합니다.' },
     ],
     steps: ['회원가입', '매장 사업 참여 신청', '운영자 승인', '엑셀로 취급상품 정리부터 시작'],
@@ -53,8 +64,8 @@ export const roles: RoleGuide[] = [
       { title: '받은 발주 처리', body: '매장 발주를 접수·출고하고 송장을 남깁니다. 여러 건을 한 번에 처리하고 배송지와 함께 CSV 로 내려받습니다.' },
     ],
     more: [
-      { title: '상품 런칭 등록', body: '목표 금액·참여 신청 기간·공급 상품을 정하고 입금 계좌를 지정하면 운영자 검토 후 매장 참여를 받습니다. 서비스는 돈을 받지 않습니다.' },
-      { title: '크리에이터 캠페인', body: '후기·콘텐츠 제작 캠페인을 열고 크리에이터를 선정합니다. 보상은 직접 정하고, 채택한 결과물은 콘텐츠 자료로 가져옵니다. 수수료는 없습니다.' },
+      { space: 'funding', title: '상품 런칭 등록', body: '목표 금액·참여 신청 기간·공급 상품을 정하고 입금 계좌를 지정하면 운영자 검토 후 매장 참여를 받습니다. 서비스는 돈을 받지 않습니다.' },
+      { space: 'campaign', title: '크리에이터 캠페인', body: '후기·콘텐츠 제작 캠페인을 열고 크리에이터를 선정합니다. 보상은 직접 정하고, 채택한 결과물은 콘텐츠 자료로 가져옵니다. 수수료는 없습니다.' },
     ],
     steps: ['회원가입', '공급자 사업 참여 신청', '운영자 승인', '공급 상품 엑셀 등록'],
     cta: '공급자로 시작하기',
@@ -74,6 +85,7 @@ export const roles: RoleGuide[] = [
   },
   {
     key: 'creator',
+    space: 'campaign',
     label: '크리에이터',
     who: '블로그·인스타그램·유튜브 등에서 활동하는 누구나',
     headline: '공급자 캠페인에 지원하고 결과물을 납품하기',

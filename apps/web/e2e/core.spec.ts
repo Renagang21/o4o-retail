@@ -79,6 +79,10 @@ test('첫 이용: 공급자 시작 화면 → 가입 → 인증 메일 → 신�
   const email = `journey-${randomUUID().slice(0, 8)}@example.test`;
   const name = `여정 공급 ${randomUUID().slice(0, 4)}`;
   await page.goto('/start/supplier');
+  // O4O Retail 은 상품 런칭·크리에이터 캠페인 공간을 쓰므로 안내도 그대로(retailtok 은 spaces-off.spec)
+  await expect(page.getByRole('heading', { name: '함께 하는 일' })).toBeVisible();
+  await expect(page.getByText('상품 런칭 등록')).toBeVisible();
+  await expect(page.getByText('크리에이터 캠페인', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: '공급자로 시작하기' }).click();
   await expect(page).toHaveURL(/\/signup\?next=/);
   await page.getByLabel('이름').fill('여정 가입');
@@ -202,6 +206,8 @@ test('공급자: 받은 발주를 여러 건 골라 한 번에 접수하고 재�
   await page.getByRole('button', { name: '고른 발주 접수 (2)' }).click();
   await expect(page.getByRole('status').filter({ hasText: '2건 처리했습니다.' })).toBeVisible();
 
+  // 가끔 바꾸는 설정은 목록 아래 ‘발주 설정’에 접혀 있다
+  await page.getByText('발주 설정(재고 적음 기준·발주 조건 안내)').click();
   await page.getByLabel('재고 적음 기준').fill('30');
   await page.getByRole('button', { name: '기준 바꾸기' }).click();
   await expect(page.getByText('재고 30개 이하를')).toBeVisible();

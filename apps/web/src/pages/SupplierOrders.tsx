@@ -229,33 +229,9 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
             <div className="muted small">
               재고 {summary.data.lowStockThreshold}개 이하를 ‘재고 적음’으로 매장에 보입니다{summary.data.customThreshold == null ? '(기본값)' : ''}.
             </div>
-            {canManage && (
-              <form
-                className="form-inline"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  saveThreshold();
-                }}
-              >
-                <input
-                  className="input-sm num"
-                  type="number"
-                  min={1}
-                  max={100000}
-                  placeholder={String(summary.data.lowStockThreshold)}
-                  value={threshold}
-                  onChange={(e) => setThreshold(e.target.value)}
-                  aria-label="재고 적음 기준"
-                />
-                <button className="btn btn-sm" disabled={action.busy}>
-                  {threshold.trim() ? '기준 바꾸기' : '기본값(10)으로'}
-                </button>
-              </form>
-            )}
           </div>
         </div>
       )}
-      {summary.data && canManage && <OrderTermsForm m={m} summary={summary.data} onSaved={() => void summary.reload()} />}
       {record.missing && (
         <p id="sorders-record" className="note note-warn record-anchor" role="status">
           {record.missing}
@@ -539,6 +515,37 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
         </section>
       )}
       <ErrorNote error={action.error} />
+      {/* 가끔 바꾸는 설정은 접어서 목록 아래에 둔다(휴대폰에서 받은 발주 목록이 먼저 보이게, o4o-management #50) */}
+      {summary.data && canManage && (
+        <details className="stack">
+          <summary>발주 설정(재고 적음 기준·발주 조건 안내)</summary>
+          <Section title="재고 적음 기준">
+            <p className="muted small">재고가 이 수 이하이면 매장 발주 화면에 ‘재고 적음’으로 보입니다. 비우고 저장하면 기본값(10)입니다.</p>
+            <form
+              className="form-inline"
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveThreshold();
+              }}
+            >
+              <input
+                className="input-sm num"
+                type="number"
+                min={1}
+                max={100000}
+                placeholder={String(summary.data.lowStockThreshold)}
+                value={threshold}
+                onChange={(e) => setThreshold(e.target.value)}
+                aria-label="재고 적음 기준"
+              />
+              <button className="btn btn-sm" disabled={action.busy}>
+                {threshold.trim() ? '기준 바꾸기' : '기본값(10)으로'}
+              </button>
+            </form>
+          </Section>
+          <OrderTermsForm m={m} summary={summary.data} onSaved={() => void summary.reload()} />
+        </details>
+      )}
       <OrderAnalysis m={m} side="supplier" />
     </div>
   );

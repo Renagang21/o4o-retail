@@ -5,6 +5,7 @@ import {
 import { useState } from "react";
 import { api, type MembershipView } from "../api";
 import { recallColumns, rememberColumns, REMEMBERED_NOTE } from "../parts/sheetLayout";
+import { productStatus } from "./Products";
 import {
   LABELS,
   barcodeText,
@@ -444,7 +445,7 @@ function OffersSection({
             header: "상태",
             cell: (o) => (
               <>
-                {o.product.status === "verified" ? <Badge tone="ok">검수 완료</Badge> : <Badge tone="warn">검수 대기</Badge>}
+                <Badge tone={productStatus[o.product.status][1]}>{productStatus[o.product.status][0]}</Badge>
                 {!o.active && <Badge>공급 중지</Badge>}
               </>
             ),
