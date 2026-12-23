@@ -31,6 +31,8 @@
 | 2026-12-20 | MCP·매장 PC 전수 점검(개발 1, WO-O4O-MCP-PC-INTEGRATION-REVIEW-V1, 조사·문서) | [IR-O4O-MCP-PC-INTEGRATION-REVIEW-V1](../investigations/IR-O4O-MCP-PC-INTEGRATION-REVIEW-V1.md). 공통 20개 도구별 업무·권한·연결 흐름, 전환 때 빠지는 업무(분석 조회·공급자·협업체, 쓰기 11개), 매장 PC(로컬 SQLite 없음, 결과는 서버 30일), 업무 시나리오 7개. 결함 13건(D1 PC 확인 대기를 할 일·알림에 안 띄움, D2 AI 엑셀 형식 xls 불일치, D3 큰 결과 전송 실패 원인 안 보임 등)은 기능 변경 후보로 결정 대기(K1~K5). 현행 문서의 틀린 도구 수·범위·설명 21곳 수정(reference 생성 원본, ADR-0003, 플러그인 README, PlayMCP·PC 계획 문서, CHECK 2장·4-2 의 `program.run`·업데이트 방식), 과거 심사·이력은 보존. 기능·운영 MCP·심사본 변경 없음 |
 | 2026-12-20 | 사업 참여 약관 운영 적용(병합·배포, 대표자 실행) | #183 `policy-participation-audience` 를 o4o-retail-ops 에서 미리보기 → `--apply`. 매장·공급자·협업체·크리에이터 제1판(2026-12-20 시행) 생성, '전체 회원' 1판은 2026-12-19 로 종료. 공개 API `/api/public/participation-policies/{store,supplier,cooperative,creator}` 각 1건 확인. retailtok 은 참여 약관이 없어 실행하지 않음. **사람 확인 완료(대표자 2026-12-20)**: 매장 신청 화면(`/my/services?apply=store#apply`)에 사업 참여 약관 제1판 상자와 동의 칸이 나오고, 체크 전에는 신청하기가 꺼짐 |
 | 2026-12-20 | 서비스 시작 전 문서는 덮어쓰기(대표자 지시, 문서) | CLAUDE.md·AGENTS.md 에 규칙 추가: 정식 서비스 시작 전 약관·방침·동의 문구·심사 문서·운영 안내서는 개정안·새 판·사전 공지 기간 없이 기존 문서를 고친다. 매장 PC 업무의 외부 AI 전달 범위는 따로 만든 개정안 문서를 지우고 [PRIVACY-POLICY-V2-FINAL-DRAFT](../legal-review/PRIVACY-POLICY-V2-FINAL-DRAFT.md)에 덮어씀(2-3 사실, 제2조 ①④, 제17조 ②③, English Summary, 4장 '제1판 바로 교체'). 남은 것: 운영 약관 관리는 시행 중인 판이 있으면 7일·30일 전 게시를 요구해 바로 교체가 안 됨(교체 스크립트 또는 서버 보완 필요) |
+| 2026-12-20 | Direct Connect 1단계: Claude 사용자 정의 커넥터 검증(외부 AI 연동 세션, 문서) | [IR-O4O-DIRECT-CONNECT-01-CLAUDE-V1](../investigations/IR-O4O-DIRECT-CONNECT-01-CLAUDE-V1.md): Retail `/mcp` 는 운영 OAuth 안내·401 응답이 Claude 조건을 충족하고, 같은 코드로 Claude 콜백 7단계(등록·동의·도구 62개·작업공간·조회·비공개 초안·해제/재연결)를 로컬 DB 에서 통과. Claude Code 2.1.353 으로 운영 4개 주소 등록 확인(retailtok 공개 도구 호출 성공). 약국은 콜백 정확 일치 목록(`EXTERNAL_AI_REDIRECT_URIS`)에 Claude 콜백 추가가 필요할 가능성이 높음(약국 통합 담당). O4O 쪽 LLM 비용 없음. 일반 Claude 화면 실제 연결은 **미검증**(대표자 시험 절차 6-4). 코드·도구·심사본 변경 없음 |
+| 2026-12-20 | 외부 AI 에이전트 연동 기초 조사(외부 AI 연동 세션, 문서) | [IR-O4O-EXTERNAL-AI-INTEGRATION-BASELINE-V1](../investigations/IR-O4O-EXTERNAL-AI-INTEGRATION-BASELINE-V1.md): Retail `161220c`·약국 `ed3b58e2`(읽기 전용) 전수 조사. 외부 연결은 두 서비스 모두 회원 위임형 OAuth + MCP 뿐이고 외부 사업자(제휴) API·사업자 등록·버전·명세·발신 웹훅은 없음. Retail OAuth 라이브러리는 client_credentials 를 지원하나 꺼져 있고 `/mcp` 는 회원 없는 토큰을 거부. 외부 AI 채널은 `chatgpt`·`general`·`play` 3분류(연결 상태 문서는 2분류로 적혀 있음). 피클·네이버·메타 뮤즈 자료는 0건. 코드·MCP 도구·OAuth·심사본 변경 없음, API 구현은 팀장 검토·대표자 결정 전 착수 안 함 |
 | 2026-12-19 | 상용 준비 조사 판정 형식 보완(개발 2, 문서) | IR-O4O-RETAIL-SAAS-READINESS-V1 에 작업지시서 15장 6항목 판정(유료 SaaS 제공 **불가**, 신규 업무 시작 **조건부**, 상용화 증빙 **불가/판단 보류**, 신청 준비 **조건부**, 필수 해결 P0, 추가 개발 불필요 **가능**), 공고 필수 요건·평가 참고·내부 개선 구분, 가입·매장 세부 행(비밀번호 재설정·로그인 유지·소셜 실패 복귀·기존/신규·여러 사업체), 후속 조치 현황(#181 배포, #183 운영 적용 대기, 가격 미등록 재확인) 추가 |
 | 2026-12-19 | #188 배포 확인(문서) | 병합 9a3cb30, o4o-retail·retailtok 배포. PlayMCP 심사본 tools/list·initialize 배포 전과 바이트 동일, `chatgptTools` 55, `/mcp` 무토큰 401, `.well-known` 그대로. `MCP_TOOLSET` 미설정 유지. 동의 화면 PC 칸은 4-2 에 로그인 확인 항목으로 추가 |
 | 2026-12-19 | 공통 20개 PC 업무 범위·전달 자료·별도 동의(개발 1, 대표자 지시: ChatGPT 도 같은 20개, 범용 실행기 기준 충족) | **PC 허용 업무 고정**(`AI_PC_TASKS` 8종: 파일 목록·엑셀 읽기·창 확인·창 요소·웹 열기·창 앞으로·창 입력·요소 누르기, `system.info` 제외). `request_pc_task` 가 자유 `input` 객체 대신 업무별 이름 붙은 칸만 받음(maxRows 1~100, https 주소, 서버 엄격 검사). **AI 로 가는 결과 줄이기**(`aiResult`): 파일 목록은 엑셀·CSV 이름·수정일 최근 20개(크기·경로·다른 형식 없음), 엑셀은 최대 100행·전화/이메일/주민/카드 번호 `[가림]`, 입력 글자 되돌려주지 않음. 웹 화면은 원본 그대로. **지금 일반 채널(Claude 등) `get_pc_task`·`get_pc_run` 에도 바로 적용**(배포 즉시). **동의 화면 ‘매장 PC 사용(선택)’** 따로 체크(기본 꺼짐, 안 하면 `pc:use` 없이 연결·PC 도구 `SCOPE_REQUIRED`), 보내는 것·안 보내는 것 표시. 약국 조사: Service Connect 는 PC 없이 승인, PC 포함 62개는 심사 중(선례 아님) — 고정 업무 목록·상태만 저장은 들이고 원본 200행 반환은 들이지 않음. 개인정보 처리방침은 2026-12-20 [제2판 최종안](../legal-review/PRIVACY-POLICY-V2-FINAL-DRAFT.md)에 덮어써 반영(제2조 ④ 부정확한 문구 바로잡기 포함, 별도 개정안 없음). 시험: unified20(고정 목록·자유 입력 거절·100행/20개·가림·웹 원본·동의 없을 때 막힘·가림 단위 시험), e2e consent(체크 안 하면 `pc:use` 없음, 체크하면 추가). API 704·e2e 통과. 마이그레이션·환경변수 없음. PlayMCP 심사본·운영(17) 변경 없음 |
@@ -954,6 +956,20 @@ O4O 약국 표준 목록 계약을 Retail 부품으로 옮겨(약국 코드·의
   - tech.kakao.com
   - kko.kakao.com
   - www.notion.so
+
+## 1-23. 외부 AI 에이전트 연동 기초 조사 (IR-O4O-EXTERNAL-AI-INTEGRATION-BASELINE-V1, 2026-12-20, 외부 AI 연동 세션)
+
+- **범위**: 피클·네이버·메타 뮤즈 등 외부 AI 에이전트 연동 기획을 위한 Retail·약국 기존 문서·코드 조사. 코드·MCP 도구·OAuth·심사본은 바꾸지 않았다.
+- **결론**: 공개 API 의 바탕(`/api/public/stores` 서비스 간 계약, 공개 도구 업무 함수)과 회원 API 의 바탕(OAuth 2.1, 권한 표, 사업체 범위, 요청 제한, 중복 방지, 표준 오류)은 있다. 제휴(사업자) API 는 인증·등록·호출 기록·문서가 모두 없어 새로 기획해야 한다.
+- **구현 전 결정 대기**: 3계층(공개·제휴·회원) 채택 여부, 외부 AI 가 소비자를 대신하는 문의의 인증 주체, 제휴 인증 방식과 관리 주체, 채널 구분 확장, 개인정보 조항. 후속 TODO 는 IR 12장.
+- **미구현·미검증 구분**: 이 절의 항목은 모두 조사 결과이며 구현하지 않았다. 운영 설정값(`MCP_TOOLSET`·`OAUTH_REDIRECT_ALLOWLIST`)과 인가 서버 운영 응답은 미확인.
+
+## 1-24. Direct Connect 1단계: Claude 사용자 정의 커넥터 (IR-O4O-DIRECT-CONNECT-01-CLAUDE-V1, 2026-12-20, 외부 AI 연동 세션)
+
+- **범위**: 기존 MCP 를 Claude 사용자 정의 커넥터로 직접 연결할 수 있는지 조사·실증. 코드·도구·OAuth·심사본은 바꾸지 않았다.
+- **확인됨**: 운영 OAuth 안내·401 응답(Retail·retailtok·약국), Claude Code 운영 등록, retailtok 공개 도구 호출(운영). 로그인~해제·재연결 7단계는 로컬 DB 실증.
+- **미검증**: 일반 Claude 화면(claude.ai·Desktop) 실제 연결, 약국 운영 DCR 의 Claude 콜백 허용 여부, retailtok 'Sign in when needed'. 대표자 시험 절차는 IR 6-4.
+- **설정 보완 후보**: 약국 `EXTERNAL_AI_REDIRECT_URIS` 에 Claude 콜백 추가(약국 통합 담당), Retail `OAUTH_REDIRECT_ALLOWLIST` 운영값 확인.
 
 ## 2. 수용시험 결과 (WO 4장 · ARCH 6장)
 
