@@ -257,14 +257,15 @@ export function AdminCommunity() {
               <>
                 <input
                   type="url"
-                  required
-                  placeholder="유튜브 영상 주소(youtube.com/watch?v=… 또는 youtu.be/…)"
+                  placeholder="유튜브 영상 주소 또는 https 로 된 .mp4 영상 파일 주소"
                   value={form.linkUrl}
                   onChange={(e) => setForm({ ...form, linkUrl: e.target.value })}
-                  aria-label="유튜브 영상 주소"
+                  aria-label="영상 주소"
                   aria-invalid={form.linkUrl.trim() !== '' && !guideVideoOf(form.linkUrl)}
                 />
-                <p className="small muted">채널·재생목록 주소는 받지 않습니다. 게시하면 로그인하지 않은 방문자도 이 서비스의 ‘영상 가이드’에서 봅니다. 게시를 끄면 목록에서 빠집니다.</p>
+                <p className="small muted">
+                  유튜브는 개별 영상 주소만(채널·재생목록 제외), MP4 는 로그인 없이 열리는 공개 파일 주소만 받습니다. 파일은 O4O 에 올리지 않습니다. 게시하면 로그인하지 않은 방문자도 이 서비스의 ‘영상 가이드’에서 봅니다. 주소를 비우고 저장하면 영상만 빠지고 글은 남습니다(영상이 없으면 목록에 보이지 않음). 게시를 끄면 목록에서 빠집니다.
+                </p>
               </>
             ) : (
               <input type="url" placeholder="자료 링크(https, 선택)" value={form.linkUrl} onChange={(e) => setForm({ ...form, linkUrl: e.target.value })} aria-label="자료 링크" />

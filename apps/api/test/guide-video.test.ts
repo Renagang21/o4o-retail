@@ -20,6 +20,7 @@ describe('가이드 영상 주소', () => {
       `  https://youtu.be/${ID}/  `,
     ]) {
       expect(guideVideoOf(url), url).toEqual({
+        kind: 'youtube',
         id: ID,
         watchUrl: `https://www.youtube.com/watch?v=${ID}`,
         embedUrl: `https://www.youtube-nocookie.com/embed/${ID}?rel=0&playsinline=1`,
@@ -57,7 +58,8 @@ describe('가이드 영상 주소', () => {
 
   it('재생 칸 주소에 자동재생·소리 끔·반복이 없다', () => {
     const v = guideVideoOf(`https://youtu.be/${ID}`)!;
-    expect(v.embedUrl).not.toMatch(/autoplay|mute|loop/);
+    expect(v.kind).toBe('youtube');
+    if (v.kind === 'youtube') expect(v.embedUrl).not.toMatch(/autoplay|mute|loop/);
   });
 
   it('입력값 검사는 시청 주소로 바꾸고, 잘못되면 안내 문구로 거절한다', () => {
@@ -65,6 +67,7 @@ describe('가이드 영상 주소', () => {
     const r = guideVideoUrl.safeParse('https://www.youtube.com/playlist?list=PL1234567890');
     expect(r.success).toBe(false);
     expect(r.error?.issues[0]?.message).toContain('유튜브 개별 영상 주소');
+    expect(r.error?.issues[0]?.message).toContain('.mp4');
   });
 
   it('매장 TV 화면 영상 해석은 그대로다(쇼츠 허용·자동재생·반복)', () => {
@@ -74,5 +77,29 @@ describe('가이드 영상 주소', () => {
     expect(screenVideoEmbed(`https://youtu.be/${ID}`)).toContain('autoplay=1');
     expect(screenVideoEmbed('https://vimeo.com/123456')).toContain('player.vimeo.com/video/123456');
     expect(screenVideoEmbed('https://www.youtube.com/playlist?list=PL1')).toBeNull();
+  });
+  it('외부 HTTPS MP4: 공개 이름 서버의 .mp4 파일 주소만 받고 # 뒤는 버린다(#46 7973020350)', () => {
+    expect(guideVideoOf('https://media.example.com/guide/start.mp4')).toEqual({ kind: 'mp4', watchUrl: 'https://media.example.com/guide/start.mp4', src: 'https://media.example.com/guide/start.mp4' });
+    expect(guideVideoOf(' https://cdn.example.org/a/%EC%8B%9C%EC%9E%91.MP4?v=2#t=10 ')?.watchUrl).toBe('https://cdn.example.org/a/%EC%8B%9C%EC%9E%91.MP4?v=2');
+    expect(guideVideoUrl.parse('https://media.example.com/g.mp4#x')).toBe('https://media.example.com/g.mp4');
+    for (const url of [
+      'http://media.example.com/g.mp4',
+      'https://media.example.com/g.mp4.html',
+      'https://media.example.com/g.webm',
+      'https://media.example.com/g',
+      'https://media.example.com/watch?v=g.mp4',
+      'https://user:pw@media.example.com/g.mp4',
+      'https://media.example.com:8443/g.mp4',
+      'https://localhost/g.mp4',
+      'https://127.0.0.1/g.mp4',
+      'https://[::1]/g.mp4',
+      'https://nas.local/g.mp4',
+      'https://files.internal/g.mp4',
+      `https://media.example.com/${'a'.repeat(500)}.mp4`,
+      // 유튜브 주소 모양은 MP4 로 보지 않는다
+      'https://www.youtube.com/shorts/x.mp4',
+      'https://youtu.be/x/y.mp4',
+      'data:video/mp4;base64,AAAA',
+    ]) expect(guideVideoOf(url), url).toBeNull();
   });
 });

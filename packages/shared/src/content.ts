@@ -126,18 +126,31 @@ export function screenVideoEmbed(url: string): string | null {
 }
 
 /**
- * 이용 가이드 영상(o4o-management #46): 유튜브 **개별 영상 시청 주소**만 받는다.
- * - 받는 것: https://www.youtube.com/watch?v=ID (youtube.com·m.youtube.com 포함), https://youtu.be/ID. ID 는 유튜브 영상 ID 11자.
- * - 받지 않는 것: 채널(@이름·/channel/)·재생목록 전용(list 만)·쇼츠·embed·다른 사이트·http.
- * - 시청 주소는 ID 로 다시 만든다(재생목록·시작 시각 같은 덧붙은 값은 버린다). 재생 칸은 youtube-nocookie, 자동재생 없음.
+ * 이용 가이드 영상(o4o-management #46): 아래 두 형식만 받는다.
+ * 1) 유튜브 **개별 영상 시청 주소**
+ *    - 받는 것: https://www.youtube.com/watch?v=ID (youtube.com·m.youtube.com 포함), https://youtu.be/ID. ID 는 유튜브 영상 ID 11자.
+ *    - 받지 않는 것: 채널(@이름·/channel/)·재생목록 전용(list 만)·쇼츠·embed·다른 사이트·http.
+ *    - 시청 주소는 ID 로 다시 만든다(재생목록·시작 시각 같은 덧붙은 값은 버린다). 재생 칸은 youtube-nocookie, 자동재생 없음.
+ * 2) 로그인 없이 열리는 **외부 HTTPS MP4 파일 주소**(12/23 대표자 승인, #46 7973020350)
+ *    - 경로가 .mp4 로 끝나는 https 주소. 사용자 정보·포트·IP 주소·점 없는 이름(localhost 등)은 받지 않는다. # 뒤는 버린다.
+ *    - 파일은 O4O 가 올리거나 보관하지 않는다(운영자가 이미 공개한 주소를 적는다). 브라우저 기본 재생기, 자동재생·소리 끔·반복 없음.
  * 매장 TV 화면 영상(screenVideoEmbed: 자동재생·소리 끔·반복)과는 따로 둔다.
  */
-export interface GuideVideo {
-  id: string;
-  watchUrl: string;
-  embedUrl: string;
-}
+export type GuideVideo =
+  | { kind: 'youtube'; id: string; watchUrl: string; embedUrl: string }
+  | { kind: 'mp4'; /** 저장·공개 목록에 쓰는 주소 */ watchUrl: string; src: string };
 const YOUTUBE_WATCH_HOSTS = new Set(['www.youtube.com', 'youtube.com', 'm.youtube.com']);
+
+function mp4Of(u: URL): GuideVideo | null {
+  const host = u.hostname.toLowerCase();
+  // 공개 이름의 서버만(IP 주소·내부 이름 제외)
+  if (!host.includes('.') || /^[\d.]+$/.test(host) || host.startsWith('[') || host.endsWith('.local') || host.endsWith('.internal')) return null;
+  if (!/\.mp4$/i.test(u.pathname)) return null;
+  u.hash = '';
+  const href = u.toString();
+  return href.length <= 500 ? { kind: 'mp4', watchUrl: href, src: href } : null;
+}
+
 export function guideVideoOf(url: string): GuideVideo | null {
   let u: URL;
   try {
@@ -148,15 +161,19 @@ export function guideVideoOf(url: string): GuideVideo | null {
   if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
   let id: string | null = null;
   if (u.hostname === 'youtu.be') id = /^\/([^/]+)\/?$/.exec(u.pathname)?.[1] ?? null;
-  else if (YOUTUBE_WATCH_HOSTS.has(u.hostname) && /^\/watch\/?$/.test(u.pathname)) id = u.searchParams.get('v');
+  else if (YOUTUBE_WATCH_HOSTS.has(u.hostname)) {
+    if (!/^\/watch\/?$/.test(u.pathname)) return null;
+    id = u.searchParams.get('v');
+  } else return mp4Of(u);
   if (!id || !/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
-  return { id, watchUrl: `https://www.youtube.com/watch?v=${id}`, embedUrl: `https://www.youtube-nocookie.com/embed/${id}?rel=0&playsinline=1` };
+  return { kind: 'youtube', id, watchUrl: `https://www.youtube.com/watch?v=${id}`, embedUrl: `https://www.youtube-nocookie.com/embed/${id}?rel=0&playsinline=1` };
 }
-/** 가이드 영상 주소 입력값(저장 연동 때 쓴다). 통과하면 다시 만든 시청 주소로 바꾼다 */
+export const GUIDE_VIDEO_URL_HINT = '유튜브 개별 영상 주소(youtube.com/watch?v=… 또는 youtu.be/…)나 https 로 시작하고 .mp4 로 끝나는 공개 영상 파일 주소를 넣어 주세요';
+/** 가이드 영상 주소 입력값(저장 연동 때 쓴다). 통과하면 다시 만든 주소로 바꾼다 */
 export const guideVideoUrl = z
   .string()
   .max(500)
-  .refine((v) => guideVideoOf(v) !== null, '유튜브 개별 영상 주소(youtube.com/watch?v=… 또는 youtu.be/…)를 넣어 주세요')
+  .refine((v) => guideVideoOf(v) !== null, GUIDE_VIDEO_URL_HINT)
   .transform((v) => guideVideoOf(v)!.watchUrl);
 
 const hhmm = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, '시각은 00:00~23:59');

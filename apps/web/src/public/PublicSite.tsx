@@ -447,7 +447,7 @@ export function AiGuidePage({ signedIn }: { signedIn: boolean }) {
           </div>
           <div className="pub-card">
             <strong>맡길 수 있는 일</strong>
-            <span>오늘 할 일, 공통 상품 찾기·판매 상품 등록·판매가 바꾸기, 발주 목록·발주 초안, 거래명세서 사진 정리, 매장 글 초안. 연결한 AI 에 따라 할 수 있는 일이 더 있을 수 있고, My Home ‘AI 연결’에 업무별 예시가 있습니다.</span>
+            <span>손님은 매장 찾기·공개 상품 보기·매장에 문의하기를 바로 합니다(매장 가입 필요 없음). 매장·공급자는 오늘 할 일, 공통 상품 찾기·판매 상품 등록·판매가 바꾸기, 발주 목록·발주 초안, 거래명세서 사진 정리, 매장 글 초안을 맡깁니다. 연결한 AI 에 따라 할 수 있는 일이 더 있을 수 있고, My Home ‘AI 연결’에 업무별 예시가 있습니다.</span>
           </div>
           <div className="pub-card">
             <strong>AI 가 하지 않는 일</strong>
@@ -455,7 +455,7 @@ export function AiGuidePage({ signedIn }: { signedIn: boolean }) {
           </div>
           <div className="pub-card">
             <strong>연결 해제</strong>
-            <span>My Home ‘AI 연결’에서 끊으면 바로 막힙니다. 역할이 바뀌면 다음 요청부터 새 권한이 적용됩니다.</span>
+            <span>My Home ‘AI 연결’에서 끊으면 바로 막힙니다. 역할이 바뀌면 다음 요청부터 새 권한이 적용됩니다. 연결은 처음 연결한 계정으로만 일하고, 웹에서 다른 계정(체험 계정 등)으로 로그인해도 바뀌지 않습니다. 다시 연결할 때는 동의 화면의 계정이 원래 계정인지 확인하고, 아니면 ‘다른 계정으로 로그인’을 누르세요.</span>
           </div>
         </div>
       </section>
@@ -612,7 +612,7 @@ export function PartnersPage({ signedIn }: { signedIn: boolean }) {
   );
 }
 
-/** 영상 가이드(o4o-management #46): 이 서비스 운영자가 게시한 유튜브 이용 가이드. 로그인 없이 본다. 자동재생 없음 */
+/** 영상 가이드(o4o-management #46): 이 서비스 운영자가 게시한 이용 가이드(유튜브·외부 MP4). 로그인 없이 본다. 자동재생 없음 */
 export function GuideVideosPage({ signedIn }: { signedIn: boolean }) {
   const list = useLoad(() => api<PublicGuideVideo[]>('/api/public/guide-videos'), []);
   return (
@@ -620,7 +620,7 @@ export function GuideVideosPage({ signedIn }: { signedIn: boolean }) {
       <section className="pub-hero pub-hero-sm">
         <p className="pub-eyebrow">이용 안내</p>
         <h1>{serviceName()} 영상 가이드</h1>
-        <p className="pub-lead">화면을 따라 하며 볼 수 있는 이용 안내 영상입니다. 영상은 YouTube 에서 재생됩니다.</p>
+        <p className="pub-lead">화면을 따라 하며 볼 수 있는 이용 안내 영상입니다. 로그인 없이 볼 수 있고, 누르기 전에는 재생되지 않습니다.</p>
       </section>
       <section className="pub-section">
         {list.error ? <LoadRetry what="영상 가이드" load={list} /> : list.data ? <GuideVideoList items={list.data} /> : <p className="muted">불러오는 중…</p>}
