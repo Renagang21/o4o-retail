@@ -4,6 +4,7 @@ import { api, type Me, type MembershipView } from '../api';
 import { Badge, ErrorNote, useLoad } from '../ui';
 import { go } from '../public/PublicSite';
 import { orgHref } from '../site';
+import { signalHref } from '../parts/workTarget';
 import { PlaceLink } from '../shell/TopBar';
 import { menuFor } from '../shell/workspaceMenu';
 import { loadPrefs, placesOf, recordVisit, setPinned, type HomePrefs, type Place } from '../shell/places';
@@ -77,7 +78,7 @@ function WorkSummary({ m }: { m: MembershipView }) {
         <a key={i.id} className="btn" href={href(i.id)}>{i.label}</a>)}</div>}
       {result.loading ? <p role="status">처리할 일 확인 중…</p> : result.error ? <ErrorNote error={result.error} loads={[result]} />
         : tasks.length ? tasks.map((s) => (
-          <a className="mh-row" key={s.key} href={href(s.tab)}>
+          <a className="mh-row" key={s.key} href={orgHref(m.kind, m.orgId) + signalHref(s)}>
             <span>{s.label}</span>{s.key !== 'sales.stale' && <b>{s.count}건</b>}
           </a>
         )) : <p className="muted">지금 처리할 일이 없습니다.</p>}

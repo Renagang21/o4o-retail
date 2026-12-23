@@ -149,7 +149,7 @@ export function MailSettingsSection({ email }: { email: string }) {
                   disabled={action.busy || resent}
                   onClick={() =>
                     action.run(async () => {
-                      const r = await authClient.sendVerificationEmail({ email, callbackURL: '/?verified=1' });
+                      const r = await authClient.sendVerificationEmail({ email, callbackURL: '/my' });
                       if (r.error) throw new Error(r.error.message ?? '보내지 못했습니다.');
                       setResent(true);
                     })

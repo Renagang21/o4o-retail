@@ -13,7 +13,11 @@ import { z } from 'zod';
  * - 창 조작 경계: 창 하나 안에서 요청 1건 = 왼쪽 클릭 1회 · 한 줄 입력 · ENTER/TAB/ESC 1회.
  *   대화상자·로그인 창이면 멈추고 사람에게 넘긴다. 비밀번호·인증번호는 입력하지 않는다.
  * - 여러 업무를 순서대로 묶은 '절차'는 실행할 때 사람이 한 번 확인하면(위험 단계가 있을 때) 단계별로 이어서 실행되고,
- *   한 단계라도 실패·취소·확인 필요가 되면 거기서 멈춘다.
+ *   한 단계라도 실패·취소·확인 필요가 되면 거기서 멈춘다. 자동으로 다시 하지 않는다.
+ *   멈춘 실행은 사용자가 화면에서 그 단계를 다시 하거나, 사람이 처리한 뒤 다음 단계부터 이어 할 수 있다(하루 안).
+ * - 실행은 매번 사용자의 지시로만 시작한다. 정기·예약·무인 실행은 없다(대표자 확정 2026-12-20, o4o-management #39).
+ *   절차를 저장했다고 실행을 승인한 것이 아니다.
+ * - 절차 입력의 날짜 자리 표시({어제} 등)는 실행을 시작할 때 그날 날짜(한국 시간)로 바뀐다.
  */
 
 export const pcJobStatuses = ['waiting_for_user', 'queued', 'running', 'completed', 'failed', 'cancelled', 'needs_review'] as const;
@@ -57,11 +61,14 @@ const programName = z
 const windowId = z.string().regex(/^[0-9]{1,19}$/, 'window.check 결과의 window 값을 그대로 씁니다');
 const windowTarget = { program: programName, window: windowId.optional(), waitSeconds: z.number().int().min(0).max(30).default(0) };
 
+/** 매장 PC 엑셀·CSV 읽기 한 번에 읽는 최대 줄 수 */
+export const PC_EXCEL_ROWS_MAX = 2000;
+
 export const pcTaskInputs = {
   'system.info': z.object({}).strict(),
   'files.list': z.object({ folder: alias, extension: z.enum(['xlsx', 'xls', 'csv', 'txt', 'pdf', 'jpg', 'png']).optional() }).strict(),
   'excel.read': z
-    .object({ folder: alias, file: fileName, sheet: z.union([z.string().trim().min(1).max(60), z.number().int().min(1).max(50)]).optional(), maxRows: z.number().int().min(1).max(2000).default(500) })
+    .object({ folder: alias, file: fileName, sheet: z.union([z.string().trim().min(1).max(60), z.number().int().min(1).max(50)]).optional(), maxRows: z.number().int().min(1).max(PC_EXCEL_ROWS_MAX).default(500) })
     .strict(),
   'web.open': z.object({ url: z.url({ protocol: /^https$/ }).max(2000) }).strict(),
   'window.check': z.object({ ...windowTarget, program: programName.optional() }).strict(),
@@ -154,6 +161,61 @@ export const savePcProcedureInput = z.preprocess(
     followUp: z.string().trim().max(1000).default(''),
   }),
 );
+
+/** 절차 입력의 날짜 자리 표시. `{어제}` → 2026-12-19, `{지난달 첫날 YYYYMMDD}` → 20261101 처럼 뒤에 형식을 붙일 수 있다 */
+export const pcDateWords = ['오늘', '어제', '이번 달 첫날', '지난달 첫날', '지난달 끝날'] as const;
+const DATE_TOKEN = new RegExp(`\\{(${pcDateWords.join('|')})(?: ((?:YYYY|YY|MM|DD|[-./])+))?\\}`, 'g');
+
+function dateOf(word: (typeof pcDateWords)[number], now: Date) {
+  const k = new Date(now.getTime() + 9 * 3600_000); // 한국 시간의 날짜
+  const y = k.getUTCFullYear();
+  const m = k.getUTCMonth();
+  const d = k.getUTCDate();
+  if (word === '오늘') return [y, m, d] as const;
+  if (word === '어제') {
+    const t = new Date(Date.UTC(y, m, d - 1));
+    return [t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate()] as const;
+  }
+  if (word === '이번 달 첫날') return [y, m, 1] as const;
+  const first = new Date(Date.UTC(y, m - 1, 1));
+  if (word === '지난달 첫날') return [first.getUTCFullYear(), first.getUTCMonth(), 1] as const;
+  const last = new Date(Date.UTC(y, m, 0));
+  return [last.getUTCFullYear(), last.getUTCMonth(), last.getUTCDate()] as const;
+}
+
+/** 글 안의 날짜 자리 표시를 실제 날짜로 바꾼다. 형식을 적지 않으면 YYYY-MM-DD */
+export function fillPcDateText(text: string, now: Date) {
+  return text.replace(DATE_TOKEN, (_all, word: (typeof pcDateWords)[number], format?: string) => {
+    const [y, m, d] = dateOf(word, now);
+    const two = (n: number) => String(n).padStart(2, '0');
+    return (format ?? 'YYYY-MM-DD').replace(/YYYY|YY|MM|DD/g, (t) => (t === 'YYYY' ? String(y) : t === 'YY' ? two(y % 100) : t === 'MM' ? two(m + 1) : two(d)));
+  });
+}
+
+/** 단계 입력의 모든 글 값에 날짜 자리 표시를 채운다 */
+export function fillPcDates(input: Record<string, unknown>, now: Date): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(input).map(([k, v]) => [k, typeof v === 'string' ? fillPcDateText(v, now) : v]));
+}
+
+/** 멈춘 절차 실행을 이어 할 수 있는 시간 */
+export const PC_RUN_RESUME_MS = 24 * 3600_000;
+/** 멈춘 단계를 다시 하거나(retry), 사람이 처리한 것으로 보고 다음 단계부터(next) */
+export const resumePcRunInput = z.object({ from: z.enum(['retry', 'next']) });
+
+/** PC 와 서버 시계 차이를 봐주는 폭 */
+export const PC_SOURCE_CLOCK_SLACK_MS = 10 * 60_000;
+/**
+ * 이번 실행에서 읽은 파일이 실행 전 것인지. 앞 단계에 화면 조작(내보내기 등 확인이 필요한 단계)이 있는 절차에서만 본다:
+ * 그 절차는 파일을 새로 만들려는 것이므로, 실행 시작 전에 고친 파일이면 지난 자료를 다시 읽은 것이다.
+ * 파일 수정 시각을 알리지 않는 예전 연결 프로그램 결과는 판단하지 않는다(false).
+ */
+export function pcSourceStale(result: unknown, run: { createdAt: Date; steps: { kind: string }[] } | null | undefined, stepIndex: number | null | undefined) {
+  if (!run || stepIndex == null) return false;
+  const at = (result as { modifiedAt?: unknown } | null)?.modifiedAt;
+  if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return false;
+  const made = run.steps.slice(0, stepIndex).some((s) => pcTasks[s.kind as PcTaskKind]?.risk === 'confirm');
+  return made && Date.parse(at) < run.createdAt.getTime() - PC_SOURCE_CLOCK_SLACK_MS;
+}
 
 export const runPcProcedureInput = z.object({
   requestId: z.uuid(),

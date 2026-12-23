@@ -250,16 +250,24 @@ export function renderPreview(reply: FastifyReply, p: PreviewPage) {
   });
 }
 
-/** 매장 공개 콘텐츠가 지금 어느 채널로든 공개되어 있는가 */
-async function isPublished(db: Db, c: { id: string; orgId: string; onHomepage: boolean }) {
-  const [row] = await db.execute<{ ok: boolean }>(sql`
-    select (
-      (${c.onHomepage} and exists (select 1 from ${storeSites} where ${storeSites.orgId} = ${c.orgId} and ${storeSites.enabled}))
-      or exists (select 1 from ${qrCodes} where ${qrCodes.contentId} = ${c.id} and ${qrCodes.active})
-      or exists (select 1 from ${screens} where ${screens.orgId} = ${c.orgId} and ${screens.enabled}
-                 and ${screens.items} @> ${JSON.stringify([{ contentId: c.id }])}::jsonb)
-    ) as ok`).then((r) => r.rows);
-  return Boolean(row?.ok);
+/**
+ * 매장 공개 콘텐츠 가운데 지금 홈페이지·콘텐츠 QR·TV 로 공개된 것(/pub/c 주소 공개 조건).
+ * TV 는 켜진 화면에서 지금 편성 시간(요일·시각)에 든 항목만 친다. 상품 QR 은 자기 페이지 안에서 연결 콘텐츠를 따로 보인다.
+ */
+async function publishedIds(db: Db, orgId: string, items: { id: string; onHomepage: boolean }[]) {
+  const ids = items.map((c) => c.id);
+  const out = new Set<string>();
+  if (!ids.length) return out;
+  if (items.some((c) => c.onHomepage)) {
+    const [site] = await db.select({ on: storeSites.enabled }).from(storeSites).where(eq(storeSites.orgId, orgId));
+    if (site?.on) for (const c of items) if (c.onHomepage) out.add(c.id);
+  }
+  const qr = await db.select({ id: qrCodes.contentId }).from(qrCodes).where(and(eq(qrCodes.orgId, orgId), eq(qrCodes.active, true), inArray(qrCodes.contentId, ids)));
+  for (const q of qr) if (q.id) out.add(q.id);
+  const now = new Date();
+  const tv = await db.select({ items: screens.items }).from(screens).where(and(eq(screens.orgId, orgId), eq(screens.enabled, true)));
+  for (const s of tv) for (const x of s.items) if (x.contentId && ids.includes(x.contentId) && screenItemActive(x, now)) out.add(x.contentId);
+  return out;
 }
 
 /** 공개해도 되는 매장 콘텐츠 조건: 매장 소유(원본 아님)·ready·매장 활성 */
@@ -688,7 +696,7 @@ export async function renderSitePage(
     style: SITE_STYLE + doc.css,
     bodyClass: 'o4o-page',
     html: `<header class="o4o-head"><a class="o4o-brand" href="${esc(link(''))}">${esc(row.title)}</a>${nav ? `<nav aria-label="홈페이지 메뉴"><ul>${nav}</ul></nav>` : ''}</header><div class="o4o-frame"><main class="o4o-site" id="content">${html}</main></div><footer class="o4o-foot">${
-      storeAsk ? `<p><a class="o4o-ask-store" href="${esc(storeAsk)}">이 매장에 문의하기</a><br>재고 확인·상품 구비 요청·방문 구매 예약</p>` : ''
+      storeAsk ? `<p><a class="o4o-ask-store" href="${esc(storeAsk)}">이 매장에 문의하기</a><br>재고 확인·상품 구비 요청</p>` : ''
     }<p>${biz}</p>${contact ? `<p>${contact}</p>` : ''}<p>이 홈페이지는 ${esc(nameOf(reply))} 에서 운영합니다.${mode === 'public' && opts.apexOrigin ? ` <a href="${esc(findUrl(opts.apexOrigin))}">다른 매장 찾기</a>` : ''}</p></footer>`,
   });
 }
@@ -798,7 +806,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext, { publi
       .innerJoin(organizations, eq(organizations.id, contentItems.orgId))
       .leftJoin(storeSites, eq(storeSites.orgId, contentItems.orgId))
       .where(and(eq(contentItems.publicKey, parsed.data.key), publicContent));
-    if (!row || !(await isPublished(db, row.c))) return gone(reply);
+    if (!row || !(await publishedIds(db, row.c.orgId, [row.c])).has(row.c.id)) return gone(reply);
     if (await storeServiceLimited(db, row.c.orgId)) return paused(reply);
     await countView(db, request, row.c.orgId, 'content', row.c.id);
     const url = `${publicOrigin}/pub/c/${row.c.publicKey}`;
@@ -1028,7 +1036,7 @@ function registerPublicRoutes(app: FastifyInstance, ctx: RequestContext, { publi
           .join('')
       : '<p class="notice">아직 올린 소식이 없습니다.</p>';
     const homeUrl = siteUrl(publicOrigin, site.slug, '');
-    const ask = store.sandbox ? '' : `<p><a class="card" href="${esc(inquiryUrl(apexOrigin, site.slug))}"><b>이 매장에 문의하기</b><span>재고 확인·상품 구비 요청·방문 구매 예약</span></a></p>`;
+    const ask = store.sandbox ? '' : `<p><a class="card" href="${esc(inquiryUrl(apexOrigin, site.slug))}"><b>이 매장에 문의하기</b><span>재고 확인·상품 구비 요청</span></a></p>`;
     return page(reply, 'public', {
       title: site.title,
       index: !store.sandbox,
@@ -1196,7 +1204,7 @@ function searchRoutes(app: FastifyInstance, db: Db, opts: { publicOrigin: string
       `> 동네 매장이 운영하는 공개 홈페이지 모음입니다. 각 매장의 소개·판매 상품(이름·판매가)·소식·찾아오는 길을 로그인 없이 볼 수 있습니다.`,
       '',
       '- 상품 목록은 매장이 판매하는 상품입니다. 재고·품절은 실시간이 아니므로 매장에 문의하세요.',
-      `- 매장 문의(재고 확인·상품 구비 요청·방문 구매 예약): ${opts.apexOrigin}/my/messages?store=<매장 slug> (회원 로그인 후)`,
+      `- 매장 문의(재고 확인·상품 구비 요청): ${opts.apexOrigin}/my/messages?store=<매장 slug> (회원 로그인 후)`,
       `- 전체 공개 주소: ${opts.publicOrigin}/sitemap.xml`,
       '',
       '## 매장 홈페이지',

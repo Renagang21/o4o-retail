@@ -1,9 +1,13 @@
 import {
   createPcJobInput,
+  fillPcDates,
   pairPcInput,
   parsePcTaskInput,
   pcJobResultInput,
+  pcSourceStale,
   pcTasks,
+  PC_RUN_RESUME_MS,
+  resumePcRunInput,
   runPcProcedureInput,
   savePcProcedureInput,
   type CreatePcJobInput,
@@ -28,9 +32,11 @@ import { hasPermission } from '../http/permissions.js';
  *   PC 가 해제되지 않았는지"를 확인하므로 해제·권한 변경이 바로 반영된다.
  * - 업무는 정해진 종류만(shared/pc.ts). 위험 업무는 사람이 화면에서 확인해야 대기열에 들어간다.
  * - 실행 임대(lease) 120초. 끊긴 읽기 업무는 3번까지 다시 대기열로, 위험 업무는 needs_review 로 두고 다시 돌리지 않는다.
- * - 화면·내장 AI·외부 AI 가 같은 함수(createPcJob 등)를 쓴다. 확인(confirmPcJob·confirmPcRun)은 화면 경로에서만 부른다.
+ * - 화면·내장 AI·외부 AI 가 같은 함수(createPcJob 등)를 쓴다. 확인(confirmPcJob·confirmPcRun·resumePcRun)은 화면 경로에서만 부른다.
  * - 절차 실행(run): 위험 단계가 있으면 실행 전체를 사람이 한 번 확인한다. 단계는 앞 단계가 완료되면 다음 단계를 대기열에 넣고,
  *   실패·취소·확인 필요가 되면 거기서 멈춘다(다음 단계로 넘어가지 않는다).
+ *   멈춘 실행은 사람이 화면에서 '이 단계 다시'(같은 단계 업무를 다시 대기열에) 또는 '다음 단계부터'(사람이 PC 에서 그 단계를
+ *   직접 끝냈다고 확인)로 이어 간다. 하루가 지난 실행은 처음부터 다시 실행한다(날짜 자리 표시가 그날 기준이라서).
  */
 
 export const PC_PAIRING_TTL_MS = 2 * 60_000;
@@ -40,6 +46,9 @@ const PC_ACTIVE_JOBS_MAX = 100;
 const PC_JOBS_PER_DAY_MAX = 300;
 const PC_RESULT_BYTES_MAX = 256 * 1024;
 const READ_RETRIES = 3;
+/** 사람 확인을 기다리거나 PC 를 기다리는 업무·절차는 하루 지나면 취소한다(오래된 위험 업무가 나중에 실행되지 않게) */
+const PC_PENDING_MS = 24 * 3600_000;
+const PC_EXPIRED_ERROR = { code: 'PC_EXPIRED', message: '하루 안에 실행되지 않아 취소했습니다. 필요하면 다시 요청하세요.' };
 
 const sha = (v: string) => createHash('sha256').update(v).digest('hex');
 const fingerprint = (v: unknown) => sha(JSON.stringify(v));
@@ -119,6 +128,16 @@ async function recoverLeases(db: DbOrTx, where: { orgId?: string; deviceId?: str
     .update(pcJobs)
     .set({ status: 'needs_review', leaseUntil: null, error: { code: 'PC_LEASE_EXPIRED', message: '실행 중 PC 연결이 끊겼습니다. 실제 실행 여부를 확인하세요.' } })
     .where(and(expired, eq(pcJobs.risk, 'confirm')));
+  const stale = new Date(now.getTime() - PC_PENDING_MS);
+  await db
+    .update(pcJobs)
+    .set({ status: 'cancelled', finishedAt: now, error: PC_EXPIRED_ERROR })
+    .where(and(scopeCond, inArray(pcJobs.status, ['waiting_for_user', 'queued']), lt(pcJobs.createdAt, stale)));
+  const runScope = where.deviceId ? eq(pcProcedureRuns.deviceId, where.deviceId) : where.orgId ? eq(pcProcedureRuns.orgId, where.orgId) : undefined;
+  await db
+    .update(pcProcedureRuns)
+    .set({ status: 'cancelled', finishedAt: now, error: PC_EXPIRED_ERROR })
+    .where(and(runScope, eq(pcProcedureRuns.status, 'waiting_for_user'), lt(pcProcedureRuns.createdAt, stale)));
   await syncRuns(db, where);
 }
 
@@ -261,6 +280,13 @@ export async function getPcJob(db: Db, scope: OrgScope, id: string) {
   if (!j) throw notFound('PC 업무');
   const d = await db.query.pcDevices.findFirst({ where: eq(pcDevices.id, j.deviceId), columns: { name: true } });
   return jobView(j, d?.name);
+}
+
+/** 화면용 업무 상세: 절차에서 읽은 파일이 실행 전 것인지(sourceStale)를 더한다. AI 도구 결과(getPcJob)는 그대로 둔다 */
+export async function getPcJobForScreen(db: Db, scope: OrgScope, id: string) {
+  const view = await getPcJob(db, scope, id);
+  const run = view.runId && view.kind === 'excel.read' ? await db.query.pcProcedureRuns.findFirst({ where: eq(pcProcedureRuns.id, view.runId), columns: { createdAt: true, steps: true } }) : null;
+  return { ...view, sourceStale: pcSourceStale(view.result, run, view.stepIndex) };
 }
 
 export async function listPcJobs(db: Db, scope: OrgScope, q: { status?: string } = {}) {
@@ -411,8 +437,11 @@ async function runView(db: DbOrTx, run: RunRow, withResults = false) {
   return runViewFrom(run, jobs, withResults);
 }
 
+const resumable = (run: RunRow) => (run.status === 'failed' || run.status === 'needs_review') && Date.now() - (run.finishedAt ?? run.createdAt).getTime() < PC_RUN_RESUME_MS;
+
 function runViewFrom(run: RunRow, jobs: (typeof pcJobs.$inferSelect)[], withResults: boolean) {
   const byStep = new Map(jobs.map((j) => [j.stepIndex, j]));
+  const canResume = resumable(run);
   return {
     id: run.id,
     name: run.name,
@@ -434,15 +463,18 @@ function runViewFrom(run: RunRow, jobs: (typeof pcJobs.$inferSelect)[], withResu
     createdAt: run.createdAt,
     confirmedAt: run.confirmedAt,
     finishedAt: run.finishedAt,
+    resumable: canResume,
     nextAction:
       run.status === 'waiting_for_user'
         ? '사용자가 O4O 화면(매장 PC 메뉴)에서 단계 목록을 확인하고 실행을 눌러야 합니다.'
         : run.status === 'running'
           ? 'PC 가 켜져 있으면 단계가 차례로 처리됩니다. get_pc_run 으로 상태를 다시 확인하세요.'
           : run.status === 'needs_review'
-            ? '실행 중 PC 연결이 끊겼습니다. PC 에서 실제로 어디까지 실행됐는지 확인하세요. 자동으로 다시 실행하지 않습니다.'
+            ? `실행 중 PC 연결이 끊겼습니다. PC 에서 실제로 어디까지 실행됐는지 확인하세요. 자동으로 다시 실행하지 않습니다.${canResume ? ' 사용자가 O4O 화면(매장 PC 메뉴)에서 이 단계를 다시 하거나, PC 에서 직접 끝냈으면 다음 단계부터 이어 할 수 있습니다.' : ''}`
             : run.status === 'failed'
-              ? '실패한 단계의 오류를 확인하고 원인을 고친 뒤 다시 실행하세요.'
+              ? canResume
+                ? '멈춘 단계의 오류를 확인하세요. 사용자가 PC 에서 원인을 고치거나 그 단계를 직접 처리한 뒤, O4O 화면(매장 PC 메뉴)에서 이 단계를 다시 하거나 다음 단계부터 이어 할 수 있습니다.'
+                : '실패한 단계의 오류를 확인하고 원인을 고친 뒤 처음부터 다시 실행하세요.'
               : undefined,
   };
 }
@@ -462,7 +494,9 @@ export async function runPcProcedure(db: Db, scope: OrgScope, raw: unknown, chan
     }
     const p = await tx.query.pcProcedures.findFirst({ where: and(eq(pcProcedures.id, input.procedureId), eq(pcProcedures.orgId, scope.org.id), isNull(pcProcedures.archivedAt)) });
     if (!p) throw notFound('절차');
-    const steps = p.steps.map((st) => ({ kind: st.kind, input: parsePcTaskInput(st.kind, st.input), note: st.note ?? '' }));
+    // 날짜 자리 표시는 실행을 시작하는 지금 날짜로 채워 실행 사본에 둔다
+    const now = new Date();
+    const steps = p.steps.map((st) => ({ kind: st.kind, input: parsePcTaskInput(st.kind, fillPcDates(st.input, now)), note: st.note ?? '' }));
     for (const st of steps) checkCapabilities(device, st.kind, st.input);
     await checkQuota(tx, scope, steps.length);
     const risk = steps.some((st) => pcTasks[st.kind].risk === 'confirm') ? 'confirm' : 'read';
@@ -539,6 +573,56 @@ export async function cancelPcRun(db: Db, scope: OrgScope, id: string) {
     // 실행 중인 단계는 PC 에서 끝나도 다음 단계로 넘어가지 않는다
     await tx.update(pcJobs).set({ status: 'cancelled', finishedAt: new Date() }).where(and(eq(pcJobs.runId, id), inArray(pcJobs.status, ['waiting_for_user', 'queued'])));
     await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'pc_run.cancel', targetType: 'pc_run', targetId: id });
+    return runView(tx, row);
+  });
+}
+
+/**
+ * 멈춘 실행 이어 하기. 사람이 화면에서만 부른다 (AI 도구에는 없다).
+ * - retry: 멈춘 단계 업무를 다시 대기열에 넣는다(같은 업무 기록을 다시 씀, 앞 오류는 감사 기록에 남김).
+ * - next: 사람이 PC 에서 멈춘 단계를 직접 끝냈다고 확인 → 다음 단계부터. 마지막 단계였으면 실행을 끝낸다.
+ */
+export async function resumePcRun(db: Db, scope: OrgScope, id: string, raw: unknown) {
+  const { from } = resumePcRunInput.parse(raw);
+  return db.transaction(async (tx) => {
+    const [run] = await tx
+      .select()
+      .from(pcProcedureRuns)
+      .where(and(eq(pcProcedureRuns.id, id), eq(pcProcedureRuns.orgId, scope.org.id), eq(pcProcedureRuns.requestedBy, scope.actor.userId)))
+      .for('update');
+    if (!run) throw notFound('절차 실행');
+    if (run.status !== 'failed' && run.status !== 'needs_review')
+      throw conflict('PC_RUN_STATE', `지금 상태(${run.status})에서는 이어 할 수 없습니다.`, '멈춘(실패·확인 필요) 실행만 이어 합니다. 목록을 새로 불러오세요.');
+    if (!resumable(run)) throw conflict('PC_RUN_RESUME_EXPIRED', '멈춘 지 하루가 지나 이어 할 수 없습니다.', '절차를 처음부터 다시 실행하세요. 날짜 자리 표시도 오늘 기준으로 다시 채워집니다.');
+    await resolveDevice(tx, scope, run.deviceId);
+    const step = run.currentStep;
+    const job = await tx.query.pcJobs.findFirst({ where: and(eq(pcJobs.runId, run.id), eq(pcJobs.stepIndex, step)) });
+    const now = new Date();
+    const restart = { status: 'running' as const, finishedAt: null, error: null, confirmedBy: scope.actor.userId, confirmedAt: now };
+    if (from === 'retry') {
+      if (!job || !['failed', 'cancelled', 'needs_review'].includes(job.status)) throw conflict('PC_RUN_STATE', '다시 할 단계 업무가 끝난 상태가 아닙니다.', '목록을 새로 불러오세요.');
+      await checkQuota(tx, scope, run.steps.length - step);
+      const [row] = await tx.update(pcProcedureRuns).set(restart).where(eq(pcProcedureRuns.id, run.id)).returning();
+      await tx
+        .update(pcJobs)
+        // 만든 때를 지금으로: 대기열의 하루 지난 업무 정리(PC_EXPIRED)가 다시 넣은 업무를 바로 취소하지 않게
+        .set({ status: 'queued', attempts: 0, leaseUntil: null, startedAt: null, finishedAt: null, result: null, error: null, reviewedBy: null, reviewedAt: null, confirmedBy: scope.actor.userId, confirmedAt: now, createdAt: now })
+        .where(eq(pcJobs.id, job.id));
+      await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'pc_run.resume', targetType: 'pc_run', targetId: run.id, detail: { from, step, previous: job.status, error: job.error?.code ?? null } });
+      return runView(tx, row!);
+    }
+    if (job?.status === 'needs_review' && !job.reviewedAt) await tx.update(pcJobs).set({ reviewedBy: scope.actor.userId, reviewedAt: now }).where(eq(pcJobs.id, job.id));
+    const next = step + 1;
+    let row: RunRow;
+    if (next >= run.steps.length) {
+      [row] = (await tx.update(pcProcedureRuns).set({ status: 'completed', finishedAt: now, error: null, confirmedBy: scope.actor.userId, confirmedAt: now }).where(eq(pcProcedureRuns.id, run.id)).returning()) as [RunRow];
+    } else {
+      await checkQuota(tx, scope, run.steps.length - next);
+      [row] = (await tx.update(pcProcedureRuns).set(restart).where(eq(pcProcedureRuns.id, run.id)).returning()) as [RunRow];
+      await insertStepJob(tx, row, next);
+      row = { ...row, currentStep: next };
+    }
+    await audit(tx, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'pc_run.resume', targetType: 'pc_run', targetId: run.id, detail: { from, step, previous: job?.status ?? null, error: job?.error?.code ?? null } });
     return runView(tx, row);
   });
 }
@@ -705,7 +789,7 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
     const scope = await requireOrg(ctx, request, 'pc.use');
     return listPcJobs(db, scope, z.object({ status: z.string().max(30).optional() }).parse(request.query));
   });
-  app.get('/api/org/pc/jobs/:id', async (request) => getPcJob(db, await requireOrg(ctx, request, 'pc.use'), idParam.parse(request.params).id));
+  app.get('/api/org/pc/jobs/:id', async (request) => getPcJobForScreen(db, await requireOrg(ctx, request, 'pc.use'), idParam.parse(request.params).id));
   app.post('/api/org/pc/jobs', async (request) => createPcJob(db, await requireOrg(ctx, request, 'pc.use'), request.body as CreatePcJobInput, 'web'));
   app.post('/api/org/pc/jobs/:id/confirm', async (request) => confirmPcJob(db, await requireOrg(ctx, request, 'pc.use'), idParam.parse(request.params).id));
   app.post('/api/org/pc/jobs/:id/cancel', async (request) => cancelPcJob(db, await requireOrg(ctx, request, 'pc.use'), idParam.parse(request.params).id));
@@ -727,6 +811,7 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
   app.get('/api/org/pc/runs', async (request) => listPcRuns(db, await requireOrg(ctx, request, 'pc.use')));
   app.get('/api/org/pc/runs/:id', async (request) => getPcRun(db, await requireOrg(ctx, request, 'pc.use'), idParam.parse(request.params).id));
   app.post('/api/org/pc/runs/:id/confirm', async (request) => confirmPcRun(db, await requireOrg(ctx, request, 'pc.use'), idParam.parse(request.params).id));
+  app.post('/api/org/pc/runs/:id/resume', async (request) => resumePcRun(db, await requireOrg(ctx, request, 'pc.use'), idParam.parse(request.params).id, request.body ?? {}));
   app.post('/api/org/pc/runs/:id/cancel', async (request) => cancelPcRun(db, await requireOrg(ctx, request, 'pc.use'), idParam.parse(request.params).id));
   app.post('/api/org/pc/procedures/:id/archive', async (request) => {
     const scope = await requireOrg(ctx, request, 'pc.use');
@@ -770,8 +855,11 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
         .values({ orgId: grant.orgId, userId: grant.userId, name: input.name, platform: input.platform, agentVersion: input.agentVersion, credentialHash: sha(secret) })
         .returning({ id: pcDevices.id });
       await tx.update(pcPairingCodes).set({ deviceId: device!.id }).where(eq(pcPairingCodes.id, grant.id));
-      // 처음 연결한 PC 는 지정 PC 로 둔다
-      await tx.insert(pcDesignations).values({ orgId: grant.orgId, userId: grant.userId, deviceId: device!.id }).onConflictDoNothing();
+      // 방금 연결한 PC 를 지정 PC 로 둔다(다시 설치해 연결해도 업무가 옛 PC 로 가지 않게)
+      await tx
+        .insert(pcDesignations)
+        .values({ orgId: grant.orgId, userId: grant.userId, deviceId: device!.id })
+        .onConflictDoUpdate({ target: [pcDesignations.orgId, pcDesignations.userId], set: { deviceId: device!.id, updatedAt: new Date() } });
       await audit(tx, { actorUserId: grant.userId, orgId: grant.orgId, action: 'pc.pair', targetType: 'pc_device', targetId: device!.id, detail: { platform: input.platform } });
       return { deviceId: device!.id, credential: `pcd_${device!.id}.${secret}` };
     });
@@ -810,9 +898,10 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
   app.post('/api/pc-agent/jobs/:id/result', { bodyLimit: PC_RESULT_BYTES_MAX + 16 * 1024 }, async (request) => {
     const device = await authAgent(db, request);
     const { id } = idParam.parse(request.params);
-    const input = pcJobResultInput.parse(request.body);
+    let input = pcJobResultInput.parse(request.body);
+    // 결과가 너무 크면 거절하지 않고 실패로 기록한다(거절하면 PC 가 같은 업무를 다시 맡아 진짜 원인이 안 보인다)
     if (input.result !== undefined && JSON.stringify(input.result).length > PC_RESULT_BYTES_MAX) {
-      throw badRequest('PC_RESULT_TOO_LARGE', 'PC 업무 결과가 너무 큽니다.', '읽을 줄 수(maxRows)를 줄여 다시 요청하세요.');
+      input = { status: 'failed', error: { code: 'PC_RESULT_TOO_LARGE', message: 'PC 업무 결과가 너무 큽니다. 읽을 줄 수(maxRows)를 줄이거나 파일을 나눠 다시 요청하세요.' } };
     }
     return db.transaction(async (tx) => {
       const [row] = await tx

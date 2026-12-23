@@ -1,7 +1,7 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { ADMIN, BASE, PASSWORD, activeOrg, call, mailLink, signIn, signUp, supplierWithOffers, openWork } from './helpers';
+import { ADMIN, BASE, PASSWORD, activeOrg, call, gtin, mailLink, signIn, signUp, supplierWithOffers, openWork } from './helpers';
 
 /**
  * 웹 핵심 화면 자동 시험(실제 API + 빌드한 웹).
@@ -75,6 +75,44 @@ test('가입 → 로그인 실패 안내 → 로그인', async ({ page }) => {
   await expect(page.getByText('사업 참여').first()).toBeVisible();
 });
 
+test('첫 이용: 공급자 시작 화면 → 가입 → 인증 메일 → 신청 화면으로 복귀 → 신청 → 중복 신청 안내 → 승인 → 업무 공간', async ({ page }) => {
+  const email = `journey-${randomUUID().slice(0, 8)}@example.test`;
+  const name = `여정 공급 ${randomUUID().slice(0, 4)}`;
+  await page.goto('/start/supplier');
+  await page.getByRole('link', { name: '공급자로 시작하기' }).click();
+  await expect(page).toHaveURL(/\/signup\?next=/);
+  await page.getByLabel('이름').fill('여정 가입');
+  await page.getByLabel('이메일').fill(email);
+  await page.getByLabel('비밀번호').fill(PASSWORD);
+  await page.getByRole('checkbox', { name: /만 14세 이상입니다/ }).check();
+  await page.getByRole('button', { name: '가입하기' }).click();
+  await expect(page.getByText('인증 메일을 보냈습니다.')).toBeVisible();
+  // 인증 링크는 가려던 신청 화면으로 돌아온다(예전에는 첫 화면으로 갔다)
+  const link = new URL((await mailLink(email))!);
+  expect(link.searchParams.get('callbackURL')).toBe('/my/services?apply=supplier#apply');
+  await page.goto(link.pathname + link.search);
+  await page.getByRole('checkbox', { name: /만 14세 이상/ }).check();
+  await page.getByRole('button', { name: '동의하고 계속' }).click();
+  await expect(page).toHaveURL(/\/my\/services\?apply=supplier/);
+  await expect(page.getByRole('radio', { name: /공급자/ })).toBeChecked();
+  await page.getByLabel('사업체 이름').fill(name);
+  await page.getByRole('button', { name: '신청하기' }).click();
+  await expect(page.getByText(/^신청이 접수되었습니다. 운영자가 승인하면/)).toBeVisible();
+  // 같은 신청을 한 번 더 보내면 안내하고 받지 않는다
+  await page.getByRole('button', { name: '다른 사업체 신청' }).click();
+  await page.getByRole('radio', { name: /공급자/ }).check();
+  await page.getByLabel('사업체 이름').fill(name);
+  await page.getByRole('button', { name: '신청하기' }).click();
+  await expect(page.getByRole('alert')).toContainText('이미 승인 대기 중입니다');
+
+  const pending = await call<{ items: { id: string; name: string }[] }>(admin, 'GET', `/api/admin/organizations?status=pending&q=${encodeURIComponent(name)}`);
+  expect(pending.items).toHaveLength(1);
+  await call(admin, 'POST', `/api/admin/organizations/${pending.items[0]!.id}/approve`);
+  await page.reload();
+  await page.getByRole('row', { name: new RegExp(name) }).getByRole('link', { name: '업무 공간으로' }).first().click();
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+});
+
 test('매장: 처리할 일 → 발주 목록 거르기 → 보내기, 활동 기록에 남는다', async ({ page }) => {
   const sup = await request.newContext({ baseURL: BASE });
   await signUp(sup, 'e2esup');
@@ -90,6 +128,7 @@ test('매장: 처리할 일 → 발주 목록 거르기 → 보내기, 활동 �
   await expect(signal).toContainText('1');
   await signal.click();
   await expect(page.getByRole('tab', { name: '발주', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel('상태')).toHaveValue('draft');
 
   await page.getByLabel('상태').selectOption('submitted');
   await expect(page.getByText('조건에 맞는 발주가 없습니다.')).toBeVisible();
@@ -101,6 +140,47 @@ test('매장: 처리할 일 → 발주 목록 거르기 → 보내기, 활동 �
   await openWork(page, '활동 기록');
   await expect(page.getByRole('cell', { name: '발주 보냄' }).first()).toBeVisible();
   await sup.dispose();
+});
+
+test('알림·처리할 일: 알림은 그 발주를 바로 열고, 할 일은 같은 거르기로 연다. 다른 매장·없는 발주는 목록과 안내로', async ({ page }) => {
+  const st = await request.newContext({ baseURL: BASE });
+  await signUp(st, 'nt-store');
+  await signUp(page.request, 'nt-sup');
+  const supOrg = await activeOrg(page.request, admin, 'supplier', '바로열기 유통');
+  const [cream] = await supplierWithOffers(page.request, admin, supOrg, 'nt');
+  const store = await activeOrg(st, admin, 'store', '바로열기 매장');
+  const ids: string[] = [];
+  for (const qty of [2, 3]) {
+    const d = await call<{ id: string }>(st, 'POST', '/api/org/orders', { org: store, body: { requestId: randomUUID(), supplierOrgId: supOrg, items: [{ productId: cream, quantity: qty }] } });
+    await call(st, 'POST', `/api/org/orders/${d.id}/submit`, { org: store, body: {} });
+    ids.push(d.id);
+  }
+  // 첫 발주는 접수해 둔다 → 할 일: 접수할 발주 1, 출고할 발주 1
+  await call(page.request, 'POST', `/api/org/supplier-orders/${ids[0]}`, { org: supOrg, body: { action: 'accept' } });
+
+  await page.goto(`/?org=${supOrg}`);
+  await page.getByRole('button', { name: /출고할 발주/ }).click();
+  await expect(page.getByRole('tab', { name: '출고 대기' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('table', { name: '받은 발주', exact: true }).getByRole('row', { name: /바로열기 매장/ })).toHaveCount(1);
+  // 같은 업무 안에서 다시 할 일·알림으로 와도 그 조건으로 새로 연다
+  await page.getByRole('button', { name: /알림 \d+건/ }).click();
+  await page.getByRole('dialog', { name: '알림' }).getByRole('button', { name: /바로열기 매장에서 발주가 왔습니다/ }).first().click();
+  const detail = page.getByRole('region', { name: '발주 상세' });
+  await expect(detail).toBeVisible();
+  await expect(detail.getByRole('heading', { name: /바로열기 매장/ })).toBeVisible();
+  await expect(page.getByRole('tab', { name: '전체' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page).not.toHaveURL(/sorders\.open=/);
+
+  // 다른 매장: 주소에 남의 발주 id 를 넣어도 내용은 보이지 않고 안내와 목록만
+  await signUp(page.request, 'nt-other');
+  const other = await activeOrg(page.request, admin, 'store', '다른 매장');
+  for (const id of [ids[1]!, randomUUID()]) {
+    await page.goto(`/?org=${other}&item=orders&orders.open=${id}`);
+    await expect(page.getByRole('status').filter({ hasText: '알림의 발주를 열 수 없습니다' })).toBeVisible();
+    await expect(page.getByRole('region', { name: '발주 상세' })).toHaveCount(0);
+    await expect(page).not.toHaveURL(/orders\.open=/);
+  }
+  await st.dispose();
 });
 
 test('공급자: 받은 발주를 여러 건 골라 한 번에 접수하고 재고 기준을 바꾼다', async ({ page }) => {
@@ -514,4 +594,210 @@ test('전체 관리자: 운영자 초대는 담당 업무를 직접 고른다(�
   await page.getByRole('dialog').getByRole('button', { name: '확인' }).click();
   await expect(invites.locator('tr', { hasText: email })).toHaveCount(0);
   await ctx.close();
+});
+
+test('상품 찾기·공급 상품: 한 번에 다 못 보이면 더 보기로 이어 본다(같은 조건, 겹치지 않음)', async ({ page }) => {
+  const sup = await request.newContext({ baseURL: BASE });
+  await signUp(sup, 'more-sup');
+  const supOrg = await activeOrg(sup, admin, 'supplier', '더보기 유통');
+  const tag = `더보기${randomUUID().slice(0, 6)}`;
+  // 공급 상품 101개(서버는 100개씩)
+  const rows = Array.from({ length: 101 }, (_, i) => ({ name: `${tag} 공급 ${String(i).padStart(3, '0')}`, barcode: gtin(), supplierCode: `${tag}-${i}`, supplyPriceWon: 1000, stock: 5 }));
+  const sub = await call<{ rows: { productId: string }[] }>(sup, 'POST', '/api/org/supplier-import/submit', { org: supOrg, body: { requestId: randomUUID(), rows } });
+  for (const r of sub.rows) await call(admin, 'POST', `/api/admin/products/${r.productId}/review`, { body: { decision: 'verified' } });
+
+  await signUp(page.request, 'more-store');
+  const store = await activeOrg(page.request, admin, 'store', '더보기 매장');
+  await page.goto(`/?org=${store}`);
+
+  // 상품 찾기: 50개씩
+  await openWork(page, '취급상품');
+  const find = page.locator('.list-ws').filter({ has: page.getByRole('search', { name: '상품 찾기 조건' }) });
+  await find.getByLabel('상품명 또는 바코드').fill(tag);
+  await find.getByRole('button', { name: '검색', exact: true }).click();
+  await expect(find.getByRole('navigation', { name: '쪽 이동' })).toContainText('50건 중 1–20');
+  await find.getByRole('button', { name: '찾기 결과 더 보기' }).click();
+  await expect(find.getByRole('navigation', { name: '쪽 이동' })).toContainText('100건 중 1–20');
+  await find.getByRole('button', { name: '찾기 결과 더 보기' }).click();
+  await expect(find.getByRole('navigation', { name: '쪽 이동' })).toContainText('101건 중');
+  await expect(find.getByRole('button', { name: '찾기 결과 더 보기' })).toHaveCount(0);
+
+  // 발주의 공급 상품: 100개씩
+  await openWork(page, '발주');
+  await page.getByLabel('공급 상품 검색').fill(tag);
+  await page.getByRole('button', { name: '찾기', exact: true }).click();
+  const offers = page.getByRole('table', { name: '공급 상품', exact: true });
+  await expect(offers.getByRole('row')).toHaveCount(101); // 머리줄 + 100
+  await page.getByRole('button', { name: '공급 상품 더 보기' }).click();
+  await expect(offers.getByRole('row')).toHaveCount(102);
+  await expect(offers.getByRole('row', { name: new RegExp(`${tag} 공급 100`) })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: '공급 상품 더 보기' })).toHaveCount(0);
+  await sup.dispose();
+});
+
+test('거래장 초안: 사진과 대조해 빠진 줄을 더하고 잘못 읽은 줄을 빼서 저장한다', async ({ page }) => {
+  await signUp(page.request, 'ledger-rows');
+  const store = await activeOrg(page.request, admin, 'store', '줄 고치기 매장');
+  const doc = await call<{ id: string }>(page.request, 'POST', '/api/org/trade-documents', {
+    org: store,
+    body: {
+      requestId: randomUUID(),
+      document: {
+        documentType: 'purchase',
+        sellerName: '줄고치기 유통',
+        documentNumber: `INV-${randomUUID().slice(0, 6)}`,
+        issuedOn: '2026-12-01',
+        statedLineTotal: '34000',
+        rows: [
+          { id: 'r1', productName: '수분크림 50ml', quantity: '2', unit: '개', unitPrice: '12000', amount: '24000' },
+          { id: 'r2', productName: '잘못 읽은 줄', quantity: '1', unit: '개', unitPrice: '5000', amount: '5000' },
+        ],
+      },
+    },
+  });
+
+  await page.goto(`/?org=${store}`);
+  await openWork(page, '거래장');
+  await page.getByRole('button', { name: '확인하기' }).first().click();
+  await page.getByRole('button', { name: '잘못 읽은 줄 줄 빼기' }).click();
+  await page.getByRole('button', { name: '줄 추가', exact: true }).click();
+  await page.getByLabel('r2 품명').fill('핸드크림');
+  await page.getByLabel('r2 수량').fill('1');
+  await page.getByLabel('r2 단위').fill('박스');
+  await page.getByLabel('r2 단가').fill('10000');
+  await page.getByLabel('r2 금액').fill('10000');
+  const savedRes = page.waitForResponse((r) => r.url().endsWith('/api/org/trade-documents') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: '고친 내용 저장' }).click();
+  expect((await savedRes).ok()).toBe(true);
+  await expect(page.getByRole('button', { name: '고친 내용 저장' })).toBeDisabled();
+  // 한 줄만 남으면 뺄 수 없다(품목 줄은 하나 이상)
+  await page.getByRole('button', { name: '핸드크림 줄 빼기' }).click();
+  await expect(page.getByRole('button', { name: '수분크림 50ml 줄 빼기' })).toBeDisabled();
+
+  const saved = await call<{ version: number; document: { rows: { productName: string | null; amount: string | null }[] } }>(page.request, 'GET', `/api/org/trade-documents/${doc.id}`, { org: store });
+  expect(saved.version).toBe(2);
+  expect(saved.document.rows.map((r) => [r.productName, r.amount])).toEqual([
+    ['수분크림 50ml', '24000'],
+    ['핸드크림', '10000'],
+  ]);
+});
+
+test('확정 거래명세서 정정: 원본 상세 → 정정 초안 → 정정 확정, 원본·정정본을 서로 연다', async ({ page }) => {
+  await signUp(page.request, 'ledger-fix');
+  const store = await activeOrg(page.request, admin, 'store', '정정 매장');
+  const made = await call<{ id: string; version: number; revision: string }>(page.request, 'POST', '/api/org/trade-documents', {
+    org: store,
+    body: {
+      requestId: randomUUID(),
+      document: {
+        documentType: 'purchase',
+        sellerName: '정정 유통',
+        documentNumber: `INV-${randomUUID().slice(0, 6)}`,
+        issuedOn: '2026-12-03',
+        statedLineTotal: '29000',
+        rows: [
+          { id: 'r1', productName: '수분크림 50ml', quantity: '2', unit: '개', unitPrice: '12000', amount: '24000' },
+          { id: 'r2', productName: '핸드크림', quantity: '1', unit: '박스', unitPrice: '5000', amount: '5000' },
+        ],
+      },
+    },
+  });
+  await call(page.request, 'POST', `/api/org/trade-documents/${made.id}/confirm`, {
+    org: store,
+    body: { expectedVersion: made.version, expectedRevision: made.revision, acknowledgeMissingOriginal: true },
+  });
+
+  await page.goto(`/?org=${store}`);
+  await openWork(page, '거래장');
+  await page.getByRole('table', { name: '거래장 기록' }).getByRole('button', { name: /보기/ }).first().click();
+  await page.getByRole('button', { name: '정정 초안 만들기' }).click();
+  await expect(page.getByText('확정한 기록을 고치는 정정 초안입니다')).toBeVisible();
+  await page.getByLabel('r2 단가').fill('10000');
+  await page.getByLabel('r2 금액').fill('10000');
+  await page.getByLabel('품목 합계').fill('34000');
+  await page.getByRole('button', { name: '고친 내용 저장' }).click();
+  await expect(page.getByRole('button', { name: '고친 내용 저장' })).toBeDisabled();
+  const confirmBtn = page.getByRole('button', { name: '정정해서 확정합니다' });
+  await expect(confirmBtn).toBeDisabled(); // 사유 전
+  await page.getByLabel('정정 사유').fill('핸드크림 단가를 잘못 읽어 고침');
+  await confirmBtn.click();
+  // 원본에도 사진이 없으면 사진 없이 확정함을 확인받는다
+  await page.getByLabel('원본 사진 없이 확정합니다').check();
+  await confirmBtn.click();
+  await expect(page.getByText('정정해서 확정한 기록입니다')).toBeVisible();
+
+  await page.getByRole('button', { name: '원본 보기' }).click();
+  await expect(page.getByText('정정된 기록입니다')).toBeVisible();
+  await expect(page.getByText('핸드크림 단가를 잘못 읽어 고침')).toBeVisible();
+  await expect(page.getByLabel('r2 단가')).toHaveValue('5000'); // 원본 내용은 그대로
+  await page.getByRole('button', { name: '정정본 보기' }).click();
+  await expect(page.getByLabel('r2 단가')).toHaveValue('10000');
+
+  const stats = await call<{ count: number; net: string }>(page.request, 'GET', '/api/org/trade-documents/stats', { org: store });
+  expect(stats).toMatchObject({ count: 1, net: '34000' });
+  await page.getByRole('button', { name: '← 거래장 목록' }).click();
+  await expect(page.getByRole('table', { name: '거래장 기록' }).getByText('정정됨')).toBeVisible();
+  await expect(page.getByRole('table', { name: '거래장 기록' }).getByText('정정본')).toBeVisible();
+});
+
+test('정정 초안이 다른 기록과 겹치면 중복으로 남기기 대신 안내하고, 연쇄 정정의 가운데 기록은 목록에서도 정정됨으로 보인다', async ({ page }) => {
+  await signUp(page.request, 'ledger-fix2');
+  const store = await activeOrg(page.request, admin, 'store', '정정 겹침 매장');
+  const rows = (price: string) => [
+    { id: 'r1', productName: '수분크림 50ml', quantity: '2', unit: '개', unitPrice: '12000', amount: '24000' },
+    { id: 'r2', productName: '핸드크림', quantity: '1', unit: '박스', unitPrice: price, amount: price },
+  ];
+  const doc = (price: string, total: string) => ({ documentType: 'purchase', sellerName: '겹침 유통', issuedOn: '2026-12-04', statedLineTotal: total, rows: rows(price) });
+  const confirmed = async (d: object) => {
+    const m = await call<{ id: string; version: number; revision: string }>(page.request, 'POST', '/api/org/trade-documents', { org: store, body: { requestId: randomUUID(), document: d } });
+    return call<{ id: string }>(page.request, 'POST', `/api/org/trade-documents/${m.id}/confirm`, { org: store, body: { expectedVersion: m.version, expectedRevision: m.revision, acknowledgeMissingOriginal: true } });
+  };
+  await confirmed(doc('10000', '34000')); // 이미 확정된 다른 기록 X
+  const a = await confirmed(doc('5000', '29000'));
+  // 일반 초안은 그대로 두 가지를 고른다
+  await call(page.request, 'POST', '/api/org/trade-documents', { org: store, body: { requestId: randomUUID(), document: doc('10000', '34000') } });
+
+  await page.goto(`/?org=${store}`);
+  await openWork(page, '거래장');
+  await page.getByRole('table', { name: '거래장 기록' }).getByRole('button', { name: /확인하기/ }).click();
+  await page.getByLabel('원본 사진 없이 확정합니다').check();
+  await page.getByRole('button', { name: '사진과 대조했고 확정합니다' }).click();
+  await expect(page.getByText('같은 거래입니다 (중복으로 남김)')).toBeVisible();
+  await expect(page.getByText('다른 거래입니다 (새로 확정)')).toBeVisible();
+  await page.getByRole('button', { name: '← 거래장 목록' }).click();
+  await page.getByRole('table', { name: '거래장 기록' }).getByRole('row', { name: /29,000원/ }).getByRole('button', { name: /보기/ }).click();
+  await page.getByRole('button', { name: '정정 초안 만들기' }).click();
+  await page.getByLabel('r2 단가').fill('10000');
+  await page.getByLabel('r2 금액').fill('10000');
+  await page.getByLabel('품목 합계').fill('34000');
+  await page.getByRole('button', { name: '고친 내용 저장' }).click();
+  await expect(page.getByRole('button', { name: '고친 내용 저장' })).toBeDisabled();
+  await page.getByLabel('정정 사유').fill('핸드크림 단가를 잘못 읽어 고침');
+  const confirmBtn = page.getByRole('button', { name: '정정해서 확정합니다' });
+  await confirmBtn.click();
+  // 원본에도 사진이 없어 사진 없이 확정함을 확인받는다
+  await page.getByLabel('원본 사진 없이 확정합니다').check();
+  await confirmBtn.click();
+  // X 와 겹친다: 정정본은 '같은 거래(중복으로 남김)'를 고를 수 없고 할 수 있는 일을 안내한다
+  await expect(page.getByText('이미 확정한 기록과 겹칩니다')).toBeVisible();
+  await expect(page.getByText('같은 거래입니다 (중복으로 남김)')).toHaveCount(0);
+  await expect(page.getByText('정정본은 다른 기록의 중복으로 남길 수 없습니다')).toBeVisible();
+  await page.getByLabel('판단 사유').fill('별도 납품분이 맞음');
+  await confirmBtn.click();
+  await expect(page.getByText('정정해서 확정한 기록입니다')).toBeVisible();
+
+  // B 를 다시 정정해 C 를 만든다(A→B→C)
+  const b = await call<{ id: string; correction: { of: { id: string } } }>(page.request, 'GET', `/api/org/trade-documents/${(await call<{ correction: { by: { id: string } } }>(page.request, 'GET', `/api/org/trade-documents/${a.id}`, { org: store })).correction.by.id}`, { org: store });
+  const c = await call<{ id: string; version: number; revision: string }>(page.request, 'POST', `/api/org/trade-documents/${b.id}/correction`, { org: store });
+  const cEdit = await call<{ id: string; version: number; revision: string }>(page.request, 'POST', '/api/org/trade-documents', { org: store, body: { requestId: randomUUID(), documentId: c.id, expectedVersion: c.version, document: { ...doc('10000', '34000'), sellerName: '겹침 유통 본점' } } });
+  await call(page.request, 'POST', `/api/org/trade-documents/${c.id}/confirm`, { org: store, body: { expectedVersion: cEdit.version, expectedRevision: cEdit.revision, acknowledgeMissingOriginal: true, correctionReason: '거래처 이름 정정', duplicateResolution: { decision: 'new', reason: '별도 납품분이 맞음' } } });
+
+  await page.getByRole('button', { name: '← 거래장 목록' }).click();
+  const table = page.getByRole('table', { name: '거래장 기록' });
+  const bRow = table.getByRole('row').filter({ hasText: '겹침 유통' }).filter({ hasText: '34,000원' }).filter({ hasText: '정정됨' });
+  await expect(bRow).toHaveCount(1);
+  await expect(bRow.getByText('정정본')).toBeVisible();
+  await expect(table.getByText('중복', { exact: true })).toHaveCount(0);
+  const stats = await call<{ count: number; net: string }>(page.request, 'GET', '/api/org/trade-documents/stats', { org: store });
+  expect(stats).toMatchObject({ count: 2, net: '68000' }); // X + 최종 C
 });

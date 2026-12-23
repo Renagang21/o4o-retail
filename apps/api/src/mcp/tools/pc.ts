@@ -1,6 +1,7 @@
 import { pcTaskKinds } from '@o4o-retail/shared';
 import { z } from 'zod';
 import { createPcJob, getPcJob, listPcProcedures, pcOverview, runPcProcedure } from '../../modules/pc.js';
+import { minimizePcJob, minimizePcRun } from './pc-common.js';
 import { OVERWRITE, READ, tool } from '../define.js';
 
 /**
@@ -42,7 +43,11 @@ export const pcTools = [
     },
     hints: OVERWRITE(true, true),
     output: { fields: { id: 'PC 업무 ID', status: '상태(queued·waiting_for_user 등)', risk: '위험도', nextAction: '다음에 할 일' } },
-    handle: ({ db, scope, channel }, input) => createPcJob(db, scope, { ...input, input: input.input ?? {}, note: input.note ?? '' } as never, channel),
+    // 같은 requestId 재전송은 이미 끝난 업무를 돌려줄 수 있어 결과·오류를 get_pc_task 와 같은 범위로 줄인다
+    handle: async ({ db, scope, channel }, input) => {
+      const out = await createPcJob(db, scope, { ...input, input: input.input ?? {}, note: input.note ?? '' } as never, channel);
+      return 'steps' in out ? minimizePcRun(out as never) : minimizePcJob(out as never);
+    },
   }),
   tool({
     name: 'get_pc_task',
@@ -53,7 +58,7 @@ export const pcTools = [
     input: { jobId: z.uuid() },
     hints: READ,
     output: { fields: { id: 'PC 업무 ID', status: '상태', result: '결과', error: '오류', nextAction: '다음에 할 일' } },
-    handle: ({ db, scope }, { jobId }) => getPcJob(db, scope, jobId),
+    handle: async ({ db, scope }, { jobId }) => minimizePcJob(await getPcJob(db, scope, jobId)),
   }),
   tool({
     name: 'run_pc_procedure',
@@ -66,6 +71,6 @@ export const pcTools = [
     input: { requestId: z.uuid().describe('요청마다 새 UUID. 재전송은 같은 실행을 돌려줍니다'), procedureId: z.uuid() },
     hints: OVERWRITE(true, true),
     output: { fields: { id: '실행 ID', status: '상태', steps: '단계', nextAction: '다음에 할 일' } },
-    handle: ({ db, scope, channel }, input) => runPcProcedure(db, scope, input, channel),
+    handle: async ({ db, scope, channel }, input) => minimizePcRun(await runPcProcedure(db, scope, input, channel)),
   }),
 ];

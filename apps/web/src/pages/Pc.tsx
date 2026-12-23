@@ -1,9 +1,9 @@
-import { pcJobStatusLabel, pcRunStatusLabel, type PcJobStatus, type PcRunStatus, type PcTaskKind } from '@o4o-retail/shared';
+import { PC_EXCEL_ROWS_MAX, pcJobStatusLabel, pcRunStatusLabel, type PcJobStatus, type PcRunStatus, type PcTaskKind } from '@o4o-retail/shared';
 import { useEffect, useRef, useState } from 'react';
 import { api, type MembershipView } from '../api';
 import { pairLocalAgent, probeLocalAgent } from '../pcAgent';
 import { download, handOffPcSheet, type Cell } from '../sheet';
-import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad } from '../ui';
+import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, confirmDialog, formatDate, listState, useAction, useLoad } from '../ui';
 import { PcCheck, ProgramManuals } from './PcSupport';
 
 interface Device {
@@ -81,6 +81,7 @@ interface Run {
   steps: (Step & { index: number; job: { id: string; status: PcJobStatus; error: { message: string } | null; hasResult: boolean; result?: unknown } | null })[];
   error: { code: string; message: string } | null;
   createdAt: string;
+  resumable?: boolean;
   nextAction?: string;
 }
 /** 실행 중인 프로그램(작업표시줄). 창 이름은 같은 프로그램 창이 여럿일 때만 온다 */
@@ -162,7 +163,10 @@ export function PcWork({ m }: { m: MembershipView }) {
       )}
       {!!draft.length && (
         <Section title={editing ? '작업 절차 고치기' : '새 작업 절차 만들기'}>
-          <p className="lead">위 ‘업무 요청’ 칸에서 ‘절차에 단계 추가’로 단계를 순서대로 넣습니다. 실행할 때 위험 단계가 있으면 한 번 확인하면 끝까지 차례로 진행되고, 한 단계라도 실패하면 멈춥니다.</p>
+          <p className="lead">위 ‘업무 요청’ 칸에서 ‘절차에 단계 추가’로 단계를 순서대로 넣습니다. 실행할 때 위험 단계가 있으면 한 번 확인하면 끝까지 차례로 진행되고, 한 단계라도 막히면 멈춥니다. 멈춘 단계는 PC 에서 직접 처리한 뒤 이어 할 수 있습니다. 절차는 실행을 누를 때만 돌고, 정해진 시각에 저절로 돌지 않습니다.</p>
+          <p className="small muted">
+            입력할 글자나 파일 이름에 <code>{'{어제}'}</code>·<code>{'{오늘}'}</code>·<code>{'{이번 달 첫날}'}</code>·<code>{'{지난달 첫날}'}</code>·<code>{'{지난달 끝날}'}</code> 을 넣으면 실행할 때 그날 날짜(2026-12-19 꼴)로 바뀝니다. 다른 모양이 필요하면 뒤에 형식을 붙입니다: <code>{'{어제 YYYYMMDD}'}</code> → 20261219, <code>{'{지난달 첫날 YYYY.MM.DD}'}</code>.
+          </p>
           <ol className="small">
             {draft.map((d, i) => (
               <li key={i}>
@@ -808,6 +812,7 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
     action.run(async () => {
       setDetail(detail ? null : await api<Job>(`/api/org/pc/jobs/${job.id}`, { org: m.orgId }));
     });
+  const stale = (detail as (Job & { sourceStale?: boolean }) | null)?.sourceStale === true;
   const result = detail?.result as
     | {
         files?: { name: string; size: number; modifiedAt: string }[];
@@ -822,6 +827,8 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
       }
     | undefined;
   const programs = result?.matches ?? result?.running;
+  // 파일 끝까지 읽었는지: 연결 프로그램이 센 전체 줄 수와 읽어 온 줄 수로 판단한다
+  const cut = !!result?.header && (result.truncated === true || (result.totalRows ?? 0) > (result.rows?.length ?? 0));
   return (
     <div className="review">
       <div className="row-actions">
@@ -915,8 +922,20 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
       {result?.header && (
         <>
           <div className="small muted">
-            {result.file} · {result.totalRows}줄{result.truncated ? ` 중 ${result.rows?.length}줄만 읽음` : ''}
+            {result.file} · {result.totalRows}줄{cut ? ` 중 ${result.rows?.length}줄만 읽음` : ''}
           </div>
+          {stale && (
+            <p className="note note-warn" role="alert">
+              이번 절차를 시작하기 전에 만들어진 파일입니다(지난 자료). POS 에서 이번에 내보낸 파일이 같은 이름으로 저장됐는지 확인하고 읽기 단계를 다시 하세요. 판매·재고 기록으로는 보낼 수 없습니다.
+            </p>
+          )}
+          {cut && (
+            <p className="note note-warn">
+              {(result.totalRows ?? 0) <= PC_EXCEL_ROWS_MAX
+                ? '파일 끝까지 읽지 못해 판매·재고 기록으로 보낼 수 없습니다. ‘파일 전체 다시 읽기’로 끝까지 읽은 뒤 보내세요.'
+                : `한 번에 ${PC_EXCEL_ROWS_MAX.toLocaleString()}줄까지 읽습니다. 판매·재고 기록은 POS 에서 기간을 줄여 다시 내보낸 파일로 가져오세요.`}
+            </p>
+          )}
           <SheetTable caption={`${result.file ?? 'PC 엑셀'} 미리보기`} header={result.header} rows={result.rows?.slice(0, 50) ?? []} />
           <div className="row-actions">
             {m.kind === 'store' && m.role !== 'staff' && (
@@ -930,15 +949,24 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
                 취급상품 정리로 보내기
               </button>
             )}
-            {m.kind === 'store' && m.role !== 'staff' && (
+            {m.kind === 'store' && m.role !== 'staff' && !cut && !stale && (
               <button
                 className="btn btn-sm"
                 onClick={() => {
-                  handOffPcSheet(result.file ?? 'PC 엑셀', result.header!, result.rows ?? [], !!result.truncated, 'sales', job.id);
+                  handOffPcSheet(result.file ?? 'PC 엑셀', result.header!, result.rows ?? [], false, 'sales', job.id);
                   window.dispatchEvent(new CustomEvent('o4o:tab', { detail: 'sales' }));
                 }}
               >
                 판매·재고 수집으로 보내기
+              </button>
+            )}
+            {cut && (result.totalRows ?? 0) <= PC_EXCEL_ROWS_MAX && (
+              <button
+                className="btn btn-sm"
+                disabled={action.busy}
+                onClick={() => void onRequest('excel.read', { ...job.input, maxRows: PC_EXCEL_ROWS_MAX }, { note: `${result.file ?? ''} 전체` })}
+              >
+                파일 전체 다시 읽기
               </button>
             )}
             <button
@@ -978,12 +1006,24 @@ function JobRow({ m, job, onChange, onRequest }: { m: MembershipView; job: Job; 
 function RunRow({ m, run, onChange }: { m: MembershipView; run: Run; onChange: () => Promise<void> }) {
   const action = useAction();
   const [detail, setDetail] = useState<Run | null>(null);
-  const post = (path: string) =>
+  const post = (path: string, body?: Record<string, unknown>) =>
     action.run(async () => {
-      await api(`/api/org/pc/runs/${run.id}/${path}`, { method: 'POST', org: m.orgId });
+      await api(`/api/org/pc/runs/${run.id}/${path}`, { method: 'POST', org: m.orgId, ...(body ? { body } : {}) });
+      setDetail(null);
       await onChange();
     });
   const shown = detail ?? run;
+  const stuck = run.steps[run.currentStep];
+  const resume = async (from: 'retry' | 'next') => {
+    const label = stuck ? `${run.currentStep + 1}단계(${stuck.label})` : '멈춘 단계';
+    const ok = await confirmDialog(
+      from === 'retry'
+        ? `${label}를 PC 에서 다시 합니다.${run.status === 'needs_review' ? ' 연결이 끊긴 단계입니다. PC 에서 실제로 실행되지 않은 것을 확인했을 때만 다시 하세요.' : ' 막힌 원인(저장 창·로그인 창 등)을 PC 에서 먼저 처리하세요.'}`
+        : `${label}를 PC 에서 직접 끝냈습니까? 그 단계는 건너뛰고 다음 단계부터 이어서 실행합니다.`,
+      { confirmLabel: from === 'retry' ? '이 단계 다시 하기' : '다음 단계부터 이어 하기' },
+    );
+    if (ok) await post(`resume`, { from });
+  };
   return (
     <div className="review">
       <div className="row-actions">
@@ -1006,7 +1046,7 @@ function RunRow({ m, run, onChange }: { m: MembershipView; run: Run; onChange: (
             {st.label} · {inputText(st)}{' '}
             {st.job ? <Badge tone={statusTone(st.job.status)}>{pcJobStatusLabel[st.job.status]}</Badge> : <span className="muted">대기 전</span>}
             {st.job?.error && <span className="text-warn"> {st.job.error.message}</span>}
-            {detail && st.job?.result != null && <StepResult result={st.job.result} />}
+            {detail && st.job?.result != null && <StepResult m={m} jobId={st.job.id} result={st.job.result} />}
           </li>
         ))}
       </ol>
@@ -1023,6 +1063,16 @@ function RunRow({ m, run, onChange }: { m: MembershipView; run: Run; onChange: (
             취소
           </button>
         )}
+        {run.resumable && (
+          <>
+            <button className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => void resume('retry')}>
+              이 단계 다시 하기
+            </button>
+            <button className="btn btn-sm" disabled={action.busy} onClick={() => void resume('next')}>
+              다음 단계부터 이어 하기
+            </button>
+          </>
+        )}
         {run.steps.some((st) => st.job?.hasResult) && (
           <button
             className="btn btn-sm"
@@ -1035,6 +1085,31 @@ function RunRow({ m, run, onChange }: { m: MembershipView; run: Run; onChange: (
       </div>
       <ErrorNote error={action.error} />
     </div>
+  );
+}
+
+/** 절차의 엑셀 읽기 결과를 판매·재고 가져오기로 넘긴다. 끝까지 읽었는지·이번 실행에서 만든 파일인지 먼저 본다(저장 때 서버도 다시 본다) */
+function StepToSales({ m, jobId }: { m: MembershipView; jobId: string }) {
+  const action = useAction();
+  const [why, setWhy] = useState('');
+  const go = () =>
+    action.run(async () => {
+      const job = await api<Job & { sourceStale?: boolean }>(`/api/org/pc/jobs/${jobId}`, { org: m.orgId });
+      const r = job.result as { file?: string; header?: Cell[]; rows?: Cell[][]; totalRows?: number; truncated?: boolean } | null;
+      if (!r?.header) return;
+      if (r.truncated === true || (r.totalRows ?? 0) > (r.rows?.length ?? 0)) return setWhy('파일 끝까지 읽지 못했습니다. 아래 PC 업무 목록에서 이 결과를 열어 ‘파일 전체 다시 읽기’를 하세요.');
+      if (job.sourceStale) return setWhy('이번 절차를 시작하기 전에 만들어진 파일입니다. POS 에서 이번에 내보낸 파일이 저장됐는지 확인하고 읽기 단계를 다시 하세요.');
+      handOffPcSheet(r.file ?? 'PC 엑셀', r.header, r.rows ?? [], false, 'sales', jobId);
+      window.dispatchEvent(new CustomEvent('o4o:tab', { detail: 'sales' }));
+    });
+  return (
+    <>
+      <button className="btn btn-sm" disabled={action.busy} onClick={() => void go()}>
+        이 결과로 판매·재고 가져오기
+      </button>
+      {why && <p className="note note-warn" role="alert">{why}</p>}
+      <ErrorNote error={action.error} />
+    </>
   );
 }
 
@@ -1052,8 +1127,8 @@ function SheetTable({ caption, header, rows }: { caption: string; header: Cell[]
 }
 
 /** 절차 단계 결과: 파일 목록·표는 읽기 쉽게, 나머지는 항목만 */
-function StepResult({ result }: { result: unknown }) {
-  const r = result as { files?: { name: string; size: number }[]; header?: Cell[]; rows?: Cell[][]; totalRows?: number; truncated?: boolean } & Record<string, unknown>;
+function StepResult({ m, jobId, result }: { m: MembershipView; jobId: string; result: unknown }) {
+  const r = result as { files?: { name: string; size: number }[]; header?: Cell[]; rows?: Cell[][]; totalRows?: number; truncated?: boolean; file?: string } & Record<string, unknown>;
   if (r.files)
     return (
       <div className="small muted">
@@ -1068,6 +1143,7 @@ function StepResult({ result }: { result: unknown }) {
         <div className="small muted">
           {r.totalRows}줄{(r.rows?.length ?? 0) > 10 ? ' 중 10줄만 표시 · 전체는 PC 업무 목록의 결과 보기에서' : ''}
         </div>
+        {m.kind === 'store' && m.role !== 'staff' && <StepToSales m={m} jobId={jobId} />}
       </div>
     );
   return (

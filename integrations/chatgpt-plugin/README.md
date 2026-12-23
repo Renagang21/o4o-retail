@@ -6,7 +6,7 @@ OpenAI 플러그인 제출 형식(Agent Plugins `plugin.json` + `mcp.json`)으�
 | 파일 | 내용 |
 | --- | --- |
 | `plugin.json` | 목록 이름·설명·주소·추천 질문, 심사 사례(양성 5·음성 3), 공개 국가·번역 |
-| `mcp.json` | 운영 MCP 주소와 OAuth(동적 클라이언트 등록) 주소, 처음 연결 때 요청할 범위(`baseScopes`: 동의 범위 7개 + `offline_access`) |
+| `mcp.json` | 운영 MCP 주소와 OAuth(동적 클라이언트 등록) 주소, 처음 연결 때 요청할 범위(`baseScopes`: 동의 범위 6개(`pc:use` 제외) + `offline_access`) |
 | `skills/o4o-retail-start/SKILL.md` | 온보딩 skill: 사업체 고르기, 웹에서만 하는 일, 확인 대기 안내 |
 | `assets/logo.png` | 공식 로고(512×512, `scripts/brand/generate.py` 의 icon-512). `logo`·`composerIcon` 모두 이 파일 |
 

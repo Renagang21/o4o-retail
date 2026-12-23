@@ -2,6 +2,7 @@ import type { MemberRole, MemberStatus } from '@o4o-retail/shared';
 import { useState } from 'react';
 import { api, can, roleLabel, type MembershipView } from '../api';
 import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useListQuery, useLoad, usePage, confirmDialog, type RowAction } from '../ui';
+import { apexHref } from '../site';
 
 interface MembersResponse {
   members: { id: string; name: string; email: string; role: MemberRole; status: MemberStatus; approvedAt: string | null }[];
@@ -107,7 +108,8 @@ export function Members({ m }: { m: MembershipView }) {
                   org: m.orgId,
                   body: { email, role },
                 });
-                setLink(`${window.location.origin}/?invite=${encodeURIComponent(res.token)}`);
+                // 초대 메일과 같은 대표 주소로(업무 공간 주소면 한 번 더 옮겨 간다)
+                setLink(new URL(apexHref(`/?invite=${encodeURIComponent(res.token)}`), window.location.origin).href);
                 setMailed(res.mailed);
                 setEmail('');
                 await list.reload();

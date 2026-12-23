@@ -24,11 +24,12 @@ export const isOAuthLogin = (search = window.location.search) => {
 };
 
 /**
- * 인증 메일 링크를 누른 뒤 갈 곳. 외부 AI 연결 중 가입했으면 같은 연결 요청(인가 주소)으로 돌아가 동의 화면으로 이어진다
+ * 인증 메일 링크를 누른 뒤 갈 곳. 가입 화면에 가려던 곳(?next=, 예: 매장 사업 참여 신청)이 있으면 그리로, 없으면 My Home 으로 간다.
+ * 외부 AI 연결 중 가입했으면 같은 연결 요청(인가 주소)으로 돌아가 동의 화면으로 이어진다
  * (서명 값은 로그인 화면용이라 빼고 원래 요청 값만 다시 보낸다)
  */
-const verifyCallback = (search = window.location.search) => {
-  if (!isOAuthLogin(search)) return '/?verified=1';
+export const verifyCallback = (search = window.location.search) => {
+  if (!isOAuthLogin(search)) return safeNext(new URLSearchParams(search).get('next'), '/my');
   const q = new URLSearchParams(search);
   q.delete('sig');
   q.delete('exp');
@@ -96,11 +97,11 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
     setError(null);
     const res =
       mode === 'signin'
-        ? await authClient.signIn.email({ email, password })
+        ? await authClient.signIn.email({ email, password, callbackURL: verifyCallback() })
         : await authClient.signUp.email({ email, password, name: String(f.get('name')), callbackURL: verifyCallback() });
     if (res.error) {
       setBusy(false);
-      // 인증을 마치지 않은 계정의 로그인: 서버가 인증 메일을 다시 보낸다
+      // 인증을 마치지 않은 계정의 로그인: 서버가 인증 메일을 다시 보낸다(링크는 가려던 곳으로 돌아온다)
       if (res.error.code === 'EMAIL_NOT_VERIFIED') return setError('이메일 인증을 아직 마치지 않았습니다. 인증 메일을 다시 보냈으니 메일의 링크를 눌러 가입을 마치세요.');
       return setError(authFailMessage(res.error));
     }

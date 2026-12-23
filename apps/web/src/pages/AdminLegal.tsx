@@ -1,5 +1,7 @@
 import { useCan } from './adminNav';
 import {
+  groupCurrentPolicies,
+  policyEnactedOn,
   policyAudienceLabel,
   participationAudiences,
   policyAudiences,
@@ -20,11 +22,12 @@ import {
 } from '@o4o-retail/shared';
 import { useEffect, useRef, useState } from 'react';
 import { api, type PolicyBrief } from '../api';
-import { subscriptionOffered } from '../site';
-import { Badge, DataTable, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useLoad, usePage, confirmDialog } from '../ui';
+import { serviceKey, subscriptionOffered } from '../site';
+import { Badge, DataTable, ErrorNote, ListWorkspace, Section, formatDate, listState, useAction, useListQuery, useLoad, usePage, confirmDialog } from '../ui';
 
 interface PolicyRow extends PolicyBrief {
   status: 'draft' | 'published' | 'archived' | 'withdrawn';
+  contentHash: string;
   updatedAt: string;
   responses: { accepted: number; rejected: number; noticed: number };
 }
@@ -71,6 +74,14 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
   const [detail, setDetail] = useState<PolicyDetail | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const rows = list.data ?? [];
+  // 서비스 시작 전 최종본 보기(o4o-management #47): O4O Retail 은 기본 목록에 지금 적용 중인 약관만, 같은 원문은 한 행으로.
+  // 판별 관리(초안·예약·종료·대상별)는 '모든 판'에서 그대로 한다. retailtok 화면은 바꾸지 않는다.
+  const launchView = serviceKey() === 'o4o-retail';
+  const [query, setQuery] = useListQuery('legal', { view: '' });
+  const allView = !launchView || query.view === 'all';
+  const groups = groupCurrentPolicies(rows);
+  const others = rows.filter((r) => r.phase !== 'current').length;
+  const enacted = (r: PolicyRow) => policyEnactedOn(r, serviceKey());
   const live = (k: PolicyKind, a: PolicyAudience) => rows.some((r) => r.kind === k && r.audience === a && (r.phase === 'current' || r.phase === 'scheduled'));
 
   const startNew = (kind: PolicyKind = 'terms', picked: PolicyAudience = 'all') => {
@@ -228,7 +239,8 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
             {policyKindLabel[detail.kind]} · {policyAudienceLabel[detail.audience]} 제{detail.version}판 <Badge tone={phaseTone[detail.phase]}>{policyPhaseLabel[detail.phase]}</Badge>
           </h3>
           <p className="small">
-            적용 {detail.effectiveDate} ~ {detail.effectiveTo ?? ''} · {policyChangeTypeLabel[detail.changeType]}
+            {launchView && enacted(detail) && `제정일 ${enacted(detail)} · `}
+            시행 {detail.effectiveDate} ~ {detail.effectiveTo ?? ''} · 게시 {detail.publishedAt ? formatDate(detail.publishedAt) : '전'} · {policyChangeTypeLabel[detail.changeType]}
             {detail.changeReason && ` · 사유: ${detail.changeReason}`} · 통지 {detail.responses.noticed}명 · 동의 {detail.responses.accepted} · 거절 {detail.responses.rejected}
           </p>
           {detail.comparison && <div className="pre small">{detail.comparison}</div>}
@@ -246,6 +258,7 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
               </div>
             </>
           )}
+          {launchView && <PolicyHistory rows={rows.filter((r) => r.kind === detail.kind)} current={detail} enacted={enacted} onOpen={show} />}
           <div className="row-actions">
             <button className="btn" onClick={() => setDetail(null)}>
               닫기
@@ -253,8 +266,74 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
           </div>
         </section>
       )}
-      <ListWorkspace
-        title="약관 관리"
+      {launchView && (
+        <div className="tabs" role="tablist" aria-label="약관 목록 보기">
+          <button role="tab" aria-selected={!allView} className={!allView ? 'is-active' : ''} onClick={() => setQuery({ view: '' })}>
+            현행 약관
+          </button>
+          <button role="tab" aria-selected={allView} className={allView ? 'is-active' : ''} onClick={() => setQuery({ view: 'all' })}>
+            모든 판(초안·예약·이력)
+          </button>
+        </div>
+      )}
+      {!allView && (
+        <ListWorkspace
+          title="약관 관리"
+          aside={`지금 적용 중인 약관 ${groups.length}건${others ? ` · 초안·예약·지난 판 ${others}건은 ‘모든 판’에서` : ''}`}
+          actions={
+            <button className="btn btn-sm btn-primary" onClick={() => startNew()}>
+              새 초안
+            </button>
+          }
+          {...listState(list)}
+          isEmpty={!groups.length}
+          emptyMessage="지금 적용 중인 약관이 없습니다."
+        >
+          <DataTable
+            caption="현행 약관"
+            rows={groups}
+            rowKey={(g) => g.key}
+            columns={[
+              {
+                key: 'doc',
+                header: '약관',
+                cell: (g) => (
+                  <>
+                    <button type="button" className="btn-link" onClick={() => show(g.docs[0]!.id)}>
+                      {policyKindLabel[g.kind]}
+                    </button>
+                    {(g.docs.length > 1 || g.docs[0]!.audience !== 'all') && (
+                      <div className="small muted">
+                        적용 대상 {g.docs.map((d) => policyAudienceLabel[d.audience]).join('·')}
+                        {g.docs.length > 1 && ` (같은 원문 ${g.docs.length}개 판, 대상별 동의·관리는 상세에서)`}
+                      </div>
+                    )}
+                  </>
+                ),
+              },
+              { key: 'enacted', header: '제정일', className: 'small', cell: (g) => sameOr(g.docs.map(enacted)) },
+              { key: 'effective', header: '시행일', className: 'small', cell: (g) => sameOr(g.docs.map((d) => d.effectiveDate)) },
+              { key: 'published', header: '게시일', className: 'muted small', cell: (g) => sameOr(g.docs.map((d) => (d.publishedAt ? formatDate(d.publishedAt) : ''))) },
+              {
+                key: 'responses',
+                header: '통지·동의·거절',
+                num: true,
+                className: 'small',
+                cell: (g) => {
+                  const t = g.docs.reduce((a, d) => ({ n: a.n + d.responses.noticed, y: a.y + d.responses.accepted, x: a.x + d.responses.rejected }), { n: 0, y: 0, x: 0 });
+                  return `${t.n} · ${t.y} · ${t.x}`;
+                },
+              },
+            ]}
+            menu={(g) => ({
+              name: policyKindLabel[g.kind],
+              actions: [{ label: '원문·이력 보기', onClick: () => show(g.docs[0]!.id) }],
+            })}
+          />
+        </ListWorkspace>
+      )}
+      {allView && <ListWorkspace
+        title={launchView ? '모든 판' : '약관 관리'}
         aside="게시하면 원문이 잠기고 적용 대상 회원에게 개별 통지합니다."
         actions={
           <button className="btn btn-sm btn-primary" onClick={() => startNew()}>
@@ -302,7 +381,49 @@ function PolicyAdmin({ onChanged }: { onChanged: () => void }) {
             ],
           })}
         />
-      </ListWorkspace>
+      </ListWorkspace>}
+    </>
+  );
+}
+
+/** 값이 모두 같으면 그 값, 다르면 상세에서 보라는 안내 */
+const sameOr = (values: (string | null)[]) => (new Set(values).size === 1 ? (values[0] ?? '') : '대상별로 다름(상세)');
+
+/** 원문 아래: 같은 종류의 모든 판(대상·판·단계·실제 시행·게시일·응답). 같은 원문은 표시한다 */
+function PolicyHistory({ rows, current, enacted, onOpen }: { rows: PolicyRow[]; current: PolicyRow; enacted: (r: PolicyRow) => string | null; onOpen: (id: string) => void }) {
+  return (
+    <>
+      <h4>판 이력</h4>
+      <DataTable
+        caption={`${policyKindLabel[current.kind]} 판 이력`}
+        rows={rows}
+        rowKey={(r) => r.id}
+        columns={[
+          {
+            key: 'doc',
+            header: '대상·판',
+            cell: (r) => (
+              <>
+                {r.id === current.id ? (
+                  <strong>
+                    {policyAudienceLabel[r.audience]} 제{r.version}판
+                  </strong>
+                ) : (
+                  <button type="button" className="btn-link" onClick={() => onOpen(r.id)}>
+                    {policyAudienceLabel[r.audience]} 제{r.version}판
+                  </button>
+                )}
+                {r.id !== current.id && r.contentHash === current.contentHash && <div className="small muted">같은 원문</div>}
+              </>
+            ),
+          },
+          { key: 'phase', header: '단계', cell: (r) => <Badge tone={phaseTone[r.phase]}>{policyPhaseLabel[r.phase]}</Badge> },
+          { key: 'enacted', header: '제정일', className: 'small', cell: (r) => enacted(r) ?? '' },
+          { key: 'period', header: '시행 기간', className: 'small', cell: (r) => `${r.effectiveDate} ~ ${r.effectiveTo ?? ''}` },
+          { key: 'published', header: '게시일', className: 'muted small', cell: (r) => (r.publishedAt ? formatDate(r.publishedAt) : '') },
+          { key: 'responses', header: '통지·동의·거절', num: true, className: 'small', cell: (r) => `${r.responses.noticed} · ${r.responses.accepted} · ${r.responses.rejected}` },
+        ]}
+      />
     </>
   );
 }

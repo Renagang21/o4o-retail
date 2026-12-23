@@ -1,4 +1,5 @@
 import { mcpScopeLabels, oauthBaseScopeLabels } from '@o4o-retail/shared';
+import { useState } from 'react';
 import { authClient } from '../api';
 import { BrandLogo } from '../brand';
 import { ErrorNote, useAction, useLoad } from '../ui';
@@ -50,11 +51,15 @@ export function ConsentPage({ account }: { account?: { name: string; email: stri
     return res.data;
   }, [clientId]);
   const action = useAction();
+  // 매장 PC 사용은 따로 고르는 선택 동의(기본 꺼짐). 고르지 않으면 PC 범위만 빼고 나머지를 허용한다(서버가 PC 도구만 막음)
+  const pcRequested = scopes.includes('pc:use');
+  const [allowPc, setAllowPc] = useState(false);
+  const granted = scopes.filter((s) => s !== 'pc:use' || allowPc);
 
   const decide = (accept: boolean) =>
     action.run(async () => {
       // 응답의 { redirect, url } 은 auth 클라이언트가 그 주소(AI 콜백)로 이동시킨다.
-      const res = await authClient.$fetch('/oauth2/consent', { method: 'POST', body: { accept } });
+      const res = await authClient.$fetch('/oauth2/consent', { method: 'POST', body: accept && granted.length < scopes.length ? { accept, scope: granted.join(' ') } : { accept } });
       if (res.error) throw new Error(res.error.message ?? '처리하지 못했습니다. 다시 연결을 시작하세요.');
     });
 
@@ -93,10 +98,26 @@ export function ConsentPage({ account }: { account?: { name: string; email: stri
         <ErrorNote error={client.error ?? action.error} loads={[client]} />
         <p>이 AI가 내 계정 권한으로 다음 일을 하도록 허용합니다.</p>
         <ul className="scope-list">
-          {scopes.map((s) => (
-            <li key={s}>{scopeLabel[s] ?? s}</li>
-          ))}
+          {scopes
+            .filter((s) => s !== 'pc:use')
+            .map((s) => (
+              <li key={s}>{scopeLabel[s] ?? s}</li>
+            ))}
         </ul>
+        {pcRequested && (
+          <fieldset className="consent-option">
+            <legend>매장 PC 사용(선택)</legend>
+            <label>
+              <input type="checkbox" checked={allowPc} onChange={(e) => setAllowPc(e.target.checked)} /> 이 AI 가 내 지정 매장 PC 에 정해진 업무를 요청하도록 허용
+            </label>
+            <ul className="scope-list small">
+              <li>할 수 있는 일: 등록한 폴더의 엑셀·CSV 파일 이름 보기·읽기, 실행 중인 프로그램 창 확인, 웹 열기·창 입력 요청(이 둘은 내가 화면에서 확인해야 실행)</li>
+              <li>AI 에 전달: 엑셀·CSV 파일 이름·수정일(최근 20개), 읽은 표 최대 100행(전화·이메일·주민·카드 번호는 가림), 프로그램·창 이름과 처리 결과</li>
+              <li>전달하지 않음: 파일 원본, 다른 형식의 파일 목록, 경로, 입력한 글자 본문</li>
+              <li>허용하지 않아도 다른 업무는 그대로 쓸 수 있고, 나중에 다시 연결할 때 허용할 수 있습니다.</li>
+            </ul>
+          </fieldset>
+        )}
         <p className="muted">
           AI는 내가 구성원인 사업체에서 내 역할로 할 수 있는 일만 합니다. 연결은 언제든 ‘AI 연결’ 메뉴에서 해제할 수 있습니다.
         </p>

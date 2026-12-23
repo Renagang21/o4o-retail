@@ -8,7 +8,7 @@ const realFetch = globalThis.fetch;
 const home = await mkdtemp(join(tmpdir(), 'agent-connect-'));
 process.env.O4O_AGENT_HOME = home;
 process.env.O4O_AGENT_DEV_ORIGINS = 'http://127.0.0.1:4173';
-const { dropConnection, launchPlan, loadConnections, pair, pairAnyService, retireLegacy, writeState } = await import('../agent.mjs');
+const { dropConnection, launchPlan, loadConnections, pair, pairAnyService, retireLegacy, sendResult, writeState } = await import('../agent.mjs');
 const { serverAllowed, serviceOf, startLocalWindow } = await import('../local.mjs');
 const { buildSetup, extractSetup } = await import('../scripts/setup.mjs');
 
@@ -198,4 +198,22 @@ test('설치 파일(.cmd): 한 번 실행하는 머리말 뒤에 연결 프로�
   const head = setup.subarray(0, 200).toString('latin1');
   assert.match(head, /^@echo off\r\n/);
   assert.ok(extractSetup(setup).equals(zip));
+});
+
+test('결과 전송: 서버·네트워크 오류는 두 번 더 보내고, 서버가 거절(4xx)하면 다시 보내지 않는다', async () => {
+  const run = async (answers) => {
+    let n = 0;
+    globalThis.fetch = async () => {
+      const a = answers[Math.min(n++, answers.length - 1)];
+      if (a === 'net') throw new TypeError('fetch failed');
+      return new Response(JSON.stringify(a === 200 ? { ok: true } : { error: { code: 'X', message: '오류' } }), { status: a, headers: { 'content-type': 'application/json' } });
+    };
+    try { await sendResult('https://o4o.example', 'cred', 'job-1', { status: 'completed', result: {} }, () => {}, async () => {}); }
+    finally { globalThis.fetch = realFetch; }
+    return n;
+  };
+  assert.equal(await run(['net', 503, 200]), 3);
+  assert.equal(await run([500]), 3);
+  assert.equal(await run([409]), 1);
+  assert.equal(await run([200]), 1);
 });

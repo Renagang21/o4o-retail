@@ -107,6 +107,34 @@ describe('고객 문의', () => {
     expect((await sup.request('GET', '/api/org/store-messages', { org: supOrg })).status).toBe(403);
   });
 
+  it('고객이 실제로 더 쓴 문의만 다시 처리 대상이고, 매장 추가 안내는 미처리로 세지 않는다', async () => {
+    const s = await store('msg-count');
+    const consumer = await signUp(t, 'msg-count-c');
+    const unanswered = async () => ((await s.owner.request('GET', '/api/org/home', { org: s.org })).body.signals as { key: string; count: number }[]).find((x) => x.key === 'messages.open')?.count ?? 0;
+    const { id } = await sendStoreMessage(t.db, consumer.userId, { storeSlug: s.slug, kind: 'stock_request', productName: '가상 보리차', body: '들여 주실 수 있나요?' });
+    expect(await unanswered()).toBe(1);
+    // 매장 답변 뒤 추가 안내를 여러 번 보내도 미처리로 세지 않는다
+    await s.owner.request('POST', `/api/org/store-messages/${id}/reply`, { org: s.org, body: { reply: '다음 주에 들어옵니다.' } });
+    await s.owner.request('POST', `/api/org/store-messages/${id}/reply`, { org: s.org, body: { reply: '입고되면 다시 알려 드릴게요.' } });
+    expect(await unanswered()).toBe(0);
+    // 고객이 실제로 더 물으면 다시 처리 대상
+    await sendStoreMessage(t.db, consumer.userId, { threadId: id, body: '몇 개 들어오나요?' });
+    expect(await unanswered()).toBe(1);
+    // 처리 완료로 닫은 뒤 매장이 덧붙인 안내도 미처리로 세지 않고, 닫힌 채로 남는다
+    await s.owner.request('POST', `/api/org/store-messages/${id}/reply`, { org: s.org, body: { reply: '열 개 들어옵니다.' } });
+    await s.owner.request('POST', `/api/org/store-messages/${id}/close`, { org: s.org });
+    await s.owner.request('POST', `/api/org/store-messages/${id}/reply`, { org: s.org, body: { reply: '입고되었습니다.' } });
+    expect(await unanswered()).toBe(0);
+    const read = await scopeOf(s.owner, s.org, 'messages.read');
+    expect((await listStoreMessages(t.db, read)).find((x) => x.id === id)).toMatchObject({ status: 'closed', awaitingReply: false, kind: 'stock_request', productName: '가상 보리차' });
+    // 닫힌 문의에 고객이 다시 쓰면 열리고 다시 센다. 지난 대화는 그대로 남는다
+    await consumer.request('POST', '/api/me/store-messages', { body: { threadId: id, body: '내일 사러 갈게요.' } });
+    expect(await unanswered()).toBe(1);
+    const thread = (await listStoreMessages(t.db, read)).find((x) => x.id === id)!;
+    expect(thread).toMatchObject({ status: 'open', awaitingReply: true });
+    expect(thread.entries.map((e) => e.author)).toEqual(['customer', 'store', 'store', 'customer', 'store', 'store', 'customer']);
+  });
+
   it('상품 구비 요청: 상품명이 필요하고, 종류로 거를 수 있다', async () => {
     const s = await store('msg-stock');
     const u = await signUp(t, 'msg-stocker');
@@ -163,6 +191,16 @@ describe('고객 문의', () => {
     const q = await sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, body: '몇 시까지 여나요?' });
     expect((await s.owner.request('POST', `/api/org/store-messages/${q.id}/reservation`, { org: s.org, body: { action: 'confirm' } })).body.error.code).toBe('NOT_RESERVATION');
     await expect(sendStoreMessage(t.db, u.userId, { threadId: q.id, cancelReservation: true })).rejects.toMatchObject({ code: 'NOT_RESERVATION' });
+    // 함께 보낼 말 없이 확인해도 매장 '답할 차례'에 남지 않는다
+    const r3 = await sendStoreMessage(t.db, u.userId, { storeSlug: s.slug, kind: 'visit_purchase', items: [{ name: '휴지', quantity: 1 }], visitDate: day(1) });
+    expect((await s.owner.request('POST', `/api/org/store-messages/${r3.id}/reservation`, { org: s.org, body: { action: 'confirm' } })).body.reservation).toBe('confirmed');
+    expect((await listStoreMessages(t.db, read, { kind: 'visit_purchase' })).find((x) => x.id === r3.id)).toMatchObject({ reservation: 'confirmed', awaitingReply: false });
+    // 새 방문 구매 예약은 화면·API 로 받지 않는다(2026-12-20). 이미 받은 예약의 이어 쓰기·취소는 그대로 된다
+    const paused = await u.request('POST', '/api/me/store-messages', { body: { storeSlug: s.slug, kind: 'visit_purchase', items: [{ name: '휴지', quantity: 1 }], visitDate: day(2) } });
+    expect(paused.status).toBe(400);
+    expect(paused.body.error.code).toBe('VISIT_PAUSED');
+    expect((await u.request('POST', '/api/me/store-messages', { body: { threadId: r3.id, body: '오후에 갈게요.' } })).body).toMatchObject({ id: r3.id, kind: 'visit_purchase', reservation: 'confirmed', status: 'open' });
+    expect((await u.request('POST', '/api/me/store-messages', { body: { threadId: r3.id, cancelReservation: true } })).body).toMatchObject({ reservation: 'cancelled', status: 'closed' });
     // 다른 매장은 예약을 바꿀 수 없다
     const other = await store('msg-visit-b');
     expect((await other.owner.request('POST', `/api/org/store-messages/${r2.id}/reservation`, { org: other.org, body: { action: 'confirm' } })).status).toBe(404);

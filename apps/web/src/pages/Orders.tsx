@@ -14,6 +14,7 @@ import { useRef, useState } from 'react';
 import { OrderAnalysis } from './OrderAnalysis';
 import { api, can, downloadFile, type MembershipView } from '../api';
 import { Badge, DataTable, Empty, ErrorNote, ListWorkspace, Section, confirmDialog, formatDate, formatWon, listState, useAction, useListQuery, useLoad, usePage } from '../ui';
+import { useOpenRecord } from '../parts/workTarget';
 import { printOrderSheet } from '../print';
 
 interface SupplyOffer {
@@ -102,12 +103,33 @@ export function Orders({ m }: { m: MembershipView }) {
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<ProductCategory | ''>('');
-  const offers = useLoad(() => {
+  // 공급 상품은 서버가 이름순 100개씩 준다. 100개가 꽉 차면 ‘더 보기’로 같은 조건의 다음 100개를 이어 붙인다
+  const OFFER_PAGE = 100;
+  const offerUrl = (offset = 0) => {
     const p = new URLSearchParams();
     if (query) p.set('q', query);
     if (category) p.set('category', category);
-    return api<SupplyOffer[]>(`/api/org/supply-offers${p.size ? `?${p}` : ''}`, { org: m.orgId });
+    if (offset) p.set('offset', String(offset));
+    return `/api/org/supply-offers${p.size ? `?${p}` : ''}`;
+  };
+  const [moreOffers, setMoreOffers] = useState<SupplyOffer[]>([]);
+  const [offersFull, setOffersFull] = useState(false);
+  const firstOffers = useLoad(async () => {
+    setMoreOffers([]);
+    const rows = await api<SupplyOffer[]>(offerUrl(), { org: m.orgId });
+    setOffersFull(rows.length === OFFER_PAGE);
+    return rows;
   }, [m.orgId, query, category]);
+  const offers = { ...firstOffers, data: firstOffers.data ? [...firstOffers.data, ...moreOffers] : null };
+  const moreAction = useAction();
+  const loadMoreOffers = () =>
+    moreAction.run(async () => {
+      const shown = offers.data ?? [];
+      const rows = await api<SupplyOffer[]>(offerUrl(shown.length), { org: m.orgId });
+      const seen = new Set(shown.map((o) => o.offerId));
+      setMoreOffers([...moreOffers, ...rows.filter((o) => !seen.has(o.offerId))]);
+      setOffersFull(rows.length === OFFER_PAGE);
+    });
   // 배송지(매장 주소)가 비어 있으면 보내기 전에 알린다
   const profile = useLoad(
     () => (canSubmit ? api<{ address: string | null }>('/api/org/profile', { org: m.orgId }) : Promise.resolve(null)),
@@ -204,6 +226,12 @@ export function Orders({ m }: { m: MembershipView }) {
     setCoopChoice('');
   };
   const open = (id: string) => action.run(async () => show(await api<OrderDetail>(`/api/org/orders/${id}`, { org: m.orgId })));
+  // 알림에서 연 발주(?orders.open=): 열지 못하면 아래쪽 오류 대신 목록 위에 안내한다
+  const record = useOpenRecord('orders', !offers.loading && !profile.loading && !orders.loading, async (id) => {
+    const ok = await open(id);
+    if (!ok) action.clear();
+    return ok;
+  }, '발주를');
   const draftItems = (detail?.items ?? [])
     .map((i) => ({ productId: i.productId, quantity: Number(edit[i.productId] ?? i.quantity) }))
     .filter((i) => Number.isInteger(i.quantity) && i.quantity > 0);
@@ -214,7 +242,15 @@ export function Orders({ m }: { m: MembershipView }) {
     });
   const act = (path: string, body: unknown = {}) =>
     action.run(async () => {
-      show(await api<OrderDetail>(`/api/org/orders/${detail!.id}/${path}`, { method: 'POST', org: m.orgId, body }));
+      const id = detail!.id;
+      try {
+        show(await api<OrderDetail>(`/api/org/orders/${id}/${path}`, { method: 'POST', org: m.orgId, body }));
+      } catch (e) {
+        // 그사이 공급자가 처리했으면(예: 접수한 뒤 취소 시도) 지금 상태로 다시 보여 주고 안내는 그대로 띄운다
+        await api<OrderDetail>(`/api/org/orders/${id}`, { org: m.orgId }).then(show, () => undefined);
+        await orders.reload();
+        throw e;
+      }
       await orders.reload();
     });
 
@@ -309,6 +345,14 @@ export function Orders({ m }: { m: MembershipView }) {
             ]}
           />
         )}
+        {offersFull && (offers.data?.length ?? 0) <= 10_000 && (
+          <div className="row-actions">
+            <button className="btn btn-sm" disabled={moreAction.busy} onClick={() => void loadMoreOffers()}>
+              공급 상품 더 보기
+            </button>
+          </div>
+        )}
+        <ErrorNote error={moreAction.error} />
         {bySupplier.size > 0 && (
           <div className="cart" aria-label="담은 상품">
             <ul className="small">
@@ -350,6 +394,11 @@ export function Orders({ m }: { m: MembershipView }) {
         <ErrorNote error={offers.error} loads={[offers]} />
       </Section>
 
+      {record.missing && (
+        <p id="orders-record" className="note note-warn record-anchor" role="status">
+          {record.missing}
+        </p>
+      )}
       <ListWorkspace
         title="발주 목록"
         actions={
@@ -432,7 +481,7 @@ export function Orders({ m }: { m: MembershipView }) {
         />
       </ListWorkspace>
       {detail && (
-        <section className="card" aria-label="발주 상세">
+        <section className="card record-anchor" id="orders-record" aria-label="발주 상세">
           <div className="detail">
             <h3>
               {detail.supplierName ?? '공급자 미정'} <Badge tone={orderTone(detail.status)}>{orderStatusLabel[detail.status]}</Badge>

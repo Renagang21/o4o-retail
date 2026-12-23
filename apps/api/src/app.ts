@@ -244,7 +244,7 @@ export async function buildApp(
       chatgptAppUrl: env.CHATGPT_APP_URL ?? null,
       playmcpAppUrl: env.PLAYMCP_APP_URL ?? null,
       mcpUrl: mcpResource(env),
-      // 'ChatGPT 에게' 안내는 지금 ChatGPT 연결 묶음(MCP_TOOLSET)에 있는 도구만(공통 17개 전환 때 저절로 따라간다)
+      // 'ChatGPT 에게' 안내는 지금 ChatGPT 연결 묶음(MCP_TOOLSET)에 있는 도구만(공통 20개 전환 때 저절로 따라간다)
       chatgptTools: mcpToolCatalog('chatgpt', toolsetOf('chatgpt', env.MCP_TOOLSET)).map((t) => t.name),
     },
     { kakao: !!((opts.kakao !== undefined ? opts.kakao : kakaoFromEnv(env)) && env.BILLING_ENCRYPTION_KEY) },

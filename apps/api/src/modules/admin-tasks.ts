@@ -324,7 +324,13 @@ export function registerAdminTaskRoutes(app: FastifyInstance, ctx: RequestContex
     for (const r of rows) {
       const kind = r.kind as AdminTaskKindKey;
       const task = await openTask(db, kind, r.targetId);
-      if (task) items.push({ ...r, kind, kindLabel: adminTaskKinds[kind].label, title: task.title });
+      if (!task) continue;
+      // 사업 참여 신청 보완: 신청 때 적은 사업체 정보를 함께 보여 고칠 수 있게 한다
+      const profile =
+        kind === 'organization'
+          ? await db.query.organizations.findFirst({ where: eq(organizations.id, r.targetId), columns: { name: true, bizNo: true, ceoName: true, phone: true, address: true } })
+          : undefined;
+      items.push({ ...r, kind, kindLabel: adminTaskKinds[kind].label, title: task.title, ...(profile ? { profile } : {}) });
     }
     return { items };
   });
@@ -333,13 +339,18 @@ export function registerAdminTaskRoutes(app: FastifyInstance, ctx: RequestContex
   app.post('/api/me/review-requests/:kind/:id/resubmit', async (request) => {
     const actor = await requireActor(ctx, request);
     const { kind, id } = targetParams.parse(request.params);
-    const { note } = reviewResubmitInput.parse(request.body);
+    const { note, profile } = reviewResubmitInput.parse(request.body);
     return db.transaction(async (tx) => {
       const [mark] = await tx.select().from(adminTaskMarks).where(and(eq(adminTaskMarks.kind, kind), eq(adminTaskMarks.targetId, id))).for('update');
       if (!mark || mark.state !== 'needs_changes' || !mark.orgId) throw notFound('보완 요청');
       if (!(await managedOrgIds(tx, actor.userId)).includes(mark.orgId)) throw forbidden('이 사업체의 경영자·관리자만 답할 수 있습니다.');
+      // 사업 참여 신청이면 고친 사업체 정보를 반영한다(승인 대기 중인 그 사업체만). 값은 감사 기록에 넣지 않고 항목 이름만 남긴다
+      const fields = kind === 'organization' && profile ? Object.keys(profile).filter((k) => profile[k as keyof typeof profile] !== undefined) : [];
+      if (fields.length) {
+        await tx.update(organizations).set({ ...profile, updatedAt: new Date() }).where(and(eq(organizations.id, id), eq(organizations.status, 'pending')));
+      }
       await tx.delete(adminTaskMarks).where(and(eq(adminTaskMarks.kind, kind), eq(adminTaskMarks.targetId, id)));
-      await audit(tx, { actorUserId: actor.userId, orgId: mark.orgId, action: 'task.resubmitted', targetType: kind, targetId: id, detail: { note } });
+      await audit(tx, { actorUserId: actor.userId, orgId: mark.orgId, action: 'task.resubmitted', targetType: kind, targetId: id, detail: fields.length ? { note, fields } : { note } });
       return { state: 'pending' as const };
     });
   });

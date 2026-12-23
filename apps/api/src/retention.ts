@@ -15,6 +15,7 @@ import {
   oauthAccessToken,
   oauthRefreshToken,
   pcJobs,
+  pcPairingCodes,
   pcProcedureRuns,
   publicInquiries,
   session,
@@ -84,6 +85,8 @@ export async function runRetention(db: Db, opts: { now?: Date; dryRun?: boolean 
     aiPending: { table: aiPendingActions, where: lt(aiPendingActions.expiresAt, ago(D.aiPending)) },
     // 절차 실행을 지우면 그 단계 업무도 함께 지워진다(run_id cascade)
     pcRuns: { table: pcProcedureRuns, where: and(inArray(pcProcedureRuns.status, ['completed', 'failed', 'cancelled', 'needs_review']), lt(pcProcedureRuns.createdAt, ago(D.pcResults))) },
+    // 매장 PC 일회용 연결 코드(해시만, 2분 유효): 만료 뒤
+    pcPairingCodes: { table: pcPairingCodes, where: lt(pcPairingCodes.expiresAt, ago(D.expiredVerifications)) },
     pcJobs: { table: pcJobs, where: and(isNull(pcJobs.runId), inArray(pcJobs.status, ['completed', 'failed', 'cancelled', 'needs_review']), lt(pcJobs.createdAt, ago(D.pcResults))) },
     notifications: { table: notifications, where: lt(notifications.createdAt, ago(D.notices)) },
     userNotices: { table: userNotices, where: lt(userNotices.createdAt, ago(D.notices)) },

@@ -281,12 +281,25 @@ export function MyNotices({ onRead }: { onRead?: () => void | Promise<void> }) {
           <li key={n.id}>
             <Badge tone={n.readAt ? 'neutral' : 'warn'}>{userNoticeKindLabel[n.kind]}</Badge> {n.message}{' '}
             <small className="muted">{formatDate(n.createdAt)}</small>
+            {noticeLink[n.kind] && (
+              <>
+                {' '}
+                <a href={noticeLink[n.kind]![0]}>{noticeLink[n.kind]![1]}</a>
+              </>
+            )}
           </li>
         ))}
       </ul>
     </Section>
   );
 }
+
+/** 내 알림에서 이어서 볼 곳(메일 링크와 같은 곳) */
+const noticeLink: Partial<Record<string, [string, string]>> = {
+  'store_message.replied': ['/my/messages', '내 문의 보기'],
+  'org.rejected': ['/my/services#apply', '다시 신청하기'],
+  'member.approved': ['/my/services', '업무 공간으로'],
+};
 
 const authMessage: Record<string, string> = {
   INVALID_PASSWORD: '현재 비밀번호가 맞지 않습니다.',

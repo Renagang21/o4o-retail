@@ -66,6 +66,13 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
     const actor = await requireActor(ctx, request);
     const input = createOrganizationInput.parse(request.body);
     const org = await db.transaction(async (tx) => {
+      // 같은 신청을 두 번 보내지 않게: 내가 낸 같은 종류·같은 이름의 신청이 승인 대기 중이면 받지 않는다(여러 매장 신청은 이름이 다르다)
+      const [dup] = await tx
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(and(eq(organizations.createdBy, actor.userId), eq(organizations.kind, input.kind), eq(organizations.name, input.name), eq(organizations.status, 'pending')))
+        .limit(1);
+      if (dup) throw conflict('DUPLICATE_APPLICATION', '같은 이름으로 낸 신청이 이미 승인 대기 중입니다. 운영자 검토를 기다려 주세요.');
       // 그 유형의 사업 참여 약관이 게시돼 있으면 동의해야 신청할 수 있다
       const docs = await requireParticipationConsent(tx, input.kind, input.policyDocumentIds, kstToday(ctx.now?.()));
       const [created] = await tx
@@ -251,6 +258,16 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
         close: `이용계약이 해지되었습니다(사유: ${reason}). 7일 안에 ‘계약·해지’ 메뉴에서 자료를 내려받으세요.`,
       }[decision];
       await notify(tx, { orgId: id, kind: 'org.status', audience: 'managers', message: `${org.name}: ${statusText}`, targetType: 'organization', targetId: id });
+      // 반려된(닫힌) 사업체의 알림은 신청자가 읽을 수 없다(업무 공간이 닫힘). 사유를 My Home '내 알림'에도 남긴다(메일은 위 알림으로 이미 감)
+      if (decision === 'reject') {
+        const managers = await tx
+          .select({ userId: memberships.userId })
+          .from(memberships)
+          .where(and(eq(memberships.orgId, id), eq(memberships.status, 'active'), or(eq(memberships.role, 'owner'), eq(memberships.role, 'manager'))));
+        for (const m of managers) {
+          await noticeUser(tx, { userId: m.userId, kind: 'org.rejected', message: `${org.name}: ${statusText}`, orgId: id, orgName: org.name, mail: false });
+        }
+      }
       return updated;
     });
   });

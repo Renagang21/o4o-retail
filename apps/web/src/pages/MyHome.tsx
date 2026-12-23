@@ -119,7 +119,8 @@ function Services({ me, reload }: { me: Me; reload: () => Promise<void> }) {
             { key: 'open', header: '이동', cell: openOrg },
           ]}
           expand={(m) => m.memberStatus === 'pending_approval' ? '초대를 수락했습니다. 경영자가 최종 승인하면 업무를 시작합니다.'
-            : m.memberStatus === 'active' && m.orgStatus === 'pending' ? '사업 참여 신청이 접수되었습니다. 운영자 승인 후 업무를 시작합니다.' : null}
+            : m.memberStatus === 'active' && m.orgStatus === 'pending' ? '사업 참여 신청이 접수되었습니다. 운영자 승인 후 업무를 시작합니다.'
+            : m.orgStatus === 'closed' ? '이용이 끝난 사업체입니다. 신청이 반려되었다면 사유는 ‘알림’에서 볼 수 있고, 아래 ‘사업 참여 신청’에서 다시 신청할 수 있습니다.' : null}
         />
       </ListWorkspace>
       <Section title="함께 쓰는 서비스">

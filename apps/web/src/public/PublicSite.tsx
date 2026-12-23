@@ -17,8 +17,10 @@ import {
 } from '@o4o-retail/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiFailure, api, policyApi, type Me, type PolicyBrief } from '../api';
+import type { PublicGuideVideo } from '@o4o-retail/shared';
 import { DataTable, useLoad } from '../ui';
 import { ChatGptConnect } from '../parts/ChatGptConnect';
+import { GuideVideoList } from '../parts/GuideVideoList';
 import { HomeConnections } from '../parts/HomeConnections';
 import { adminOnly, apexHref, serviceName, spaceOff, subscriptionOffered } from '../site';
 import { PlaceLink, UserMenus } from '../shell/TopBar';
@@ -312,6 +314,9 @@ export function HomePage({ signedIn }: { signedIn: boolean }) {
           <a className="btn" href="/find">
             매장 찾기
           </a>
+          <a className="btn" href="/guide/videos">
+            영상 가이드
+          </a>
         </div>
       </section>
 
@@ -446,7 +451,7 @@ export function AiGuidePage({ signedIn }: { signedIn: boolean }) {
           </div>
           <div className="pub-card">
             <strong>AI 가 하지 않는 일</strong>
-            <span>발주 보내기·결제, 공개(QR·홈페이지), 거래장 확정, 승인·거절은 사람이 {serviceName()} 화면에서 합니다. 매장 PC 업무는 ChatGPT 연결에 들어 있지 않습니다.</span>
+            <span>발주 보내기·결제, 공개(QR·홈페이지), 거래장 확정, 승인·거절은 사람이 {serviceName()} 화면에서 합니다. 매장 PC 의 웹 열기·창 입력도 사람이 화면에서 확인해야 실행됩니다.</span>
           </div>
           <div className="pub-card">
             <strong>연결 해제</strong>
@@ -603,6 +608,23 @@ export function PartnersPage({ signedIn }: { signedIn: boolean }) {
         </p>
       </section>
       <PublicInquiryForm initialKind="collaborator" />
+    </PublicLayout>
+  );
+}
+
+/** 영상 가이드(o4o-management #46): 이 서비스 운영자가 게시한 유튜브 이용 가이드. 로그인 없이 본다. 자동재생 없음 */
+export function GuideVideosPage({ signedIn }: { signedIn: boolean }) {
+  const list = useLoad(() => api<PublicGuideVideo[]>('/api/public/guide-videos'), []);
+  return (
+    <PublicLayout signedIn={signedIn}>
+      <section className="pub-hero pub-hero-sm">
+        <p className="pub-eyebrow">이용 안내</p>
+        <h1>{serviceName()} 영상 가이드</h1>
+        <p className="pub-lead">화면을 따라 하며 볼 수 있는 이용 안내 영상입니다. 영상은 YouTube 에서 재생됩니다.</p>
+      </section>
+      <section className="pub-section">
+        {list.error ? <LoadRetry what="영상 가이드" load={list} /> : list.data ? <GuideVideoList items={list.data} /> : <p className="muted">불러오는 중…</p>}
+      </section>
     </PublicLayout>
   );
 }

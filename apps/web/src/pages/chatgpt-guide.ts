@@ -36,18 +36,19 @@ export const chatgptGuide = {
     { plan: 'Free · Go', status: '확인 필요', note: '사용자 지정 앱 추가가 보이지 않을 수 있습니다.' },
   ],
   writeNote:
-    '자료를 바꾸는 요청(초안 저장·판매가 바꾸기 등)은 ChatGPT 가 실행 전에 확인을 묻습니다. 발주 보내기·공개·확정·결제는 O4O 웹에서 사람이 마무리합니다. 매장 PC 업무는 ChatGPT 연결에 들어 있지 않습니다.',
+    '자료를 바꾸는 요청(초안 저장·판매가 바꾸기 등)은 ChatGPT 가 실행 전에 확인을 묻습니다. 발주 보내기·공개·확정·결제는 O4O 웹에서 사람이 마무리합니다. 매장 PC 의 웹 열기·창 입력도 사람이 화면에서 확인해야 실행됩니다.',
 } as const;
 
 /** 연결 오류와 해결 방법(서버 오류 코드 기준) */
-export const chatgptTroubleshooting: { symptom: string; fix: string }[] = [
+/** unlessTool: 지금 ChatGPT 연결에 그 도구가 있으면 보이지 않는다(공통 20개 전환 때 PC 안내가 저절로 빠진다) */
+export const chatgptTroubleshooting: { symptom: string; fix: string; unlessTool?: string }[] = [
   { symptom: 'ChatGPT 앱 목록에서 O4O Retail 이 보이지 않음', fix: '아직 공개 전이거나 내 국가·요금제에서 쓸 수 없는 경우입니다. 이 화면 위쪽의 공개 상태를 확인하세요.' },
   { symptom: '“AI 연결이 해제되었습니다” · invalid_token', fix: '이 화면의 연결된 AI 에서 해제했거나 탈퇴·권한 변경이 있었습니다. ChatGPT 에서 O4O Retail 연결을 끊고 다시 연결하세요.' },
   { symptom: 'SUBSCRIPTION_REQUIRED (구독 필요)', fix: '매장 구독이 없거나 끝났습니다. 웹 화면 ‘구독·결제’에서 구독하면 다시 쓸 수 있습니다. 공급자·협업체는 구독이 필요 없습니다.' },
   { symptom: 'FORBIDDEN (권한 없음)', fix: '그 사업체에서 내 역할로 쓸 수 없는 업무이거나 다른 사업체입니다. ChatGPT 에 “내 O4O 사업체 보여 줘”라고 물으면 사업체별로 쓸 수 있는 일이 나옵니다.' },
   { symptom: 'SCOPE_REQUIRED (동의 범위 없음)', fix: '예전에 일부 범위만 허용한 연결입니다. ChatGPT 에서 연결을 끊고 다시 연결해 동의 화면에서 ‘허용’을 누르세요.' },
   { symptom: 'RATE_LIMITED (요청이 너무 많음)', fix: '짧은 시간에 요청이 많았습니다. 안내된 시간(보통 1분 안) 뒤에 다시 시도하세요. 한도는 연결마다 따로 셉니다.' },
-  { symptom: 'PC 파일 읽기·작업 실행을 요청했는데 할 수 없다는 답', fix: 'ChatGPT 연결에는 매장 PC 업무가 들어 있지 않습니다. PC 업무는 O4O 웹의 매장 PC 화면에서 요청하세요.' },
+  { symptom: 'PC 파일 읽기·작업 실행을 요청했는데 할 수 없다는 답', fix: '지금 ChatGPT 연결에는 매장 PC 업무가 들어 있지 않습니다. PC 업무는 O4O 웹의 매장 PC 화면에서 요청하세요.', unlessTool: 'request_pc_task' },
   { symptom: '취급할 수 없는 상품이라는 답 · PRODUCT_EXCLUDED · AI_PRODUCT_RESTRICTED', fix: 'O4O Retail 이 취급하지 않는 상품(담배·니코틴·의약품)이거나, ChatGPT 에서 다룰 수 없는 상품(주류·성인용품 등)입니다. 필요한 업무는 O4O 웹에서 확인하세요.' },
   { symptom: '사업체가 없다는 답이 나옴', fix: '연결한 O4O 계정에 참여 사업체가 없습니다. My Home ‘서비스 이용·신청’에서 사업 참여를 신청하거나 초대를 받으세요. 다른 계정으로 연결했다면 연결을 끊고 그 계정으로 다시 연결하세요.' },
 ];

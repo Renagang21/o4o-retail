@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { OrderAnalysis } from './OrderAnalysis';
 import { api, can, downloadFile, type MembershipView } from '../api';
 import { Badge, DataTable, ErrorNote, ListWorkspace, Section, formatDate, formatWon, listState, useAction, useListQuery, useLoad, usePage, useListSelection } from '../ui';
+import { useOpenRecord } from '../parts/workTarget';
 import { orderTone } from './Orders';
 import { printOrderSheet } from '../print';
 import { guessColumn, readSpreadsheet, textOf, type SheetFile } from '../sheet';
@@ -92,6 +93,9 @@ const filters: { id: OrderStatus | ''; label: string }[] = [
   { id: 'submitted', label: '접수 대기' },
   { id: 'accepted', label: '출고 대기' },
   { id: 'shipped', label: '출고됨' },
+  { id: 'delivered', label: '배송 완료' },
+  { id: 'rejected', label: '거절' },
+  { id: 'cancelled', label: '취소' },
   { id: '', label: '전체' },
 ];
 
@@ -185,9 +189,21 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
       setDetail(await api<SupplierOrderDetail>(`/api/org/supplier-orders/${id}`, { org: m.orgId }));
       setReason('');
     });
+  // 알림에서 연 발주(?sorders.open=): 열지 못하면 아래쪽 오류 대신 목록 위에 안내한다
+  const record = useOpenRecord('sorders', !summary.loading && !first.loading, async (id) => {
+    const ok = await open(id);
+    if (!ok) action.clear();
+    return ok;
+  }, '발주를');
   const act = (body: Record<string, unknown>) =>
     action.run(async () => {
-      const next = await api<SupplierOrderDetail>(`/api/org/supplier-orders/${detail!.id}`, { method: 'POST', org: m.orgId, body });
+      const id = detail!.id;
+      const next = await api<SupplierOrderDetail>(`/api/org/supplier-orders/${id}`, { method: 'POST', org: m.orgId, body }).catch(async (e) => {
+        // 그사이 매장이 취소했으면 지금 상태로 다시 보여 주고 안내는 그대로 띄운다
+        await api<SupplierOrderDetail>(`/api/org/supplier-orders/${id}`, { org: m.orgId }).then(setDetail, () => undefined);
+        await Promise.all([list.reload(), summary.reload()]);
+        throw e;
+      });
       setDetail(next);
       setReason('');
       // 처리한 발주가 목록에서 사라지지 않도록 새 상태의 목록으로 옮긴다
@@ -240,6 +256,11 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
         </div>
       )}
       {summary.data && canManage && <OrderTermsForm m={m} summary={summary.data} onSaved={() => void summary.reload()} />}
+      {record.missing && (
+        <p id="sorders-record" className="note note-warn record-anchor" role="status">
+          {record.missing}
+        </p>
+      )}
       <ListWorkspace
         title="받은 발주"
         actions={
@@ -414,7 +435,7 @@ export function SupplierOrders({ m }: { m: MembershipView }) {
         </div>
       )}
       {detail && (
-        <section className="card" aria-label="발주 상세">
+        <section className="card record-anchor" id="sorders-record" aria-label="발주 상세">
           <div className="detail">
             <h3>
               {detail.storeName} <Badge tone={orderTone(detail.status)}>{orderStatusLabel[detail.status]}</Badge>

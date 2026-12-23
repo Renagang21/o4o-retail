@@ -71,7 +71,13 @@ export function Products({ m }: { m: MembershipView }) {
   // 가격표 여러 장 인쇄용으로 고른 취급상품
   const listingPage = usePage(listings.data, m.orgId);
   const { selected: picked, onChange: setPicked } = useListSelection([m.orgId, m.role, listingPage.rows.map((l) => l.id)]);
-  const resultPage = usePage(results, results);
+  // 찾기 결과는 서버가 이름순 50개씩 준다. 50개가 꽉 차면 ‘더 보기’로 다음 50개를 이어 붙인다(같은 조건·같은 권한 범위)
+  const SEARCH_PAGE = 50;
+  const [searched, setSearched] = useState("");
+  const [resultsFull, setResultsFull] = useState(false);
+  // 새로 찾을 때마다 1쪽부터(더 보기로 이어 붙일 때는 보던 쪽 유지)
+  const [searchSeq, setSearchSeq] = useState(0);
+  const resultPage = usePage(results, `${m.orgId}:${searchSeq}`);
   const tagUrl = (size: "small" | "large") =>
     `/api/org/listings/tags?org=${m.orgId}&size=${size}&ids=${[...picked].slice(0, TAGS_MAX).join(",")}`;
   const listedIds = new Set(listings.data?.map((l) => l.product.id));
@@ -82,9 +88,20 @@ export function Products({ m }: { m: MembershipView }) {
       const param = /^[0-9]{8,14}$/.test(q)
         ? `barcode=${q}`
         : `q=${encodeURIComponent(q)}`;
-      setResults(
-        await api<Product[]>(`/api/products?${param}`, { org: m.orgId }),
-      );
+      const rows = await api<Product[]>(`/api/products?${param}`, { org: m.orgId });
+      setSearched(param);
+      setSearchSeq((n) => n + 1);
+      setResults(rows);
+      setResultsFull(rows.length === SEARCH_PAGE);
+    });
+  const searchMore = () =>
+    action.run(async () => {
+      const prev = results ?? [];
+      const rows = await api<Product[]>(`/api/products?${searched}&offset=${prev.length}`, { org: m.orgId });
+      // 그사이 새 상품이 끼어 앞 결과와 겹치면 한 번만 보인다
+      const seen = new Set(prev.map((p) => p.id));
+      setResults([...prev, ...rows.filter((p) => !seen.has(p.id))]);
+      setResultsFull(rows.length === SEARCH_PAGE);
     });
 
   const addListing = (p: Product) =>
@@ -256,7 +273,16 @@ export function Products({ m }: { m: MembershipView }) {
         isEmpty={results?.length === 0}
         filterActive
         noResultsMessage="찾는 상품이 없습니다. 아래에서 새 상품을 등록 요청할 수 있습니다."
-        pagination={resultPage.pagination}
+        pagination={
+          <>
+            {resultPage.pagination}
+            {resultsFull && (results?.length ?? 0) <= 5000 && (
+              <button className="btn btn-sm" disabled={action.busy} onClick={() => void searchMore()}>
+                찾기 결과 더 보기
+              </button>
+            )}
+          </>
+        }
       >
         <DataTable
           caption="상품 찾기 결과"

@@ -12,7 +12,7 @@ export const orderStatusLabel: Record<OrderStatus, string> = {
   submitted: '보냄(공급자 확인 전)',
   accepted: '공급자 접수',
   shipped: '출고',
-  delivered: '받음',
+  delivered: '배송 완료',
   rejected: '공급자 거절',
   cancelled: '취소',
 };
@@ -278,8 +278,8 @@ export const requiredNoticeKinds: readonly NotificationKind[] = [
 /** 메일 수신 설정 */
 export const mailSettingsInput = z.object({ notifyEmail: z.boolean() });
 
-/** 내 알림(사업체 범위 밖, 본인에게): 구성원 승인·해제·역할 변경, 매장이 내 문의에 답함 */
-export const userNoticeKinds = ['member.approved', 'member.revoked', 'member.role', 'community.forum_request', 'store_message.replied'] as const;
+/** 내 알림(사업체 범위 밖, 본인에게): 구성원 승인·해제·역할 변경, 매장이 내 문의에 답함, 사업 참여 반려(닫힌 사업체 알림은 볼 수 없어서) */
+export const userNoticeKinds = ['member.approved', 'member.revoked', 'member.role', 'community.forum_request', 'store_message.replied', 'org.rejected'] as const;
 export type UserNoticeKind = (typeof userNoticeKinds)[number];
 export const userNoticeKindLabel: Record<UserNoticeKind, string> = {
   'member.approved': '구성원 승인',
@@ -287,6 +287,7 @@ export const userNoticeKindLabel: Record<UserNoticeKind, string> = {
   'member.role': '역할 변경',
   'community.forum_request': '포럼 개설 신청',
   'store_message.replied': '매장 답변',
+  'org.rejected': '사업 참여 반려',
 };
 
 /** My Home 개인 설정(서버 저장). 공간 키: `org:<사업체 id>` · `space:<공동 공간>` */

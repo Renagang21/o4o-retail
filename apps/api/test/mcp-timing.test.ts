@@ -64,7 +64,7 @@ const results: { c: Case; first: Sample; rest: Sample[] }[] = [];
 beforeAll(async () => {
   const bootStarted = performance.now();
   // 운영과 같이 요청 제한을 켠다(호출마다 DB 계수가 들어간다). 시험 호출 수만큼 한도만 넉넉히
-  t = await createTestApp({ env: { MCP_TOOLSET: 'common', RATE_LIMITS: 'on', RATE_LIMIT_OVERRIDES: 'mcp-connection=100000,mcp-user=100000,mcp-unauth=100000,oauth-register=100000/3600' } });
+  t = await createTestApp({ env: { RATE_LIMITS: 'on', RATE_LIMIT_OVERRIDES: 'mcp-connection=100000,mcp-user=100000,mcp-unauth=100000,oauth-register=100000/3600' } });
   bootMs = performance.now() - bootStarted;
   seeded = await seedReviewEnvironment(t.app, t.db, { reviewerEmail, reviewerPassword: password, origin: ORIGIN, internalDomain: 'example.test' });
   // 공개 매장(홈페이지 켬)과 소비자: 공개 도구·문의 도구용

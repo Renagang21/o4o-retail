@@ -188,8 +188,8 @@ export const errorRecovery: Record<string, string> = ${j(keyedItems(errorsDoc, '
 /** HTTP 상태 → 외부 AI 기본 다음 조치(오류 코드별 안내도 없을 때) */
 export const statusNext: Record<string, string> = ${j(statusNext)};
 
-/** 외부 AI 연결 안내(MCP instructions). pc 는 PC 도구가 있는 연결에만 넣는다. common 은 공통 묶음 17개용 */
-export const mcpInstructions = ${j({ base: textOf(instr, '공통'), pc: textOf(instr, 'PC'), common: textOf(instr, '공통 묶음') })};
+/** 외부 AI 연결 안내(MCP instructions). pc 는 PC 도구가 있는 연결에만 넣는다. common 은 공통 묶음 17개용, commonPc 는 공통 20개(unified)의 PC 칸 */
+export const mcpInstructions = ${j({ base: textOf(instr, '공통'), pc: textOf(instr, 'PC'), common: textOf(instr, '공통 묶음'), commonPc: textOf(instr, '공통 PC') })};
 
 /** 내장 AI 규칙 */
 export const internalAiRules = ${j(textOf(internal, '규칙'))};

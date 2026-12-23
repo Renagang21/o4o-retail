@@ -1,5 +1,6 @@
 import {
   normalizeGtin,
+  pcSourceStale,
   storeDataExportQuery,
   storeDataImportInput,
   storeDataRecommendQuery,
@@ -17,6 +18,7 @@ import type { Db } from '../db/client.js';
 import { sameSandboxAsOrg, verifiedProductForOrg } from '../db/sandbox.js';
 import {
   pcJobs,
+  pcProcedureRuns,
   products,
   storeDataImports,
   storeDataSettings,
@@ -79,6 +81,21 @@ async function matchProducts(db: Db, storeOrgId: string, gtins: string[], codes:
   return { byBarcode, byName: nameHits };
 }
 
+/** 매장 PC 엑셀 읽기 결과가 파일 끝까지 읽었는지(연결 프로그램이 센 전체 줄 수 기준) */
+function sheetReadOf(result: unknown) {
+  const r = (result ?? {}) as { rows?: unknown; totalRows?: unknown; truncated?: unknown };
+  const rows = Array.isArray(r.rows) ? r.rows.length : 0;
+  const total = typeof r.totalRows === 'number' ? r.totalRows : rows;
+  return { rows, total, truncated: r.truncated === true || total > rows };
+}
+const truncatedSource = (rows: number, total: number) =>
+  new AppError(
+    400,
+    'STORE_DATA_SOURCE_TRUNCATED',
+    `파일 ${total}줄 중 앞 ${rows}줄만 읽어 저장하지 않았습니다. 기존 기록은 그대로입니다.`,
+    '매장 PC 화면에서 읽을 줄 수를 늘려 파일 전체를 다시 읽거나, POS 에서 기간을 줄여 다시 내보낸 파일을 읽으세요.',
+  );
+
 export async function importStoreData(db: Db, scope: OrgScope, input: StoreDataImportInput) {
   const settings = await storeDataSettingsOf(db, scope.org.id);
   if (!settings.enabled) throw notEnabled();
@@ -90,10 +107,22 @@ export async function importStoreData(db: Db, scope: OrgScope, input: StoreDataI
   }
   if (input.pcJobId) {
     const [job] = await db
-      .select({ id: pcJobs.id })
+      .select({ id: pcJobs.id, result: pcJobs.result, runId: pcJobs.runId, stepIndex: pcJobs.stepIndex })
       .from(pcJobs)
       .where(and(eq(pcJobs.id, input.pcJobId), eq(pcJobs.orgId, scope.org.id), eq(pcJobs.kind, 'excel.read'), eq(pcJobs.status, 'completed')));
     if (!job) throw new AppError(400, 'PC_JOB_NOT_FOUND', '이 사업체에서 완료된 매장 PC 엑셀 읽기 업무가 아닙니다.');
+    // 파일 끝까지 읽지 못한 표로 기간 기록을 바꾸면 마지막 날 판매가 빠진 채 저장된다(화면을 거치지 않은 요청도 막는다)
+    const read = sheetReadOf(job.result);
+    if (read.truncated) throw truncatedSource(read.rows, read.total);
+    // 화면에서 내보내는 절차인데 실행 전에 고친 파일을 읽었으면 지난 자료다(새 파일이 만들어지지 않은 채 다음 단계로 간 경우)
+    const run = job.runId ? await db.query.pcProcedureRuns.findFirst({ where: eq(pcProcedureRuns.id, job.runId), columns: { createdAt: true, steps: true } }) : null;
+    if (pcSourceStale(job.result, run, job.stepIndex))
+      throw new AppError(
+        400,
+        'STORE_DATA_SOURCE_STALE',
+        '이번 절차를 시작하기 전에 만들어진 파일이라 저장하지 않았습니다. 기존 기록은 그대로입니다.',
+        'POS 에서 이번에 내보낸 파일이 같은 이름으로 저장됐는지 확인하고, 매장 PC 화면에서 읽기 단계를 다시 하세요.',
+      );
   }
 
   // 줄 정리: 날짜 채우기·기간 확인·같은 날 같은 상품 합치기

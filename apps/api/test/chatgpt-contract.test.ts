@@ -5,9 +5,10 @@ import { legacyToolList, toolList, toolListOf } from './mcp-list.js';
 
 /**
  * ChatGPT 도구 계약.
- * - 최종 구성은 PlayMCP 와 같은 공통 17개(대표자 결정 2026-12-16). 전환 전까지 운영은 legacy 55개 심사본을 유지한다.
- * - 아래 '55개 고정본' 시험은 심사본 보호용 **임시 조치**다. 정식 전환(MCP_TOOLSET=common) PR 에서 이 시험을 지우고,
- *   '전환 후' 시험의 toolset 기본값을 common 으로 바꾼다(docs/operations/CHATGPT-COMMON-17-SWITCH-V1.md 4장).
+ * - 최종 구성은 모든 외부 AI 연결이 같은 공통 20개(공통 17개 + PC 3개, 대표자 결정 2026-12-19, test/unified20.test.ts).
+ *   전환 전까지 운영은 legacy 55개 심사본을 유지한다.
+ * - 아래 '55개 고정본' 시험은 심사본 보호용 **임시 조치**다. 정식 전환(MCP_TOOLSET=unified) PR 에서 이 시험을 지운다
+ *   (docs/operations/MCP-COMMON-20-SWITCH-V1.md).
  */
 describe('ChatGPT 도구 계약', () => {
   it('[임시] 전환 전 legacy 55개 tools/list·instructions 가 심사본 고정본과 같다', async () => {

@@ -539,7 +539,8 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
   });
   app.get('/api/org/contents/:id', async (request) => {
     const scope = await requireOrg(ctx, request, 'content.read');
-    return getContent(db, scope, idParam.parse(request.params).id);
+    // 공개 주소(/pub/c/…)를 화면에 보여 주려고 공개 출처를 함께 준다
+    return { ...(await getContent(db, scope, idParam.parse(request.params).id)), publicOrigin: opts.publicOrigin };
   });
   app.post('/api/org/contents', async (request) => {
     const scope = await requireOrg(ctx, request, 'content.write');

@@ -398,7 +398,8 @@ export async function searchProducts(db: Db, scope: OrgScope, q: z.infer<typeof 
     and(eq(products.submittedByOrgId, scope.org.id), ne(products.status, 'rejected')),
   );
   const filters = [visible];
-  if (q.barcode) filters.push(eq(products.barcode, q.barcode));
+  // 저장된 바코드는 표준형(12자리 UPC → 0 붙인 13자리 등)이라 찾는 값도 같은 꼴로 바꿔 비교한다
+  if (q.barcode) filters.push(eq(products.barcode, normalizeGtin(q.barcode) ?? q.barcode));
   if (q.q) filters.push(ilike(products.name, `%${escapeLike(q.q)}%`));
   if (q.category) filters.push(eq(products.category, q.category));
   return db
@@ -427,7 +428,7 @@ export async function listListings(db: Db, scope: OrgScope, q: { q?: string; bar
       and(
         eq(storeListings.storeOrgId, scope.org.id),
         like ? or(ilike(products.name, like), ilike(products.brand, like)) : undefined,
-        q.barcode ? eq(products.barcode, q.barcode) : undefined,
+        q.barcode ? eq(products.barcode, normalizeGtin(q.barcode) ?? q.barcode) : undefined,
       ),
     )
     .orderBy(products.name, products.id)

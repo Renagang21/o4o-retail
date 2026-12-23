@@ -219,3 +219,60 @@ test('AI 연결 로그인 화면이 만료되면 안내하고 다시 시작할 �
   await page.getByRole('button', { name: '로그인 (Sign in)' }).click();
   await expect(page).toHaveURL(new RegExp(`/consent\\?.*client_id=${clientId}`));
 });
+
+/**
+ * 매장 PC 사용은 따로 고르는 선택 동의(기본 꺼짐, 공통 20개 준비 2026-12-19).
+ * 고르지 않고 허용하면 PC 범위만 빼고 연결되고, 고르면 PC 범위까지 허용된다.
+ */
+test('동의 화면: 매장 PC 사용은 따로 체크해야 허용된다', async ({ page }) => {
+  const me = await signUp(page.request, 'consent-pc');
+  await signIn(page.request, me.email, PASSWORD);
+  const redirect = 'https://chatgpt.com/connector_platform_oauth_redirect';
+  const reg = await page.request.post('/api/auth/oauth2/register', {
+    headers: { origin: BASE },
+    data: { redirect_uris: [redirect], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], client_name: 'ChatGPT' },
+  });
+  expect(reg.status(), await reg.text()).toBe(201);
+  const clientId = (await reg.json()).client_id as string;
+  const authorize = (state: string) =>
+    `/api/auth/oauth2/authorize?${new URLSearchParams({
+      response_type: 'code',
+      client_id: clientId,
+      redirect_uri: redirect,
+      scope: 'retail:read pc:use offline_access',
+      state,
+      code_challenge: createHash('sha256').update(randomBytes(32).toString('base64url')).digest('base64url'),
+      code_challenge_method: 'S256',
+    })}`;
+  const scopesNow = async () => ((await (await page.request.get('/api/auth/oauth2/get-consents')).json()) as { clientId: string; scopes: string[] }[]).find((c) => c.clientId === clientId)?.scopes ?? [];
+  await page.route('https://chatgpt.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' }));
+
+  await page.goto(authorize('no-pc'));
+  await expect(page).toHaveURL(/\/consent\?/);
+  const pc = page.getByRole('group', { name: '매장 PC 사용(선택)' });
+  await expect(pc).toContainText('최대 100행');
+  await expect(pc).toContainText('파일 원본');
+  const box = pc.getByRole('checkbox');
+  await expect(box).not.toBeChecked();
+  // 다른 권한 목록에는 PC 가 없다
+  await expect(page.locator('.scope-list').first()).not.toContainText('PC');
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    if (process.env.E2E_CAPTURE_DIR) await page.screenshot({ path: `${process.env.E2E_CAPTURE_DIR}/consent-pc-${width}.png`, fullPage: true });
+  }
+  let back = page.waitForRequest((r) => r.url().startsWith(redirect));
+  await page.getByRole('button', { name: '허용' }).click();
+  expect(new URL((await back).url()).searchParams.get('code')).toBeTruthy();
+  await page.waitForURL(/^https:\/\/chatgpt\.com\//);
+  expect((await scopesNow()).sort()).toEqual(['offline_access', 'retail:read']);
+
+  // 다시 연결하면서 PC 사용을 고르면 PC 범위까지 허용
+  await page.goto(authorize('with-pc'));
+  await expect(page).toHaveURL(/\/consent\?/);
+  await page.getByRole('group', { name: '매장 PC 사용(선택)' }).getByRole('checkbox').check();
+  back = page.waitForRequest((r) => r.url().startsWith(redirect));
+  await page.getByRole('button', { name: '허용' }).click();
+  await back;
+  expect((await scopesNow()).sort()).toEqual(['offline_access', 'pc:use', 'retail:read']);
+});

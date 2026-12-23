@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { pcDevices, pcJobs, pcProcedures } from '../src/db/schema/index.js';
+import { pcDevices, pcJobs, pcPairingCodes, pcProcedureRuns, pcProcedures } from '../src/db/schema/index.js';
+import { recoverAllPcLeases } from '../src/modules/pc.js';
+import { runRetention } from '../src/retention.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
 
 /**
@@ -130,6 +132,13 @@ describe('매장 PC 연결과 업무', () => {
     const review = await s.owner.request('GET', `/api/org/pc/jobs/${web2.body.id}`, { org: s.id });
     expect(review.body.status).toBe('needs_review');
     expect(review.body.nextAction).toContain('자동으로 다시 실행하지 않습니다');
+    // 홈 '처리할 일' 건수는 목록·확인 처리와 같이 내가 요청한 작업만 센다
+    const reviewCount = async () => ((await s.owner.request('GET', '/api/org/home', { org: s.id })).body.signals as { key: string; count: number }[]).find((x) => x.key === 'pc.review')?.count ?? 0;
+    expect(await reviewCount()).toBe(1);
+    const someone = await signUp(t, 'pc-someone');
+    await t.db.update(pcJobs).set({ requestedBy: someone.userId }).where(eq(pcJobs.id, web2.body.id));
+    expect(await reviewCount()).toBe(0);
+    await t.db.update(pcJobs).set({ requestedBy: s.owner.userId }).where(eq(pcJobs.id, web2.body.id));
     // 늦게 온 결과는 받지 않는다
     const late = await fetch(`${server}/api/pc-agent/jobs/${web2.body.id}/result`, { method: 'POST', headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ status: 'completed' }) });
     expect(late.status).toBe(409);
@@ -172,6 +181,48 @@ describe('매장 PC 연결과 업무', () => {
     expect(bad.status).toBe(401);
     // 해제된 PC 는 지정 PC 에서도 빠진다
     expect((await s.owner.request('GET', '/api/org/pc', { org: s.id })).body.designated).toBeNull();
+  });
+
+  it('점검 보완: 다시 연결한 PC 가 지정되고, 하루 지난 대기 업무는 취소되고, 너무 큰 결과는 원인과 함께 실패한다', async () => {
+    const s = await store('pc-fix');
+    const pairOnce = async (name: string) => {
+      const code = await s.owner.request('POST', '/api/org/pc/pairing-codes', { org: s.id });
+      return agent.pair({ server, code: code.body.code, name }) as Promise<{ deviceId: string }>;
+    };
+    await pairOnce('옛 PC');
+    const fresh = await pairOnce('새로 설치한 PC');
+    expect((await s.owner.request('GET', '/api/org/pc', { org: s.id })).body.designated.id).toBe(fresh.deviceId);
+
+    // 사람 확인을 기다리는 업무·절차가 하루 넘게 남으면 취소한다(나중에 실수로 실행되지 않게)
+    const waiting = await job(s.owner, s.id, { kind: 'web.open', input: { url: 'https://example.com/' } });
+    expect(waiting.body.status).toBe('waiting_for_user');
+    const proc = await s.owner.request('POST', '/api/org/pc/procedures', { org: s.id, body: { name: '웹 열기', steps: [{ kind: 'web.open', input: { url: 'https://example.com/' } }] } });
+    const run = await s.owner.request('POST', `/api/org/pc/procedures/${proc.body.id}/run`, { org: s.id, body: { requestId: randomUUID() } });
+    expect(run.body.status).toBe('waiting_for_user');
+    const recent = await job(s.owner, s.id, { kind: 'web.open', input: { url: 'https://example.com/b' } });
+    const old = new Date(Date.now() - 25 * 3600_000);
+    await t.db.update(pcJobs).set({ createdAt: old }).where(eq(pcJobs.id, waiting.body.id));
+    await t.db.update(pcProcedureRuns).set({ createdAt: old }).where(eq(pcProcedureRuns.id, run.body.id));
+    await recoverAllPcLeases(t.db);
+    expect((await s.owner.request('GET', `/api/org/pc/jobs/${waiting.body.id}`, { org: s.id })).body).toMatchObject({ status: 'cancelled', error: { code: 'PC_EXPIRED' } });
+    expect((await s.owner.request('GET', `/api/org/pc/runs/${run.body.id}`, { org: s.id })).body).toMatchObject({ status: 'cancelled', error: { code: 'PC_EXPIRED' } });
+    expect((await s.owner.request('GET', `/api/org/pc/jobs/${recent.body.id}`, { org: s.id })).body.status).toBe('waiting_for_user');
+
+    // 결과가 너무 크면 거절하지 않고 원인을 적어 실패로 남긴다(PC 가 같은 업무를 다시 맡지 않게)
+    const credential = (await agent.loadConnections()).find((c: { server: string }) => c.server === new URL(server).origin)!.credential as string;
+    const headers = { authorization: `Bearer ${credential}`, 'content-type': 'application/json' };
+    const big = await job(s.owner, s.id, { kind: 'system.info' });
+    const beat = await (await fetch(`${server}/api/pc-agent/heartbeat`, { method: 'POST', headers, body: '{}' })).json();
+    expect(beat.job.id).toBe(big.body.id);
+    const res = await fetch(`${server}/api/pc-agent/jobs/${big.body.id}/result`, { method: 'POST', headers, body: JSON.stringify({ status: 'completed', result: { blob: 'x'.repeat(256 * 1024 + 10) } }) });
+    expect(res.status).toBe(200);
+    expect((await s.owner.request('GET', `/api/org/pc/jobs/${big.body.id}`, { org: s.id })).body).toMatchObject({ status: 'failed', error: { code: 'PC_RESULT_TOO_LARGE' } });
+    expect((await fetch(`${server}/api/pc-agent/heartbeat`, { method: 'POST', headers, body: '{}' }).then((r) => r.json())).job).toBeNull();
+
+    // 쓰고 난 일회용 연결 코드는 만료 하루 뒤 지운다
+    await t.db.update(pcPairingCodes).set({ expiresAt: old }).where(eq(pcPairingCodes.orgId, s.id));
+    await runRetention(t.db);
+    expect(await t.db.select().from(pcPairingCodes).where(eq(pcPairingCodes.orgId, s.id))).toHaveLength(0);
   });
 
   it('여러 단계 절차: 위험 단계가 있으면 한 번 확인 후 차례로 실행되고, 실패한 단계에서 멈춘다', async () => {
