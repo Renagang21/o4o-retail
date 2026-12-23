@@ -39,7 +39,7 @@ import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SERVICE_DOMAINS, serviceOf, startLocalWindow } from './local.mjs';
 
-export const AGENT_VERSION = '0.6.1';
+export const AGENT_VERSION = '0.6.2';
 const WINDOW_TASKS = ['window.check', 'window.focus', 'window.input', 'window.elements', 'window.invoke'];
 export const TASKS = ['system.info', 'files.list', 'excel.read', 'web.open', ...(process.platform === 'win32' ? WINDOW_TASKS : [])];
 const ALIAS = /^[\p{L}\p{N}_-]{1,40}$/u;
