@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MCP_SCOPES } from '@o4o-retail/shared';
 import { instructionsFor, mcpToolCatalog, toolsetOf } from '../src/mcp.js';
@@ -50,6 +51,58 @@ describe('공통 20개 정의(전환 스위치 뒤)', () => {
     const tools = mcpToolCatalog('play', 'unified');
     expect(tools.map((t) => tok(t.name))).toEqual(tools.map((t) => t.name));
     expect(tok(instructionsFor('play', 'unified')).length).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * 55·62개 → 공통 20개 전환 때 빠지는 업무와 웹 대체 경로(o4o-management #45 12:06 후속, 업무 대체표).
+ * 도구를 더하지 않는다. 빠지는 업무는 웹 화면(업무공간 메뉴 id 또는 My Home 주소)에서 한다.
+ * 도구가 늘거나 줄면 이 표와 _mcp-instructions.md 「공통 PC」의 웹 안내를 함께 고친다.
+ */
+const WEB_FALLBACK: Record<string, string> = {
+  get_order: 'orders', update_order_draft: 'orders', search_supply_offers: 'orders', get_order_analysis: 'orders',
+  add_listing: 'products', match_products: 'excel', request_products: 'excel', submit_product_info: 'excel',
+  list_trade_documents: 'ledger', get_trade_document: 'ledger', get_trade_stats: 'ledger', get_store_sales: 'sales',
+  list_contents: 'contents', get_content: 'contents', list_supplier_contents: 'contents-shared',
+  get_site_kit: 'channel-site', save_site_draft: 'channel-site', list_store_channels: 'channels',
+  get_product_guide: 'products', save_product_guide: 'products',
+  list_consult_requests: 'channel-calls', complete_consult_request: 'channel-calls',
+  list_recruitments: 'recruitments', apply_recruitment: 'recruitments',
+  list_cooperative_notices: 'coops', list_my_cooperatives: 'coops',
+  check_supplier_products: 'offers', submit_supplier_products: 'offers', update_supplier_offers: 'offers', list_supplier_offers: 'offers',
+  list_supplier_orders: 'supplier-orders', get_supplier_order: 'supplier-orders', get_supplier_order_analysis: 'supplier-orders',
+  list_recruitment_applications: 'supplier-recruitments', decide_recruitment_application: 'supplier-recruitments',
+  list_my_supply_proposals: 'supply-proposals',
+  list_coop_members: 'coop-members', list_coop_notices: 'coop-notices', list_coop_supply_proposals: 'coop-proposals', get_coop_order_summary: 'coop-orders',
+  get_work_summary: 'assistant', get_org_profile: 'profile', get_work_guide: 'assistant',
+  run_pc_procedure: 'pc', get_pc_run: 'pc',
+  submit_improvement_request: '/my/support', list_improvement_requests: '/my/support',
+};
+
+describe('55·62개에서 공통 20개로 바꿀 때 빠지는 업무(웹 대체 경로)', () => {
+  const web = (f: string) => readFileSync(new URL(`../../web/src/${f}`, import.meta.url), 'utf8');
+  it('빠지는 도구마다 웹 화면이 있고, 표가 실제로 빠지는 도구와 같다', () => {
+    const dropped = (ch: 'chatgpt' | 'general') => mcpToolCatalog(ch).map((t) => t.name).filter((n) => !COMMON_20.includes(n));
+    expect(dropped('general').sort()).toEqual(Object.keys(WEB_FALLBACK).sort());
+    for (const n of dropped('chatgpt')) expect(WEB_FALLBACK[n], n).toBeDefined();
+    const menu = web('shell/workspaceMenu.tsx');
+    const my = web('pages/MyNavigation.tsx');
+    for (const [name, to] of Object.entries(WEB_FALLBACK)) {
+      expect(to.startsWith('/') ? my.includes(`path: '${to}'`) : menu.includes(`id: '${to}'`), `${name} → ${to}`).toBe(true);
+    }
+  });
+
+  it('공통 20개 안내만 웹 화면 안내를 더하고, PlayMCP 17개·기존 55·62개 안내는 그대로다', () => {
+    const line = '이 연결에 도구가 없는 업무는';
+    for (const ch of CHANNELS) expect(instructionsFor(ch, 'unified')).toContain(line);
+    expect(instructionsFor('play')).not.toContain(line);
+    expect(instructionsFor('chatgpt')).not.toContain(line);
+    expect(instructionsFor('general')).not.toContain(line);
+    const text = instructionsFor('play', 'unified');
+    for (const w of ['초안 다시 보기', '거래장', '공급자 업무', '협업체', '매장 홈페이지', 'screenUrl', 'get_today_tasks']) expect(text).toContain(w);
+    // 번호가 비지 않는다(내보낼 때 다시 매김)
+    const nums = [...text.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
+    expect(nums).toEqual(nums.map((_, i) => i + 1));
   });
 });
 
