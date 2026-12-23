@@ -11,7 +11,7 @@ import { MyHome, isMyPath } from './pages/MyHome';
 import { OrgWorkspace } from './pages/OrgWorkspace';
 import { needsPolicyGate, PolicyChangeBanner, PolicyGate } from './pages/Policies';
 import type { RoleKey } from './public/content';
-import { AiGuidePage, GuideVideosPage, HomePage, PartnersPage, PolicyPage, PricingPage, RoleStartPage, SupportPage, WorkFooter } from './public/PublicSite';
+import { AiGuidePage, GuideVideosPage, HomePage, PartnersPage, PolicyPage, PricingPage, RoleStartPage, SupportPage, WorkFooter, roleShown } from './public/PublicSite';
 import { FindStoresPage } from './public/FindStores';
 import { recordVisit } from './shell/places';
 import { Dropdown, TopBar, signOutToHome } from './shell/TopBar';
@@ -138,7 +138,8 @@ function MainApp({ space }: { space: ReturnType<typeof currentSpace> }) {
   if (path === '/find') return <FindStoresPage signedIn={signedIn} />;
   if (path === '/guide/videos') return <GuideVideosPage signedIn={signedIn} />;
   const start = path.match(/^\/start\/([a-z]+)$/)?.[1] as RoleKey | undefined;
-  if (start && roleKeys.includes(start)) return <RoleStartPage role={start} signedIn={signedIn} />;
+  // 끈 업무 공간의 역할(retailtok 의 크리에이터)은 시작 화면 대신 서비스 소개로
+  if (start && roleKeys.includes(start)) return roleShown(start) ? <RoleStartPage role={start} signedIn={signedIn} /> : <Redirect to="/about" />;
 
   // 외부 AI 연결: 로그인 → 동의 화면. 로그인 후에는 서버가 동의 화면으로 이어 보낸다.
   if (path === '/login') return <AuthPage />;

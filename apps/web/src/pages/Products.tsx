@@ -28,7 +28,8 @@ interface Listing {
   product: Product;
 }
 
-const productStatus: Record<
+/** 공통 상품 검수 상태 표시(공급 상품 목록 SupplierImport 도 같이 쓴다) */
+export const productStatus: Record<
   Product["status"],
   [string, "ok" | "warn" | "bad"]
 > = {
