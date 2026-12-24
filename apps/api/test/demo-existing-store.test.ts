@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { ORG_HEADER } from '@o4o-retail/shared';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 /**
@@ -9,7 +9,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
  */
 import { configureDemo, designateDemo } from '../src/demo.js';
 import { cleanupDemoAdded, configureDemoData, demoBaseCounts } from '../src/demo-data.js';
-import { contentItems, organizations, products, storeListings, storeMessages, user } from '../src/db/schema/index.js';
+import { contentItems, organizations, products, storeListings, storeMessages } from '../src/db/schema/index.js';
 import { seedRetailtokDemo } from '../src/scripts/retailtok-seed.js';
 import { publicDirectory } from '../src/modules/public-pages.js';
 import { createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
@@ -70,12 +70,11 @@ it('심사 중(보호 끔) → 전환(같은 계정·매장 지정, 보호 켬):
   expect((await owner.request('POST', `/api/org/listings/${baseListing.id}`, { org: store, body: { priceWon: baseListing.priceWon + 1 } })).status).toBe(200);
   expect((await owner.request('POST', `/api/org/listings/${baseListing.id}`, { org: store, body: { priceWon: baseListing.priceWon } })).status).toBe(200);
 
-  // 지정 조건 확인: #227 designateDemo 는 sandbox 매장만 받는다 → 기존 공개 시범매장은 지금 지정 불가(1팀 조율 사항)
+  // 지정: 1팀 #228 — 공용 계정만 있는 공개 사업체는 sandbox 표시 없이 그대로 지정(같은 계정·매장·공급자)
   configureDemo({ on: true });
-  await expect(designateDemo(t.db, { userEmails: [], orgIds: [store], on: true, apply: false })).rejects.toMatchObject({ code: 'NOT_SANDBOX' });
-  // 시험에서는 같은 계정·같은 매장에 표시만 켠다(sandbox 는 그대로 false)
-  await t.db.update(organizations).set({ demo: true }).where(eq(organizations.id, store));
-  await t.db.update(user).set({ demo: true }).where(inArray(user.email, [accounts.owner, accounts.consumer]));
+  await designateDemo(t.db, { userEmails: [accounts.owner, accounts.consumer], orgIds: [store, seeded.orgs.supplier], on: true, apply: true });
+  const [after] = await t.db.select({ sandbox: organizations.sandbox, demo: organizations.demo }).from(organizations).where(eq(organizations.id, store));
+  expect(after).toEqual({ sandbox: false, demo: true });
   const baseUntil = new Date();
   configureDemoData({ baseUntil });
   await new Promise((r) => setTimeout(r, 20));
@@ -114,6 +113,11 @@ it('심사 중(보호 끔) → 전환(같은 계정·매장 지정, 보호 켬):
   expect(shared.length).toBe(seeded.messages + 1);
   const ownerInbox = (await owner.request('GET', '/api/org/store-messages', { org: store })).body;
   expect((ownerInbox.items ?? ownerInbox).length).toBeGreaterThanOrEqual(seeded.messages + 1);
+
+  // 일반 회원: 문의 단추는 그대로 보이지만 문의는 체험 계정만(1팀 DEMO_STORE 안내)
+  const stranger = await signUp(t, 'ex-stranger');
+  const blocked = await stranger.request('POST', '/api/me/store-messages', { body: { storeSlug: slug, body: '일반 문의' } });
+  expect([blocked.status, blocked.body.error?.code]).toEqual([403, 'DEMO_STORE']);
 
   // 정리: 미리보기 → 실행. 체험분(취급 1·등록 요청 상품 1·문의 1)만, 기본 자료·공개 화면은 그대로
   const preview = await cleanupDemoAdded(t.db, { storeOrgId: store, baseUntil });
