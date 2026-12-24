@@ -13,6 +13,7 @@ import { cleanupDemoAdded, demoBaseCounts, type DemoStore } from '../demo-data.j
  *
  * 지우는 것: 기준 시각 뒤에 만든 상품 취급(과 그 상품 안내)·글·문의 대화방·발주 초안.
  * 남기는 것: 기준 시각까지의 기본 시연 자료, 보낸 발주, 다른 매장 자료, 계정.
+ * 막는 것: Demo 로 지정하지 않은 매장(organizations.demo), 기준 시각 없음·미래.
  */
 
 export function demoArgs(argv: string[], now = new Date()) {
@@ -35,8 +36,10 @@ export function demoArgs(argv: string[], now = new Date()) {
 }
 
 export async function runDemoCleanup(db: Db, a: ReturnType<typeof demoArgs>) {
-  const [org] = await db.select({ kind: organizations.kind, name: organizations.name }).from(organizations).where(eq(organizations.id, a.demo.storeOrgId));
+  const [org] = await db.select({ kind: organizations.kind, name: organizations.name, demo: organizations.demo }).from(organizations).where(eq(organizations.id, a.demo.storeOrgId));
   if (!org || org.kind !== 'store') throw new Error('그 id 의 매장이 없습니다.');
+  // Demo 로 지정한 매장(demo:designate)만 정리한다. 다른 매장 자료를 잘못 지우지 않게
+  if (!org.demo) throw new Error('Demo 로 지정한 매장이 아닙니다(demo:designate 로 먼저 지정).');
   const plan = await cleanupDemoAdded(db, a.demo, { olderThan: a.olderThan, apply: a.apply });
   // 매장 이름·건수만 출력한다(개인정보·비밀값 없음)
   return { mode: a.apply ? 'applied' : 'dry-run', store: org.name, removed: plan, base: await demoBaseCounts(db, a.demo) };

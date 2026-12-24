@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { contentItems, orders, productGuides, products, storeListings, storeMessages } from '../src/db/schema/index.js';
 import { assertDemoEditable, cleanupDemoAdded, configureDemoData, demoBaseCounts, guardDemoBase, isDemoBase, type DemoStore } from '../src/demo-data.js';
 import { resolveOrgScope } from '../src/http/context.js';
+import { configureDemo } from '../src/demo.js';
+import { organizations, user } from '../src/db/schema/index.js';
 import { saveContent, setContentStatus } from '../src/modules/content.js';
 import { removeListing, updateListing } from '../src/modules/catalog.js';
 import { saveProductGuide } from '../src/modules/store-channels.js';
@@ -81,8 +83,8 @@ describe('공용 Demo 기본 자료 보호', () => {
     expect(await isDemoBase(t.db, demo, 'content', base.content)).toBe(true);
     expect(await isDemoBase(t.db, demo, 'message', base.message)).toBe(true);
     expect(await isDemoBase(t.db, demo, 'order', base.order)).toBe(true);
-    await expect(assertDemoEditable(t.db, demo, 'content', base.content)).rejects.toMatchObject({ statusCode: 403, code: 'DEMO_BASE_PROTECTED' });
-    await expect(assertDemoEditable(t.db, demo, 'listing', base.listing.listingId)).rejects.toMatchObject({ code: 'DEMO_BASE_PROTECTED' });
+    await expect(assertDemoEditable(t.db, demo, 'content', base.content)).rejects.toMatchObject({ statusCode: 403, code: 'DEMO_PROTECTED' });
+    await expect(assertDemoEditable(t.db, demo, 'listing', base.listing.listingId)).rejects.toMatchObject({ code: 'DEMO_PROTECTED' });
 
     await expect(assertDemoEditable(t.db, demo, 'content', added.content)).resolves.toBeUndefined();
     await expect(assertDemoEditable(t.db, demo, 'listing', added.listing.listingId)).resolves.toBeUndefined();
@@ -167,8 +169,10 @@ describe('정리 명령 인자(기본 미리보기, 기준 시각 필수)', () =
     expect(() => demoArgs(['--store', id, '--base-until', '2027-01-01T00:00:00Z'], now)).toThrow('--base-until');
     expect(() => demoArgs(['--store', id, '--base-until', '2026-12-20T00:00:00Z', '--older-than-days', '0'], now)).toThrow('--older-than-days');
   });
-  it('매장이 아닌 id 는 거절, 매장이면 이름·건수만 보고', async () => {
+  it('매장이 아닌 id·Demo 로 지정하지 않은 매장은 거절, Demo 매장이면 이름·건수만 보고', async () => {
     const { demo } = await demoStore('demo-cli');
+    await expect(runDemoCleanup(t.db, { demo, apply: false, olderThan: undefined })).rejects.toThrow('Demo 로 지정한 매장이 아닙니다');
+    await t.db.update(organizations).set({ demo: true }).where(eq(organizations.id, demo.storeOrgId));
     const r = await runDemoCleanup(t.db, { demo, apply: false, olderThan: undefined });
     expect(r).toMatchObject({ mode: 'dry-run', store: 'demo-cli 가상상회', removed: { contents: 0 }, base: { listings: 1, contents: 1, messages: 1, orders: 1 } });
     await expect(runDemoCleanup(t.db, { demo: { ...demo, storeOrgId: randomUUID() }, apply: false, olderThan: undefined })).rejects.toThrow('매장이 없습니다');
@@ -181,11 +185,12 @@ describe('업무 함수 연결(웹·외부 AI 공통): Demo 매장 표시 + 기�
     const s = await resolveOrgScope(t.db, { userId: owner.userId } as never, org, 'content.write');
     return { ...s, org: { ...s.org, demo } } as typeof s;
   };
-  const protectedErr = { statusCode: 403, code: 'DEMO_BASE_PROTECTED' };
+  const protectedErr = { statusCode: 403, code: 'DEMO_PROTECTED' };
 
   it('기본 자료: 글 고치기·상태, 판매가·취급 해제, 상품 안내, 문의 답변·처리 완료, 발주 초안 고치기·취소를 거절', async () => {
     const { s, base, demo } = await demoStore('demo-wire');
     configureDemoData({ baseUntil: demo.baseUntil });
+    configureDemo({ on: true });
     try {
       const scope = await scopeOf(s.owner, s.org, true);
       await expect(saveContent(t.db, scope, { requestId: randomUUID(), contentId: base.content, title: '고침', body: '<p>x</p>' } as never, 'web')).rejects.toMatchObject(protectedErr);
@@ -201,12 +206,17 @@ describe('업무 함수 연결(웹·외부 AI 공통): Demo 매장 표시 + 기�
       expect(await demoBaseCounts(t.db, demo)).toEqual({ listings: 1, contents: 1, messages: 1, orders: 1 });
     } finally {
       configureDemoData({ baseUntil: null });
+      configureDemo({ on: false });
     }
   });
 
   it('추가 자료는 고치고 지울 수 있다(Demo 이용자끼리 함께 체험)', async () => {
     const { s, demo, consumer } = await demoStore('demo-wire-add');
+    // 보호가 켜지면 Demo 매장은 Demo 계정의 문의만 다룬다(demo.ts). 공용 소비자를 Demo 로 표시
+    await t.db.update(user).set({ demo: true }).where(eq(user.id, consumer.userId));
+    await t.db.update(organizations).set({ demo: true }).where(eq(organizations.id, s.org));
     configureDemoData({ baseUntil: demo.baseUntil });
+    configureDemo({ on: true });
     try {
       const scope = await scopeOf(s.owner, s.org, true);
       const added = await list(s, '추가 상품 B');
@@ -220,19 +230,24 @@ describe('업무 함수 연결(웹·외부 AI 공통): Demo 매장 표시 + 기�
       await removeListing(t.db, scope, added.listingId);
     } finally {
       configureDemoData({ baseUntil: null });
+      configureDemo({ on: false });
     }
   });
 
-  it('Demo 표시가 없거나(일반 매장) 기준 시각이 없으면(기본 꺼짐) 아무것도 막지 않는다', async () => {
+  it('Demo 표시가 없거나(일반 매장), 보호 스위치(DEMO_PROTECT)가 꺼졌거나, 기준 시각이 없으면 아무것도 막지 않는다', async () => {
     const { s, base, demo } = await demoStore('demo-wire-off');
     const plain = await scopeOf(s.owner, s.org, false);
     const marked = await scopeOf(s.owner, s.org, true);
     configureDemoData({ baseUntil: demo.baseUntil });
+    configureDemo({ on: true });
     try {
       await expect(guardDemoBase(t.db, plain, 'content', base.content)).resolves.toBeUndefined();
       expect((await updateListing(t.db, plain, base.listing.listingId, { priceWon: 1200 })).priceWon).toBe(1200);
+      configureDemo({ on: false });
+      await expect(guardDemoBase(t.db, marked, 'content', base.content)).resolves.toBeUndefined();
     } finally {
       configureDemoData({ baseUntil: null });
+      configureDemo({ on: false });
     }
     await expect(guardDemoBase(t.db, marked, 'content', base.content)).resolves.toBeUndefined();
     expect((await updateListing(t.db, marked, base.listing.listingId, { priceWon: 1300 })).priceWon).toBe(1300);

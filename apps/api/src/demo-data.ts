@@ -2,6 +2,7 @@ import { and, eq, gt, inArray, lte, sql, type AnyColumn } from 'drizzle-orm';
 import type { Db, DbOrTx } from './db/client.js';
 import { contentItems, orders, productGuides, storeListings, storeMessages } from './db/schema/index.js';
 import { AppError } from './http/errors.js';
+import { demoEnabled } from './demo.js';
 
 /*
  * 공용 Demo 자료 보존(o4o-management #36 12/24 2번, 대표자 승인. 기본 OFF, 실제 전환은 심사 결과 뒤 별도 결정).
@@ -12,7 +13,7 @@ import { AppError } from './http/errors.js';
  * - 초기화·기간별 정리는 추가 자료만 지운다. 기본 자료·다른 매장·실제 회원 자료는 건드리지 않는다.
  *   보존기간은 정하지 않았다(인자로 받는다). 예약 실행은 없다. 미리보기가 기본이다.
  * - Demo 판정과 계정·발송·결제·PC 차단은 서버 보호 기능(개발 1, demo.ts·organizations.demo)이 맡는다.
- *   이 모듈은 사업체 범위의 demo 표시(scope.org.demo)와 기준 시각(DEMO_BASE_UNTIL, 기본 없음)이 둘 다 있을 때만 막는다.
+ *   이 모듈은 보호 스위치(DEMO_PROTECT, demoEnabled)·사업체 demo 표시(scope.org.demo)·기준 시각(DEMO_BASE_UNTIL, 기본 없음)이 모두 있을 때만 막는다.
  *   업무 함수(웹·외부 AI 공통)가 고치기·지우기 전에 guardDemoBase 를 부른다.
  */
 
@@ -24,7 +25,7 @@ export function configureDemoData(c: { baseUntil?: Date | null }) {
 
 /** 이 사업체 범위가 보호 대상 Demo 매장이면 그 매장과 기준 시각. 아니면 null(아무것도 막지 않음) */
 export function demoStoreOf(scope: { org: { id: string; kind?: string; demo?: boolean } }): DemoStore | null {
-  if (!config.baseUntil || scope.org.demo !== true || (scope.org.kind && scope.org.kind !== 'store')) return null;
+  if (!demoEnabled() || !config.baseUntil || scope.org.demo !== true || (scope.org.kind && scope.org.kind !== 'store')) return null;
   return { storeOrgId: scope.org.id, baseUntil: config.baseUntil };
 }
 
@@ -44,9 +45,9 @@ export interface DemoStore {
 /** guide: 상품 안내(id 는 상품 id). 그 상품을 기본 자료로 취급 중이면 기본 */
 export type DemoItemKind = 'listing' | 'guide' | 'content' | 'message' | 'order';
 
-/** 기본 자료를 고치거나 지우려 할 때의 거절. 추가 자료로 체험하도록 안내한다 */
+/** 기본 자료를 고치거나 지우려 할 때의 거절. 서버 보호(demo.ts)와 같은 코드라 화면 안내가 하나다. 추가 자료로 체험하도록 안내한다 */
 export const demoBaseProtected = () =>
-  new AppError(403, 'DEMO_BASE_PROTECTED', '기본 시연 자료는 고치거나 지울 수 없습니다.', '새 상품·글·문의를 만들어 체험해 보세요. 새로 만든 자료는 정리 때 지워집니다.');
+  new AppError(403, 'DEMO_PROTECTED', '기본 시연 자료는 고치거나 지울 수 없습니다.', '새 상품·글·문의를 만들어 체험해 보세요. 새로 만든 자료는 정리 때 지워집니다.');
 
 /** 항목의 만든 시각(그 Demo 매장 자료일 때만). 없으면 null */
 async function createdAtOf(db: DbOrTx, demo: DemoStore, kind: DemoItemKind, id: string): Promise<Date | null> {
