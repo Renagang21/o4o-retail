@@ -245,6 +245,9 @@ describe('꺼짐(DEMO_PROTECT=off) 회귀', () => {
       // 같은 DB·같은 계정. 꺼짐에서는 Demo 판정을 하지 않는다
       const me = await t.app.inject({ method: 'GET', url: '/api/me', headers: { cookie: owner.cookies } });
       expect(JSON.parse(me.body).demo).toBe(false);
+      // 매장 범위의 Demo 표시도 꺼진다(기본 자료 보호 등 scope.org.demo 를 보는 곳이 함께 꺼진다)
+      const scope = await resolveOrgScope(t.db, { userId: owner.userId, via: 'session' } as never, demoStore, 'org.read');
+      expect(scope.org.demo).toBe(false);
       const r = await off.app.inject({ method: 'POST', url: '/api/org/profile', headers: { cookie: owner.cookies, [ORG_HEADER]: demoStore }, payload: { name: '합성 Demo 매장' } });
       expect(r.statusCode).toBe(200);
       sent = [];
