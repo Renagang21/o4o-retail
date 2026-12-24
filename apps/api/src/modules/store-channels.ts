@@ -18,6 +18,7 @@ import { consultRequests, productGuides, qrCodes, screens, storeListings } from 
 import { requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { conflict, notFound } from '../http/errors.js';
 import { notify } from '../notify.js';
+import { guardDemoBase } from '../demo-data.js';
 
 const productParam = z.object({ productId: z.uuid() });
 
@@ -71,6 +72,7 @@ export async function getProductGuide(db: DbOrTx, scope: OrgScope, productId: st
 /** 언어 하나의 안내를 쓰거나(빈 글이면) 지운다 */
 export async function saveProductGuide(db: Db, scope: OrgScope, input: { productId: string; lang: GuideLang; body: string }, channel = 'web') {
   await ownListing(db, scope, input.productId);
+  await guardDemoBase(db, scope, 'guide', input.productId);
   await db.transaction(async (tx) => {
     const key = and(eq(productGuides.storeOrgId, scope.org.id), eq(productGuides.productId, input.productId), eq(productGuides.lang, input.lang));
     if (!input.body) {

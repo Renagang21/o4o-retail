@@ -10,6 +10,7 @@ import { dataBundleRoutes } from './exports/data-bundle.js';
 import { exportRoutes } from './exports/routes.js';
 import { accountRoutes } from './modules/account.js';
 import { legalRoutes } from './modules/legal.js';
+import { configureDemoData } from './demo-data.js';
 import { pcRoutes } from './modules/pc.js';
 import { ledgerRoutes } from './modules/ledger.js';
 import { configureIndexNow } from './indexnow.js';
@@ -97,6 +98,8 @@ export async function buildApp(
   configureServiceName(env.APP_SERVICE);
   const box = env.BILLING_ENCRYPTION_KEY ? createSecretBox(env.BILLING_ENCRYPTION_KEY) : null;
   const billing = createBilling({ db, toss, box, ...(opts.now ? { now: opts.now } : {}) });
+  // 공용 체험 기본 시연 자료 보호(기준 시각이 없으면 꺼짐)
+  configureDemoData({ baseUntil: env.DEMO_BASE_UNTIL ? new Date(env.DEMO_BASE_UNTIL) : null });
 
   const useLogger = opts.logger ?? env.NODE_ENV !== 'test';
   const app = Fastify({

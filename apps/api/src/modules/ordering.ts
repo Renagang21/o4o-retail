@@ -49,6 +49,7 @@ import { listNotifications, markNotificationsSeen, notify } from '../notify.js';
 import { activeCoopTerms, checkEventLimits } from './coop.js';
 import { kstDate } from '../time.js';
 import { priorRequest, recordRequest, requestFingerprint } from '../http/idempotency.js';
+import { guardDemoBase } from '../demo-data.js';
 
 /*
  * 매장 → 공급자 발주 (약국 O4O 공급 상품·발주 작업대·주문·공급자 처리 계승).
@@ -259,6 +260,7 @@ export async function checkDraftItems(tx: DbOrTx, scope: OrgScope, supplierOrgId
 
 /** expectedUpdatedAt: 확인한 때의 updatedAt. 주면 잠금 안에서 비교해 그사이 바뀌었으면 고치지 않는다(외부 AI 는 필수) */
 export async function updateOrderDraft(db: Db, scope: OrgScope, id: string, input: UpdateOrderDraftInput, expectedUpdatedAt?: string) {
+  await guardDemoBase(db, scope, 'order', id);
   await db.transaction(async (tx) => {
     const row = await lockStoreOrder(tx, scope, id);
     if (row.status !== 'draft') throw invalidState(row, '보낸 발주는 고칠 수 없습니다. 취소하고 새로 작성하세요.');
@@ -421,6 +423,7 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
 
 /** 매장 취소: 초안이거나 공급자가 접수하기 전까지만 */
 export async function cancelOrder(db: Db, scope: OrgScope, id: string, reason?: string) {
+  await guardDemoBase(db, scope, 'order', id);
   await db.transaction(async (tx) => {
     const row = await lockStoreOrder(tx, scope, id);
     if (row.status !== 'draft' && row.status !== 'submitted') {

@@ -15,6 +15,7 @@ import { InviteAccept } from './InviteAccept';
 import { MyStoreMessages } from './MyStoreMessages';
 import { NewOrgForm } from './NewOrgForm';
 import { needsPolicyGate, PolicyChangeBanner, PolicyGate } from './Policies';
+import { DemoNotice } from '../shell/DemoNotice';
 import { permissions, spaceLabel } from '@o4o-retail/shared';
 
 /*
@@ -56,6 +57,7 @@ export function MyHome({ path }: { path: MyPath }) {
           {me.data && staffInvite && <StaffInviteAccept token={staffInvite} email={me.data.user.email} onClose={() => setStaffInvite(null)} />}
           {me.data && <ReviewRequests />}
           {me.data && <PolicyChangeBanner changes={me.data.policyChanges ?? []} onDone={me.reload} />}
+          <DemoNotice me={me.data} />
           {me.data && <MyView path={path} me={me.data} reload={me.reload} />}
           {!me.data && me.loading && <p className="muted">불러오는 중…</p>}
         </main>

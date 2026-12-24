@@ -11,6 +11,7 @@ import { storeServiceLimited } from '../http/service-gate.js';
 import { notify } from '../notify.js';
 import { kstToday } from '../time.js';
 import { noticeUser } from '../user-notice.js';
+import { guardDemoBase } from '../demo-data.js';
 
 /*
  * 소비자 ↔ 매장 문의 대화방 (모두의 AI 매장 서비스, PlayMCP 문의 도구 4개와 웹 화면이 부르는 업무 함수).
@@ -199,6 +200,7 @@ export async function sendStoreMessage(db: Db, userId: string, input: SendStoreM
  * 확인·거절은 고객에게 내 알림·메일로 알린다. 완료·거절하면 대화방을 닫는다.
  */
 export async function setVisitReservation(db: Db, scope: OrgScope, id: string, input: { action: ReservationAction; message?: string }) {
+  await guardDemoBase(db, scope, 'message', id);
   const { action, message } = z.object({ action: z.enum(reservationActions), message: text.optional() }).parse(input);
   if (message && hasSensitiveNumber(message)) throw sensitive();
   return db.transaction(async (tx) => {
@@ -333,6 +335,7 @@ async function threadInOrg(db: DbOrTx, scope: OrgScope, id: string) {
 
 /** 매장 답변(여러 번 가능). 고객에게 내 알림·메일로 알린다 */
 export async function replyStoreMessage(db: Db, scope: OrgScope, id: string, input: { reply: string }) {
+  await guardDemoBase(db, scope, 'message', id);
   const { reply } = replyStoreMessageInput.parse(input);
   if (hasSensitiveNumber(reply)) throw sensitive();
   return db.transaction(async (tx) => {
@@ -355,6 +358,7 @@ export async function replyStoreMessage(db: Db, scope: OrgScope, id: string, inp
 
 /** 처리 완료(닫기). 고객이 다시 쓰면 열린다 */
 export async function closeStoreMessage(db: Db, scope: OrgScope, id: string) {
+  await guardDemoBase(db, scope, 'message', id);
   await threadInOrg(db, scope, id);
   await db.update(storeMessages).set({ status: 'closed' }).where(eq(storeMessages.id, id));
   await audit(db, { actorUserId: scope.actor.userId, orgId: scope.org.id, action: 'store_message.close', targetType: 'store_message', targetId: id });
