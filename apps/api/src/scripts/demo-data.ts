@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { createDb, type Db } from '../db/client.js';
 import { organizations } from '../db/schema/index.js';
-import { cleanupDemoAdded, demoBaseCounts, type DemoStore } from '../modules/demo-data.js';
+import { cleanupDemoAdded, demoBaseCounts, type DemoStore } from '../demo-data.js';
 
 /*
  * 공용 Demo 추가 자료 정리 후보(o4o-management #36 12/24 2번). 예약 실행 없음, 보존기간 미정. 실제 전환은 심사 결과 뒤 별도 결정.

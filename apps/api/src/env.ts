@@ -131,6 +131,11 @@ const schema = z.object({
    */
   SPACES_ENABLED: z.enum(['true', 'false', 'admin']).default('false'),
   /**
+   * 공용 체험(Demo) 매장의 기본 시연 자료 기준 시각(ISO). 이 시각까지 만든 Demo 매장(organizations.demo) 자료는 고치거나 지울 수 없고,
+   * 뒤에 만든 자료만 정리 대상이다(demo-data.ts). 비우면 꺼짐(기본). 실제 전환은 대표자 결정 뒤
+   */
+  DEMO_BASE_UNTIL: z.iso.datetime({ offset: true }).optional(),
+  /**
    * 이 서비스가 열지 않는 업무 공간(쉼표나 공백 구분, 예: funding,campaign — 배포 명령에서는 공백). 하위 주소를 만들지 않고 화면 링크·메뉴도 내지 않는다.
    * 상품 런칭·캠페인을 약국 공동 공간으로 보내는 서비스용(retailtok). 상품 런칭(funding)·캠페인(campaign)만 끌 수 있다.
    */

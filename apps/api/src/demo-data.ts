@@ -1,7 +1,7 @@
 import { and, eq, gt, inArray, lte, sql, type AnyColumn } from 'drizzle-orm';
-import type { Db } from '../db/client.js';
-import { contentItems, orders, productGuides, storeListings, storeMessages } from '../db/schema/index.js';
-import { AppError } from '../http/errors.js';
+import type { Db, DbOrTx } from './db/client.js';
+import { contentItems, orders, productGuides, storeListings, storeMessages } from './db/schema/index.js';
+import { AppError } from './http/errors.js';
 
 /*
  * 공용 Demo 자료 보존(o4o-management #36 12/24 2번, 대표자 승인. 기본 OFF, 실제 전환은 심사 결과 뒤 별도 결정).
@@ -11,9 +11,28 @@ import { AppError } from '../http/errors.js';
  *   추가 자료는 Demo 이용자끼리 함께 보고 고칠 수 있다(공용 계정이므로 다른 체험자의 사례도 보인다).
  * - 초기화·기간별 정리는 추가 자료만 지운다. 기본 자료·다른 매장·실제 회원 자료는 건드리지 않는다.
  *   보존기간은 정하지 않았다(인자로 받는다). 예약 실행은 없다. 미리보기가 기본이다.
- * - Demo 판정(누가 Demo 이용자인지)과 실제 고객 문의·심사 과거 자료 숨김, 계정·발송·결제·PC 차단은 서버 보호 기능(개발 1)이 맡는다.
- *   이 모듈은 판정 결과(DemoStore)를 받아 자료만 다룬다. 판정이 없으면(null) 아무것도 막거나 지우지 않는다.
+ * - Demo 판정과 계정·발송·결제·PC 차단은 서버 보호 기능(개발 1, demo.ts·organizations.demo)이 맡는다.
+ *   이 모듈은 사업체 범위의 demo 표시(scope.org.demo)와 기준 시각(DEMO_BASE_UNTIL, 기본 없음)이 둘 다 있을 때만 막는다.
+ *   업무 함수(웹·외부 AI 공통)가 고치기·지우기 전에 guardDemoBase 를 부른다.
  */
+
+/** 프로세스 하나에 서비스 하나라 한 값으로 둔다. app.ts 가 시작할 때 정한다(비우면 꺼짐) */
+const config: { baseUntil: Date | null } = { baseUntil: null };
+export function configureDemoData(c: { baseUntil?: Date | null }) {
+  config.baseUntil = c.baseUntil ?? null;
+}
+
+/** 이 사업체 범위가 보호 대상 Demo 매장이면 그 매장과 기준 시각. 아니면 null(아무것도 막지 않음) */
+export function demoStoreOf(scope: { org: { id: string; kind?: string; demo?: boolean } }): DemoStore | null {
+  if (!config.baseUntil || scope.org.demo !== true || (scope.org.kind && scope.org.kind !== 'store')) return null;
+  return { storeOrgId: scope.org.id, baseUntil: config.baseUntil };
+}
+
+/** 업무 함수에서 고치기·지우기 전에 부른다(Demo 매장이 아니거나 기준 시각이 없으면 조회하지 않음) */
+export async function guardDemoBase(db: DbOrTx, scope: { org: { id: string; kind?: string; demo?: boolean } }, kind: DemoItemKind, id: string) {
+  const demo = demoStoreOf(scope);
+  if (demo) await assertDemoEditable(db, demo, kind, id);
+}
 
 /** 보호 대상 Demo 매장과 기준 시각. 서버 보호 기능의 판정 결과로 받는다 */
 export interface DemoStore {
@@ -22,18 +41,21 @@ export interface DemoStore {
   baseUntil: Date;
 }
 
-export type DemoItemKind = 'listing' | 'content' | 'message' | 'order';
+/** guide: 상품 안내(id 는 상품 id). 그 상품을 기본 자료로 취급 중이면 기본 */
+export type DemoItemKind = 'listing' | 'guide' | 'content' | 'message' | 'order';
 
 /** 기본 자료를 고치거나 지우려 할 때의 거절. 추가 자료로 체험하도록 안내한다 */
 export const demoBaseProtected = () =>
   new AppError(403, 'DEMO_BASE_PROTECTED', '기본 시연 자료는 고치거나 지울 수 없습니다.', '새 상품·글·문의를 만들어 체험해 보세요. 새로 만든 자료는 정리 때 지워집니다.');
 
 /** 항목의 만든 시각(그 Demo 매장 자료일 때만). 없으면 null */
-async function createdAtOf(db: Db, demo: DemoStore, kind: DemoItemKind, id: string): Promise<Date | null> {
+async function createdAtOf(db: DbOrTx, demo: DemoStore, kind: DemoItemKind, id: string): Promise<Date | null> {
   const one = async (rows: { createdAt: Date }[]) => rows[0]?.createdAt ?? null;
   switch (kind) {
     case 'listing':
       return one(await db.select({ createdAt: storeListings.createdAt }).from(storeListings).where(and(eq(storeListings.id, id), eq(storeListings.storeOrgId, demo.storeOrgId))));
+    case 'guide':
+      return one(await db.select({ createdAt: storeListings.createdAt }).from(storeListings).where(and(eq(storeListings.productId, id), eq(storeListings.storeOrgId, demo.storeOrgId))));
     case 'content':
       return one(await db.select({ createdAt: contentItems.createdAt }).from(contentItems).where(and(eq(contentItems.id, id), eq(contentItems.orgId, demo.storeOrgId))));
     case 'message':
@@ -44,7 +66,7 @@ async function createdAtOf(db: Db, demo: DemoStore, kind: DemoItemKind, id: stri
 }
 
 /** 이 항목이 Demo 매장의 기본 시연 자료인지 */
-export async function isDemoBase(db: Db, demo: DemoStore | null, kind: DemoItemKind, id: string) {
+export async function isDemoBase(db: DbOrTx, demo: DemoStore | null, kind: DemoItemKind, id: string) {
   if (!demo) return false;
   const at = await createdAtOf(db, demo, kind, id);
   return at !== null && at.getTime() <= demo.baseUntil.getTime();
@@ -54,7 +76,7 @@ export async function isDemoBase(db: Db, demo: DemoStore | null, kind: DemoItemK
  * 고치기·지우기 전에 부른다. Demo 이용자가 기본 시연 자료를 건드리면 거절한다.
  * demo 가 null(Demo 아님·기능 꺼짐)이면 그대로 지나간다. 다른 매장 자료는 여기서 판단하지 않는다(기존 권한 확인이 막는다).
  */
-export async function assertDemoEditable(db: Db, demo: DemoStore | null, kind: DemoItemKind, id: string) {
+export async function assertDemoEditable(db: DbOrTx, demo: DemoStore | null, kind: DemoItemKind, id: string) {
   if (await isDemoBase(db, demo, kind, id)) throw demoBaseProtected();
 }
 

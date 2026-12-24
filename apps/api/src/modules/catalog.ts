@@ -32,6 +32,7 @@ import { requireOrg, requireAdminWork, type OrgScope, type RequestContext } from
 import { badRequest, conflict, notFound } from '../http/errors.js';
 import { checkDraftItems, listStoreOrders, loadStoreOrder } from './ordering.js';
 import { assertProductAllowed } from '../product-policy.js';
+import { guardDemoBase } from '../demo-data.js';
 
 const productColumns = {
   id: products.id,
@@ -472,6 +473,7 @@ export async function createListing(db: Db, scope: OrgScope, input: CreateListin
 }
 
 export async function updateListing(db: Db, scope: OrgScope, id: string, input: UpdateListingInput, channel?: string) {
+  await guardDemoBase(db, scope, 'listing', id);
   return db.transaction(async (tx) => {
     const [row] = await tx
       .update(storeListings)
@@ -493,6 +495,7 @@ export async function updateListing(db: Db, scope: OrgScope, id: string, input: 
 }
 
 export async function removeListing(db: Db, scope: OrgScope, id: string) {
+  await guardDemoBase(db, scope, 'listing', id);
   return db.transaction(async (tx) => {
     const [row] = await tx
       .delete(storeListings)
