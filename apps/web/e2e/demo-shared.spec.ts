@@ -3,7 +3,8 @@ import { ADMIN, BASE, activeOrg, signIn, signUp } from './helpers';
 
 /*
  * 공용 체험(Demo) 안내 띠(o4o-management #36 12/24 2번). 합성 계정만 쓴다.
- * 서버의 Demo 판정(/api/me 의 demo)은 서버 보호 기능 몫이고 기본 OFF 다. 여기서는 응답에 demo 를 더해 화면만 본다.
+ * 서버의 Demo 판정(/api/me 의 demo·memberships[].demo)은 서버 보호 기능(개발 1, DEMO_PROTECT 기본 off) 몫이다.
+ * 여기서는 응답에 그 칸을 더해 화면만 본다.
  *  - 일반 계정(기본): 띠가 없다
  *  - Demo 경영자: 매장 업무 공간·My Home 에 띠, Demo 소비자: 내 문의 화면에 띠. 휴대폰 폭에서도 넘치지 않는다
  */
@@ -11,7 +12,9 @@ const overflow = (page: Page) => page.evaluate(() => document.documentElement.sc
 const asDemo = (page: Page, role: 'owner' | 'consumer') =>
   page.route('**/api/me', async (route) => {
     const res = await route.fetch();
-    route.fulfill({ response: res, json: { ...(await res.json()), demo: { role } } });
+    const me = await res.json();
+    const memberships = role === 'owner' ? me.memberships.map((m: object) => ({ ...m, demo: true })) : me.memberships;
+    route.fulfill({ response: res, json: { ...me, demo: true, memberships } });
   });
 
 test('일반 계정에는 공용 체험 띠가 없다', async ({ page }) => {
