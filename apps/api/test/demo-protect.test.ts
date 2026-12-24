@@ -2,8 +2,8 @@ import { ORG_HEADER } from '@o4o-retail/shared';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEMO_BLOCKED, designateDemo } from '../src/demo.js';
-import { mailOutbox, storeSites, subscriptions } from '../src/db/schema/index.js';
+import { DEMO_BLOCKED, demoBlockedEmails, designateDemo, isDemoOrg, isDemoUser } from '../src/demo.js';
+import { mailOutbox, storeMessages, storeSites, subscriptions } from '../src/db/schema/index.js';
 import { resolveOrgScope } from '../src/http/context.js';
 import { dispatchMail, sendDirect } from '../src/mail/outbox.js';
 import { activeOrg, createTestApp, makeAdmin, signUp, type Client } from './helpers.js';
@@ -25,6 +25,7 @@ let realCustomer: Client; // 일반 소비자
 let demoStore: string;
 let reviewStore: string;
 let realStore: string;
+let earlyThread: string;
 let sent: string[] = [];
 const mailer = { async send(m: { to: string }) { sent.push(m.to); } };
 
@@ -63,6 +64,10 @@ beforeAll(async () => {
   await site(demoStore, `demo-${randomUUID().slice(0, 6)}`, owner.userId);
   await site(reviewStore, `rev-${randomUUID().slice(0, 6)}`, reviewer.userId);
   await site(realStore, `real-${randomUUID().slice(0, 6)}`, real.userId);
+
+  // Demo 로 지정하기 전에 일반 계정이 남긴 문의(통합 검증 (A)). 지정 뒤 Demo 경영자에게 보이면 안 된다
+  const [early] = await t.db.insert(storeMessages).values({ orgId: demoStore, userId: realCustomer.userId, body: '합성 지정 전 일반 문의', kind: 'question', lastAt: new Date() }).returning({ id: storeMessages.id });
+  earlyThread = early!.id;
 
   await designateDemo(t.db, { userEmails: [owner.email, consumer.email, operator.email], orgIds: [demoStore], on: true, apply: true });
 });
@@ -185,6 +190,24 @@ describe('문의·답변', () => {
     expect((await owner.request('POST', `/api/org/store-messages/${thread.id}/reply`, { org: demoStore, body: { reply: '합성 답변입니다' } })).status).toBe(200);
     const mine = await consumer.request('GET', '/api/me/store-messages');
     expect(JSON.stringify(mine.body)).toContain('합성 답변입니다');
+  });
+});
+
+describe('지정 전 일반 계정 문의(통합 검증 A)', () => {
+  it('Demo 매장 목록·답변·처리에서 보이지 않는다(웹·MCP 같은 함수)', async () => {
+    const box = await owner.request('GET', '/api/org/store-messages', { org: demoStore });
+    expect(JSON.stringify(box.body)).not.toContain('합성 지정 전 일반 문의');
+    expect((await owner.request('POST', `/api/org/store-messages/${earlyThread}/reply`, { org: demoStore, body: { reply: '합성' } })).status).toBe(404);
+    expect((await owner.request('POST', `/api/org/store-messages/${earlyThread}/close`, { org: demoStore })).status).toBe(404);
+  });
+});
+
+describe('판정 실패 시 닫힘', () => {
+  it('조회가 실패하면 Demo 로 보고, 메일 주소는 모두 보내지 않는다', async () => {
+    const broken = { select() { throw new Error('합성 조회 실패'); } } as never;
+    expect(await isDemoUser(broken, real.userId)).toBe(true);
+    expect(await isDemoOrg(broken, realStore)).toBe(true);
+    expect([...(await demoBlockedEmails(broken, [real.email]))]).toEqual([real.email.toLowerCase()]);
   });
 });
 

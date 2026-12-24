@@ -1,10 +1,10 @@
-import { demoEnabled, demoProtected, isDemoUser } from '../demo.js';
+import { demoEnabled, isDemoUser } from '../demo.js';
 import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
-import { organizations, storeMessageEntries, storeMessages, storeSites } from '../db/schema/index.js';
+import { organizations, storeMessageEntries, storeMessages, storeSites, user } from '../db/schema/index.js';
 import { requireActor, requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, conflict } from '../http/errors.js';
 import { storeServiceLimited } from '../http/service-gate.js';
@@ -295,6 +295,7 @@ export async function listStoreMessages(db: DbOrTx, scope: OrgScope, opts: { ope
     .where(
       and(
         eq(storeMessages.orgId, scope.org.id),
+        demoThreadsOnly(db, scope),
         opts.open ? and(eq(storeMessages.status, 'open'), eq(storeMessages.lastAuthor, 'customer')) : undefined,
         opts.kind ? eq(storeMessages.kind, opts.kind) : undefined,
       ),
@@ -308,9 +309,18 @@ export async function listStoreMessages(db: DbOrTx, scope: OrgScope, opts: { ope
   });
 }
 
+/**
+ * 공용 체험(Demo) 매장은 Demo 계정의 문의만 보고 다룬다. Demo 로 지정하기 전에 받은 일반 계정 문의가
+ * 여러 체험자에게 보이지 않게(읽기·답변·처리 모두). 보호가 꺼져 있거나 Demo 매장이 아니면 조건이 없다.
+ */
+function demoThreadsOnly(db: DbOrTx, scope: OrgScope) {
+  if (!scope.org.demo || !demoEnabled()) return undefined;
+  return inArray(storeMessages.userId, db.select({ id: user.id }).from(user).where(eq(user.demo, true)));
+}
+
 async function threadInOrg(db: DbOrTx, scope: OrgScope, id: string) {
   const t = await db.query.storeMessages.findFirst({
-    where: and(eq(storeMessages.id, id), eq(storeMessages.orgId, scope.org.id)),
+    where: and(eq(storeMessages.id, id), eq(storeMessages.orgId, scope.org.id), demoThreadsOnly(db, scope)),
     columns: { id: true, userId: true, body: true, kind: true, productName: true, createdAt: true },
   });
   if (!t) throw messageNotFound();
@@ -323,8 +333,6 @@ export async function replyStoreMessage(db: Db, scope: OrgScope, id: string, inp
   if (hasSensitiveNumber(reply)) throw sensitive();
   return db.transaction(async (tx) => {
     const t = await threadInOrg(tx, scope, id);
-    // Demo 매장은 Demo 계정의 문의에만 답한다(실제 고객에게 닿지 않게. 꺼져 있으면 지나감)
-    if (scope.org.demo && demoEnabled() && !(await isDemoUser(tx, t.userId))) throw demoProtected();
     const now = new Date();
     await tx.insert(storeMessageEntries).values({ messageId: id, author: 'store', authorUserId: scope.actor.userId, body: reply, createdAt: now });
     await tx.update(storeMessages).set({ lastAuthor: 'store', lastAt: now }).where(eq(storeMessages.id, id));
