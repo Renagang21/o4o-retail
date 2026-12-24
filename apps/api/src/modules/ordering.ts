@@ -31,6 +31,7 @@ import { z } from 'zod';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import { sameSandboxOrg, verifiedProductFor } from '../db/sandbox.js';
+import { demoEnabled, demoProtected } from '../demo.js';
 import {
   coopSupplyProposalItems,
   coopSupplyProposals,
@@ -297,12 +298,14 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
     const supplierOrgId = row.supplierOrgId ?? input.supplierOrgId;
     if (!supplierOrgId) throw badRequest('ORDER_SUPPLIER', '받을 공급자를 정하지 않았습니다.', '공급 상품 목록에서 공급자를 고른 뒤 보내세요.');
     const [supplier] = await tx
-      .select({ id: organizations.id, name: organizations.name })
+      .select({ id: organizations.id, name: organizations.name, demo: organizations.demo })
       .from(organizations)
       .where(
         and(eq(organizations.id, supplierOrgId), eq(organizations.kind, 'supplier'), eq(organizations.status, 'active'), sameSandboxOrg(scope.org.sandbox)),
       );
     if (!supplier) throw notFound('공급자');
+    // 공용 체험(Demo) 공급자(공개 시범 공급자)에는 실제 발주를 보내지 않는다(받아 처리할 사람이 없다)
+    if (supplier.demo && demoEnabled()) throw demoProtected();
     // 조합 공급 조건: 회원 자격과 적용 중 조건을 지금 다시 확인한다
     // supplyProposalId 를 주면 그 조건(이벤트 공급 포함), 없으면 상시 조합가
     const coop = input.cooperativeOrgId
