@@ -1,3 +1,4 @@
+import { demoEnabled, demoProtected, isDemoUser } from '../demo.js';
 import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -76,8 +77,11 @@ const sensitive = () =>
 const storeNotFound = () => new AppError(404, 'STORE_NOT_FOUND', '문의를 받는 매장을 찾을 수 없습니다.', '매장 찾기로 홈페이지가 있는 매장을 먼저 찾으세요.');
 const messageNotFound = () => new AppError(404, 'MESSAGE_NOT_FOUND', '문의를 찾을 수 없습니다.');
 
-/** 문의를 받을 수 있는 매장(홈페이지 공개·운영 중·시험 사업체 아님·이용 제한 아님) */
-async function openStore(db: Db, where: { slug: string } | { orgId: string }) {
+/**
+ * 문의를 받을 수 있는 매장(홈페이지 공개·운영 중·시험 사업체 아님·이용 제한 아님).
+ * 공용 체험(Demo) 계정은 반대로 Demo 매장에만 문의한다(demo.ts: 실제 매장·실제 고객과 섞이지 않게)
+ */
+async function openStore(db: Db, where: { slug: string } | { orgId: string }, demoViewer = false) {
   const [store] = await db
     .select({ orgId: storeSites.orgId, name: organizations.name })
     .from(storeSites)
@@ -87,7 +91,7 @@ async function openStore(db: Db, where: { slug: string } | { orgId: string }) {
         'slug' in where ? eq(storeSites.slug, where.slug) : eq(storeSites.orgId, where.orgId),
         eq(storeSites.enabled, true),
         eq(organizations.status, 'active'),
-        eq(organizations.sandbox, false),
+        demoViewer ? eq(organizations.demo, true) : eq(organizations.sandbox, false),
       ),
     );
   if (!store || (await storeServiceLimited(db, store.orgId))) throw storeNotFound();
@@ -128,7 +132,7 @@ export async function sendStoreMessage(db: Db, userId: string, input: SendStoreM
   const text = body!;
   const names = (v.items ?? []).map((i) => i.name).join(' ');
   if (hasSensitiveNumber(text) || (v.productName && hasSensitiveNumber(v.productName)) || hasSensitiveNumber(names)) throw sensitive();
-  const store = await openStore(db, thread ? { orgId: thread.orgId } : { slug: v.storeSlug! });
+  const store = await openStore(db, thread ? { orgId: thread.orgId } : { slug: v.storeSlug! }, await isDemoUser(db, userId));
   return db.transaction(async (tx) => {
     // 같은 회원의 동시 요청이 한도를 넘지 않게 회원 단위로 잠근다
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`store-message:${userId}`}))`);
@@ -319,6 +323,8 @@ export async function replyStoreMessage(db: Db, scope: OrgScope, id: string, inp
   if (hasSensitiveNumber(reply)) throw sensitive();
   return db.transaction(async (tx) => {
     const t = await threadInOrg(tx, scope, id);
+    // Demo 매장은 Demo 계정의 문의에만 답한다(실제 고객에게 닿지 않게. 꺼져 있으면 지나감)
+    if (scope.org.demo && demoEnabled() && !(await isDemoUser(tx, t.userId))) throw demoProtected();
     const now = new Date();
     await tx.insert(storeMessageEntries).values({ messageId: id, author: 'store', authorUserId: scope.actor.userId, body: reply, createdAt: now });
     await tx.update(storeMessages).set({ lastAuthor: 'store', lastAt: now }).where(eq(storeMessages.id, id));
@@ -364,9 +370,9 @@ export function storeMessageRoutes(app: FastifyInstance, ctx: RequestContext) {
   // 고객(로그인한 회원 누구나): 내 문의 보기·이어 쓰기. 새 문의는 매장 홈페이지·AI 대화에서
   /** 홈페이지 '이 매장에 문의하기'로 왔을 때: 문의를 받는 매장인지와 이름(새 문의 작성 화면 제목) */
   app.get('/api/me/store-messages/store', async (request) => {
-    await requireActor(ctx, request);
+    const actor = await requireActor(ctx, request);
     const { slug } = z.object({ slug: z.string().regex(/^[a-z0-9-]{3,40}$/) }).parse(request.query);
-    const store = await openStore(ctx.db, { slug });
+    const store = await openStore(ctx.db, { slug }, await isDemoUser(ctx.db, actor.userId));
     return { slug, name: store.name };
   });
   app.get('/api/me/store-messages', async (request) => ({ items: await listMyStoreMessages(ctx.db, (await requireActor(ctx, request)).userId) }));

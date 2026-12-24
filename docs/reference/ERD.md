@@ -419,6 +419,7 @@ erDiagram
 | withdrawn_at | timestamp with time zone | 예 |  |  |
 | age_confirmed_at | timestamp with time zone | 예 |  |  |
 | sandbox | boolean |  | `false` |  |
+| demo | boolean |  | `false` |  |
 | created_at | timestamp with time zone |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
 
@@ -1311,6 +1312,7 @@ erDiagram
 | address | text | 예 |  |  |
 | business_hours | text | 예 |  |  |
 | sandbox | boolean |  | `false` |  |
+| demo | boolean |  | `false` |  |
 | created_at | timestamp with time zone |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
 

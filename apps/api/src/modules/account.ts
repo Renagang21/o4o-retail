@@ -3,6 +3,7 @@ import { and, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from 'drizz
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { withdrawAccount } from '../account.js';
+import { assertNotDemoAccount } from '../demo.js';
 import { account, auditLogs, memberships, platformAdmins, user } from '../db/schema/index.js';
 import { requireActor, requireAdminWork, type RequestContext } from '../http/context.js';
 
@@ -16,6 +17,8 @@ export function accountRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
 
   app.post('/api/me/withdraw', async (request) => {
     const actor = await requireActor(ctx, request);
+    // 공용 체험(Demo) 계정은 탈퇴할 수 없다(운영자 관리 경로는 그대로)
+    await assertNotDemoAccount(db, actor.userId);
     withdrawAccountInput.parse(request.body);
     return withdrawAccount(db, actor.userId, { processedBy: 'self', actorUserId: actor.userId, kakaoAdminKey: opts.kakaoAdminKey }, now());
   });
