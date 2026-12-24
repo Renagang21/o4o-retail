@@ -1,4 +1,5 @@
 import { mailedNotificationKinds, notificationKindLabel, requiredNoticeKinds, type NotificationKind } from '@o4o-retail/shared';
+import { demoBlockedEmails } from '../demo.js';
 import { and, eq, inArray, lte, sql } from 'drizzle-orm';
 import type { Db, DbOrTx } from '../db/client.js';
 import { mailOutbox, memberships, organizations, user, userMailPrefs } from '../db/schema/index.js';
@@ -82,7 +83,9 @@ export async function queueUserMail(db: DbOrTx, n: { userId: string; kind: strin
 async function testAccountEmails(db: DbOrTx, emails: string[]) {
   if (!emails.length) return new Set<string>();
   const rows = await db.select({ email: user.email }).from(user).where(and(inArray(user.email, [...new Set(emails.map((e) => e.toLowerCase()))]), eq(user.sandbox, true)));
-  return new Set(rows.map((r) => r.email));
+  // 공용 체험(Demo) 계정 주소도 보내지 않는다. 지정 운영자 주소(DEMO_MAIL_ALLOW)만 예외(demo.ts, 꺼져 있으면 빈 집합)
+  const demo = await demoBlockedEmails(db, emails);
+  return new Set([...rows.map((r) => r.email.toLowerCase()), ...demo]);
 }
 
 /** 대기 중인 알림 메일을 보낸다. 여러 인스턴스가 함께 돌아도 같은 행을 두 번 잡지 않는다 */

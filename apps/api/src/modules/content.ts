@@ -1,3 +1,4 @@
+import { assertNotDemoUpload } from '../demo.js';
 import { announceStore } from '../indexnow.js';
 import {
   CONTENT_ASSET_BYTES_MAX,
@@ -675,6 +676,8 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
   });
   app.post('/api/org/content-assets', { bodyLimit: Math.ceil((CONTENT_ASSET_BYTES_MAX * 4) / 3) + 64 * 1024 }, async (request) => {
     const scope = await requireOrg(ctx, request, 'content.write');
+    // 공용 체험(Demo)에는 파일을 올리지 않는다(실제 사진·개인정보가 여러 사람이 보는 곳에 남지 않게)
+    await assertNotDemoUpload(db, scope);
     const input = uploadAssetInput.parse(request.body);
     const rightsOk = input.rightsConfirmed === true && input.rightsTermsVersion === PHOTO_RIGHTS_TERMS.version;
     if ((scope.org.kind === 'supplier' || scope.org.kind === 'cooperative') && !rightsOk) {

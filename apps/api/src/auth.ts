@@ -6,6 +6,7 @@ import { jwt } from 'better-auth/plugins';
 import { MCP_SCOPES } from '@o4o-retail/shared';
 import { and, eq } from 'drizzle-orm';
 import { audit } from './audit.js';
+import { DEMO_AUTH_BLOCKED, demoEnabled, isDemoUser } from './demo.js';
 import { unlinkKakaoUser } from './kakao-api.js';
 import type { Db } from './db/client.js';
 import * as schema from './db/schema/index.js';
@@ -140,6 +141,14 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
     hooks: {
       // 소셜 계정 연결·해제는 최근에 다시 로그인한 세션에서만(본인 확인).
       before: createAuthMiddleware(async (ctx) => {
+        // 공용 체험(Demo) 계정은 계정 자체(비밀번호·메일·이름·소셜 연결·탈퇴·다른 기기 로그아웃)를 바꿀 수 없다(demo.ts).
+        // 비밀번호 찾기는 받은 사람을 알리지 않도록 같은 응답을 주고, 재설정 메일은 메일 대기열에서 보내지 않는다.
+        if (demoEnabled() && DEMO_AUTH_BLOCKED.has(ctx.path)) {
+          const current = await getSessionFromCtx(ctx);
+          if (current && (await isDemoUser(db, current.user.id))) {
+            throw new APIError('FORBIDDEN', { code: 'DEMO_PROTECTED', message: '공용 체험(Demo) 계정에서는 계정 정보를 바꿀 수 없습니다.' });
+          }
+        }
         // 회원 정보 고치기는 이름만(1~50자). 이메일은 따로, 그 밖의 칸은 받지 않는다.
         if (ctx.path === '/update-user') {
           const body = (ctx.body ?? {}) as Record<string, unknown>;
