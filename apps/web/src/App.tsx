@@ -8,6 +8,7 @@ import { ConsentPage } from './pages/Consent';
 import { CreatorPage } from './pages/Creator';
 import { ResetPasswordPage } from './pages/MailPages';
 import { MyHome, isMyPath } from './pages/MyHome';
+import { DemoNotice } from './shell/DemoNotice';
 import { OrgWorkspace } from './pages/OrgWorkspace';
 import { needsPolicyGate, PolicyChangeBanner, PolicyGate } from './pages/Policies';
 import type { RoleKey } from './public/content';
@@ -275,6 +276,7 @@ function Signed({ space }: { space: ReturnType<typeof currentSpace> }) {
         {missingOrg && !elsewhere && me.data && <OrgNotMine email={me.data.user.email} />}
         <ErrorNote error={me.error} loads={[me]} />
         {me.data && <PolicyChangeBanner changes={me.data.policyChanges ?? []} onDone={me.reload} />}
+        <DemoNotice me={me.data} />
         {single && serviceKey() === 'retailtok' && me.data && !memberships.length && !personal(active) && <HomeConnections signedIn me={me.data} />}
         {active === COMMUNITY ? (
           <CommunityPage />

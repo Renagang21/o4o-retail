@@ -72,6 +72,8 @@ export interface Me {
   policyChanges: (PolicyBrief & { state: PolicyResponseState })[];
   /** 내 알림(구성원 승인·해제·역할 변경) 중 안 읽은 수 */
   noticesUnread?: number;
+  /** 공용 체험(Demo) 계정일 때만 서버가 채운다(기본 OFF). 화면은 안내 띠만 켠다 */
+  demo?: { role: 'owner' | 'consumer' } | null;
 }
 
 /** 약관 판 요약 (서버 policyBrief) */
