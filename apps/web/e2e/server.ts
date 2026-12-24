@@ -34,6 +34,8 @@ const env = loadEnv({
   BETTER_AUTH_URL: origin,
   WEB_ORIGINS: origin,
   WEB_DIST_DIR: fileURLToPath(new URL('../dist', import.meta.url)),
+  // 체험 매장 화면 시험(trial-store.spec). 운영 기본값은 꺼짐
+  TRIAL_STORE: 'on',
 });
 // 메일은 밖으로 보내지 않고 메모리에만 둔다(가입 인증 메일 링크를 시험에서 꺼내 쓴다)
 const sent: MailMessage[] = [];

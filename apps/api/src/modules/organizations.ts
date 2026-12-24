@@ -20,6 +20,7 @@ import { notify } from '../notify.js';
 import { listUserNotices, noticeUser, readUserNotices, unreadUserNotices } from '../user-notice.js';
 import { finishAdminTask } from '../admin-tasks.js';
 import { audit } from '../audit.js';
+import { getTrialStore, myTrialStore, resetTrialStore, startTrialStore } from '../trial.js';
 import { adminTaskMarks, inquiries, invitations, memberships, organizations, payments, platformAdmins, subscriptions, user } from '../db/schema/index.js';
 import type { Db } from '../db/client.js';
 import { storeServiceLimited } from '../http/service-gate.js';
@@ -31,7 +32,7 @@ const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 const idParam = z.object({ id: z.uuid() });
 
-export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, opts: { mcpUrl: string }) {
+export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, opts: { mcpUrl: string; trialStore?: boolean }) {
   const { db } = ctx;
 
   /** 내 정보: 소속 사업체와 역할·상태. 화면의 사업체 선택에 쓴다. */
@@ -39,6 +40,8 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
     const actor = await requireActor(ctx, request);
     const rows = await listMemberships(db, actor.userId);
     const admin = await loadAdminGrant(db, actor.userId);
+    // 체험 매장(화면 표시용). 외부 AI 사업체 목록(mcp.ts)의 출력은 바꾸지 않는다
+    const trial = await myTrialStore(db, actor.userId);
     return {
       user: actor,
       isPlatformAdmin: Boolean(admin),
@@ -46,7 +49,9 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
       // 매장 구독이 없거나 끝나 업무가 제한된 사업체(화면 안내용. 요청마다 서버가 다시 확인한다)
       memberships: await Promise.all(
         rows.map(async (m) =>
-          m.kind === 'store' && m.orgStatus === 'active'
+          trial?.id === m.orgId
+            ? { ...m, trial: true, trialExpiresAt: trial.trialExpiresAt?.toISOString() ?? null }
+            : m.kind === 'store' && m.orgStatus === 'active'
             ? { ...m, serviceLimited: await storeServiceLimited(db, m.orgId) }
             : // 협업체 제공 기능(끈 기능의 운영진 메뉴를 숨긴다. 요청마다 서버가 다시 확인한다)
               m.kind === 'cooperative'
@@ -56,10 +61,27 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
       ),
       noticesUnread: await unreadUserNotices(db, actor.userId),
       mcpUrl: opts.mcpUrl,
+      // 체험 매장 열기를 보여 줄지(TRIAL_STORE, 기본 꺼짐)
+      trialStoreEnabled: Boolean(opts.trialStore),
       // 처음 가입한 회원의 동의(작업공간 전)와 응답하지 않은 개정 안내(막지 않음)
       ...(await memberPolicyState(db, actor.userId, kstToday(ctx.now?.())).then((s) => ({ pendingPolicies: s.required, policyChanges: s.changes, ageConfirmRequired: s.ageConfirmRequired }))),
     };
   });
+
+  /*
+   * 체험 매장(trial.ts, o4o-management #36): 본인 계정으로 서비스마다 하나. 운영자 승인 없이 바로 열리고
+   * 상품 취급·콘텐츠 초안을 서버에 저장한다. 실거래·발송·PC·파일 저장은 막혀 있고 기간이 지나면 지워진다.
+   */
+  app.get('/api/trial-store', async (request) => getTrialStore(db, (await requireActor(ctx, request)).userId));
+  app.post('/api/trial-store', async (request, reply) => {
+    const actor = await requireActor(ctx, request);
+    // 새로 열기만 스위치로 막는다(이미 있는 체험 매장 돌려주기·초기화·정리는 늘 된다)
+    if (!opts.trialStore && !(await myTrialStore(db, actor.userId))) throw forbidden('지금은 체험 매장을 열 수 없습니다.');
+    const r = await startTrialStore(db, actor.userId, ctx.now?.());
+    reply.code(r.created ? 201 : 200);
+    return r;
+  });
+  app.post('/api/trial-store/reset', async (request) => resetTrialStore(db, (await requireActor(ctx, request)).userId));
 
   /** 사업 참여 신청: 사업체는 pending으로 만들어지고 신청자는 owner가 된다. */
   app.post('/api/organizations', async (request, reply) => {

@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { audit } from './audit.js';
 import type { Db } from './db/client.js';
+import { purgeExpiredTrials } from './trial.js';
 import {
   aiActionLogs,
   aiConnectionUsage,
@@ -107,6 +108,9 @@ export async function runRetention(db: Db, opts: { now?: Date; dryRun?: boolean 
     }
   }
   counts.unverifiedSignups = await purgeUnverifiedSignups(db, ago(D.unverifiedSignups), !!opts.dryRun);
+  // 기간이 지난 체험 매장과 그 자료(trial.ts, 만든 날부터 TRIAL_DAYS)
+  const trials = await purgeExpiredTrials(db, { now, dryRun: opts.dryRun });
+  counts.expiredTrialStores = opts.dryRun ? trials.expired : trials.deleted;
   if (!opts.dryRun && Object.values(counts).some((n) => n > 0)) {
     await audit(db, { actorUserId: null, action: 'retention.purged', targetType: 'system', targetId: now.toISOString().slice(0, 10), detail: counts });
   }

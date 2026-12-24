@@ -1,13 +1,13 @@
 import { kindSpace, legacyWorkItemIds, type SpaceKey } from '@o4o-retail/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { revealSelectedTabs } from '../a11y';
-import { kindLabel, roleLabel, type MembershipView } from '../api';
+import { api, kindLabel, roleLabel, type MembershipView } from '../api';
 import { Dropdown } from '../shell/TopBar';
 import { HOME, MANAGE, areaOf, menuFor, spaceItems, type Menu, type MenuItem } from '../shell/workspaceMenu';
 import { HomeConnections } from '../parts/HomeConnections';
 import { serviceKey, spaceHref } from '../site';
 import { useTabBrand } from '../tabBrand';
-import { Badge } from '../ui';
+import { Badge, confirmDialog, formatDate, noticeDialog } from '../ui';
 import { HomeSignals } from './Activity';
 import { OrgStartCard } from './GettingStarted';
 import { ChatGptConnect } from '../parts/ChatGptConnect';
@@ -90,6 +90,26 @@ function Limited({ m, onBilling }: { m: MembershipView; onBilling?: (() => void)
   );
 }
 
+/** 체험 매장 안내: 무엇이 되고 안 되는지, 언제 지워지는지. 본인이 언제든 초기화할 수 있다 */
+function TrialBand({ m }: { m: MembershipView }) {
+  if (!m.trial) return null;
+  const reset = async () => {
+    if (!(await confirmDialog('체험 매장과 그 안의 상품·초안을 모두 지웁니다. 되돌릴 수 없습니다. 초기화할까요?', { confirmLabel: '초기화', danger: true }))) return;
+    await api('/api/trial-store/reset', { method: 'POST' });
+    window.location.assign('/my');
+  };
+  return (
+    <div className="notice-band info" role="status">
+      <strong>체험 매장입니다.</strong> 상품 취급·콘텐츠 초안을 저장해 두고 다시 로그인해 이어서 볼 수 있습니다.
+      실제 결제·발주·발송·PC 연결·사진 올리기는 되지 않으며, 다른 사람은 이 매장을 볼 수 없습니다.
+      {m.trialExpiresAt && ` ${formatDate(m.trialExpiresAt)}에 자동으로 지워집니다.`}{' '}
+      <button className="link" onClick={() => void reset().catch((e: Error) => noticeDialog(e.message))}>
+        체험 초기화
+      </button>
+    </div>
+  );
+}
+
 function AreaWork({ m, space, picker }: { m: MembershipView; space: Space; picker?: ReactNode }) {
   const menu = menuFor(m);
   const [pos, setPos] = useState(() => initial(menu));
@@ -144,6 +164,7 @@ function AreaWork({ m, space, picker }: { m: MembershipView; space: Space; picke
     <div className="page">
       <OrgHead m={m} picker={picker} />
       <Limited m={m} onBilling={canBilling ? () => open('billing') : undefined} />
+      <TrialBand m={m} />
       <div className="area-bar">
         <div className="area-tabs" role="tablist" aria-label="업무 영역">
           {[{ id: HOME, label: menu.home, short: '홈' }, ...menu.areas].map((a) => (
@@ -245,6 +266,7 @@ function SpaceWork({ m, items, picker }: { m: MembershipView; items: MenuItem[];
     <div className="page">
       <OrgHead m={m} picker={picker} />
       <Limited m={m} />
+      <TrialBand m={m} />
       {items.length > 1 && (
         <div className="item-bar" role="tablist" aria-label="세부 업무">
           {items.map((i) => (

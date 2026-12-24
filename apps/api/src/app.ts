@@ -229,7 +229,7 @@ export async function buildApp(
     });
   }
 
-  organizationRoutes(app, ctx, { mcpUrl: mcpResource(env) });
+  organizationRoutes(app, ctx, { mcpUrl: mcpResource(env), trialStore: env.TRIAL_STORE === 'on' });
   registerAdminTaskRoutes(app, ctx);
   registerPurgeRoutes(app, ctx);
   staffRoutes(app, ctx, { adminUrl: site.spaces ? `${site.spaces.admin}/` : `${webOrigin(env)}/admin` });

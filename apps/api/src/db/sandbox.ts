@@ -1,4 +1,4 @@
-import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { DbOrTx } from './client.js';
 import { memberships, organizations, products, user } from './schema/index.js';
@@ -44,7 +44,7 @@ export function verifiedProductFor(view: SandboxView): SQL {
 export function userInSandbox(userIdColumn: AnyPgColumn | SQL): SQL {
   return sql`(exists (select 1 from ${user} sbu where sbu.id = ${userIdColumn} and sbu.sandbox)
     or exists (select 1 from ${memberships} sbm join ${organizations} sbo on sbo.id = sbm.org_id
-    where sbm.user_id = ${userIdColumn} and sbm.status = 'active' and sbo.sandbox))`;
+    where sbm.user_id = ${userIdColumn} and sbm.status = 'active' and sbo.sandbox and sbo.trial_expires_at is null))`;
 }
 
 /** 사람 단위 목록에서 작성자가 보는 쪽과 같은 쪽인가 */
@@ -52,7 +52,8 @@ export function sameSandboxUser(view: SandboxView, userIdColumn: AnyPgColumn | S
   return view === true ? userInSandbox(userIdColumn) : sql`not ${userInSandbox(userIdColumn)}`;
 }
 
-/** 사람(로그인 사용자)이 시험·심사용 쪽인가: 시험용 계정이거나 시험·심사용 사업체에 속해 있으면 그 쪽 */
+/** 사람(로그인 사용자)이 시험·심사용 쪽인가: 시험용 계정이거나 시험·심사용 사업체에 속해 있으면 그 쪽.
+ * 체험 매장(trial.ts) 구성원인 것만으로는 바뀌지 않는다(실제 회원이 체험을 해 봐도 커뮤니티 등은 그대로) */
 export async function viewerSandbox(db: DbOrTx, userId: string): Promise<boolean> {
   const [me] = await db.select({ sandbox: user.sandbox }).from(user).where(eq(user.id, userId)).limit(1);
   if (me?.sandbox) return true;
@@ -60,7 +61,7 @@ export async function viewerSandbox(db: DbOrTx, userId: string): Promise<boolean
     .select({ id: memberships.id })
     .from(memberships)
     .innerJoin(organizations, eq(organizations.id, memberships.orgId))
-    .where(and(eq(memberships.userId, userId), eq(memberships.status, 'active'), eq(organizations.sandbox, true)))
+    .where(and(eq(memberships.userId, userId), eq(memberships.status, 'active'), eq(organizations.sandbox, true), isNull(organizations.trialExpiresAt)))
     .limit(1);
   return Boolean(row);
 }
