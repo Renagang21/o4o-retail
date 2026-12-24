@@ -14,7 +14,7 @@ import { accountSession, REVIEW_INTERNAL_DOMAIN, reviewGtin, type Session } from
  * - retailtok DB 에만 만든다(APP_SERVICE=retailtok 이 아니면 멈춤). 구독제 SaaS 운영 자료와 섞이지 않는다.
  * - 공개 조회(find_stores 등)에 나와야 하므로 시험·심사용(sandbox) 표시를 하지 않는다. 대신 이름에 '시범'을 드러낸다.
  * - 만드는 것: 시범 매장(홈페이지 게시, 상품 블록 포함)·진열 상품 8개(판매가)·시범 공급자와 공급 상품·보낸 발주 1건·발주 초안 1건·
- *   소식 초안 1건, 경영자 계정(이메일+비밀번호 로그인), 소비자 계정(사업체 없음)과 그 문의 3건(답변 1건).
+ *   소식 초안 1건, 표준 시연 글 4건(상품 설명·블로그·홍보 예시·AI 이용 안내, 홈페이지 게시)과 체험 안내 소개, 경영자 계정(이메일+비밀번호 로그인), 소비자 계정(사업체 없음)과 그 문의 3건(답변 1건).
  * - 공급자 계정은 로그인하지 않는 내부 계정이다. 승인·검수는 임시 운영 보조 계정으로 하고 끝에 권한을 회수한다.
  * - 다시 실행해도 계정·사업체·자료를 새로 만들지 않는다(있는 것을 쓴다). 이미 있던 계정은 받은 비밀번호가 맞아야 쓴다.
  * - 비밀번호는 환경변수(RETAILTOK_SEED_PASSWORD, Secret Manager)로만 받고 출력하지 않는다.
@@ -53,6 +53,40 @@ export async function renameLegacyDemo(db: Db, apply: boolean) {
   return { ...plan, renamed: plan.orgs + plan.site > 0 };
 }
 
+/** 체험 표시(홈페이지 소개): 실제 판매가 없고, 문의 체험에 실제 개인정보를 적지 않게 안내한다 */
+export const DEMO_INTRO = '체험용 시범 매장입니다. 실제 판매·배송·결제는 하지 않습니다. 문의를 체험할 때 실제 이름·연락처·주소·주문 정보는 적지 마세요.';
+
+/**
+ * 표준 시연 글(o4o-management #36 12/24 2번): 상품 설명·블로그·홍보 예시·AI 이용 안내. 모두 홈페이지 '매장 소식'에 게시한다.
+ * 제목으로 찾아 이미 있으면 다시 만들지 않는다. 연결 상품은 DEMO_PRODUCTS 이름으로 고른다.
+ */
+export const DEMO_SHOWCASE: { title: string; summary: string; body: string; products: string[] }[] = [
+  {
+    title: '[체험] 상품 설명 예시: 보리차 1L·볶은 옥수수차',
+    summary: '매장이 상품을 소개하는 글의 예시입니다.',
+    body: '<h2>보리차 1L</h2><p>볶은 보리로 우린 차입니다. 차게 두었다가 바로 마시기 좋습니다.</p><h2>볶은 옥수수차 20티백</h2><p>티백 하나를 물 1L 에 넣고 5분쯤 우리면 됩니다.</p><p><small>체험용 예시 글입니다. 가격·재고는 실제와 다를 수 있습니다.</small></p>',
+    products: ['보리차 1L', '볶은 옥수수차 20티백'],
+  },
+  {
+    title: '[체험] 블로그 예시: 집에서 누룽지 끓이는 법',
+    summary: '매장이 쓰는 생활 정보 글(블로그)의 예시입니다.',
+    body: '<p>누룽지 한 줌에 물 세 컵을 붓고 끓기 시작하면 약한 불에서 5분 더 끓입니다.</p><ul><li>보리차로 끓이면 구수함이 더해집니다.</li><li>남은 누룽지는 밀봉해 서늘한 곳에 둡니다.</li></ul><p><small>체험용 예시 글입니다.</small></p>',
+    products: ['국산 현미 누룽지 200g'],
+  },
+  {
+    title: '[체험] 홍보 예시: 이번 주 추천 생활용품',
+    summary: '행사·추천 상품을 알리는 홍보 글의 예시입니다.',
+    body: '<p>이번 주는 주방 수세미 3입과 종이컵 50개입을 추천합니다.</p><p>매장에 오시기 전에 재고를 문의해 주세요.</p><p><small>체험용 예시 글입니다. 실제 행사가 아닙니다.</small></p>',
+    products: ['주방 수세미 3입', '종이컵 50개입'],
+  },
+  {
+    title: '[체험] AI 로 이 매장을 이용해 보세요',
+    summary: '외부 AI 에서 매장 찾기·상품 보기·문의를 해 보는 방법입니다.',
+    body: '<p>외부 AI 에 이 서비스를 연결하면 대화로 매장을 찾고 상품을 보고 문의할 수 있습니다. 연결할 수 있는 AI 와 방법은 서비스 홈의 \'AI 연결\' 안내를 보세요.</p><ol><li>"시범매장 찾아 줘" — 매장 찾기</li><li>"이 매장에 보리차 있어?" — 홈페이지에 올린 상품 보기(재고는 매장에 문의)</li><li>"보리차 있는지 매장에 물어봐 줘" — 문의 보내기(보내기 전에 내용을 확인합니다)</li><li>"내 문의에 답이 왔어?" — 내 문의와 답변 다시 보기</li></ol><p><strong>체험 매장입니다.</strong> 실제 이름·연락처·주소·주문 정보는 적지 마세요. 실제 판매·배송·결제는 하지 않습니다.</p>',
+    products: [],
+  },
+];
+
 export const DEMO_PRODUCTS = [
   { name: '국산 현미 누룽지 200g', supplyPriceWon: 2800, priceWon: 4500 },
   { name: '볶은 옥수수차 20티백', supplyPriceWon: 3100, priceWon: 4900 },
@@ -83,6 +117,8 @@ export interface DemoSeedResult {
   slug: string;
   listings: number;
   messages: number;
+  /** 이번 실행에서 새로 게시한 시연 글 수, 체험 안내로 소개를 바꿨는지 */
+  showcase: { posts: number; intro: boolean };
 }
 
 export async function seedRetailtokDemo(
@@ -120,6 +156,7 @@ export async function seedRetailtokDemo(
   await db.insert(platformAdmins).values({ userId: setup.userId }).onConflictDoNothing();
   let listings = 0;
   let messages = 0;
+  let showcase = { posts: 0, intro: false };
   try {
     const org = async (who: Session, kind: 'store' | 'supplier', name: string) => {
       const docs = (await who.call('GET', `/api/public/participation-policies/${kind}`)) as { id: string }[];
@@ -149,7 +186,7 @@ export async function seedRetailtokDemo(
         listings++;
       }
       // 홈페이지: 기본 틀(상품 블록 포함)로 게시
-      await owner.call('POST', '/api/org/site', { org: store, body: { slug, title: `${DEMO_NAMES.store} 홈페이지`, intro: 'AI 대화 매장 서비스를 보여 주는 시범 매장입니다. 실제 판매·배송은 하지 않습니다.', enabled: true } });
+      await owner.call('POST', '/api/org/site', { org: store, body: { slug, title: `${DEMO_NAMES.store} 홈페이지`, intro: DEMO_INTRO, enabled: true } });
       const templates = (await owner.call('GET', '/api/org/site/templates', { org: store })) as { items: { id: string; doc: unknown }[] };
       const basic = templates.items.find((x) => x.id === 'basic');
       if (!basic) throw new Error('홈페이지 기본 틀이 없습니다.');
@@ -179,11 +216,36 @@ export async function seedRetailtokDemo(
         messages++;
       }
     }
+    showcase = await seedShowcase(db, owner, store!, slug);
   } finally {
     await db.delete(platformAdmins).where(inArray(platformAdmins.userId, [setup.userId]));
   }
   const acc = (s: Session & { created: boolean }) => ({ userId: s.userId, created: s.created });
-  return { accounts: { owner: acc(owner), consumer: acc(consumer) }, orgs: { store: store!, supplier: supplierOrg!, created }, slug, listings, messages };
+  return { accounts: { owner: acc(owner), consumer: acc(consumer) }, orgs: { store: store!, supplier: supplierOrg!, created }, slug, listings, messages, showcase };
+}
+
+/**
+ * 표준 시연 화면(#36): 홈페이지 소개를 체험 안내로 맞추고, 시연 글(DEMO_SHOWCASE)을 게시해 홈페이지 '매장 소식'에 올린다.
+ * 기존 화면 업무(API)만 쓴다. 이미 있는 글(같은 제목)·같은 소개는 그대로 둔다. 문의는 시범 소비자 계정의 자료(DEMO_MESSAGES)만 쓴다.
+ */
+async function seedShowcase(db: Db, owner: Session, store: string, slug: string) {
+  const site = (await db.execute<{ title: string; intro: string }>(sql`select title, intro from store_sites where org_id = ${store}`)).rows[0];
+  let intro = false;
+  if (site && site.intro !== DEMO_INTRO) {
+    await owner.call('POST', '/api/org/site', { org: store, body: { slug, title: site.title, intro: DEMO_INTRO, enabled: true } });
+    intro = true;
+  }
+  const have = new Set(((await owner.call('GET', '/api/org/contents', { org: store })) as { items: { title: string }[] }).items.map((x) => x.title));
+  const ids = await demoProductIds(db);
+  let posts = 0;
+  for (const post of DEMO_SHOWCASE.filter((x) => !have.has(x.title))) {
+    const productIds = post.products.map((n) => ids.get(n)).filter((x): x is string => Boolean(x));
+    const saved = await owner.call('POST', '/api/org/contents', { org: store, body: { requestId: randomUUID(), title: post.title, summary: post.summary, body: post.body, productIds } });
+    await owner.call('POST', `/api/org/contents/${saved.id}/status`, { org: store, body: { expectedVersion: saved.version, status: 'ready' } });
+    await owner.call('POST', `/api/org/contents/${saved.id}/homepage`, { org: store, body: { onHomepage: true } });
+    posts++;
+  }
+  return { posts, intro };
 }
 
 /** 시범 공급자의 공급 상품: 상품 이름 → 상품 ID */
@@ -263,7 +325,7 @@ async function main() {
     return;
   }
   if (!args.includes('--apply')) {
-    console.log(JSON.stringify({ preview: true, create: { ...DEMO_NAMES, products: DEMO_PRODUCTS.length, messages: DEMO_MESSAGES.length }, note: '--apply 를 붙이면 만듭니다(있는 계정·사업체는 그대로 씁니다)' }, null, 2));
+    console.log(JSON.stringify({ preview: true, create: { ...DEMO_NAMES, products: DEMO_PRODUCTS.length, messages: DEMO_MESSAGES.length, showcasePosts: DEMO_SHOWCASE.length }, note: '--apply 를 붙이면 만듭니다(있는 계정·사업체는 그대로 씁니다)' }, null, 2));
     return;
   }
   // 비밀값을 echo 로 만들면 끝에 줄바꿈이 붙는다. 사람이 입력하는 값과 같도록 다듬어 쓴다
