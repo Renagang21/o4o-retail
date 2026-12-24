@@ -1,3 +1,4 @@
+import { assertNotDemoAccount, demoEnabled, isDemoOrg, isDemoUser } from '../demo.js';
 import { appLink, sendDirect } from '../mail/outbox.js';
 import { inviteMail } from '../mail/templates.js';
 import {
@@ -44,15 +45,19 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
       isPlatformAdmin: Boolean(admin),
       adminRole: admin?.role ?? null,
       // 매장 구독이 없거나 끝나 업무가 제한된 사업체(화면 안내용. 요청마다 서버가 다시 확인한다)
+      // 공용 체험(Demo) 표시(화면 안내용. 보호가 켜져 있을 때만 true. 막는 일은 서버가 요청마다 한다)
+      demo: await isDemoUser(db, actor.userId),
       memberships: await Promise.all(
-        rows.map(async (m) =>
-          m.kind === 'store' && m.orgStatus === 'active'
-            ? { ...m, serviceLimited: await storeServiceLimited(db, m.orgId) }
-            : // 협업체 제공 기능(끈 기능의 운영진 메뉴를 숨긴다. 요청마다 서버가 다시 확인한다)
-              m.kind === 'cooperative'
-              ? { ...m, coopFeatures: await coopFeatures(db, m.orgId) }
-              : m,
-        ),
+        rows.map(async (m) => {
+          const shown =
+            m.kind === 'store' && m.orgStatus === 'active'
+              ? { ...m, serviceLimited: await storeServiceLimited(db, m.orgId) }
+              : // 협업체 제공 기능(끈 기능의 운영진 메뉴를 숨긴다. 요청마다 서버가 다시 확인한다)
+                m.kind === 'cooperative'
+                ? { ...m, coopFeatures: await coopFeatures(db, m.orgId) }
+                : m;
+          return demoEnabled() && (await isDemoOrg(db, m.orgId)) ? { ...shown, demo: true } : shown;
+        }),
       ),
       noticesUnread: await unreadUserNotices(db, actor.userId),
       mcpUrl: opts.mcpUrl,
@@ -64,6 +69,8 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
   /** 사업 참여 신청: 사업체는 pending으로 만들어지고 신청자는 owner가 된다. */
   app.post('/api/organizations', async (request, reply) => {
     const actor = await requireActor(ctx, request);
+    // 공용 체험(Demo) 계정은 새 사업체를 만들거나 다른 사업체에 들어가지 않는다(demo.ts)
+    await assertNotDemoAccount(db, actor.userId);
     const input = createOrganizationInput.parse(request.body);
     const org = await db.transaction(async (tx) => {
       // 같은 신청을 두 번 보내지 않게: 내가 낸 같은 종류·같은 이름의 신청이 승인 대기 중이면 받지 않는다(여러 매장 신청은 이름이 다르다)
@@ -387,6 +394,7 @@ export function organizationRoutes(app: FastifyInstance, ctx: RequestContext, op
 
   app.post('/api/invitations/accept', async (request) => {
     const actor = await requireActor(ctx, request);
+    await assertNotDemoAccount(db, actor.userId);
     const { token } = acceptInvitationInput.parse(request.body);
     return db.transaction(async (tx) => {
       // 같은 초대를 두 번 눌러도 한 번만 처리되게 행을 잠근다

@@ -165,6 +165,8 @@ export const organizations = pgTable(
      * 운영자만 켜고 끈다.
      */
     sandbox: boolean('sandbox').notNull().default(false),
+    /** 공용 체험(Demo) 매장(demo.ts). sandbox 사업체만 지정할 수 있고 DEMO_PROTECT 가 켜져 있을 때만 의미가 있다 */
+    demo: boolean('demo').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

@@ -25,6 +25,8 @@ export const user = pgTable("auth_user", {
   ageConfirmedAt: timestamp("age_confirmed_at", { withTimezone: true }),
   /** 시험용 계정(직역 시험 계정). 시험·심사용 사업체 구성원과 같은 쪽으로 보고, 메일을 보내지 않으며 집계에서 뺀다 */
   sandbox: boolean("sandbox").notNull().default(false),
+  /** 공용 체험(Demo) 계정(demo.ts). DEMO_PROTECT 가 켜져 있을 때만 의미가 있고, scripts/demo-designate.ts 로만 지정한다 */
+  demo: boolean("demo").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
