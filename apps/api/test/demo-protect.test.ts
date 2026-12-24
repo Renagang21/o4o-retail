@@ -82,7 +82,8 @@ describe('지정', () => {
   it('미리 보기는 바꾸지 않고, 실제 매장은 Demo 매장으로 지정할 수 없다', async () => {
     const preview = await designateDemo(t.db, { orgIds: [reviewStore], on: true, apply: false });
     expect(preview.orgs[0]!.demo).toBe(false);
-    await expect(designateDemo(t.db, { orgIds: [realStore], on: true, apply: true })).rejects.toMatchObject({ code: 'NOT_SANDBOX' });
+    // 실제 직원(공용 계정 아님)이 있는 공개 매장은 지정되지 않는다(공개 시범매장 지정 조건은 demo-public-store.test.ts)
+    await expect(designateDemo(t.db, { orgIds: [realStore], on: true, apply: true })).rejects.toMatchObject({ code: 'REAL_MEMBERS' });
   });
 
   it('/api/me 에 Demo 표시가 붙고, 일반 계정에는 붙지 않는다', async () => {
