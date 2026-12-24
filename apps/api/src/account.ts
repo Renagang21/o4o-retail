@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { hashPassword } from 'better-auth/crypto';
 import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { deleteTrialStoresOf } from './trial.js';
 import { audit } from './audit.js';
 import { unlinkKakaoUser } from './kakao-api.js';
 import type { Db, DbOrTx } from './db/client.js';
@@ -80,6 +81,8 @@ export async function withdrawAccount(
       '구성원 화면에서 경영자를 넘기거나, ‘계약·해지’에서 이용계약 해지를 먼저 신청하세요.',
     );
   }
+  // 본인이 만든 체험 매장과 그 자료는 지운다(trial.ts)
+  await deleteTrialStoresOf(db, userId);
   let kakaoIds: string[] = [];
   await db.transaction(async (tx) => {
     // 경영자 넘기기와 겹치지 않게 이 회원이 속한 사업체의 구성원 행을 잠근 뒤 다시 확인한다(넘기기도 같은 행을 잠근다)
@@ -143,6 +146,8 @@ export async function soleOwnedOrgs(db: DbOrTx, userId: string) {
         eq(memberships.role, 'owner'),
         eq(memberships.status, 'active'),
         ne(organizations.status, 'closed'),
+        // 체험 매장은 탈퇴를 막지 않는다(탈퇴할 때 함께 지운다)
+        isNull(organizations.trialExpiresAt),
         sql`not exists (select 1 from ${memberships} o where o.org_id = ${memberships.orgId} and o.role = 'owner' and o.status = 'active' and o.user_id <> ${userId})`,
       ),
     );

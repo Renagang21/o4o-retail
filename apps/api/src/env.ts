@@ -144,6 +144,8 @@ const schema = z.object({
    * 비우면 결제(토스)가 설정된 경우에만 켠다. 결제를 받을 수 없을 때 매장 업무가 막히지 않게 하기 위함이다.
    */
   SUBSCRIPTION_ENFORCEMENT: z.enum(['on', 'off']).optional(),
+  /** 체험 매장 열기(trial.ts). 기본 꺼짐: 통합 담당이 안전 확인 뒤 켠다. 꺼도 이미 만든 체험 매장은 이어서 쓰고 기간이 지나면 지워진다 */
+  TRIAL_STORE: z.enum(['on', 'off']).default('off'),
 });
 
 export type Env = z.infer<typeof schema>;

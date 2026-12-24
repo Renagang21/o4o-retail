@@ -313,6 +313,7 @@ gcloud run jobs execute o4o-retail-ops --args dist/scripts/grant-admin.js,대표
 - **저장소 변수**(deploy.yml 이 넘김, 허용 값 외에는 배포가 멈춘다)
   - `SPACES_ENABLED`: 운영은 **`true` 만**(2026-12-09 대표자 결정). `deploy.yml` 이 `true` 가 아니면 배포를 거부한다. 한 주소 체계(`false`)는 대표 주소에서 운영 관리를 일반 로그인으로 열게 되므로 개발·시험 전용이다. `true` 는 `GOOGLE_CLIENT_ID` 가 있어야 배포된다. 비상 복귀는 이 변수가 아니라 **직전 배포본(Cloud Run 리비전)으로 트래픽을 되돌린다**.
   - `SUBSCRIPTION_ENFORCEMENT`: `on`|`off`. 비우면 토스 키(`TOSS_CLIENT_KEY`)가 있을 때 켜진다.
+  - `TRIAL_STORE`(체험 매장 열기, o4o-management #36): `on`|`off`, 비우면 `off`. 아직 `deploy.yml` 이 넘기지 않으므로 지금 배포에서는 꺼져 있다. 켜는 시점과 넘기는 방법은 통합 담당이 안전 확인 뒤 정한다. 꺼도 이미 만든 체험 매장은 이어서 쓰고, 기간(14일)이 지나면 매일 기록 정리 작업이 지운다.
 - **`SPACES_ENABLED=true` 로 바꾸기 전 확인 목록**
   1. DNS A 7개(admin·store·supplier·coop·community·launch·campaign)와 인증서·URL 맵 호스트 규칙. 상품 런칭 공간은 2026-12-16 명칭 통일로 `launch.` 이다. 옛 `funding.` 으로 들어오면 서버가 같은 경로로 `launch.` 에 보낸다(GET·HEAD 301, 나머지 308, 대표자 지시 2026-12-17). 옛 메일·즐겨찾기 링크를 위해 `funding` A 레코드와 인증서 도메인을 `launch` 와 함께 둔다.
   2. Google OAuth 리디렉션 URI `https://admin.o4o-retail.co.kr/api/admin-auth/callback/google`, 자바스크립트 원본에 공간 주소.

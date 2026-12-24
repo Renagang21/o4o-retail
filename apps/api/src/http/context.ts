@@ -13,6 +13,7 @@ import { AppError, forbidden, unauthorized } from './errors.js';
 import { permissions, type Permission } from './permissions.js';
 import { allowedWhenLimited, storeServiceLimited, subscriptionRequired } from './service-gate.js';
 import { ADMIN_ABSOLUTE_SECONDS, type AdminAuth } from '../admin-auth.js';
+import { TRIAL_BLOCKED, trialBlocked } from '../trial.js';
 
 export interface Actor {
   userId: string;
@@ -23,7 +24,8 @@ export interface Actor {
 export interface OrgScope {
   actor: Actor;
   /** sandbox: 시험·심사용 사업체(공용 목록은 같은 쪽 사업체 자료만 보인다) */
-  org: { id: string; kind: OrgKind; name: string; sandbox?: boolean };
+  /** trial: 체험 매장(trial.ts). 실거래·발송·PC·파일 저장 권한은 resolveOrgScope 가 막는다 */
+  org: { id: string; kind: OrgKind; name: string; sandbox?: boolean; trial?: boolean };
   role: MemberRole;
   /** 매장 구독이 없거나 끝나 업무가 제한된 상태(조회·내보내기·재구독·해지·양도만 된다) */
   serviceLimited?: boolean;
@@ -170,6 +172,7 @@ export async function resolveOrgScope(
       kind: organizations.kind,
       name: organizations.name,
       sandbox: organizations.sandbox,
+      trialExpiresAt: organizations.trialExpiresAt,
       orgStatus: organizations.status,
       role: memberships.role,
       memberStatus: memberships.status,
@@ -199,8 +202,11 @@ export async function resolveOrgScope(
     throw forbidden('현재 역할로는 할 수 없는 작업입니다.');
   }
 
-  const scope: OrgScope = { actor, org: { id: row.orgId, kind: row.kind, name: row.name, sandbox: row.sandbox }, role: row.role };
-  if (row.kind === 'store' && (await storeServiceLimited(db, row.orgId))) {
+  const trial = row.trialExpiresAt !== null;
+  if (trial && TRIAL_BLOCKED.has(permission)) throw trialBlocked();
+  const scope: OrgScope = { actor, org: { id: row.orgId, kind: row.kind, name: row.name, sandbox: row.sandbox, trial }, role: row.role };
+  // 체험 매장은 구독이 없어도 체험 범위(위에서 막지 않은 업무)를 쓴다. 기간이 지나면 정리 작업이 지운다
+  if (row.kind === 'store' && !trial && (await storeServiceLimited(db, row.orgId))) {
     scope.serviceLimited = true;
     if (!allowedWhenLimited(permission)) throw subscriptionRequired();
   }

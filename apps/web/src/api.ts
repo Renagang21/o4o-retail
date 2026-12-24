@@ -54,6 +54,9 @@ export interface MembershipView {
   memberStatus: MemberStatus;
   /** 매장 구독이 없거나 끝나 업무가 제한됨(조회·내보내기·재구독은 된다) */
   serviceLimited?: boolean;
+  /** 체험 매장(본인 계정, 서비스마다 하나). 상품 취급·콘텐츠 초안만 저장되고 기간이 지나면 지워진다 */
+  trial?: boolean;
+  trialExpiresAt?: string | null;
   /** 협업체 제공 기능(협업체 소속만). 끈 기능의 운영진 메뉴를 숨긴다 */
   coopFeatures?: CoopFeatures;
 }
@@ -64,6 +67,8 @@ export interface Me {
   memberships: MembershipView[];
   /** 외부 AI에 넣을 MCP 주소 */
   mcpUrl: string;
+  /** 체험 매장 열기를 보여 줄지(서버 TRIAL_STORE, 기본 꺼짐) */
+  trialStoreEnabled?: boolean;
   /** 처음 가입한 회원이 아직 동의하지 않은 약관. 있으면 작업공간 전에 동의를 받는다 */
   pendingPolicies: PolicyBrief[];
   /** 만 14세 이상 확인을 아직 하지 않았다(소셜 가입·이전 가입자). 작업공간 전에 받는다 */

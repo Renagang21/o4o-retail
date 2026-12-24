@@ -26,6 +26,7 @@ import { z } from 'zod';
 import { audit } from '../audit.js';
 import { assetIdsIn, sanitizeContentHtml } from '../content/sanitize.js';
 import type { Db, DbOrTx } from '../db/client.js';
+import { assertNotTrialUpload } from '../trial.js';
 import { sameSandboxAsOrg, verifiedProductForOrg } from '../db/sandbox.js';
 import {
   contentAssets,
@@ -671,6 +672,8 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
   });
   app.post('/api/org/content-assets', { bodyLimit: Math.ceil((CONTENT_ASSET_BYTES_MAX * 4) / 3) + 64 * 1024 }, async (request) => {
     const scope = await requireOrg(ctx, request, 'content.write');
+    // 체험 매장은 저장소 파일을 만들지 않는다(정리할 때 파일이 남지 않게). 글 초안은 그대로 쓴다
+    assertNotTrialUpload(scope.org);
     const input = uploadAssetInput.parse(request.body);
     const rightsOk = input.rightsConfirmed === true && input.rightsTermsVersion === PHOTO_RIGHTS_TERMS.version;
     if ((scope.org.kind === 'supplier' || scope.org.kind === 'cooperative') && !rightsOk) {

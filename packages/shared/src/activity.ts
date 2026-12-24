@@ -187,6 +187,8 @@ const verbLabel: Record<string, string> = {
   released: '대기로 되돌림',
   resubmitted: '보완 완료 알림',
   sandbox_data: '시험·심사용 자료',
+  trial_started: '체험 매장 시작',
+  trial_deleted: '체험 매장 정리',
   closed_orgs: '해지 사업체 자료',
   expired: '보존기간 만료 자료',
   participation_audience: '참여 약관 대상 정리',

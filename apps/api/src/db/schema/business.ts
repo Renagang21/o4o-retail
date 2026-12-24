@@ -165,6 +165,11 @@ export const organizations = pgTable(
      * 운영자만 켜고 끈다.
      */
     sandbox: boolean('sandbox').notNull().default(false),
+    /**
+     * 체험 매장(누구나 본인 계정으로 만든다, o4o-management #36). 값이 있으면 sandbox 도 켜져 있고,
+     * 이 시각이 지나면 정리 작업이 사업체와 그 자료를 지운다. 실제 거래·발송·PC·파일 업로드는 서버에서 막는다.
+     */
+    trialExpiresAt: timestamp('trial_expires_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

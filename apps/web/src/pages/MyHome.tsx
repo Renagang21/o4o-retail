@@ -133,6 +133,7 @@ function Services({ me, reload }: { me: Me; reload: () => Promise<void> }) {
           ))}
         </div>
       </Section>
+      {(me.trialStoreEnabled || me.memberships.some((m) => m.trial)) && <TrialStart me={me} reload={reload} />}
       <div id="apply">
         {created ? (
           <Section title="사업 참여 신청">
@@ -153,6 +154,42 @@ function Services({ me, reload }: { me: Me; reload: () => Promise<void> }) {
         )}
       </div>
     </div>
+  );
+}
+
+/** 체험 매장: 본인 계정으로 바로 열고(승인 없음), 저장한 상품·초안은 다시 로그인해도 남는다(서버 저장) */
+function TrialStart({ me, reload }: { me: Me; reload: () => Promise<void> }) {
+  const trial = me.memberships.find((m) => m.trial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const start = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ trial: { orgId: string } }>('/api/trial-store', { method: 'POST' });
+      await reload();
+      window.location.assign(orgHref('store', r.trial.orgId));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section title="체험 매장">
+      <p className="muted">
+        정식 신청 전에 매장 업무를 본인 계정으로 미리 써 볼 수 있습니다. 상품 취급·콘텐츠 초안이 서버에 저장되어 다시 로그인해도 이어서 보고,
+        실제 결제·발주·발송·PC 연결은 되지 않습니다. 만든 날부터 14일 뒤 자동으로 지워지며 언제든 초기화할 수 있습니다.
+      </p>
+      {error && <ErrorNote error={error} />}
+      <div>
+        {trial ? (
+          <a className="btn btn-sm" href={orgHref('store', trial.orgId)}>체험 매장 이어서 하기</a>
+        ) : (
+          <button className="btn btn-sm" disabled={busy} onClick={() => void start()}>체험 매장 열기</button>
+        )}
+      </div>
+    </Section>
   );
 }
 

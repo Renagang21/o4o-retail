@@ -1311,6 +1311,7 @@ erDiagram
 | address | text | 예 |  |  |
 | business_hours | text | 예 |  |  |
 | sandbox | boolean |  | `false` |  |
+| trial_expires_at | timestamp with time zone | 예 |  |  |
 | created_at | timestamp with time zone |  | `sql` |  |
 | updated_at | timestamp with time zone |  | `sql` |  |
 

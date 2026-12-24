@@ -136,6 +136,7 @@ ul.pick { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 .notice ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: var(--space-1); }
 .notice-band { border-radius: var(--radius-md); padding: 10px 14px; margin: 0 0 14px; font-size: 0.9rem; line-height: 1.55; }
 .notice-band.warn { background: var(--warn-soft); border: 1px solid var(--warn-line); color: var(--warn); }
+.notice-band.info { background: var(--info-soft); border: 1px solid var(--line); color: var(--info); }
 .policy-banner { border: 1px solid var(--warn-line); background: var(--warn-soft); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px; }
 .policy-banner-item { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2h); flex-wrap: wrap; }
 

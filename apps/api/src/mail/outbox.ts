@@ -1,5 +1,5 @@
 import { mailedNotificationKinds, notificationKindLabel, requiredNoticeKinds, type NotificationKind } from '@o4o-retail/shared';
-import { and, eq, inArray, lte, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type { Db, DbOrTx } from '../db/client.js';
 import { mailOutbox, memberships, organizations, user, userMailPrefs } from '../db/schema/index.js';
 import { safeMailError, type Mailer, type MailMessage } from './mailer.js';
@@ -42,6 +42,8 @@ export async function queueNoticeMails(
       and(
         eq(memberships.orgId, n.orgId),
         eq(memberships.status, 'active'),
+        // 체험 매장(trial.ts)의 사업체 알림은 메일로 보내지 않는다(화면 알림만)
+        isNull(organizations.trialExpiresAt),
         inArray(memberships.role, [...roles]),
         // 법적 고지(자동결제·이용료 변경·계약 해지)는 수신 설정·인증 여부와 관계없이 보낸다.
         required ? undefined : eq(user.emailVerified, true),
