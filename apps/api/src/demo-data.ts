@@ -1,6 +1,6 @@
-import { and, eq, gt, inArray, lte, sql, type AnyColumn } from 'drizzle-orm';
+import { and, eq, gt, inArray, lte, ne, sql, type AnyColumn } from 'drizzle-orm';
 import type { Db, DbOrTx } from './db/client.js';
-import { contentItems, orders, productGuides, storeListings, storeMessages } from './db/schema/index.js';
+import { adminTaskMarks, contentItems, orders, productGuides, products, storeListings, storeMessages } from './db/schema/index.js';
 import { AppError } from './http/errors.js';
 import { demoEnabled } from './demo.js';
 
@@ -87,14 +87,16 @@ export interface DemoCleanupPlan {
   contents: number;
   messages: number;
   orders: number;
-  /** 지우지 않고 남긴 것(보낸 발주 등 초안이 아닌 추가 발주). 서버 차단이 맞다면 0 이어야 한다 */
-  kept: { sentOrders: number };
+  /** 체험자가 등록 요청한 상품(검수 전·반려). 검수 대기열에서도 빠진다 */
+  products: number;
+  /** 지우지 않고 남긴 것: 초안이 아닌 추가 발주(서버 차단이 맞다면 0), 다른 자료가 쓰고 있어 못 지운 등록 요청 상품 */
+  kept: { sentOrders: number; products: number };
 }
 
 /**
  * 추가 합성 자료 정리(초기화·기간별). 기본은 미리보기(apply 없음)이며 건수만 돌려준다.
  * - olderThan 이 없으면 추가 자료 전부(초기화), 있으면 그보다 오래된 추가 자료만(기간별 정리. 보존기간은 부르는 쪽이 정한다).
- * - 상품 취급(추가분)과 그 상품 안내, 글(연결 상품·자료는 함께 지워짐), 문의 대화방(글 묶음 함께), 발주 초안.
+ * - 상품 취급(추가분)과 그 상품 안내, 체험자가 등록 요청한 검수 전 상품, 글(연결 상품·자료는 함께 지워짐), 문의 대화방(글 묶음 함께), 발주 초안.
  * - 기본 자료·보낸 발주·다른 매장 자료는 지우지 않는다.
  */
 export async function cleanupDemoAdded(db: Db, demo: DemoStore, opts: { olderThan?: Date; apply?: boolean } = {}): Promise<DemoCleanupPlan> {
@@ -114,6 +116,11 @@ export async function cleanupDemoAdded(db: Db, demo: DemoStore, opts: { olderTha
       .from(orders)
       .where(and(eq(orders.storeOrgId, demo.storeOrgId), window(orders.createdAt)));
     const drafts = orderRows.filter((o) => o.status === 'draft').map((o) => o.id);
+    // 체험자가 등록 요청한 상품(운영자가 검수 완료한 것은 공통 상품이 되었으므로 남긴다)
+    const productRows = await tx
+      .select({ id: products.id })
+      .from(products)
+      .where(and(eq(products.submittedByOrgId, demo.storeOrgId), ne(products.status, 'verified'), window(products.createdAt)));
     // 기본 자료로 취급 중인 상품의 안내는 남긴다(추가 취급분 상품의 안내만)
     const addedProducts = listingRows.map((l) => l.productId);
     const guideRows = addedProducts.length
@@ -129,7 +136,8 @@ export async function cleanupDemoAdded(db: Db, demo: DemoStore, opts: { olderTha
       contents: contentRows.length,
       messages: messageRows.length,
       orders: drafts.length,
-      kept: { sentOrders: orderRows.length - drafts.length },
+      products: productRows.length,
+      kept: { sentOrders: orderRows.length - drafts.length, products: 0 },
     };
     if (!opts.apply) return plan;
 
@@ -138,6 +146,18 @@ export async function cleanupDemoAdded(db: Db, demo: DemoStore, opts: { olderTha
     if (contentRows.length) await tx.delete(contentItems).where(inArray(contentItems.id, contentRows.map((c) => c.id)));
     if (messageRows.length) await tx.delete(storeMessages).where(inArray(storeMessages.id, messageRows.map((m) => m.id)));
     if (drafts.length) await tx.delete(orders).where(and(inArray(orders.id, drafts), eq(orders.status, 'draft')));
+    // 등록 요청 상품: 다른 자료(보낸 발주·다른 사업체 등)가 아직 쓰면 지우지 않고 남긴다(외래키 위반은 그 상품만 되돌림)
+    for (const { id } of productRows) {
+      try {
+        await tx.transaction(async (sp) => {
+          await sp.delete(adminTaskMarks).where(and(eq(adminTaskMarks.kind, 'product'), eq(adminTaskMarks.targetId, id)));
+          await sp.delete(products).where(and(eq(products.id, id), ne(products.status, 'verified')));
+        });
+      } catch {
+        plan.products--;
+        plan.kept.products++;
+      }
+    }
     return plan;
   });
 }
