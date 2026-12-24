@@ -80,11 +80,11 @@ const messageNotFound = () => new AppError(404, 'MESSAGE_NOT_FOUND', '문의를 
 
 /**
  * 문의를 받을 수 있는 매장(홈페이지 공개·운영 중·시험 사업체 아님·이용 제한 아님).
- * 공용 체험(Demo) 계정은 반대로 Demo 매장에만 문의한다(demo.ts: 실제 매장·실제 고객과 섞이지 않게)
+ * 공용 체험(Demo) 계정은 반대로 Demo 매장에만 문의하고, 보호가 켜지면 Demo 매장은 Demo 계정 문의만 받는다(demo.ts: 실제 매장·실제 고객과 섞이지 않게)
  */
 async function openStore(db: Db, where: { slug: string } | { orgId: string }, demoViewer = false) {
   const [store] = await db
-    .select({ orgId: storeSites.orgId, name: organizations.name })
+    .select({ orgId: storeSites.orgId, name: organizations.name, demo: organizations.demo })
     .from(storeSites)
     .innerJoin(organizations, eq(organizations.id, storeSites.orgId))
     .where(
@@ -96,7 +96,11 @@ async function openStore(db: Db, where: { slug: string } | { orgId: string }, de
       ),
     );
   if (!store || (await storeServiceLimited(db, store.orgId))) throw storeNotFound();
-  return store;
+  // 보호가 켜진 공용 체험 매장(공개 시범매장)은 Demo 계정의 문의만 받는다. 일반 회원 문의는 체험자 여럿에게 보일 수 없어 받지 않는다
+  if (demoEnabled() && !demoViewer && store.demo) {
+    throw new AppError(403, 'DEMO_STORE', '공용 체험 매장이라 체험 계정으로만 문의할 수 있습니다.', '실제 매장에 문의하려면 매장 찾기에서 다른 매장을 고르세요.');
+  }
+  return { orgId: store.orgId, name: store.name };
 }
 
 /** 새 문의 또는 내 문의에 이어 쓰기. 닫힌 문의에 이어 쓰면 다시 열린다 */

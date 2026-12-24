@@ -1,6 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db, DbOrTx } from './db/client.js';
-import { organizations, user } from './db/schema/index.js';
+import { memberships, organizations, user } from './db/schema/index.js';
 import { audit } from './audit.js';
 import { AppError } from './http/errors.js';
 import type { Permission } from './http/permissions.js';
@@ -131,7 +131,7 @@ export async function demoBlockedEmails(db: DbOrTx, emails: string[]): Promise<S
 
 /**
  * Demo 계정·매장 지정·해제(운영 도구 scripts/demo-designate.ts 전용. 화면·MCP 에는 열지 않는다).
- * 매장은 시험·심사용(sandbox) 사업체만 지정한다: 실제 매장·실제 고객과 처음부터 다른 쪽에 있게.
+ * 매장은 시험·심사용(sandbox) 사업체, 또는 구성원이 모두 공용 계정인 공개 사업체(기존 공개 시범매장, 부장 지시 #36 8035862313)만 지정한다.
  * apply 가 false 면 바꾸지 않고 대상만 돌려준다.
  */
 export async function designateDemo(
@@ -146,7 +146,20 @@ export async function designateDemo(
     ? await db.select({ id: organizations.id, name: organizations.name, demo: organizations.demo, sandbox: organizations.sandbox }).from(organizations).where(inArray(organizations.id, orgIds))
     : [];
   if (orgs.length !== orgIds.length) throw new AppError(404, 'ORG_NOT_FOUND', '찾지 못한 사업체가 있습니다.');
-  if (p.on && orgs.some((o) => !o.sandbox)) throw new AppError(409, 'NOT_SANDBOX', 'Demo 매장은 시험·심사용(sandbox) 사업체만 지정할 수 있습니다.');
+  // 공개 사업체(기존 공개 시범매장·시범 공급자)는 활성 구성원이 모두 공용 계정일 때만 지정한다:
+  // Demo 계정(이번에 지정하는 계정 포함) 또는 로그인·메일을 받을 수 없는 내부 계정(.invalid). 실제 직원이 있는 매장은 지정되지 않는다
+  const publicOrgs = p.on ? orgs.filter((o) => !o.sandbox) : [];
+  if (publicOrgs.length) {
+    const designated = new Set(users.map((u) => u.id));
+    const members = await db
+      .select({ userId: memberships.userId, email: user.email, demo: user.demo })
+      .from(memberships)
+      .innerJoin(user, eq(user.id, memberships.userId))
+      .where(and(inArray(memberships.orgId, publicOrgs.map((o) => o.id)), eq(memberships.status, 'active')));
+    if (members.some((m) => !m.demo && !designated.has(m.userId) && !m.email.toLowerCase().endsWith('.invalid'))) {
+      throw new AppError(409, 'REAL_MEMBERS', 'Demo 로 지정할 공개 사업체에 공용 계정이 아닌 구성원이 있습니다.', '구성원 계정을 함께 Demo 로 지정하거나 시험·심사용 사업체를 고르세요.');
+    }
+  }
   if (p.apply) {
     await db.transaction(async (tx) => {
       if (users.length) await tx.update(user).set({ demo: p.on }).where(inArray(user.id, users.map((u) => u.id)));
