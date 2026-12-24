@@ -12,7 +12,7 @@ import { memberships, organizations, platformAdmins, session as sessionTable, us
 import { AppError, forbidden, unauthorized } from './errors.js';
 import { permissions, type Permission } from './permissions.js';
 import { allowedWhenLimited, storeServiceLimited, subscriptionRequired } from './service-gate.js';
-import { assertDemoAllowed } from '../demo.js';
+import { assertDemoAllowed, demoEnabled } from '../demo.js';
 import { ADMIN_ABSOLUTE_SECONDS, type AdminAuth } from '../admin-auth.js';
 
 export interface Actor {
@@ -24,7 +24,7 @@ export interface Actor {
 export interface OrgScope {
   actor: Actor;
   /** sandbox: 시험·심사용 사업체(공용 목록은 같은 쪽 사업체 자료만 보인다) */
-  /** demo: 공용 체험 매장(demo.ts). 보호가 켜져 있으면 계정·결제·발송·PC 권한을 resolveOrgScope 가 막는다 */
+  /** demo: 공용 체험 매장(demo.ts). DEMO_PROTECT 가 켜져 있을 때만 true(스위치 하나로 모든 Demo 보호가 함께 켜지고 꺼진다) */
   org: { id: string; kind: OrgKind; name: string; sandbox?: boolean; demo?: boolean };
   role: MemberRole;
   /** 매장 구독이 없거나 끝나 업무가 제한된 상태(조회·내보내기·재구독·해지·양도만 된다) */
@@ -204,7 +204,7 @@ export async function resolveOrgScope(
 
   // 공용 체험(Demo) 보호: 화면·외부 AI 가 함께 지나는 곳에서 막는다(꺼져 있으면 아무것도 하지 않음)
   await assertDemoAllowed(db, { orgDemo: row.demo, userId: actor.userId, permission });
-  const scope: OrgScope = { actor, org: { id: row.orgId, kind: row.kind, name: row.name, sandbox: row.sandbox, demo: row.demo }, role: row.role };
+  const scope: OrgScope = { actor, org: { id: row.orgId, kind: row.kind, name: row.name, sandbox: row.sandbox, demo: row.demo && demoEnabled() }, role: row.role };
   if (row.kind === 'store' && (await storeServiceLimited(db, row.orgId))) {
     scope.serviceLimited = true;
     if (!allowedWhenLimited(permission)) throw subscriptionRequired();
