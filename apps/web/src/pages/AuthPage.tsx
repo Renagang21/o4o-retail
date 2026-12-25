@@ -56,7 +56,24 @@ export const authFailMessage = (e: { code?: string; message?: string; error?: un
 /** 로그인·가입 뒤 갈 곳: 같은 사이트 안의 경로만 받는다 */
 const nextPath = () => safeNext(new URLSearchParams(window.location.search).get('next'));
 
+/** 로그인·가입 화면(/login·/signup 직접 진입, 외부 AI 연결 로그인, 소셜 실패 복귀) */
 export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup' }) {
+  return (
+    <div className="auth">
+      <div className="auth-panel">
+        <AuthPanel initial={initial} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 로그인·가입 본문. /login 화면과 공개 홈페이지의 로그인 팝업(LoginLink)이 함께 쓴다(o4o-management #45 8055624947).
+ * popup 이면 로그인 뒤 지금 화면(next)을 다시 열고, 소셜 로그인 실패는 /login 화면에서 안내한다.
+ * 외부 AI 연결 로그인(isOAuthLogin)은 팝업을 쓰지 않는다(인가 서버가 /login 으로 보낸다).
+ */
+export function AuthPanel({ initial = 'signin', popup = false, next: popupNext }: { initial?: 'signin' | 'signup'; popup?: boolean; next?: string }) {
+  const next = popupNext ?? nextPath();
   const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>(initial);
   const { mail: mailOn, social, loaded } = usePublicFeatures();
   // 이메일 가입은 인증 메일을 보내야 끝나므로, 메일 발송이 꺼져 있으면 받지 않는다(소셜 가입은 그대로)
@@ -115,12 +132,12 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
     setBusy(false);
     // 외부 AI 연결 중이면 서버가 { redirect, url } 로 동의 화면을 돌려주고 auth 클라이언트가 이동시킨다.
     const redirecting = (res.data as { redirect?: boolean } | null)?.redirect;
-    if (!redirecting && window.location.pathname !== '/') window.location.href = nextPath();
+    if (popup) window.location.href = next;
+    else if (!redirecting && window.location.pathname !== '/') window.location.href = next;
   };
 
   return (
-    <div className="auth">
-      <div className="auth-panel">
+    <>
         <BrandLogo />
         <p className="auth-sub">
           전문매장·공급자·협동조합을 위한 업무 공간 · <a href="/about">서비스 소개</a>
@@ -181,7 +198,7 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
           </div>
         ) : (
         <>
-        <SocialLoginButtons providers={social} mode={mode} next={nextPath()} />
+        <SocialLoginButtons providers={social} mode={mode} next={next} errorTo={popup ? `/login?next=${encodeURIComponent(next)}` : undefined} />
         {social.length > 0 && (
           <button type="button" className="btn btn-email-toggle" aria-expanded={showEmail} aria-controls="email-auth" onClick={() => setEmailOpen((v) => !v)}>
             {mode === 'signin' ? en('이메일로 로그인', 'Sign in with email') : en('이메일로 가입', 'Sign up with email')} <span aria-hidden="true">{showEmail ? '▲' : '▼'}</span>
@@ -236,8 +253,7 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
         )}
         </>
         )}
-      </div>
-    </div>
+    </>
   );
 }
 

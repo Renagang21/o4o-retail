@@ -79,6 +79,9 @@ export async function queueUserMail(db: DbOrTx, n: { userId: string; kind: strin
   return 1;
 }
 
+/** 본인이 요청한 인증 메일 종류(auth.ts). 시험용 계정에도 보내고 Demo 에는 보내지 않는다 */
+export const SELF_AUTH_MAIL: ReadonlySet<string> = new Set(['auth.reset', 'auth.verify']);
+
 /** 주소 가운데 시험용 계정(auth_user.sandbox)의 주소 */
 async function testAccountEmails(db: DbOrTx, emails: string[]) {
   if (!emails.length) return new Set<string>();
@@ -153,7 +156,10 @@ export async function sendDirect(
   ids: { userId?: string | null; orgId?: string | null } = {},
 ) {
   if (!mailer) return false;
-  if ((await testAccountEmails(db, [message.to])).size) {
+  // 본인이 요청한 인증 메일(비밀번호 재설정·이메일 인증)은 시험용(sandbox) 계정에도 보낸다(그 계정의 유일한 복구 경로).
+  // 업무 알림은 그대로 보내지 않고, 공용 Demo 주소는 어떤 메일도 보내지 않는다(o4o-management #45 8055624947 D1)
+  const blocked = SELF_AUTH_MAIL.has(kind) ? await demoBlockedEmails(db, [message.to]) : await testAccountEmails(db, [message.to]);
+  if (blocked.size) {
     await db.insert(mailOutbox).values({ kind, toEmail: message.to, userId: ids.userId ?? null, orgId: ids.orgId ?? null, subject: message.subject, status: 'skipped', lastError: 'test account' });
     return false;
   }

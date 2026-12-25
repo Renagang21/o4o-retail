@@ -85,16 +85,20 @@ describe('직역 시험 계정', () => {
     expect((await member('GET', '/api/me')).statusCode).toBe(200);
   });
 
-  it('시험 계정에는 메일을 보내지 않는다(업무 알림·직접 메일 모두)', async () => {
+  it('시험 계정에는 업무 메일을 보내지 않고, 본인이 요청한 비밀번호 재설정 메일만 보낸다', async () => {
     while ((await dispatchMail(t.db, { async send(m) { sent.push(m); } })).claimed) {
       /* 남은 것 */
     }
     expect(sent.filter((m) => Object.values(accounts).includes(m.to))).toEqual([]);
-    // 비밀번호 찾기 메일도 시험 계정 주소로는 나가지 않는다
+    const before = await t.db.select({ s: mailOutbox.status, kind: mailOutbox.kind }).from(mailOutbox).where(eq(mailOutbox.toEmail, accounts.owner));
+    expect(before.every((r) => r.s === 'skipped')).toBe(true);
+    // 비밀번호 찾기는 그 계정의 유일한 복구 경로라 시험 계정 주소로도 나간다(o4o-management #45 8055624947 D1)
     await t.app.inject({ method: 'POST', url: '/api/auth/request-password-reset', headers: { origin: ORIGIN }, payload: { email: accounts.owner, redirectTo: `${ORIGIN}/reset-password` } });
-    expect(sent.filter((m) => Object.values(accounts).includes(m.to))).toEqual([]);
-    const skipped = await t.db.select({ s: mailOutbox.status }).from(mailOutbox).where(and(eq(mailOutbox.toEmail, accounts.owner)));
-    expect(skipped.every((r) => r.s === 'skipped')).toBe(true);
+    expect(sent.filter((m) => m.to === accounts.owner).map((m) => m.subject).join()).toContain('비밀번호');
+    expect(sent.filter((m) => Object.values(accounts).includes(m.to) && m.to !== accounts.owner)).toEqual([]);
+    const after = await t.db.select({ s: mailOutbox.status, kind: mailOutbox.kind }).from(mailOutbox).where(eq(mailOutbox.toEmail, accounts.owner));
+    expect(after.filter((r) => r.kind === 'auth.reset').map((r) => r.s)).toEqual(['sent']);
+    expect(after.filter((r) => r.kind !== 'auth.reset').every((r) => r.s === 'skipped')).toBe(true);
   });
 
   it('실제 회원과 섞이지 않는다: 시험 매장·공급자는 시험 쪽, 일반 회원도 시험 쪽으로 본다', async () => {
