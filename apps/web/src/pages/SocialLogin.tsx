@@ -95,7 +95,7 @@ export function SocialButton({ provider, label, disabled, onClick }: { provider:
  * 로그인·가입 화면의 소셜 버튼.
  * 외부 AI 연결 중이면 auth 클라이언트(oauthProviderClient)가 서명된 요청 값을 붙여, 로그인 뒤 동의 화면으로 이어진다.
  */
-export function SocialLoginButtons({ providers, mode, next }: { providers: SocialProvider[]; mode: 'signin' | 'signup'; next: string }) {
+export function SocialLoginButtons({ providers, mode, next, errorTo }: { providers: SocialProvider[]; mode: 'signin' | 'signup'; next: string; /** 실패하면 돌아갈 곳(팝업은 /login). 없으면 지금 화면 */ errorTo?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!providers.length) return null;
@@ -105,7 +105,7 @@ export function SocialLoginButtons({ providers, mode, next }: { providers: Socia
     // 실패하면 지금 화면(외부 AI 연결 값 포함)으로 돌아와 다시 시도할 수 있게 한다
     const back = new URL(window.location.href);
     back.searchParams.delete('error');
-    const res = await authClient.signIn.social({ provider, callbackURL: next, errorCallbackURL: back.pathname + back.search });
+    const res = await authClient.signIn.social({ provider, callbackURL: next, errorCallbackURL: errorTo ?? back.pathname + back.search });
     if (res.error) {
       setBusy(false);
       setError(res.error.message ?? '소셜 로그인을 시작하지 못했습니다.');
