@@ -43,6 +43,8 @@ jobs:
       RATE_LIMITS: ${{ vars.RATE_LIMITS }}
       RATE_LIMIT_OVERRIDES: ${{ vars.RATE_LIMIT_OVERRIDES }}
       OPENAI_APPS_CHALLENGE: ${{ vars.OPENAI_APPS_CHALLENGE }}
+      # 공통 MCP 20개 전환(unified). 비워 두면 지금과 같다(ChatGPT 55·일반 62·/mcp/play 17). 콘솔로만 넣은 값은 다음 배포 때 지워지므로 여기서 넣는다
+      MCP_TOOLSET: ${{ vars.MCP_TOOLSET }}
       # 매장 PC 연결 프로그램 최신 배포판(버전·https 주소·sha256·서명). 넷 다 있을 때만 붙인다.
       # 보통은 비워 둔다: 그러면 pc-agent-release 가 공개 버킷에 올린 agent/latest.json 을 읽어 붙인다
       PC_AGENT_LATEST_VERSION: ${{ vars.PC_AGENT_LATEST_VERSION }}
@@ -123,6 +125,10 @@ jobs:
             ENV_VARS="${ENV_VARS},RATE_LIMIT_OVERRIDES=${RATE_LIMIT_OVERRIDES}"
           fi
           # OpenAI 플러그인 제출 도메인 확인 토큰(비밀값 아님, 제출 화면에서 받음)
+          if [ -n "$MCP_TOOLSET" ]; then
+            if [ "$MCP_TOOLSET" != unified ]; then echo "MCP_TOOLSET 은 unified 또는 빈 값만 됩니다" >&2; exit 1; fi
+            ENV_VARS="${ENV_VARS},MCP_TOOLSET=unified"
+          fi
           if [ -n "$OPENAI_APPS_CHALLENGE" ]; then
             if ! printf '%s' "$OPENAI_APPS_CHALLENGE" | grep -Eq '^[A-Za-z0-9._~+/=-]{8,512}$'; then echo "OPENAI_APPS_CHALLENGE 형식이 맞지 않습니다" >&2; exit 1; fi
             ENV_VARS="${ENV_VARS},OPENAI_APPS_CHALLENGE=${OPENAI_APPS_CHALLENGE}"

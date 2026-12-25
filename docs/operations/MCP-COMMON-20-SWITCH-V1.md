@@ -104,7 +104,7 @@
 2. 제출 묶음 20개 판 준비(개발): `chatgpt-plugin-17` → 20개 기준(설명·추천 질문·심사 사례에 PC 사례, `mcp.json` 에 `pc:use`), PlayMCP 제출 문서 20개 기준.
 3. 방침 문구 수정·게시(대표자).
 4. 배포(병합·배포 세션): `MCP_TOOLSET=unified` 는 서비스마다 따로 켠다. retailtok 만 켜면 retailtok `/mcp`(PlayMCP)만 20개가 되고 o4o-retail(ChatGPT 55·일반 62·`/mcp/play` 17)은 그대로다. 코드 재배포는 필요 없다.
-   - **주의(2026-12-25 확인)**: `deploy.yml`·`deploy-retailtok.yml` 은 배포마다 `--set-env-vars` 로 환경변수 전체를 다시 쓴다. 콘솔이나 `gcloud run services update --update-env-vars` 로만 넣은 `MCP_TOOLSET`(그리고 `DEMO_PROTECT`)은 **다음 배포 때 말없이 지워져 17개로 돌아간다**. 오래 켜 둘 때는 배포 워크플로가 이 값을 넣게 해야 한다(예: 저장소 변수 하나를 읽어 `ENV_VARS` 에 덧붙이기, 값이 없으면 지금과 같음). 이 보완은 전환 승인 때 함께 한다.
+   - **주의(2026-12-25 확인)**: `deploy.yml`·`deploy-retailtok.yml` 은 배포마다 `--set-env-vars` 로 환경변수 전체를 다시 쓴다. 콘솔이나 `gcloud run services update --update-env-vars` 로만 넣은 `MCP_TOOLSET`(그리고 `DEMO_PROTECT`)은 **다음 배포 때 말없이 지워져 17개로 돌아간다**. 그래서 배포 워크플로가 저장소 변수를 읽어 넣는다(#233): retailtok 은 `RETAILTOK_MCP_TOOLSET=unified`·`RETAILTOK_DEMO_PROTECT=on`, o4o-retail 은 `MCP_TOOLSET=unified`. 변수가 비면 지금과 같고, 다른 값이면 배포가 멈춘다. **전환**: 저장소 변수를 넣고 배포(또는 같은 값을 `--update-env-vars` 로 바로 넣고 변수도 함께 넣기). **원복**: 변수를 지우고 배포(또는 `--remove-env-vars MCP_TOOLSET` 과 함께 변수 지우기).
    - 전환 판에서 `BETTER_AUTH_SECRET` 을 바꾸지 않는다. JWKS 비밀키가 이 값으로 암호화돼 DB 에 있어, 바꾸면 기존 토큰 확인이 실패한다.
 5. 운영 확인: `/api/public/ai-connect` 의 `chatgptTools` 20개, `o4o-retail.co.kr/mcp`·`/mcp/play`·`retailtok.co.kr/mcp` tools/list 20개로 같음, 심사 계정으로 사례 호출, 매장 계정 첫 업무 'PC 연결'이 ChatGPT 예시로 보임.
 6. 심사 제출(심사 담당): ChatGPT 재신청·PlayMCP 변경 심사.
