@@ -50,7 +50,13 @@ beforeAll(async () => {
   owner = await login(accounts.owner);
   consumer = await login(accounts.consumer);
 });
-afterAll(async () => { configureDemo({ on: true }); configureDemoData({ baseUntil: null }); await t?.app.close(); });
+afterAll(async () => {
+  // 시범 공급자는 다른 시험 파일의 시드가 이름으로 다시 쓰므로 지정을 풀어 둔다
+  if (seeded) await designateDemo(t.db, { userEmails: [accounts.owner, accounts.consumer], orgIds: [seeded.orgs.store, seeded.orgs.supplier], on: false, apply: true });
+  configureDemo({ on: true });
+  configureDemoData({ baseUntil: null });
+  await t?.app.close();
+});
 
 it('심사 중(보호 끔) → 전환(같은 계정·매장 지정, 보호 켬): 주소·문의 단추·ID 유지, 안내 표시, 기본 자료 보호, 추가 상품 체험, 정리는 체험분만', async () => {
   const store = seeded.orgs.store;
