@@ -223,6 +223,10 @@ describe('Muse 두 역할 종단: 보리차 검색 → 구비 요청 → 매장 
     expect(req.ok, req.text).toBe(true);
     expect(req.data).toMatchObject({ kind: 'stock_request', storeName: '[Muse 심사] 시범매장' });
     expect(await messageCount()).toBe(before + 1);
+    // 3-1) 접수 상태 조회: 회신 전에는 접수됨(매장 회신 없음)으로 본인에게 보인다
+    const pending = ((await consumer('list_my_store_messages')).data.items as { id: string; storeReplied: boolean; entries: { author: string }[] }[]).find((m) => m.id === req.data.id)!;
+    expect(pending.storeReplied).toBe(false);
+    expect(pending.entries.map((e) => e.author)).toEqual(['customer']);
     // 4) 매장(Muse 경영자)이 받고 회신
     const inbox = await owner('list_customer_messages', { orgId: seeded.orgs.store });
     const got = (inbox.data.items as { id: string; kind: string; productName?: string }[]).find((m) => m.id === req.data.id);
@@ -240,6 +244,14 @@ describe('Muse 두 역할 종단: 보리차 검색 → 구비 요청 → 매장 
     expect(JSON.stringify(kakaoInbox.data)).not.toContain(req.data.id);
     const realMine = await (await mcp(realConsumer))('list_my_store_messages');
     expect(JSON.stringify(realMine.data)).not.toContain(req.data.id);
+  });
+
+  it('Muse 소비자(사업체 없음)의 workspace 는 기존 공개 참여 안내 경로를 준다', async () => {
+    const consumer = await mcp(await login(muse.consumer));
+    const ws = await consumer('workspace');
+    expect(ws.ok, ws.text).toBe(true);
+    expect(ws.data.memberships).toEqual([]);
+    expect(ws.data.nextAction).toContain('/my/services#apply');
   });
 
   it('실제 회원·비회원 검색에는 Muse 매장이 나오지 않는다(공개 기준 그대로)', async () => {
