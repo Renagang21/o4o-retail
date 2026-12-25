@@ -118,7 +118,7 @@ describe('추가 합성 자료 정리(초기화·기간별 후보)', () => {
     };
 
     const preview = await cleanupDemoAdded(t.db, demo);
-    expect(preview).toEqual({ listings: 1, guides: 1, contents: 1, messages: 1, orders: 1, products: 0, kept: { sentOrders: 1, products: 0 } });
+    expect(preview).toEqual({ listings: 1, guides: 1, contents: 1, messages: 1, orders: 1, products: 0, pcResults: 0, kept: { sentOrders: 1, products: 0 } });
     expect(await t.db.select({ id: contentItems.id }).from(contentItems).where(eq(contentItems.id, added.content))).toHaveLength(1);
 
     const done = await cleanupDemoAdded(t.db, demo, { apply: true });
@@ -136,7 +136,7 @@ describe('추가 합성 자료 정리(초기화·기간별 후보)', () => {
     expect(await t.db.select({ id: contentItems.id }).from(contentItems).where(eq(contentItems.id, otherPost))).toHaveLength(1);
 
     // 다시 해도 지울 것이 없다(보낸 발주만 남김으로 보고)
-    expect(await cleanupDemoAdded(t.db, demo, { apply: true })).toEqual({ listings: 0, guides: 0, contents: 0, messages: 0, orders: 0, products: 0, kept: { sentOrders: 1, products: 0 } });
+    expect(await cleanupDemoAdded(t.db, demo, { apply: true })).toEqual({ listings: 0, guides: 0, contents: 0, messages: 0, orders: 0, products: 0, pcResults: 0, kept: { sentOrders: 1, products: 0 } });
   });
 
   it('기간별 정리는 정한 시각보다 오래된 추가 자료만 지운다(보존기간은 부르는 쪽이 정함)', async () => {

@@ -50,7 +50,11 @@ beforeAll(async () => {
   owner = await login(accounts.owner);
   consumer = await login(accounts.consumer);
 });
-afterAll(async () => { configureDemo({ on: true }); configureDemoData({ baseUntil: null }); await t?.app.close(); });
+afterAll(async () => {
+  // 시범 공급자는 같은 DB 의 다른 시험 파일이 이름으로 다시 쓰므로 지정을 풀어 둔다(다음 파일 시드의 발주 제출이 막히지 않게)
+  if (seeded) await designateDemo(t.db, { userEmails: [accounts.owner, accounts.consumer], orgIds: [seeded.orgs.store, seeded.orgs.supplier], on: false, apply: true });
+  configureDemo({ on: true }); configureDemoData({ baseUntil: null }); await t?.app.close();
+});
 
 it('심사 중(보호 끔) → 전환(같은 계정·매장 지정, 보호 켬): 주소·문의 단추·ID 유지, 안내 표시, 기본 자료 보호, 추가 상품 체험, 정리는 체험분만', async () => {
   const store = seeded.orgs.store;
@@ -121,7 +125,7 @@ it('심사 중(보호 끔) → 전환(같은 계정·매장 지정, 보호 켬):
 
   // 정리: 미리보기 → 실행. 체험분(취급 1·등록 요청 상품 1·문의 1)만, 기본 자료·공개 화면은 그대로
   const preview = await cleanupDemoAdded(t.db, { storeOrgId: store, baseUntil });
-  expect(preview).toEqual({ listings: 1, guides: 0, contents: 0, messages: 1, orders: 0, products: 1, kept: { sentOrders: 0, products: 0 } });
+  expect(preview).toEqual({ listings: 1, guides: 0, contents: 0, messages: 1, orders: 0, products: 1, pcResults: 0, kept: { sentOrders: 0, products: 0 } });
   expect(await cleanupDemoAdded(t.db, { storeOrgId: store, baseUntil }, { apply: true })).toEqual(preview);
   expect(await t.db.select({ id: products.id }).from(products).where(eq(products.id, req.body.id))).toEqual([]);
   expect(await demoBaseCounts(t.db, { storeOrgId: store, baseUntil })).toEqual(baseCounts);

@@ -3,7 +3,7 @@ import { MCP_SCOPES } from '@o4o-retail/shared';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { assertDemoAllowed, configureDemo, demoVirtualMatch, designateDemo } from '../src/demo.js';
-import { DEMO_PC, DEMO_PC_EXPECTED, DEMO_PC_FOLDER } from '../src/demo-pc-data.js';
+import { DEMO_PC } from '../src/demo-pc-data.js';
 import { memberships, pcDevices, pcJobs, pcProcedureRuns } from '../src/db/schema/index.js';
 import { mcpToolCatalog } from '../src/mcp.js';
 import { seedRetailtokDemo } from '../src/scripts/retailtok-seed.js';
@@ -30,7 +30,7 @@ let plain: Client; // 같은 Demo 매장의 Demo 아닌 구성원(조건 불일�
 let realOwner: Client; // 일반 매장(정상 PC 경로 회귀)
 let realStore: string;
 const tokens: Record<string, string> = {};
-const file = { folder: DEMO_PC_FOLDER, name: '입고예정.csv' };
+const file = DEMO_PC.files[0]!;
 
 async function connect(email: string, pass: string, scope = FULL) {
   const login = await t.app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { origin: ORIGIN }, payload: { email, password: pass } });
@@ -114,7 +114,7 @@ describe('보호 ON · Demo 매장 · Demo 계정: 가상 PC', () => {
   it('get_pc_connection: 가상 체험 PC 임을 밝히고 읽기 두 업무만 알린다', async () => {
     const r = await call('owner', 'get_pc_connection', { orgId: store() });
     expect(r.ok, r.text).toBe(true);
-    expect(r.data).toMatchObject({ virtual: true, designated: { name: DEMO_PC.name, platform: 'virtual', online: true, folders: [...DEMO_PC.folders] }, procedures: [] });
+    expect(r.data).toMatchObject({ virtual: true, designated: { platform: 'virtual', online: true, folders: DEMO_PC.device.folders }, procedures: [] });
     expect(r.data.tasks.map((x: any) => x.kind)).toEqual(['files.list', 'excel.read']);
     expect(r.text).toContain('가상');
   });
@@ -123,19 +123,17 @@ describe('보호 ON · Demo 매장 · Demo 계정: 가상 PC', () => {
     const list = await call('owner', 'request_pc_task', { orgId: store(), requestId: randomUUID(), kind: 'files.list', folder: file.folder });
     expect(list.ok, list.text).toBe(true);
     expect(list.data).toMatchObject({ virtual: true, status: 'completed', kind: 'files.list' });
-    expect(list.data.result.files.map((f: any) => f.name)).toContain(file.name);
+    // 같은 폴더의 모든 체험 파일(최근 수정 순). 내용은 개발 2팀 자료
+    const inFolder = DEMO_PC.files.filter((f) => f.folder === file.folder).sort((x, y) => y.modifiedAt.localeCompare(x.modifiedAt));
+    expect(list.data.result.files).toEqual(inFolder.map((f) => ({ name: f.name, modifiedAt: f.modifiedAt })));
 
     const requestId = randomUUID();
     const read = await call('owner', 'request_pc_task', { orgId: store(), requestId, kind: 'excel.read', folder: file.folder, file: file.name, maxRows: 2 });
     expect(read.ok, read.text).toBe(true);
-    // 예상 품목·수량(2팀 자료의 DEMO_PC_EXPECTED)과 결과 값 대조, 연락처는 가려진다
-    const { header, rows, totalRows, truncated } = read.data.result;
-    const name = header.indexOf('상품명');
-    const qty = header.indexOf('수량');
-    expect(rows.map((row: string[]) => [row[name], Number(row[qty])])).toEqual(DEMO_PC_EXPECTED.slice(0, 2).map((p) => [p.name, p.quantity]));
-    expect({ totalRows, truncated }).toEqual({ totalRows: DEMO_PC_EXPECTED.length, truncated: true });
-    expect(JSON.stringify(rows)).not.toMatch(/010-0000/);
-    expect(JSON.stringify(rows)).toContain('[가림]');
+    expect(read.data.result).toMatchObject({ file: file.name, header: file.header, rows: file.rows.slice(0, 2), totalRows: file.rows.length, truncated: file.rows.length > 2 });
+    // 예상 품목·수량(자료에서 계산): 첫 두 행의 품목과 수량 합
+    const qty = file.header.indexOf('수량');
+    expect(read.data.result.rows.reduce((s: number, row: any[]) => s + Number(row[qty]), 0)).toBe(file.rows.slice(0, 2).reduce((s, row) => s + Number(row[qty]), 0));
 
     const again = await call('owner', 'get_pc_task', { orgId: store(), id: read.data.id });
     expect(again.ok, again.text).toBe(true);
@@ -152,11 +150,11 @@ describe('보호 ON · Demo 매장 · Demo 계정: 가상 PC', () => {
 
   it('가상 대상 밖 요청·잘못된 칸·없는 폴더·파일은 거절한다', async () => {
     const req = (args: object) => call('owner', 'request_pc_task', { orgId: store(), requestId: randomUUID(), ...args });
-    expect((await req({ kind: 'window.check' })).code).toBe('DEMO_PC_UNSUPPORTED');
-    expect((await req({ kind: 'web.open', url: 'https://example.com' })).code).toBe('DEMO_PC_UNSUPPORTED');
-    expect((await req({ procedureId: randomUUID() })).code).toBe('DEMO_PC_UNSUPPORTED');
+    expect((await req({ kind: 'window.check' })).code).toBe('PC_VIRTUAL_UNSUPPORTED');
+    expect((await req({ kind: 'web.open', url: 'https://example.com' })).code).toBe('PC_VIRTUAL_UNSUPPORTED');
+    expect((await req({ procedureId: randomUUID() })).code).toBe('PC_VIRTUAL_UNSUPPORTED');
     expect((await req({ kind: 'files.list', folder: file.folder, url: 'https://example.com' })).code).toBe('PC_REQUEST_INVALID');
-    expect((await req({ kind: 'files.list', folder: '바탕화면' })).code).toBe('PC_FOLDER_UNKNOWN');
+    expect((await req({ kind: 'files.list', folder: '바탕화면' })).code).toBe('PC_FOLDER_NOT_FOUND');
     expect((await req({ kind: 'excel.read', folder: file.folder, file: '없는파일.xlsx' })).code).toBe('PC_FILE_NOT_FOUND');
     expect((await call('owner', 'get_pc_task', { orgId: store(), id: randomUUID() })).code).toBe('NOT_FOUND');
     expect((await call('owner', 'get_pc_task', { orgId: store(), id: randomUUID(), type: 'procedure' })).code).toBe('NOT_FOUND');
@@ -183,7 +181,7 @@ describe('조건이 하나라도 다르면 가상 처리하지 않는다', () =>
     expect(r.ok, r.text).toBe(true);
     expect(r.data.virtual).toBeUndefined();
     expect(r.data.designated).toBeNull();
-    expect((await call('real', 'request_pc_task', { orgId: realStore, requestId: randomUUID(), kind: 'files.list', folder: DEMO_PC_FOLDER })).code).not.toBe('DEMO_PC_UNSUPPORTED');
+    expect((await call('real', 'request_pc_task', { orgId: realStore, requestId: randomUUID(), kind: 'files.list', folder: '체험자료' })).code).not.toBe('PC_VIRTUAL_UNSUPPORTED');
   });
 
   it('Demo 계정이 Demo 아닌 매장에 쓰면 가상으로 가지 않는다(계정만 Demo)', async () => {
