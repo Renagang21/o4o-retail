@@ -585,8 +585,8 @@ export function buildServer(
   };
   // 외부 AI 업무 도구는 서비스 이용이다. 매장 구독이 없거나 끝나면 조회 도구도 쓰지 않는다
   // (자료 확인·내보내기·계약 절차는 웹 화면에서. 구독 정책 2026-12-09)
-  const scope = async (orgId: string, permission: Permission) => {
-    const s = await resolveOrgScope(db, actor, orgId, permission);
+  const scope = async (orgId: string, permission: Permission, demoVirtual = false) => {
+    const s = await resolveOrgScope(db, actor, orgId, permission, { demoVirtual });
     if (s.serviceLimited) throw mcpServiceLimited();
     return s;
   };
@@ -692,7 +692,9 @@ export function buildServer(
           }
           if (!id) throw new AppError(400, 'INVALID_TOOL_INPUT', 'orgId 가 필요합니다.', 'workspace 에서 사업체 orgId 를 확인해 넣으세요.');
           if (personal) for (const k of Object.keys(personal.input)) delete input[k];
-          const sc = await scope(id, t.permission);
+          const sc = await scope(id, t.permission, Boolean(t.demoVirtual));
+          // 공용 체험 가상 범위면 가상 처리기만(실제 업무 함수로 넘어가지 않는다)
+          const handle = sc.demoVirtual ? t.demoVirtual! : t.handle;
           const ctx = { db, actor, channel, aiChannel, publicOrigin, scope: sc, screenUrl: screenUrlOf(sc.org.kind, sc.org.id) };
           const writeOrg = t.hints.readOnlyHint ? undefined : { name: sc.org.name, kind: sc.org.kind };
           // 외부 AI 채널별 상품 제한: 쓰기·일괄 확인 입력은 거부하고, 상품을 찾는 결과에서는 그 줄을 뺀다
@@ -707,14 +709,14 @@ export function buildServer(
               replayed = true;
               res = encodeToolResult(forAi(forChannel(prior), writeOrg), maxChars);
             } else {
-              const out = await t.handle(ctx, rest as never);
+              const out = await handle(ctx, rest as never);
               await recordRequest(db, { orgId: sc.org.id, requestId: rid as string, fingerprint: fp, result: out ?? null, userId: actor.userId });
               res = encodeToolResult(forAi(forChannel(out), writeOrg), maxChars);
             }
           } else {
             const { requestId: _unused, ...rest } = input;
             const limit = typeof t.pageLimit === 'function' ? t.pageLimit(input) : t.pageLimit;
-            res = encodeToolResult(forAi(forChannel(await t.handle(ctx, (t.replay ? rest : input) as never)), writeOrg), maxChars, limit, t.pageNext);
+            res = encodeToolResult(forAi(forChannel(await handle(ctx, (t.replay ? rest : input) as never)), writeOrg), maxChars, limit, t.pageNext);
           }
         } catch (caught) {
           res = toErrorResult(withErrorGuide(t.name, forAiError(caught), guides.errorGuide), wwwAuthenticate);

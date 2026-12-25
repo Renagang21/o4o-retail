@@ -91,6 +91,21 @@ export async function assertDemoAllowed(db: Db, p: { orgDemo: boolean; userId: s
   if (p.orgDemo || (await isDemoUser(db, p.userId))) throw demoProtected();
 }
 
+/**
+ * 가상 처리 갈래(o4o-management #45 8050460257 B안): 보호가 켜져 있고, 막는 권한이며, 매장과 계정이 둘 다 Demo 일 때만 true.
+ * 막힌 권한을 여는 것이 아니라 그 도구의 가상 처리기로 보내는 판정이다(실제 기기·작업 큐로 가지 않음).
+ * 조회가 실패하면 false: 가상으로 보내지 않고, 이어지는 assertDemoAllowed 가 막는다(닫힘).
+ */
+export async function demoVirtualMatch(db: DbOrTx, p: { orgDemo: boolean; userId: string; permission: Permission }): Promise<boolean> {
+  if (!demoEnabled() || !DEMO_BLOCKED.has(p.permission) || !p.orgDemo) return false;
+  try {
+    const [row] = await db.select({ demo: user.demo }).from(user).where(eq(user.id, p.userId)).limit(1);
+    return row?.demo === true;
+  } catch {
+    return false;
+  }
+}
+
 /** 계정 작업(탈퇴 등 화면 API)에서: Demo 계정이면 막는다 */
 export async function assertNotDemoAccount(db: Db, userId: string) {
   if (await isDemoUser(db, userId)) throw demoProtected();

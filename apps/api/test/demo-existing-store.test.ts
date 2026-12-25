@@ -121,7 +121,7 @@ it('심사 중(보호 끔) → 전환(같은 계정·매장 지정, 보호 켬):
 
   // 정리: 미리보기 → 실행. 체험분(취급 1·등록 요청 상품 1·문의 1)만, 기본 자료·공개 화면은 그대로
   const preview = await cleanupDemoAdded(t.db, { storeOrgId: store, baseUntil });
-  expect(preview).toEqual({ listings: 1, guides: 0, contents: 0, messages: 1, orders: 0, products: 1, kept: { sentOrders: 0, products: 0 } });
+  expect(preview).toEqual({ listings: 1, guides: 0, contents: 0, messages: 1, orders: 0, products: 1, pcResults: 0, kept: { sentOrders: 0, products: 0 } });
   expect(await cleanupDemoAdded(t.db, { storeOrgId: store, baseUntil }, { apply: true })).toEqual(preview);
   expect(await t.db.select({ id: products.id }).from(products).where(eq(products.id, req.body.id))).toEqual([]);
   expect(await demoBaseCounts(t.db, { storeOrgId: store, baseUntil })).toEqual(baseCounts);
