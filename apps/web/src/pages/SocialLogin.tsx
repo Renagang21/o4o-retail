@@ -7,11 +7,17 @@ export const socialLabel: Record<SocialProvider, string> = { kakao: '카카오',
 const accountLabel = (providerId: string) => (providerId === 'credential' ? '이메일·비밀번호' : (socialLabel[providerId as SocialProvider] ?? providerId));
 
 /** 서버에서 켜진 기능(메일·소셜로그인). 소셜 버튼은 운영 설정이 있는 것만 보인다 */
+/** 공개 체험 계정: 서버가 보호·Demo 지정·비밀번호 일치를 확인했을 때만 온다(demo.ts publicDemoLogin) */
+export interface DemoLogin {
+  email: string;
+  password: string;
+}
+
 export function usePublicFeatures() {
-  const [features, setFeatures] = useState<{ mail: boolean; social: SocialProvider[]; loaded: boolean }>({ mail: false, social: [], loaded: false });
+  const [features, setFeatures] = useState<{ mail: boolean; social: SocialProvider[]; demoLogin?: DemoLogin; loaded: boolean }>({ mail: false, social: [], loaded: false });
   useEffect(() => {
-    api<{ mail: boolean; social?: SocialProvider[] }>('/api/public/features').then(
-      (f) => setFeatures({ mail: f.mail, social: f.social ?? [], loaded: true }),
+    api<{ mail: boolean; social?: SocialProvider[]; demoLogin?: DemoLogin }>('/api/public/features').then(
+      (f) => setFeatures({ mail: f.mail, social: f.social ?? [], demoLogin: f.demoLogin, loaded: true }),
       () => undefined,
     );
   }, []);
