@@ -7,6 +7,7 @@ import { SOCIAL_PROVIDERS } from '../auth.js';
 import { jobStatus } from '../jobs.js';
 import { alimtalkStatus, disabledAlimtalk, type AlimtalkProvider } from '../alimtalk.js';
 import { recentMail } from '../mail/outbox.js';
+import { publicDemoLogin } from '../demo.js';
 
 /** 메일 관련 화면 API: 메일 사용 여부(로그인 전 화면), 내 메일 설정, 운영자 발송 기록 */
 export function mailRoutes(app: FastifyInstance, ctx: RequestContext, alimtalk: AlimtalkProvider = disabledAlimtalk) {
@@ -20,10 +21,16 @@ export function mailRoutes(app: FastifyInstance, ctx: RequestContext, alimtalk: 
     return jobStatus(ctx.db, new Date(), ctx.jobs);
   });
 
-  app.get('/api/public/features', async () => ({
-    mail: !!ctx.mailer,
-    social: SOCIAL_PROVIDERS.filter((p) => !!ctx.auth.options.socialProviders?.[p]),
-  }));
+  app.get('/api/public/features', async (_request, reply) => {
+    // 공용 체험 계정(조건이 모두 맞을 때만, demo.ts publicDemoLogin). 값이 있을 때는 공유 캐시에 남기지 않는다
+    const demoLogin = await publicDemoLogin(db);
+    if (demoLogin) reply.header('cache-control', 'no-store');
+    return {
+      mail: !!ctx.mailer,
+      social: SOCIAL_PROVIDERS.filter((p) => !!ctx.auth.options.socialProviders?.[p]),
+      ...(demoLogin ? { demoLogin } : {}),
+    };
+  });
 
   app.get('/api/me/mail-settings', async (request) => {
     const actor = await requireActor(ctx, request);
