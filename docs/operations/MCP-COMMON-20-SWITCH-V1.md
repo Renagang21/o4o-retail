@@ -61,8 +61,8 @@
 - 병합·배포 즉시 새 연결부터 적용된다. 이미 `pc:use` 를 허용한 연결은 그대로다.
 
 ### 3-4. 공용 체험 가상 PC (B안, o4o-management #45 8050460257, 2026-12-25)
-- `DEMO_PROTECT=on` 이고 Demo 매장·Demo 계정이 함께 맞을 때만 PC 3개가 가상 체험 PC(`mcp/tools/pc-virtual.ts`, 자료 `demo-pc-data.ts`)로 답한다. 이름·입력·동의·권한 검사와 도구 정의는 같고, 출력에 `virtual: true` 와 안내 문구가 붙는다.
-- 읽기 두 업무(files.list·excel.read)만 되고, 창·웹 업무와 절차는 `PC_VIRTUAL_UNSUPPORTED` 로 거절한다. 실제 기기·작업 큐는 쓰지 않는다. 조건이 하나라도 다르면 지금처럼 `DEMO_PROTECTED` 다.
+- `DEMO_PROTECT=on` 이고 Demo 매장·Demo 계정이 함께 맞을 때만 PC 3개가 가상 체험 PC(`mcp/tools/pc-virtual.ts`, 자료 `demo-pc-data.ts`, 개발 2팀)로 답한다. 이름·입력·동의·권한 검사와 도구 정의는 같고, 출력에 `virtual: true` 와 안내 문구가 붙는다.
+- 읽기 두 업무(files.list·excel.read)만 되고, 창·웹 업무와 절차는 `DEMO_PC_UNSUPPORTED` 로 거절한다. 실제 기기·작업 큐는 쓰지 않는다. 조건이 하나라도 다르면 지금처럼 `DEMO_PROTECTED` 다.
 
 ## 4. 채널별 예외 (필수 기술 제약만)
 
