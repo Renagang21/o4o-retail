@@ -46,6 +46,7 @@ test('Demo 경영자: 업무 공간·My Home 에 띠(개인정보 금지·공유
     await expect(band).toContainText('실제 개인정보는 넣지 마세요');
     await expect(band).toContainText('다른 체험자에게 보이고');
     await expect(band).toContainText('기본 시연 자료는 고치거나 지울 수 없습니다');
+    await expect(band).toContainText('가상 PC 체험');
     expect(await overflow(page), `store @${width}`).toBeLessThanOrEqual(1);
     await page.goto('/my');
     await expect(page.getByRole('note', { name: '공용 체험 계정 안내' })).toBeVisible();
@@ -64,6 +65,7 @@ test('Demo 소비자: 내 문의 화면에 띠, 화면 폭', async ({ page }) =>
     await expect(band).toBeVisible();
     await expect(band).toContainText('소비자');
     await expect(band).toContainText('내 문의 화면에서');
+    await expect(band).not.toContainText('가상 PC');
     expect(await overflow(page), `/my/messages @${width}`).toBeLessThanOrEqual(1);
   }
 });
