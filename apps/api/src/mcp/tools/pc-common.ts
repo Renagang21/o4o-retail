@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { badRequest } from '../../http/errors.js';
 import { createPcJob, getPcJob, getPcRun, listPcProcedures, pcOverview, runPcProcedure } from '../../modules/pc.js';
 import { OVERWRITE, READ, tool } from '../define.js';
+import { virtualPcConnection, virtualPcRequest, virtualPcTask } from './pc-virtual.js';
 
 /**
  * 공통 MCP 20개의 PC 도구 3개(대표자 결정 2026-12-19: 모든 외부 AI 연결에 공통 17 + PC 3, 채널 예외 없음).
@@ -180,6 +181,8 @@ export const unifiedPcTools = [
         procedures: (await listPcProcedures(db, scope)).map((p) => ({ id: p.id, name: p.name, description: p.description, risk: p.risk, steps: p.steps.map((s) => ({ kind: s.kind, label: s.label, risk: s.risk })) })),
       };
     },
+    // 공용 체험(보호 ON·Demo 매장·Demo 계정)에서만: 가상 체험 PC(pc-virtual.ts, 실제 기기와 분리)
+    demoVirtual: virtualPcConnection,
   }),
   tool({
     name: 'request_pc_task',
@@ -222,6 +225,7 @@ export const unifiedPcTools = [
       if (kind === 'excel.read' && input.maxRows === undefined) input.maxRows = AI_ROWS_MAX;
       return aiJob(await createPcJob(db, scope, { requestId, kind: kind!, input, note: note ?? '' } as never, channel));
     },
+    demoVirtual: (ctx, input) => virtualPcRequest(ctx, input as Record<string, unknown>),
   }),
   tool({
     name: 'get_pc_task',
@@ -238,5 +242,6 @@ export const unifiedPcTools = [
       }
       return aiRun(await getPcRun(db, scope, id));
     },
+    demoVirtual: virtualPcTask,
   }),
 ];
