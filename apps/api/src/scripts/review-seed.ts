@@ -837,9 +837,11 @@ export async function checkIsolation(db: Db) {
     openForumCommentsBySandbox: await n(
       sql`community_comments x join community_posts p on p.id = x.post_id join community_forums f on f.id = p.forum_id where f.kind = 'open' and ${userSide(sql`x.author_id`)}`,
     ),
-    // 시험·심사용 매장에 실제 회원이 남긴 문의(시험 매장 문의는 시험·심사용 회원만 보낼 수 있다)
+    // 시험·심사용 매장에 실제 회원이 남긴 문의(시험 매장 문의는 시험·심사용 회원만 보낼 수 있다).
+    // 공용 체험(Demo) 계정이 Demo 매장에 남긴 문의는 허용된 경로라 세지 않는다(demo.ts, Demo 매장은 시험·심사용 사업체)
     storeMessagesFromReal: await n(
-      sql`store_messages x where ${side(sql`x.org_id`)} and not exists (select 1 from auth_user u where u.id = x.user_id and u.sandbox) and not ${userSide(sql`x.user_id`)}`,
+      sql`store_messages x where ${side(sql`x.org_id`)} and not exists (select 1 from auth_user u where u.id = x.user_id and u.sandbox) and not ${userSide(sql`x.user_id`)}
+        and not (coalesce((select o.demo from organizations o where o.id = x.org_id), false) and exists (select 1 from auth_user u where u.id = x.user_id and u.demo))`,
     ),
     privateForumsMixed: await n(sql`(
       select fm.forum_id from community_forum_members fm group by fm.forum_id
