@@ -155,7 +155,7 @@ describe('내 알림', () => {
 });
 
 describe('내 계정: 이름·비밀번호', () => {
-  it('이름만 고칠 수 있고(1~50자), 비밀번호는 현재 비밀번호가 맞아야 바뀌며 감사에 남는다', async () => {
+  it('이름만 고칠 수 있고(1~50자), 비밀번호 직접 변경은 막히며 이름 변경은 감사에 남는다', async () => {
     const c = await signUp(t, 'r4d');
     expect((await authPost(c, '/update-user', { name: '' })).status).toBe(400);
     expect((await authPost(c, '/update-user', { name: 'x'.repeat(51) })).status).toBe(400);
@@ -163,20 +163,15 @@ describe('내 계정: 이름·비밀번호', () => {
     expect((await authPost(c, '/update-user', { name: '  새 이름  ' })).status).toBe(200);
     expect((await c.request('GET', '/api/me')).body.user.name).toBe('새 이름');
 
-    expect((await authPost(c, '/change-password', { currentPassword: 'wrong-password-1', newPassword: 'new-horse-battery-9' })).status).toBe(400);
-    expect((await authPost(c, '/change-password', { currentPassword: 'correct-horse-battery', newPassword: 'new-horse-battery-9' })).status).toBe(200);
-    const signIn = await t.app.inject({
-      method: 'POST',
-      url: '/api/auth/sign-in/email',
-      headers: { origin: 'http://localhost:5173' },
-      payload: { email: c.email, password: 'new-horse-battery-9' },
-    });
-    expect(signIn.statusCode).toBe(200);
+    // 비밀번호는 등록 이메일 링크로만 바꾼다(현재 비밀번호가 맞아도 직접 변경은 막힘, auth-email-reset 시험)
+    const direct = await authPost(c, '/change-password', { currentPassword: 'correct-horse-battery', newPassword: 'new-horse-battery-9' });
+    expect(direct.status).toBe(403);
+    expect(direct.body.code).toBe('PASSWORD_CHANGE_BY_EMAIL');
 
     const logs = await t.db.select({ action: auditLogs.action, detail: auditLogs.detail }).from(auditLogs).where(eq(auditLogs.actorUserId, c.userId));
     const actions = logs.map((l) => l.action);
     expect(actions).toContain('account.name_changed');
-    expect(actions).toContain('account.password_changed');
+    expect(actions).not.toContain('account.password_changed');
     expect(actions.filter((a) => a === 'account.name_changed').length).toBe(1);
     expect(JSON.stringify(logs)).not.toContain('new-horse');
   });

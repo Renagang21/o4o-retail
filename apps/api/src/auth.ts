@@ -63,6 +63,10 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
         : {}),
       revokeSessionsOnPasswordReset: true,
       resetPasswordTokenExpiresIn: 60 * 60,
+      // 비밀번호는 이 경로(등록 이메일 링크)로만 바뀐다. 바꾼 값은 남기지 않는다
+      onPasswordReset: async ({ user }) => {
+        await audit(db, { actorUserId: user.id, action: 'account.password_changed', targetType: 'user', targetId: user.id, detail: { via: 'email_link' } });
+      },
     },
     ...(mailer
       ? {
@@ -149,6 +153,12 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
             throw new APIError('FORBIDDEN', { code: 'DEMO_PROTECTED', message: '공용 체험(Demo) 계정에서는 계정 정보를 바꿀 수 없습니다.' });
           }
         }
+        // 비밀번호 변경은 등록 이메일 링크(비밀번호 찾기와 같은 경로)로만 한다(o4o-management #45 8055624947 A).
+        // 로그인 세션만 가진 사람이 메일함 없이 바꾸지 못하게 하고, 바꾸면 항상 모든 기기 로그인을 끊는다(revokeSessionsOnPasswordReset).
+        // 소셜 전용 계정도 같은 링크로 비밀번호를 만든다. 공용 Demo 는 위에서 먼저 막히고, 링크 메일도 나가지 않는다(outbox).
+        if (ctx.path === '/change-password') {
+          throw new APIError('FORBIDDEN', { code: 'PASSWORD_CHANGE_BY_EMAIL', message: '비밀번호는 등록 이메일로 받은 링크에서 바꿀 수 있습니다.' });
+        }
         // 회원 정보 고치기는 이름만(1~50자). 이메일은 따로, 그 밖의 칸은 받지 않는다.
         if (ctx.path === '/update-user') {
           const body = (ctx.body ?? {}) as Record<string, unknown>;
@@ -185,15 +195,15 @@ export function createAuth(db: Db, env: Env, mailer: Mailer | null = null) {
           throw new APIError('FORBIDDEN', { code: 'REAUTH_REQUIRED', message: '본인 확인을 위해 다시 로그인한 뒤 진행하세요.' });
         }
       }),
-      // 이름·비밀번호를 바꾸면 감사 기록(바꾼 값은 남기지 않는다)
+      // 이름을 바꾸면 감사 기록(바꾼 값은 남기지 않는다). 비밀번호는 onPasswordReset 에서 남긴다
       after: createAuthMiddleware(async (ctx) => {
-        if (ctx.path !== '/update-user' && ctx.path !== '/change-password') return;
+        if (ctx.path !== '/update-user') return;
         if (ctx.context.returned instanceof APIError) return;
         const current = ctx.context.newSession ?? (await getSessionFromCtx(ctx));
         if (!current) return;
         await audit(db, {
           actorUserId: current.user.id,
-          action: ctx.path === '/update-user' ? 'account.name_changed' : 'account.password_changed',
+          action: 'account.name_changed',
           targetType: 'user',
           targetId: current.user.id,
         });
