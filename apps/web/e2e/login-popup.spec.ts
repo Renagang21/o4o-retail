@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { PASSWORD, signUp } from './helpers';
+import { PASSWORD, mailLink, signUp } from './helpers';
 
 /*
  * 공개 홈페이지 로그인 팝업(o4o-management #45 8055624947).
@@ -66,6 +66,21 @@ test('홈페이지 로그인 팝업: 화면 폭·닫기·주소 유지·이메�
       await page.screenshot({ path: `${shots}/my-profile-${width}.png`, fullPage: true });
     }
   }
+  // 메일 링크 → 기존 재설정 화면 → 새 비밀번호. 서버가 모든 기기의 로그인을 끊으므로 새 비밀번호로 다시 로그인한다
+  const link = new URL((await mailLink(email))!);
+  await page.goto(link.pathname + link.search);
+  if (!page.url().includes('/reset-password')) await page.waitForURL(/\/reset-password/);
+  const next = 'popup-new-password-1';
+  await page.getByRole('textbox', { name: '새 비밀번호', exact: true }).fill(next);
+  await page.getByRole('textbox', { name: '새 비밀번호 확인' }).fill(next);
+  await page.getByRole('button', { name: '비밀번호 바꾸기' }).click();
+  await expect(page.getByRole('link', { name: /로그인/ }).first()).toBeVisible();
+  const relogin = await page.context().request.post('/api/auth/sign-in/email', { headers: { origin: new URL(page.url()).origin }, data: { email, password: next } });
+  expect(relogin.status(), await relogin.text()).toBe(200);
+  // 현재 비밀번호로 바꾸는 옛 경로는 서버가 막는다(1팀 A)
+  const old = await page.context().request.post('/api/auth/change-password', { headers: { origin: new URL(page.url()).origin }, data: { currentPassword: next, newPassword: 'another-password-2' } });
+  expect(old.status()).toBe(403);
+  expect(await old.text()).toContain('PASSWORD_CHANGE_BY_EMAIL');
 });
 
 test('/login 직접 진입은 지금처럼 화면이다(팝업 아님)', async ({ page }) => {
