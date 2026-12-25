@@ -206,12 +206,13 @@ export async function publicDemoLogin(db: Db, now = Date.now()): Promise<{ email
     const password = data.demoLoginPassword ?? '';
     if (!email || !password) return undefined;
     const [u] = await db
-      .select({ id: user.id, demo: user.demo, sandbox: user.sandbox, hash: account.password })
+      .select({ id: user.id, demo: user.demo, sandbox: user.sandbox, verified: user.emailVerified, withdrawnAt: user.withdrawnAt, hash: account.password })
       .from(user)
       .innerJoin(account, and(eq(account.userId, user.id), eq(account.providerId, 'credential')))
       .where(eq(user.email, email))
       .limit(1);
-    if (!u?.hash || u.demo !== true || u.sandbox === true) return undefined;
+    // 이메일 인증을 마치지 않았거나 탈퇴한 계정은 공개하지 않는다(1팀 보완)
+    if (!u?.hash || u.demo !== true || u.sandbox === true || u.verified !== true || u.withdrawnAt) return undefined;
     const [admin] = await db.select({ id: platformAdmins.userId }).from(platformAdmins).where(eq(platformAdmins.userId, u.id)).limit(1);
     if (admin) return undefined;
     const [realOrg] = await db

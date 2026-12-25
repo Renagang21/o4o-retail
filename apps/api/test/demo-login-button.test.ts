@@ -92,6 +92,17 @@ describe('공용 체험 계정 버튼 값', () => {
     expect((await features()).demoLogin?.email).toBe(staff.email);
   });
 
+  it('이메일 인증을 마치지 않았거나 탈퇴한 Demo 계정이면 주지 않는다', async () => {
+    await setProfile({ demoLoginEmail: demo.email, demoLoginPassword: PASSWORD });
+    expect((await features()).demoLogin?.email).toBe(demo.email);
+    await t.db.update(user).set({ emailVerified: false }).where(eq(user.id, demo.userId));
+    expect((await features()).demoLogin).toBeUndefined();
+    await t.db.update(user).set({ emailVerified: true, withdrawnAt: new Date() }).where(eq(user.id, demo.userId));
+    expect((await features()).demoLogin).toBeUndefined();
+    await t.db.update(user).set({ withdrawnAt: null }).where(eq(user.id, demo.userId));
+    expect((await features()).demoLogin?.email).toBe(demo.email);
+  });
+
   it('버튼은 기존 이메일 로그인과 같고, 들어간 계정은 기존 Demo 보호를 받는다', async () => {
     await setProfile({ demoLoginEmail: demo.email, demoLoginPassword: PASSWORD });
     const { demoLogin } = await features();
