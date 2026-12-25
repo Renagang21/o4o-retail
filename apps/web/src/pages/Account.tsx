@@ -22,10 +22,10 @@ export interface Inquiry {
 
 export const inquiryTone = (s: InquiryStatus) => (s === 'open' ? 'warn' : 'ok');
 
-/** 내 정보: 이름·이메일, 이름(비밀번호가 있으면 비밀번호도) 바꾸기, 연결된 로그인(Google·카카오) */
-export function AccountInfo({ user, onChanged }: { user: { name: string; email: string }; onChanged?: () => void | Promise<void> }) {
+/** 내 정보: 이름·이메일, 이름 바꾸기, 등록 이메일로 비밀번호 정하기, 연결된 로그인(Google·카카오) */
+export function AccountInfo({ user, demo, onChanged }: { user: { name: string; email: string }; demo?: boolean; onChanged?: () => void | Promise<void> }) {
   const accounts = useLinkedAccounts();
-  // 소셜 로그인으로만 가입한 회원은 비밀번호가 없으므로 비밀번호 바꾸기 칸을 보이지 않는다(만드는 방법은 로그인 수단 안내)
+  // 소셜 로그인으로만 가입한 회원도 같은 링크로 비밀번호를 새로 만든다(소셜 연결은 그대로)
   const hasPassword = !!accounts.data?.some((a) => a.providerId === 'credential');
   return (
     <div className="stack">
@@ -37,7 +37,7 @@ export function AccountInfo({ user, onChanged }: { user: { name: string; email: 
           사업체별 자료 내려받기: 취급상품(취급상품 화면), 확정 거래기록(거래장 화면), 발주 내역(발주 화면)에서 CSV 로 받을 수 있습니다.
         </p>
       </Section>
-      <ProfileForms name={user.name} hasPassword={hasPassword} onChanged={onChanged} />
+      <ProfileForms name={user.name} email={user.email} hasPassword={hasPassword} demo={!!demo} onChanged={onChanged} />
       <LinkedAccounts list={accounts} />
     </div>
   );
@@ -302,19 +302,20 @@ const noticeLink: Partial<Record<string, [string, string]>> = {
 };
 
 const authMessage: Record<string, string> = {
-  INVALID_PASSWORD: '현재 비밀번호가 맞지 않습니다.',
-  CREDENTIAL_ACCOUNT_NOT_FOUND: '소셜 로그인으로만 가입한 계정은 비밀번호가 없습니다. 로그인 화면의 ‘비밀번호 찾기’로 새로 만들 수 있습니다.',
-  PASSWORD_TOO_SHORT: '새 비밀번호는 10자 이상이어야 합니다.',
-  PASSWORD_TOO_LONG: '새 비밀번호가 너무 깁니다.',
+  PASSWORD_CHANGE_BY_EMAIL: '비밀번호는 등록 이메일로 받은 링크에서 바꿉니다. 아래 ‘변경 링크 받기’를 누르세요.',
+  DEMO_PROTECTED: '공용 체험 계정은 비밀번호를 바꿀 수 없습니다.',
 };
 const authError = (e: { code?: string; message?: string } | null) =>
   e ? (e.code && authMessage[e.code]) || e.message || '처리하지 못했습니다. 잠시 후 다시 시도하세요.' : null;
 
-/** 이름 바꾸기·비밀번호 바꾸기 (better-auth 기본 기능. 비밀번호를 바꾸면 다른 기기의 로그인은 끊는다) */
-function ProfileForms({ name, hasPassword, onChanged }: { name: string; hasPassword: boolean; onChanged?: () => void | Promise<void> }) {
+/**
+ * 이름 바꾸기·비밀번호 정하기(o4o-management #45 8055624947 A안).
+ * 비밀번호는 현재 비밀번호로 바꾸지 않고, 등록 이메일로 받은 링크(기존 비밀번호 찾기와 같은 경로·/reset-password 화면)에서 정한다.
+ * 링크로 정하면 서버가 모든 기기의 로그인을 끊는다. 소셜 전용 계정도 같은 링크로 비밀번호를 새로 만든다.
+ * 공용 체험(Demo) 계정은 서버가 메일을 보내지 않고 변경도 막으므로 버튼 대신 안내만 둔다.
+ */
+function ProfileForms({ name, email, hasPassword, demo, onChanged }: { name: string; email: string; hasPassword: boolean; demo: boolean; onChanged?: () => void | Promise<void> }) {
   const [newName, setNewName] = useState(name);
-  const [current, setCurrent] = useState('');
-  const [next, setNext] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const run = async (f: () => Promise<{ error: { code?: string; message?: string } | null }>, done: string) => {
@@ -329,7 +330,7 @@ function ProfileForms({ name, hasPassword, onChanged }: { name: string; hasPassw
     }
   };
   return (
-    <Section title={hasPassword ? '이름 · 비밀번호' : '이름'}>
+    <Section title="이름 · 비밀번호">
       <form
         className="form-inline"
         onSubmit={async (e) => {
@@ -340,35 +341,36 @@ function ProfileForms({ name, hasPassword, onChanged }: { name: string; hasPassw
         <label>
           이름 <input value={newName} maxLength={50} required onChange={(e) => setNewName(e.target.value)} />
         </label>
-        <button className="btn" disabled={busy || !newName.trim() || newName.trim() === name}>
+        <button className="btn" disabled={busy || demo || !newName.trim() || newName.trim() === name}>
           이름 저장
         </button>
       </form>
-      {hasPassword && (
-        <form
-          className="form-inline"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const ok = await run(
-              () => authClient.changePassword({ currentPassword: current, newPassword: next, revokeOtherSessions: true }),
-              '비밀번호를 바꿨습니다. 다른 기기의 로그인은 끊었습니다.',
-            );
-            if (ok) {
-              setCurrent('');
-              setNext('');
-            }
-          }}
-        >
-          <label>
-            현재 비밀번호 <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
-          </label>
-          <label>
-            새 비밀번호 <input type="password" autoComplete="new-password" minLength={10} maxLength={128} value={next} onChange={(e) => setNext(e.target.value)} />
-          </label>
-          <button className="btn" disabled={busy || !current || next.length < 10}>
-            비밀번호 바꾸기
-          </button>
-        </form>
+      {demo ? (
+        <div className="note note-warn" role="note">
+          공용 체험 계정은 여러 사람이 함께 쓰므로 이름·비밀번호를 바꿀 수 없습니다. 실제 이용은 본인 계정으로 하세요.
+        </div>
+      ) : (
+        <div className="stack-sm">
+          <p className="muted small">
+            {hasPassword ? '비밀번호는' : '이 계정은 소셜 로그인으로만 가입해 비밀번호가 없습니다. 비밀번호는'} 등록 이메일({email})로 받은 링크에서{' '}
+            {hasPassword ? '바꿉니다' : '새로 만들 수 있습니다(소셜 로그인은 그대로)'}. 링크는 1시간 동안 한 번만 쓸 수 있고, 새 비밀번호를 정하면 모든 기기에서 로그아웃됩니다.
+          </p>
+          <div>
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() =>
+                run(
+                  () => authClient.requestPasswordReset({ email, redirectTo: `${window.location.origin}/reset-password` }),
+                  `등록 이메일(${email})로 링크를 보냈습니다. 메일의 링크에서 새 비밀번호를 정하세요. 메일이 안 보이면 스팸함도 확인하세요.`,
+                )
+              }
+            >
+              {hasPassword ? '비밀번호 변경 링크 받기' : '비밀번호 만들기 링크 받기'}
+            </button>
+          </div>
+        </div>
       )}
       {msg && (
         <div className={`note ${msg.ok ? 'note-info' : 'note-error'}`} role={msg.ok ? 'status' : 'alert'}>

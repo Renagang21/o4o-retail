@@ -82,7 +82,7 @@ function MyView({ path, me, reload }: { path: MyPath; me: Me; reload: () => Prom
     case '/my/activity':
       return <Activity />;
     case '/my/profile':
-      return <AccountInfo user={me.user} onChanged={reload} />;
+      return <AccountInfo user={me.user} demo={me.demo} onChanged={reload} />;
     case '/my/ai':
       return <AiConnections mcpUrl={me.mcpUrl} email={me.user.email} />;
     case '/my/settings':
