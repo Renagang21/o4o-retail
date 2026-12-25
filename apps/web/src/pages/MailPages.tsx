@@ -41,6 +41,7 @@ export function ForgotPassword({ onBack }: { onBack: () => void }) {
   return (
     <form className="form" onSubmit={submit}>
       <p className="muted small">가입한 이메일을 입력하면 비밀번호를 다시 정하는 링크를 보내 드립니다.</p>
+      <p className="muted small">여러 사람이 함께 쓰는 공용 체험 계정에는 재설정 메일을 보내지 않습니다. 공용 체험 계정의 로그인 정보는 체험 안내를 확인하세요.</p>
       <Field label="이메일" required>
         <input name="email" type="email" autoComplete="email" />
       </Field>

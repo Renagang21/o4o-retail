@@ -1,4 +1,5 @@
 import { BrandMark, MainHomeLink } from '../brand';
+import { LoginLink } from '../parts/LoginLink';
 import {
   PUBLIC_INQUIRY_PRIVACY_NOTICE,
   publicInquiryKindLabel,
@@ -113,12 +114,10 @@ export function PublicLayout({ signedIn, children }: { signedIn: boolean; childr
             <SignedMenus />
           ) : (
             <>
-              <a className="btn btn-sm" href="/login">
-                로그인
-              </a>
-              <a className="btn btn-primary btn-sm" href="/signup">
+              <LoginLink className="btn btn-sm">로그인</LoginLink>
+              <LoginLink className="btn btn-primary btn-sm" initial="signup">
                 회원가입
-              </a>
+              </LoginLink>
             </>
           )}
         </nav>
@@ -303,12 +302,10 @@ export function HomePage({ signedIn }: { signedIn: boolean }) {
             </>
           ) : (
             <>
-              <a className="btn btn-primary" href="/signup">
+              <LoginLink className="btn btn-primary" initial="signup">
                 무료로 회원가입
-              </a>
-              <a className="btn" href="/login">
-                로그인
-              </a>
+              </LoginLink>
+              <LoginLink className="btn">로그인</LoginLink>
             </>
           )}
           <a className="btn" href="/find">
@@ -655,9 +652,13 @@ export function SupportPage({ signedIn }: { signedIn: boolean }) {
           <div className="pub-card">
             <strong>작업공간 문의함</strong>
             <span>로그인한 뒤 ‘My Home → 문의·개선 요청’에서 문의하면 처리 상황을 화면에서 볼 수 있습니다.</span>
-            <a className="btn btn-sm" href={signedIn ? '/' : '/login'}>
-              {signedIn ? '작업공간으로' : '로그인'}
-            </a>
+            {signedIn ? (
+              <a className="btn btn-sm" href="/">
+                작업공간으로
+              </a>
+            ) : (
+              <LoginLink className="btn btn-sm">로그인</LoginLink>
+            )}
           </div>
         </div>
       </section>
