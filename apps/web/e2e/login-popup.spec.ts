@@ -88,3 +88,40 @@ test('/login 직접 진입은 지금처럼 화면이다(팝업 아님)', async (
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('tab', { name: '로그인' })).toHaveAttribute('aria-selected', 'true');
 });
+
+test('공용 체험 계정 버튼: 서버가 값을 줄 때만 보이고 기존 이메일 로그인으로 들어간다(AI 연결 로그인에는 없음)', async ({ page, browser }) => {
+  // 서버 조건 확인(보호·Demo 지정·비밀번호 일치)은 API 시험(demo-login-button)이 본다. 여기서는 응답에 합성 값을 더해 화면만 본다
+  const other = await browser.newContext();
+  const { email } = await signUp(other.request, 'demo-btn');
+  await other.close();
+  await page.goto('/about');
+  await page.getByRole('banner').getByRole('link', { name: '로그인', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '로그인' }).getByRole('button', { name: '공용 체험 계정으로 둘러보기' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await page.route('**/api/public/features', async (route) => {
+    const res = await route.fetch();
+    route.fulfill({ response: res, json: { ...(await res.json()), demoLogin: { email, password: PASSWORD } } });
+  });
+  await page.goto('/login?client_id=abc&response_type=code');
+  await expect(page.getByRole('tab', { name: '로그인' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '공용 체험 계정으로 둘러보기' })).toHaveCount(0);
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/about');
+    if (width < 640) await page.getByRole('button', { name: '메뉴' }).click();
+    await page.getByRole('banner').getByRole('link', { name: '로그인', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '로그인' });
+    await expect(dialog.getByRole('button', { name: '공용 체험 계정으로 둘러보기' })).toBeVisible();
+    await expect(dialog.getByText('여러 사람이 함께 쓰는 체험 계정')).toBeVisible();
+    expect(await overflow(page), `demo button @${width}`).toBeLessThanOrEqual(1);
+    if (shots) await page.screenshot({ path: `${shots}/demo-button-${width}.png` });
+    await dialog.getByRole('button', { name: '닫기' }).click();
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole('banner').getByRole('link', { name: '로그인', exact: true }).click();
+  await page.getByRole('dialog', { name: '로그인' }).getByRole('button', { name: '공용 체험 계정으로 둘러보기' }).click();
+  await expect(page).toHaveURL(/\/about$/);
+  await expect(page.getByRole('banner').getByRole('link', { name: '로그인', exact: true })).toHaveCount(0);
+});

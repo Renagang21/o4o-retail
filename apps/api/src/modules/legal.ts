@@ -2,6 +2,7 @@ import {
   acceptPoliciesInput,
   consentPolicyKinds,
   legalProfileInput,
+  legalProfilePrivateKeys,
   policyAudienceLabel,
   policyAudiences,
   policyChangeTypeLabel,
@@ -165,7 +166,9 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
   app.get('/api/public/legal-profile', async () => {
     const row = await db.query.legalProfile.findFirst();
     const data = row?.data ?? {};
-    return Object.fromEntries(Object.entries(data).filter(([, v]) => v));
+    // 공개 체험 계정 칸은 하단 정보가 아니다(로그인 화면 버튼은 /api/public/features 가 조건을 확인한 뒤에만 준다)
+    const hidden: readonly string[] = legalProfilePrivateKeys;
+    return Object.fromEntries(Object.entries(data).filter(([k, v]) => v && !hidden.includes(k)));
   });
 
   // ── 회원 ─────────────────────────────────────────

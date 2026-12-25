@@ -1,6 +1,7 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import type { Db, DbOrTx } from './db/client.js';
-import { memberships, organizations, user } from './db/schema/index.js';
+import { verifyPassword } from 'better-auth/crypto';
+import { account, legalProfile, memberships, organizations, platformAdmins, user } from './db/schema/index.js';
 import { audit } from './audit.js';
 import { AppError } from './http/errors.js';
 import type { Permission } from './http/permissions.js';
@@ -184,4 +185,48 @@ export async function designateDemo(
     });
   }
   return { users: users.map((u) => ({ ...u, demo: p.apply ? p.on : u.demo })), orgs: orgs.map(({ sandbox: _s, ...o }) => ({ ...o, demo: p.apply ? p.on : o.demo })) };
+}
+
+/**
+ * 로그인 화면 '공용 체험 계정으로 둘러보기' 버튼에 줄 공개 체험 계정(o4o-management #45 8057240074).
+ * 값은 운영자가 하단 사업자 정보 설정(legal_profile)의 공개 체험 계정 칸에 적은 것뿐이다(새 설정·관리 화면 없음).
+ * 아래를 모두 만족할 때만 준다. 하나라도 아니면 undefined(버튼과 값 모두 숨김):
+ * - 보호(DEMO_PROTECT)가 켜져 있다
+ * - 그 이메일 계정이 Demo 로 지정되어 있고, 시험·심사용(sandbox) 계정이나 운영 관리자가 아니며, Demo 가 아닌 사업체에 속하지 않는다
+ * - 적힌 비밀번호가 그 계정의 비밀번호와 맞다(잘못 적은 값이나 다른 계정 비밀번호를 내보내지 않게)
+ * 비밀번호 확인은 느린 해시라 같은 설정·같은 해시면 5분 동안 결과를 다시 쓴다.
+ */
+let demoLoginCache: { key: string; at: number; value: { email: string; password: string } | undefined } | null = null;
+export async function publicDemoLogin(db: Db, now = Date.now()): Promise<{ email: string; password: string } | undefined> {
+  if (!demoEnabled()) return undefined;
+  try {
+    const row = await db.query.legalProfile.findFirst();
+    const data = (row?.data ?? {}) as { demoLoginEmail?: string; demoLoginPassword?: string };
+    const email = data.demoLoginEmail?.trim().toLowerCase();
+    const password = data.demoLoginPassword ?? '';
+    if (!email || !password) return undefined;
+    const [u] = await db
+      .select({ id: user.id, demo: user.demo, sandbox: user.sandbox, hash: account.password })
+      .from(user)
+      .innerJoin(account, and(eq(account.userId, user.id), eq(account.providerId, 'credential')))
+      .where(eq(user.email, email))
+      .limit(1);
+    if (!u?.hash || u.demo !== true || u.sandbox === true) return undefined;
+    const [admin] = await db.select({ id: platformAdmins.userId }).from(platformAdmins).where(eq(platformAdmins.userId, u.id)).limit(1);
+    if (admin) return undefined;
+    const [realOrg] = await db
+      .select({ id: memberships.orgId })
+      .from(memberships)
+      .innerJoin(organizations, eq(organizations.id, memberships.orgId))
+      .where(and(eq(memberships.userId, u.id), ne(organizations.demo, true)))
+      .limit(1);
+    if (realOrg) return undefined;
+    const key = `${email}\u0000${password}\u0000${u.hash}`;
+    if (demoLoginCache && demoLoginCache.key === key && now - demoLoginCache.at < 5 * 60_000) return demoLoginCache.value;
+    const value = (await verifyPassword({ hash: u.hash, password })) ? { email, password } : undefined;
+    demoLoginCache = { key, at: now, value };
+    return value;
+  } catch {
+    return undefined;
+  }
 }

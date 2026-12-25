@@ -131,7 +131,16 @@ export const legalProfileInput = z.object({
   hosting: opt(80),
   /** 고객센터 운영시간, 예: 평일 10:00~17:00 (점심 12:00~13:00, 주말·공휴일 휴무) */
   supportHours: opt(80),
+  /**
+   * 공개 체험(Demo) 계정 로그인 정보(o4o-management #45 8057240074). 대표자가 공개를 승인한 Demo 전용 값만 적는다.
+   * 하단 사업자 정보로는 내보내지 않는다. 서버가 보호(DEMO_PROTECT)·Demo 지정·비밀번호 일치를 확인했을 때만
+   * 로그인 화면의 '공용 체험 계정으로 둘러보기' 버튼에 쓴다(/api/public/features 의 demoLogin)
+   */
+  demoLoginEmail: opt(120),
+  demoLoginPassword: opt(128),
 });
+/** 하단 사업자 정보(/api/public/legal-profile)로 내보내지 않는 칸 */
+export const legalProfilePrivateKeys = ['demoLoginEmail', 'demoLoginPassword'] as const;
 export type LegalProfileInput = z.infer<typeof legalProfileInput>;
 
 /** PG(결제대행) 신청 전 공개 화면 점검 항목 */

@@ -75,7 +75,7 @@ export function AuthPage({ initial = 'signin' }: { initial?: 'signin' | 'signup'
 export function AuthPanel({ initial = 'signin', popup = false, next: popupNext }: { initial?: 'signin' | 'signup'; popup?: boolean; next?: string }) {
   const next = popupNext ?? nextPath();
   const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>(initial);
-  const { mail: mailOn, social, loaded } = usePublicFeatures();
+  const { mail: mailOn, social, loaded, demoLogin } = usePublicFeatures();
   // 이메일 가입은 인증 메일을 보내야 끝나므로, 메일 발송이 꺼져 있으면 받지 않는다(소셜 가입은 그대로)
   const emailSignupOff = mode === 'signup' && loaded && !mailOn;
   /** 가입 신청 뒤 인증 메일을 보낸 주소(인증 링크를 눌러야 가입이 끝난다) */
@@ -108,14 +108,16 @@ export function AuthPanel({ initial = 'signin', popup = false, next: popupNext }
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const email = String(f.get('email'));
-    const password = String(f.get('password'));
+    await signInWith(String(f.get('email')), String(f.get('password')), String(f.get('name') ?? ''));
+  };
+  /** 이메일 로그인·가입(기존 signIn.email·signUp.email). 공용 체험 버튼도 같은 로그인 호출을 쓴다 */
+  const signInWith = async (email: string, password: string, name = '', asMode: typeof mode = mode) => {
     setBusy(true);
     setError(null);
     const res =
-      mode === 'signin'
+      asMode === 'signin'
         ? await authClient.signIn.email({ email, password, callbackURL: verifyCallback() })
-        : await authClient.signUp.email({ email, password, name: String(f.get('name')), callbackURL: verifyCallback() });
+        : await authClient.signUp.email({ email, password, name, callbackURL: verifyCallback() });
     if (res.error) {
       setBusy(false);
       // 인증을 마치지 않은 계정의 로그인: 서버가 인증 메일을 다시 보낸다(링크는 가려던 곳으로 돌아온다)
@@ -123,7 +125,7 @@ export function AuthPanel({ initial = 'signin', popup = false, next: popupNext }
       return setError(authFailMessage(res.error));
     }
     // 이메일 가입은 인증 메일의 링크를 눌러야 끝난다. 약관 동의·만 14세 확인은 인증 뒤 첫 동의 화면에서 기록한다
-    if (mode === 'signup') {
+    if (asMode === 'signup') {
       setBusy(false);
       setResent(false);
       return setSentTo(email);
@@ -198,6 +200,21 @@ export function AuthPanel({ initial = 'signin', popup = false, next: popupNext }
           </div>
         ) : (
         <>
+        {demoLogin && mode === 'signin' && !oauth && (
+          <div className="stack-sm">
+            <button type="button" className="btn" disabled={busy} onClick={() => void signInWith(demoLogin.email, demoLogin.password, '', 'signin')}>
+              공용 체험 계정으로 둘러보기
+            </button>
+            <small className="muted">
+              여러 사람이 함께 쓰는 체험 계정({demoLogin.email})입니다. 합성 자료만 있고 계정·결제·발송·PC 작업은 막혀 있습니다. 실제 이름·연락처·주문 정보는 적지 마세요.
+            </small>
+            {error && !showEmail && (
+              <div className="note note-error" role="alert">
+                {error}
+              </div>
+            )}
+          </div>
+        )}
         <SocialLoginButtons providers={social} mode={mode} next={next} errorTo={popup ? `/login?next=${encodeURIComponent(next)}` : undefined} />
         {social.length > 0 && (
           <button type="button" className="btn btn-email-toggle" aria-expanded={showEmail} aria-controls="email-auth" onClick={() => setEmailOpen((v) => !v)}>

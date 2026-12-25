@@ -1,4 +1,5 @@
 import { mailSettingsInput } from '@o4o-retail/shared';
+import { publicDemoLogin } from '../demo.js';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { user, userMailPrefs } from '../db/schema/index.js';
@@ -20,10 +21,15 @@ export function mailRoutes(app: FastifyInstance, ctx: RequestContext, alimtalk: 
     return jobStatus(ctx.db, new Date(), ctx.jobs);
   });
 
-  app.get('/api/public/features', async () => ({
-    mail: !!ctx.mailer,
-    social: SOCIAL_PROVIDERS.filter((p) => !!ctx.auth.options.socialProviders?.[p]),
-  }));
+  app.get('/api/public/features', async () => {
+    // 공개 체험 계정: 보호·Demo 지정·비밀번호 일치를 서버가 확인했을 때만(demo.ts publicDemoLogin)
+    const demoLogin = await publicDemoLogin(db);
+    return {
+      mail: !!ctx.mailer,
+      social: SOCIAL_PROVIDERS.filter((p) => !!ctx.auth.options.socialProviders?.[p]),
+      ...(demoLogin ? { demoLogin } : {}),
+    };
+  });
 
   app.get('/api/me/mail-settings', async (request) => {
     const actor = await requireActor(ctx, request);

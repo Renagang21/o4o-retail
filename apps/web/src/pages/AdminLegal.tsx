@@ -607,6 +607,11 @@ const fields: [string, string][] = [
   ['hosting', '호스팅 제공자'],
   ['supportHours', '고객센터 운영시간'],
 ];
+/** 공개 체험 계정(하단에는 보이지 않음). 보호가 켜져 있고 Demo 로 지정된 계정의 맞는 비밀번호일 때만 로그인 화면 버튼에 쓰인다 */
+const demoFields: [string, string][] = [
+  ['demoLoginEmail', '공개 체험 계정 이메일'],
+  ['demoLoginPassword', '공개 체험 계정 비밀번호'],
+];
 
 const readinessLabel: Record<PgReadinessKey, string> = {
   'profile.companyName': '상호',
@@ -667,6 +672,17 @@ function LegalProfileForm({ onSaved }: { onSaved: () => void }) {
           <label key={k}>
             {label}
             <input value={form[k] ?? ''} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
+          </label>
+        ))}
+      </div>
+      <p className="small muted">
+        공개 체험 계정: 대표자가 공개를 승인한 공용 체험(Demo) 계정만 적습니다. 적은 값은 누구나 보는 로그인 화면의 ‘공용 체험 계정으로 둘러보기’ 단추에 쓰입니다. 보호가 켜져 있고 그 계정이 Demo 로 지정되어 있으며 비밀번호가 맞을 때만 단추가 보이고, 하단 사업자 정보에는 나오지 않습니다.
+      </p>
+      <div className="form grid-2">
+        {demoFields.map(([k, label]) => (
+          <label key={k}>
+            {label}
+            <input value={form[k] ?? ''} autoComplete="off" onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
           </label>
         ))}
       </div>
