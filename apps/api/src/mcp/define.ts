@@ -92,6 +92,11 @@ export interface McpTool<S extends ZodRawShape = ZodRawShape> {
     handle: (ctx: PersonalCtx, input: Record<string, unknown>) => Promise<unknown>;
   };
   handle: (ctx: ToolCtx, input: z.infer<z.ZodObject<S>>) => Promise<unknown>;
+  /**
+   * 공용 체험 가상 처리기(외부 AI PC 3개, o4o-management #45 B안). 보호 ON·Demo 매장·Demo 계정이 모두 맞을 때만 handle 대신 부른다.
+   * 이름·입력·동의·권한 검사는 같고, 실제 업무 함수(기기·작업 큐)를 부르지 않는다. 없으면 그 도구는 지금처럼 막힌다.
+   */
+  demoVirtual?: (ctx: ToolCtx, input: z.infer<z.ZodObject<S>>) => Promise<unknown>;
 }
 
 /** 사업체 없이 로그인 회원 본인 것으로 처리할 때의 실행 정보 */

@@ -161,6 +161,8 @@ const verbLabel: Record<string, string> = {
   replaced_photos_purged: '바뀐 사진 정리',
   withdrawn: '탈퇴 처리',
   social_linked: '소셜 계정 연결',
+  demo_designated: '공용 체험(Demo) 지정',
+  demo_released: '공용 체험(Demo) 해제',
   social_unlinked: '소셜 계정 해제',
   price_set: '이용료 설정',
   reconciled: '결제 대조',

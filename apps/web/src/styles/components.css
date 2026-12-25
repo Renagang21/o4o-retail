@@ -31,7 +31,8 @@
 .table td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .table tr:last-child td { border-bottom: 0; }
 .table select { max-width: 100%; width: 100%; }
-.table-scroll { overflow-x: auto; }
+/* position: 표 안의 화면 읽기 전용 글자(.sr-only, absolute)가 스크롤 상자 밖으로 나가 문서 폭을 넓히지 않게 한다 */
+.table-scroll { overflow-x: auto; position: relative; }
 .num { text-align: right; white-space: nowrap; }
 .mono { font-family: var(--font-mono); font-size: var(--text-body-sm); color: var(--muted); }
 .actions { text-align: right; white-space: nowrap; }
@@ -131,6 +132,8 @@ ul.pick { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 .note-ok { background: var(--ok-soft); color: var(--ok); }
 .note-warn { background: var(--warn-soft); color: var(--warn); }
 .note-error { background: var(--bad-soft); color: var(--bad); }
+/* 공용 체험(Demo) 안내 띠: 아래 사업체 머리와 띄운다 */
+.demo-notice { margin-bottom: var(--space-3); }
 .notice { border: 1px solid var(--line); background: var(--surface-2); border-radius: var(--radius); padding: var(--space-2h) 14px; margin: 10px 0; display: flex; flex-direction: column; gap: 6px; }
 .notice ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: var(--space-1); }
 .notice-band { border-radius: var(--radius-md); padding: 10px 14px; margin: 0 0 14px; font-size: 0.9rem; line-height: 1.55; }

@@ -131,6 +131,11 @@ const schema = z.object({
    */
   SPACES_ENABLED: z.enum(['true', 'false', 'admin']).default('false'),
   /**
+   * 공용 체험(Demo) 매장의 기본 시연 자료 기준 시각(ISO). 이 시각까지 만든 Demo 매장(organizations.demo) 자료는 고치거나 지울 수 없고,
+   * 뒤에 만든 자료만 정리 대상이다(demo-data.ts). 비우면 꺼짐(기본). 실제 전환은 대표자 결정 뒤
+   */
+  DEMO_BASE_UNTIL: z.iso.datetime({ offset: true }).optional(),
+  /**
    * 이 서비스가 열지 않는 업무 공간(쉼표나 공백 구분, 예: funding,campaign — 배포 명령에서는 공백). 하위 주소를 만들지 않고 화면 링크·메뉴도 내지 않는다.
    * 상품 런칭·캠페인을 약국 공동 공간으로 보내는 서비스용(retailtok). 상품 런칭(funding)·캠페인(campaign)만 끌 수 있다.
    */
@@ -144,6 +149,13 @@ const schema = z.object({
    * 비우면 결제(토스)가 설정된 경우에만 켠다. 결제를 받을 수 없을 때 매장 업무가 막히지 않게 하기 위함이다.
    */
   SUBSCRIPTION_ENFORCEMENT: z.enum(['on', 'off']).optional(),
+  /** 공용 체험(Demo) 계정·매장 보호(demo.ts). 기본 꺼짐. 켜도 운영자가 지정한 계정·매장에만 적용한다 */
+  DEMO_PROTECT: z.enum(['on', 'off']).default('off'),
+  /** Demo 계정 앞으로 가는 메일 가운데 보내도 되는 지정 운영자 주소(쉼표로 구분). 비우면 Demo 계정에는 메일을 보내지 않는다 */
+  DEMO_MAIL_ALLOW: z
+    .string()
+    .optional()
+    .transform((v) => (v ?? '').split(/[\s,]+/).filter(Boolean)),
 });
 
 export type Env = z.infer<typeof schema>;

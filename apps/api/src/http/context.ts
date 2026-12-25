@@ -12,6 +12,7 @@ import { memberships, organizations, platformAdmins, session as sessionTable, us
 import { AppError, forbidden, unauthorized } from './errors.js';
 import { permissions, type Permission } from './permissions.js';
 import { allowedWhenLimited, storeServiceLimited, subscriptionRequired } from './service-gate.js';
+import { assertDemoAllowed, demoEnabled, demoVirtualMatch } from '../demo.js';
 import { ADMIN_ABSOLUTE_SECONDS, type AdminAuth } from '../admin-auth.js';
 
 export interface Actor {
@@ -23,10 +24,13 @@ export interface Actor {
 export interface OrgScope {
   actor: Actor;
   /** sandbox: 시험·심사용 사업체(공용 목록은 같은 쪽 사업체 자료만 보인다) */
-  org: { id: string; kind: OrgKind; name: string; sandbox?: boolean };
+  /** demo: 공용 체험 매장(demo.ts). DEMO_PROTECT 가 켜져 있을 때만 true(스위치 하나로 모든 Demo 보호가 함께 켜지고 꺼진다) */
+  org: { id: string; kind: OrgKind; name: string; sandbox?: boolean; demo?: boolean };
   role: MemberRole;
   /** 매장 구독이 없거나 끝나 업무가 제한된 상태(조회·내보내기·재구독·해지·양도만 된다) */
   serviceLimited?: boolean;
+  /** 공용 체험 가상 처리(demoVirtualMatch). 이 범위로는 그 도구의 가상 처리기만 부른다(실제 업무 함수 금지) */
+  demoVirtual?: true;
 }
 
 export interface RequestContext {
@@ -158,6 +162,8 @@ export async function resolveOrgScope(
   actor: Actor,
   orgId: string | undefined,
   permission: Permission,
+  /** demoVirtual: 가상 처리기가 있는 도구(외부 AI PC 3개). 보호 ON·Demo 매장·Demo 계정이 모두 맞으면 막지 않고 가상 범위로 돌려준다 */
+  opts: { demoVirtual?: boolean } = {},
 ): Promise<OrgScope> {
   const parsed = orgIdSchema.safeParse(orgId);
   if (!parsed.success) {
@@ -170,6 +176,7 @@ export async function resolveOrgScope(
       kind: organizations.kind,
       name: organizations.name,
       sandbox: organizations.sandbox,
+      demo: organizations.demo,
       orgStatus: organizations.status,
       role: memberships.role,
       memberStatus: memberships.status,
@@ -199,7 +206,11 @@ export async function resolveOrgScope(
     throw forbidden('현재 역할로는 할 수 없는 작업입니다.');
   }
 
-  const scope: OrgScope = { actor, org: { id: row.orgId, kind: row.kind, name: row.name, sandbox: row.sandbox }, role: row.role };
+  // 공용 체험(Demo) 보호: 화면·외부 AI 가 함께 지나는 곳에서 막는다(꺼져 있으면 아무것도 하지 않음)
+  const virtual = opts.demoVirtual === true && (await demoVirtualMatch(db, { orgDemo: row.demo, userId: actor.userId, permission }));
+  if (!virtual) await assertDemoAllowed(db, { orgDemo: row.demo, userId: actor.userId, permission });
+  const scope: OrgScope = { actor, org: { id: row.orgId, kind: row.kind, name: row.name, sandbox: row.sandbox, demo: row.demo && demoEnabled() }, role: row.role };
+  if (virtual) scope.demoVirtual = true;
   if (row.kind === 'store' && (await storeServiceLimited(db, row.orgId))) {
     scope.serviceLimited = true;
     if (!allowedWhenLimited(permission)) throw subscriptionRequired();

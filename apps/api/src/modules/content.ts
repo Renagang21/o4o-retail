@@ -1,3 +1,4 @@
+import { assertNotDemoUpload } from '../demo.js';
 import { announceStore } from '../indexnow.js';
 import {
   CONTENT_ASSET_BYTES_MAX,
@@ -43,6 +44,7 @@ import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { isMemberCoop } from '../http/coop-access.js';
 import { contentAssetKey, putThenRecord, readAssetBytes, sniffImage, storageUnavailable, type FileStore } from '../storage.js';
 import { priorRequest, recordRequest, requestFingerprint } from '../http/idempotency.js';
+import { guardDemoBase } from '../demo-data.js';
 
 /*
  * 콘텐츠 자료함·채널 (업무 02, IR 2장·5장).
@@ -200,6 +202,7 @@ const replay = (tx: DbOrTx, scope: OrgScope, requestId: string, fp: string) => p
 
 /** 만들기·고치기. 외부 AI 경로(mcp:*)는 draft 만 고칠 수 있다. */
 export async function saveContent(db: DbOrTx, scope: OrgScope, input: SaveContentInput, channel: string) {
+  if (input.contentId) await guardDemoBase(db, scope, 'content', input.contentId);
   const fp = requestFingerprint('content.save', input);
   const result = await db.transaction(async (tx) => {
     await tx.execute(lock(scope.org.id));
@@ -253,6 +256,7 @@ export async function saveContent(db: DbOrTx, scope: OrgScope, input: SaveConten
 }
 
 export async function setContentStatus(db: Db, scope: OrgScope, id: string, expectedVersion: number, status: ContentStatus) {
+  await guardDemoBase(db, scope, 'content', id);
   await db.transaction(async (tx) => {
     const row = await load(tx, scope.org.id, id, true);
     assertVersion(row, expectedVersion);
@@ -566,6 +570,7 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
     const scope = await requireOrg(ctx, request, 'content.write');
     const { id } = idParam.parse(request.params);
     const { expectedVersion } = version.parse(request.body);
+    await guardDemoBase(db, scope, 'content', id);
     await db.transaction(async (tx) => {
       const row = await load(tx, scope.org.id, id, true);
       assertVersion(row, expectedVersion);
@@ -671,6 +676,8 @@ export function contentRoutes(app: FastifyInstance, ctx: RequestContext, opts: {
   });
   app.post('/api/org/content-assets', { bodyLimit: Math.ceil((CONTENT_ASSET_BYTES_MAX * 4) / 3) + 64 * 1024 }, async (request) => {
     const scope = await requireOrg(ctx, request, 'content.write');
+    // 공용 체험(Demo)에는 파일을 올리지 않는다(실제 사진·개인정보가 여러 사람이 보는 곳에 남지 않게)
+    await assertNotDemoUpload(db, scope);
     const input = uploadAssetInput.parse(request.body);
     const rightsOk = input.rightsConfirmed === true && input.rightsTermsVersion === PHOTO_RIGHTS_TERMS.version;
     if ((scope.org.kind === 'supplier' || scope.org.kind === 'cooperative') && !rightsOk) {

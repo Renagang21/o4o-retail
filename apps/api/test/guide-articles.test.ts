@@ -85,8 +85,8 @@ describe('영상 가이드(운영 글 guide)', () => {
     expect((await admin.request('GET', '/api/admin/community/articles')).body.some((a: { id: string }) => a.id === created.body.id)).toBe(true);
   });
 
-  it('유튜브 개별 시청 주소가 아니면 저장하지 않는다(채널·재생목록 전용·쇼츠·주소 없음)', async () => {
-    for (const linkUrl of ['https://www.youtube.com/@o4o-sample', 'https://www.youtube.com/playlist?list=PL1234567890', 'https://www.youtube.com/shorts/RetailAAA01', 'https://vimeo.com/123456', null]) {
+  it('유튜브 개별 시청 주소·외부 HTTPS MP4 가 아니면 저장하지 않는다(채널·재생목록 전용·쇼츠·http·다른 형식·내부 주소)', async () => {
+    for (const linkUrl of ['https://www.youtube.com/@o4o-sample', 'https://www.youtube.com/playlist?list=PL1234567890', 'https://www.youtube.com/shorts/RetailAAA01', 'https://vimeo.com/123456', 'http://media.example.com/g.mp4', 'https://media.example.com/g.webm', 'https://localhost/g.mp4']) {
       const res = await admin.request('POST', '/api/admin/community/articles', { body: { ...guide('[시험] 잘못된 주소', 'x'), linkUrl } });
       expect(res.status, String(linkUrl)).toBe(400);
     }
@@ -138,5 +138,44 @@ describe('영상 가이드(운영 글 guide)', () => {
     expect(rtList.some((v) => v.title.includes('Retail '))).toBe(false);
     // Retail 운영자는 retailtok 의 글을 고칠 수 없다(그 DB 에 없는 글)
     expect((await admin.request('POST', `/api/admin/community/articles/${t.body.id}`, { body: guide('[시험] 넘보기', 'https://youtu.be/RetailNOP06') })).status).toBe(404);
+  });
+  it('외부 HTTPS MP4: 등록 → 같은 가이드에서 교체(MP4↔YouTube) → 영상만 제거해도 본문은 남고 목록에서만 빠진다', async () => {
+    const body = '[시험] 매장 첫 설정 순서\n1. 상품 엑셀 올리기\n2. 가격 확인';
+    const save = (id: string | null, linkUrl: string | null, published = true) =>
+      admin.request('POST', id ? `/api/admin/community/articles/${id}` : '/api/admin/community/articles', {
+        body: { kind: 'guide', title: '[시험] Retail MP4 가이드', summary: '[시험] 요약', body, linkUrl, published },
+      });
+    const created = await save(null, 'https://media.example.com/guide/start.mp4#t=3');
+    expect(created.status).toBe(201);
+    expect(created.body.linkUrl).toBe('https://media.example.com/guide/start.mp4');
+    expect((await pub(retail)).body.find((v) => v.id === created.body.id)).toEqual({ id: created.body.id, title: '[시험] Retail MP4 가이드', summary: '[시험] 요약', url: 'https://media.example.com/guide/start.mp4' });
+    // 교체: 다른 MP4 → 유튜브 → 다시 MP4
+    expect((await save(created.body.id, 'https://cdn.example.org/v2/start.mp4')).status).toBe(200);
+    expect((await pub(retail)).body.find((v) => v.id === created.body.id)?.url).toBe('https://cdn.example.org/v2/start.mp4');
+    expect((await save(created.body.id, 'https://youtu.be/RetailMIX10')).body.linkUrl).toBe('https://www.youtube.com/watch?v=RetailMIX10');
+    expect((await pub(retail)).body.find((v) => v.id === created.body.id)?.url).toBe('https://www.youtube.com/watch?v=RetailMIX10');
+    expect((await save(created.body.id, 'https://cdn.example.org/v3/start.mp4')).status).toBe(200);
+    // 영상만 제거: 글(제목·요약·본문·게시 상태)은 그대로, 공개 목록에서는 빠진다
+    const removed = await save(created.body.id, null);
+    expect(removed.status).toBe(200);
+    expect(removed.body).toMatchObject({ title: '[시험] Retail MP4 가이드', summary: '[시험] 요약', body, linkUrl: null });
+    expect((await pub(retail)).body.some((v) => v.id === created.body.id)).toBe(false);
+    const kept = ((await admin.request('GET', '/api/admin/community/articles')).body as { id: string; body: string; linkUrl: string | null }[]).find((a) => a.id === created.body.id);
+    expect(kept).toMatchObject({ body, linkUrl: null });
+    // 다시 영상을 넣으면 같은 글이 목록에 돌아온다
+    await save(created.body.id, 'https://media.example.com/guide/start.mp4');
+    expect((await pub(retail)).body.some((v) => v.id === created.body.id)).toBe(true);
+    await save(created.body.id, 'https://media.example.com/guide/start.mp4', false);
+  });
+
+  it('MP4 가이드도 서비스별로 나뉘고, 권한 없는 사람은 저장하지 못한다', async () => {
+    const t = await rtAdmin.request('POST', '/api/admin/community/articles', { body: guide('[시험] retailtok MP4', 'https://media.example.com/tok/free.mp4') });
+    expect(t.status).toBe(201);
+    expect((await pub(rt)).body.map((v) => v.url)).toContain('https://media.example.com/tok/free.mp4');
+    expect((await pub(retail)).body.some((v) => v.url.includes('/tok/'))).toBe(false);
+    expect((await admin.request('POST', `/api/admin/community/articles/${t.body.id}`, { body: guide('[시험] 넘보기', 'https://media.example.com/x.mp4') })).status).toBe(404);
+    const member = await signUp(retail, 'guide-mp4-member');
+    expect((await member.request('POST', '/api/admin/community/articles', { body: guide('[시험] 막혀야 함', 'https://media.example.com/x.mp4') })).status).toBe(403);
+    await rtAdmin.request('POST', `/api/admin/community/articles/${t.body.id}`, { body: guide('[시험] retailtok MP4', 'https://media.example.com/tok/free.mp4', false) });
   });
 });

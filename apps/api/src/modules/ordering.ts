@@ -31,6 +31,7 @@ import { z } from 'zod';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
 import { sameSandboxOrg, verifiedProductFor } from '../db/sandbox.js';
+import { demoEnabled, demoProtected } from '../demo.js';
 import {
   coopSupplyProposalItems,
   coopSupplyProposals,
@@ -48,6 +49,7 @@ import { listNotifications, markNotificationsSeen, notify } from '../notify.js';
 import { activeCoopTerms, checkEventLimits } from './coop.js';
 import { kstDate } from '../time.js';
 import { priorRequest, recordRequest, requestFingerprint } from '../http/idempotency.js';
+import { guardDemoBase } from '../demo-data.js';
 
 /*
  * 매장 → 공급자 발주 (약국 O4O 공급 상품·발주 작업대·주문·공급자 처리 계승).
@@ -258,6 +260,7 @@ export async function checkDraftItems(tx: DbOrTx, scope: OrgScope, supplierOrgId
 
 /** expectedUpdatedAt: 확인한 때의 updatedAt. 주면 잠금 안에서 비교해 그사이 바뀌었으면 고치지 않는다(외부 AI 는 필수) */
 export async function updateOrderDraft(db: Db, scope: OrgScope, id: string, input: UpdateOrderDraftInput, expectedUpdatedAt?: string) {
+  await guardDemoBase(db, scope, 'order', id);
   await db.transaction(async (tx) => {
     const row = await lockStoreOrder(tx, scope, id);
     if (row.status !== 'draft') throw invalidState(row, '보낸 발주는 고칠 수 없습니다. 취소하고 새로 작성하세요.');
@@ -297,12 +300,14 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
     const supplierOrgId = row.supplierOrgId ?? input.supplierOrgId;
     if (!supplierOrgId) throw badRequest('ORDER_SUPPLIER', '받을 공급자를 정하지 않았습니다.', '공급 상품 목록에서 공급자를 고른 뒤 보내세요.');
     const [supplier] = await tx
-      .select({ id: organizations.id, name: organizations.name })
+      .select({ id: organizations.id, name: organizations.name, demo: organizations.demo })
       .from(organizations)
       .where(
         and(eq(organizations.id, supplierOrgId), eq(organizations.kind, 'supplier'), eq(organizations.status, 'active'), sameSandboxOrg(scope.org.sandbox)),
       );
     if (!supplier) throw notFound('공급자');
+    // 공용 체험(Demo) 공급자(공개 시범 공급자)에는 실제 발주를 보내지 않는다(받아 처리할 사람이 없다)
+    if (supplier.demo && demoEnabled()) throw demoProtected();
     // 조합 공급 조건: 회원 자격과 적용 중 조건을 지금 다시 확인한다
     // supplyProposalId 를 주면 그 조건(이벤트 공급 포함), 없으면 상시 조합가
     const coop = input.cooperativeOrgId
@@ -418,6 +423,7 @@ export async function submitOrder(db: Db, scope: OrgScope, id: string, input: Su
 
 /** 매장 취소: 초안이거나 공급자가 접수하기 전까지만 */
 export async function cancelOrder(db: Db, scope: OrgScope, id: string, reason?: string) {
+  await guardDemoBase(db, scope, 'order', id);
   await db.transaction(async (tx) => {
     const row = await lockStoreOrder(tx, scope, id);
     if (row.status !== 'draft' && row.status !== 'submitted') {

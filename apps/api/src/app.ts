@@ -10,6 +10,7 @@ import { dataBundleRoutes } from './exports/data-bundle.js';
 import { exportRoutes } from './exports/routes.js';
 import { accountRoutes } from './modules/account.js';
 import { legalRoutes } from './modules/legal.js';
+import { configureDemoData } from './demo-data.js';
 import { pcRoutes } from './modules/pc.js';
 import { ledgerRoutes } from './modules/ledger.js';
 import { configureIndexNow } from './indexnow.js';
@@ -29,6 +30,7 @@ import { sessionCookieHygiene } from './http/session-cookies.js';
 import { originCheck } from './http/origin.js';
 import { appOrigins, retailtokOrigin, siteInfo } from './http/spaces.js';
 import { configureServiceGate, configureSubscriptionOffered } from './http/service-gate.js';
+import { configureDemo } from './demo.js';
 import { ADMIN_ABSOLUTE_SECONDS, ADMIN_AUTH_BASE_PATH, ADMIN_IDLE_SECONDS, createAdminAuth, type GoogleOverride } from './admin-auth.js';
 import { adminRefreshCookies, requireAdminWork } from './http/context.js';
 import { serveWebApp } from './http/static.js';
@@ -90,11 +92,14 @@ export async function buildApp(
   const toss = opts.toss ?? (env.TOSS_SECRET_KEY ? createTossClient(env.TOSS_SECRET_KEY) : null);
   // 매장 구독 제한: 비우면 결제를 받을 수 있을 때만 켠다
   const retailtokService = env.APP_SERVICE === 'retailtok';
+  configureDemo({ on: env.DEMO_PROTECT === 'on', mailAllow: env.DEMO_MAIL_ALLOW });
   configureServiceGate(db, !retailtokService && (env.SUBSCRIPTION_ENFORCEMENT ?? (toss ? 'on' : 'off')) === 'on');
   configureSubscriptionOffered(db, !retailtokService);
   configureServiceName(env.APP_SERVICE);
   const box = env.BILLING_ENCRYPTION_KEY ? createSecretBox(env.BILLING_ENCRYPTION_KEY) : null;
   const billing = createBilling({ db, toss, box, ...(opts.now ? { now: opts.now } : {}) });
+  // 공용 체험 기본 시연 자료 보호(기준 시각이 없으면 꺼짐)
+  configureDemoData({ baseUntil: env.DEMO_BASE_UNTIL ? new Date(env.DEMO_BASE_UNTIL) : null });
 
   const useLogger = opts.logger ?? env.NODE_ENV !== 'test';
   const app = Fastify({

@@ -46,6 +46,8 @@ export async function api<T>(path: string, opts: { method?: 'GET' | 'POST' | 'PA
 }
 
 export interface MembershipView {
+  /** 공용 체험(Demo) 매장일 때만 true(서버 보호가 켜졌을 때) */
+  demo?: true;
   orgId: string;
   kind: OrgKind;
   name: string;
@@ -72,6 +74,8 @@ export interface Me {
   policyChanges: (PolicyBrief & { state: PolicyResponseState })[];
   /** 내 알림(구성원 승인·해제·역할 변경) 중 안 읽은 수 */
   noticesUnread?: number;
+  /** 공용 체험(Demo) 계정이고 서버 보호(DEMO_PROTECT)가 켜졌을 때 true. 화면은 안내 띠만 켠다 */
+  demo?: boolean;
 }
 
 /** 약관 판 요약 (서버 policyBrief) */

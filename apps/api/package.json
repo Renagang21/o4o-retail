@@ -14,6 +14,7 @@
     "db:migrate": "tsx --env-file-if-exists=../../.env src/db/migrate.ts",
     "db:check": "drizzle-kit check",
     "admin:grant": "tsx --env-file-if-exists=../../.env src/scripts/grant-admin.ts",
+    "demo:designate": "tsx --env-file-if-exists=../../.env src/scripts/demo-designate.ts",
     "billing:renew": "tsx --env-file-if-exists=../../.env src/scripts/billing-renew.ts",
     "storage": "tsx --env-file-if-exists=../../.env src/scripts/storage.ts",
     "mail:dispatch": "tsx --env-file-if-exists=../../.env src/scripts/mail-dispatch.ts",

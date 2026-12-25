@@ -200,6 +200,56 @@ describe('심사용 소비자 문의 격리(MCP)', () => {
   });
 });
 
+describe('Muse 두 역할 종단: 보리차 검색 → 구비 요청 → 매장 회신(MCP 공통 20개)', () => {
+  it('Muse 소비자는 자기 지정 매장만 찾고, 보리차를 찾아 구비 요청을 보내고, Muse 경영자가 회신하면 본인만 본다', async () => {
+    const consumer = await mcp(await login(muse.consumer));
+    const owner = await mcp(await login(muse.owner));
+    // 1) 매장 찾기: 지정 매장(Muse 시범매장)만 보이고 공개 카카오 시범매장·실제·다른 심사 매장은 보이지 않는다
+    const found = await consumer('find_stores', { query: '시범매장' });
+    expect(found.ok, found.text).toBe(true);
+    expect((found.data.stores as { slug: string }[]).map((s) => s.slug)).toEqual([slugs.muse]);
+    for (const slug of [slugs.kakao, slugs.real, slugs.other]) {
+      expect((await consumer('get_store_homepage', { slug })).data.stores, slug).toEqual([]);
+    }
+    // 2) 상품 찾기: Muse 매장의 보리차만. 공개 시범매장의 보리차는 보이지 않는다
+    const barley = await consumer('search_public_products', { slug: slugs.muse, query: '보리차' });
+    expect(barley.ok, barley.text).toBe(true);
+    const names = (barley.data.products as { name: string }[]).map((p) => p.name);
+    expect(names).toEqual(['[Muse 심사] 보리차 1L']);
+    expect((await consumer('search_public_products', { slug: slugs.kakao, query: '보리차' })).data.products).toEqual([]);
+    // 3) 구비 요청
+    const before = await messageCount();
+    const req = await consumer('send_store_message', { storeSlug: slugs.muse, kind: 'stock_request', productName: names[0], body: '[Muse 심사] 보리차 1L 을 2묶음 들여 주실 수 있나요?' });
+    expect(req.ok, req.text).toBe(true);
+    expect(req.data).toMatchObject({ kind: 'stock_request', storeName: '[Muse 심사] 시범매장' });
+    expect(await messageCount()).toBe(before + 1);
+    // 4) 매장(Muse 경영자)이 받고 회신
+    const inbox = await owner('list_customer_messages', { orgId: seeded.orgs.store });
+    const got = (inbox.data.items as { id: string; kind: string; productName?: string }[]).find((m) => m.id === req.data.id);
+    expect(got).toMatchObject({ kind: 'stock_request', productName: names[0] });
+    const reply = await owner('reply_customer_message', { orgId: seeded.orgs.store, messageId: req.data.id, reply: '[Muse 심사] 다음 주 화요일에 들여 놓겠습니다.' });
+    expect(reply.ok, reply.text).toBe(true);
+    // 5) 소비자 본인만 회신을 본다. 공개 시범매장 경영자·실제 회원에게는 없다
+    const mine = (await consumer('list_my_store_messages')).data.items as { id: string; storeReplied: boolean; entries: { author: string; body: string }[] }[];
+    const thread = mine.find((m) => m.id === req.data.id)!;
+    expect(thread.storeReplied).toBe(true);
+    expect(thread.entries.map((e) => e.author)).toEqual(['customer', 'store']);
+    expect(thread.entries[1]!.body).toContain('화요일');
+    const kakaoOwner = await mcp(await login(kakao.owner));
+    const kakaoInbox = await kakaoOwner('list_customer_messages', { orgId: demo.orgs.store });
+    expect(JSON.stringify(kakaoInbox.data)).not.toContain(req.data.id);
+    const realMine = await (await mcp(realConsumer))('list_my_store_messages');
+    expect(JSON.stringify(realMine.data)).not.toContain(req.data.id);
+  });
+
+  it('실제 회원·비회원 검색에는 Muse 매장이 나오지 않는다(공개 기준 그대로)', async () => {
+    const real = await mcp(realConsumer);
+    const found = await real('find_stores', { query: '시범매장' });
+    expect((found.data.stores as { slug: string }[]).map((s) => s.slug)).not.toContain(slugs.muse);
+    expect((await real('search_public_products', { slug: slugs.muse, query: '보리차' })).data.products).toEqual([]);
+  });
+});
+
 describe('운영 자료·외부 발송 영향 없음', () => {
   it('O4O Retail 프로필은 retailtok 서버에서 만들지 않는다(서비스 혼동 방지)', async () => {
     await expect(seedReviewDemo(RETAIL_REVIEW, t.app, t.db, { accounts: { owner: `x-${tag}@example.test`, consumer: `y-${tag}@example.test` }, password, origin: ORIGIN })).rejects.toThrow(/o4o-retail/);

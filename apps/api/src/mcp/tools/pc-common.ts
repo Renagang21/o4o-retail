@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { badRequest } from '../../http/errors.js';
 import { createPcJob, getPcJob, getPcRun, listPcProcedures, pcOverview, runPcProcedure } from '../../modules/pc.js';
 import { OVERWRITE, READ, tool } from '../define.js';
+import { virtualPcConnection, virtualPcRequest, virtualPcTask } from './pc-virtual.js';
 
 /**
  * 공통 MCP 20개의 PC 도구 3개(대표자 결정 2026-12-19: 모든 외부 AI 연결에 공통 17 + PC 3, 채널 예외 없음).
@@ -73,11 +74,50 @@ export function aiResult(kind: string, r: Result): Record<string, unknown> | nul
   }
 }
 
+/**
+ * 오류를 외부 AI 용으로 줄인다(o4o-management #45 7942837525). 저장값(pc_jobs.error)은 그대로이고 웹 화면은 원문을 본다.
+ * - 오류 글 속 경로 모양(드라이브·UNC·절대 경로)은 [경로] 로 바꾼다. Node 오류 원문에는 Windows 사용자 이름이 든 전체 경로가 들어 있다.
+ * - 전화·이메일·주민·카드 번호 모양은 maskPii 로 가린다. 사용자가 고른 업무의 파일 이름 같은 원인 설명은 남긴다.
+ * - 코드를 알 수 없거나 연결 프로그램이 원문을 그대로 보낸 PC_TASK_FAILED 는 고정 안내로 바꾼다(예전 연결 프로그램 포함).
+ */
+export const PC_ERROR_FALLBACK = 'PC 에서 업무를 처리하지 못했습니다. PC 의 연결 프로그램 기록을 확인하고 다시 요청하세요.';
+const PATH_MASK = '[경로]';
+const PATH_LIKE = [
+  /(['"`])(?:[A-Za-z]:[\\/]|\\\\|\/)[^'"`\n]*\1/g, // 따옴표로 묶인 경로(띄어쓰기가 든 사용자 이름 포함)
+  /\\\\[^\s'"`]+/g, // UNC \\server\share\…
+  /\b[A-Za-z]:[\\/][^\s'"`]*/g, // C:\… · C:/…
+  /(?<![\w.~])\/(?:[^\s/'"`]+\/)+[^\s'"`]*/g, // /home/…/… 같은 절대 경로(두 단계 이상)
+];
+type PcError = { code?: unknown; message?: unknown } | null | undefined;
+export function aiError(e: PcError): { code: string; message: string } | null {
+  if (!e || typeof e !== 'object') return null;
+  const code = typeof e.code === 'string' && /^PC_[A-Z_]{1,56}$/.test(e.code) ? e.code : 'PC_TASK_FAILED';
+  if (code === 'PC_TASK_FAILED') return { code, message: PC_ERROR_FALLBACK };
+  const text = PATH_LIKE.reduce((s, re) => s.replace(re, PATH_MASK), String(e.message ?? ''));
+  return { code, message: String(maskPii(text)).slice(0, 300) || PC_ERROR_FALLBACK };
+}
+
 /** 기존 PC 도구(legacy 일반 연결)도 같은 범위로 줄인다: 동의 화면에 적은 전달 범위가 모든 외부 AI 연결에 맞게 */
-export const minimizePcJob = <T extends { kind: string; result: unknown }>(j: T) => ({ ...j, result: aiResult(j.kind, j.result as Result) });
-export const minimizePcRun = <T extends { steps: { kind: string; job: object | null }[] }>(r: T) => ({
+export const minimizePcJob = <T extends { kind: string; result?: unknown; error?: unknown }>(j: T) => ({
+  ...j,
+  ...('result' in j ? { result: aiResult(j.kind, j.result as Result) } : {}),
+  ...('error' in j ? { error: aiError(j.error as PcError) } : {}),
+});
+export const minimizePcRun = <T extends { steps: { kind: string; job: object | null }[]; error?: unknown }>(r: T) => ({
   ...r,
-  steps: r.steps.map((s) => (s.job && 'result' in s.job ? { ...s, job: { ...s.job, result: aiResult(s.kind, s.job.result as Result) } } : s)),
+  ...('error' in r ? { error: aiError(r.error as PcError) } : {}),
+  steps: r.steps.map((s) => {
+    if (!s.job) return s;
+    const job = s.job as { result?: unknown; error?: unknown };
+    return {
+      ...s,
+      job: {
+        ...s.job,
+        ...('result' in job ? { result: aiResult(s.kind, job.result as Result) } : {}),
+        ...('error' in job ? { error: aiError(job.error as PcError) } : {}),
+      },
+    };
+  }),
 });
 
 type JobView = Awaited<ReturnType<typeof getPcJob>>;
@@ -90,7 +130,7 @@ const aiJob = (j: JobView) => ({
   status: j.status,
   input: j.input,
   result: aiResult(j.kind, j.result as Result),
-  error: j.error,
+  error: aiError(j.error),
   finishedAt: j.finishedAt,
   nextAction: j.nextAction,
 });
@@ -110,9 +150,9 @@ const aiRun = (r: RunView) => ({
     risk: s.risk,
     status: s.job?.status ?? 'pending',
     result: s.job && 'result' in s.job ? aiResult(s.kind, s.job.result as Result) : null,
-    error: s.job?.error ?? null,
+    error: aiError(s.job?.error),
   })),
-  error: r.error,
+  error: aiError(r.error),
   finishedAt: r.finishedAt,
   nextAction: r.nextAction?.replace('get_pc_run', 'get_pc_task'),
 });
@@ -141,6 +181,8 @@ export const unifiedPcTools = [
         procedures: (await listPcProcedures(db, scope)).map((p) => ({ id: p.id, name: p.name, description: p.description, risk: p.risk, steps: p.steps.map((s) => ({ kind: s.kind, label: s.label, risk: s.risk })) })),
       };
     },
+    // 공용 체험(보호 ON·Demo 매장·Demo 계정)에서만: 가상 체험 PC(pc-virtual.ts, 실제 기기와 분리)
+    demoVirtual: virtualPcConnection,
   }),
   tool({
     name: 'request_pc_task',
@@ -183,6 +225,7 @@ export const unifiedPcTools = [
       if (kind === 'excel.read' && input.maxRows === undefined) input.maxRows = AI_ROWS_MAX;
       return aiJob(await createPcJob(db, scope, { requestId, kind: kind!, input, note: note ?? '' } as never, channel));
     },
+    demoVirtual: (ctx, input) => virtualPcRequest(ctx, input as Record<string, unknown>),
   }),
   tool({
     name: 'get_pc_task',
@@ -199,5 +242,6 @@ export const unifiedPcTools = [
       }
       return aiRun(await getPcRun(db, scope, id));
     },
+    demoVirtual: virtualPcTask,
   }),
 ];
