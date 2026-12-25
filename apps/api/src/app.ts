@@ -92,7 +92,7 @@ export async function buildApp(
   const toss = opts.toss ?? (env.TOSS_SECRET_KEY ? createTossClient(env.TOSS_SECRET_KEY) : null);
   // 매장 구독 제한: 비우면 결제를 받을 수 있을 때만 켠다
   const retailtokService = env.APP_SERVICE === 'retailtok';
-  configureDemo({ on: env.DEMO_PROTECT === 'on', mailAllow: env.DEMO_MAIL_ALLOW, login: { email: env.DEMO_LOGIN_EMAIL, password: env.DEMO_LOGIN_PASSWORD } });
+  configureDemo({ on: env.DEMO_PROTECT === 'on', mailAllow: env.DEMO_MAIL_ALLOW });
   configureServiceGate(db, !retailtokService && (env.SUBSCRIPTION_ENFORCEMENT ?? (toss ? 'on' : 'off')) === 'on');
   configureSubscriptionOffered(db, !retailtokService);
   configureServiceName(env.APP_SERVICE);

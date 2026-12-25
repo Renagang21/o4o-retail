@@ -2,6 +2,7 @@ import {
   acceptPoliciesInput,
   consentPolicyKinds,
   legalProfileInput,
+  legalProfilePrivateKeys,
   policyAudienceLabel,
   policyAudiences,
   policyChangeTypeLabel,
@@ -165,7 +166,7 @@ export function legalRoutes(app: FastifyInstance, ctx: RequestContext) {
   app.get('/api/public/legal-profile', async () => {
     const row = await db.query.legalProfile.findFirst();
     const data = row?.data ?? {};
-    return Object.fromEntries(Object.entries(data).filter(([, v]) => v));
+    return Object.fromEntries(Object.entries(data).filter(([k, v]) => v && !legalProfilePrivateKeys.includes(k)));
   });
 
   // ── 회원 ─────────────────────────────────────────

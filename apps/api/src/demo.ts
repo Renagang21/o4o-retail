@@ -1,7 +1,7 @@
 import { verifyPassword } from 'better-auth/crypto';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db, DbOrTx } from './db/client.js';
-import { account, memberships, organizations, user } from './db/schema/index.js';
+import { account, legalProfile, memberships, organizations, platformAdmins, user } from './db/schema/index.js';
 import { audit } from './audit.js';
 import { AppError } from './http/errors.js';
 import type { Permission } from './http/permissions.js';
@@ -22,43 +22,49 @@ import type { Permission } from './http/permissions.js';
  */
 
 /** 프로세스 하나에 서비스 하나라 메일 설정(configureMail)처럼 한 값으로 둔다. app.ts 가 시작할 때 정한다 */
-const config: { on: boolean; mailAllow: ReadonlySet<string>; login: { email: string; password: string } | null } = { on: false, mailAllow: new Set(), login: null };
+const config: { on: boolean; mailAllow: ReadonlySet<string> } = { on: false, mailAllow: new Set() };
 
-export function configureDemo(c: { on: boolean; mailAllow?: string[]; login?: { email?: string; password?: string } }) {
+export function configureDemo(c: { on: boolean; mailAllow?: string[] }) {
   config.on = c.on;
   config.mailAllow = new Set((c.mailAllow ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean));
-  config.login = c.login?.email && c.login.password ? { email: c.login.email.trim().toLowerCase(), password: c.login.password } : null;
-  loginCache = null;
 }
 
-/** 공개 체험 계정 판정 결과를 잠시 기억한다(비밀번호 확인이 무거워 로그인 화면마다 하지 않음) */
-let loginCache: { at: number; value: { email: string; password: string } | null } | null = null;
+/** 비밀번호 확인 결과 기억(무거운 확인을 로그인 화면마다 하지 않음). 이메일·비밀번호·저장 해시가 같을 때만 다시 쓴다 */
+let loginCache: { key: string; at: number; ok: boolean } | null = null;
 const LOGIN_CACHE_MS = 5 * 60_000;
 
 /**
- * 로그인 화면에 공개해도 되는 공용 체험 계정(o4o-management #45 8057240074). 아래가 모두 맞을 때만 돌려주고, 아니면 null(단추·값 모두 숨김):
- * 보호 켜짐 · 설정값(DEMO_LOGIN_EMAIL·DEMO_LOGIN_PASSWORD) 있음 · 그 계정이 지정된 Demo 계정(auth_user.demo)·이메일 인증·탈퇴 안 함 ·
- * 설정 비밀번호가 실제 비밀번호와 맞음. 그래서 일반·운영·심사(Demo 미지정) 계정이나 틀린 값은 어떤 경우에도 나가지 않는다.
+ * 로그인 화면에 공개해도 되는 공용 체험 계정(o4o-management #45 8057240074, 2팀 가안 8055805025).
+ * 값은 기존 '하단 사업자 정보'(legal_profile)의 demoLoginEmail·demoLoginPassword 칸. 아래가 모두 맞을 때만 돌려주고, 아니면 null(단추·값 모두 숨김):
+ * 보호 켜짐 · 두 값 있음 · 그 계정이 지정된 Demo 계정(auth_user.demo)이고 시험·심사용(sandbox)이 아니며 이메일 인증·탈퇴 안 함 ·
+ * 운영 관리자·운영자 아님 · 적은 비밀번호가 실제 비밀번호와 맞음. 그래서 일반·운영·심사 계정이나 틀린 값은 어떤 경우에도 나가지 않는다.
  * 로그인은 화면이 기존 이메일 로그인으로 한다(새 인증 경로 없음). 조회에 실패하면 숨긴다.
  */
 export async function publicDemoLogin(db: DbOrTx, now = Date.now()): Promise<{ email: string; password: string } | null> {
-  if (!config.on || !config.login) return null;
-  if (loginCache && now - loginCache.at < LOGIN_CACHE_MS) return loginCache.value;
-  let value: { email: string; password: string } | null = null;
+  if (!config.on) return null;
   try {
+    const profile = (await db.select({ data: legalProfile.data }).from(legalProfile).limit(1))[0]?.data as Record<string, unknown> | undefined;
+    const email = typeof profile?.demoLoginEmail === 'string' ? profile.demoLoginEmail.trim().toLowerCase() : '';
+    const password = typeof profile?.demoLoginPassword === 'string' ? profile.demoLoginPassword : '';
+    if (!email || !password) return null;
     const [row] = await db
-      .select({ hash: account.password })
+      .select({ hash: account.password, admin: platformAdmins.userId })
       .from(user)
       .innerJoin(account, and(eq(account.userId, user.id), eq(account.providerId, 'credential')))
-      .where(and(eq(user.email, config.login.email), eq(user.demo, true), eq(user.emailVerified, true), isNull(user.withdrawnAt)))
+      .leftJoin(platformAdmins, and(eq(platformAdmins.userId, user.id), isNull(platformAdmins.revokedAt)))
+      .where(and(eq(user.email, email), eq(user.demo, true), eq(user.sandbox, false), eq(user.emailVerified, true), isNull(user.withdrawnAt)))
       .limit(1);
-    if (row?.hash && (await verifyPassword({ hash: row.hash, password: config.login.password }))) value = config.login;
+    if (!row?.hash || row.admin) return null;
+    const key = `${email}\n${password}\n${row.hash}`;
+    if (!loginCache || loginCache.key !== key || now - loginCache.at >= LOGIN_CACHE_MS) {
+      loginCache = { key, at: now, ok: await verifyPassword({ hash: row.hash, password }) };
+    }
+    return loginCache.ok ? { email, password } : null;
   } catch {
-    value = null;
+    return null;
   }
-  loginCache = { at: now, value };
-  return value;
 }
+
 export const demoEnabled = () => config.on;
 
 export const demoProtected = () =>

@@ -156,12 +156,6 @@ const schema = z.object({
     .string()
     .optional()
     .transform((v) => (v ?? '').split(/[\s,]+/).filter(Boolean)),
-  /**
-   * 로그인 화면 '공용 체험 계정으로 들어가기' 단추에 쓸 공개 체험 계정(o4o-management #45 8057240074). 둘 다 있어야 하고 기본 없음.
-   * 비밀번호는 Secret Manager 에만 둔다. 보호가 켜져 있고 그 계정이 지정된 Demo 계정이며 비밀번호가 실제와 맞을 때만 공개한다(demo.ts publicDemoLogin)
-   */
-  DEMO_LOGIN_EMAIL: z.email().optional(),
-  DEMO_LOGIN_PASSWORD: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof schema>;
