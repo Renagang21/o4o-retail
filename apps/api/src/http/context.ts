@@ -12,7 +12,7 @@ import { memberships, organizations, platformAdmins, session as sessionTable, us
 import { AppError, forbidden, unauthorized } from './errors.js';
 import { permissions, type Permission } from './permissions.js';
 import { allowedWhenLimited, storeServiceLimited, subscriptionRequired } from './service-gate.js';
-import { assertDemoAllowed, demoEnabled } from '../demo.js';
+import { assertDemoAllowed, demoEnabled, demoVirtualMatch } from '../demo.js';
 import { ADMIN_ABSOLUTE_SECONDS, type AdminAuth } from '../admin-auth.js';
 
 export interface Actor {
@@ -29,6 +29,8 @@ export interface OrgScope {
   role: MemberRole;
   /** 매장 구독이 없거나 끝나 업무가 제한된 상태(조회·내보내기·재구독·해지·양도만 된다) */
   serviceLimited?: boolean;
+  /** 공용 체험 가상 처리(demoVirtualMatch). 이 범위로는 그 도구의 가상 처리기만 부른다(실제 업무 함수 금지) */
+  demoVirtual?: true;
 }
 
 export interface RequestContext {
@@ -160,6 +162,8 @@ export async function resolveOrgScope(
   actor: Actor,
   orgId: string | undefined,
   permission: Permission,
+  /** demoVirtual: 가상 처리기가 있는 도구(외부 AI PC 3개). 보호 ON·Demo 매장·Demo 계정이 모두 맞으면 막지 않고 가상 범위로 돌려준다 */
+  opts: { demoVirtual?: boolean } = {},
 ): Promise<OrgScope> {
   const parsed = orgIdSchema.safeParse(orgId);
   if (!parsed.success) {
@@ -203,8 +207,10 @@ export async function resolveOrgScope(
   }
 
   // 공용 체험(Demo) 보호: 화면·외부 AI 가 함께 지나는 곳에서 막는다(꺼져 있으면 아무것도 하지 않음)
-  await assertDemoAllowed(db, { orgDemo: row.demo, userId: actor.userId, permission });
+  const virtual = opts.demoVirtual === true && (await demoVirtualMatch(db, { orgDemo: row.demo, userId: actor.userId, permission }));
+  if (!virtual) await assertDemoAllowed(db, { orgDemo: row.demo, userId: actor.userId, permission });
   const scope: OrgScope = { actor, org: { id: row.orgId, kind: row.kind, name: row.name, sandbox: row.sandbox, demo: row.demo && demoEnabled() }, role: row.role };
+  if (virtual) scope.demoVirtual = true;
   if (row.kind === 'store' && (await storeServiceLimited(db, row.orgId))) {
     scope.serviceLimited = true;
     if (!allowedWhenLimited(permission)) throw subscriptionRequired();
