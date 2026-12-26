@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import type { Db, DbOrTx } from '../db/client.js';
+import { viewerSandbox } from '../db/sandbox.js';
 import { organizations, storeMessageEntries, storeMessages, storeSites, user } from '../db/schema/index.js';
 import { requireActor, requireOrg, type OrgScope, type RequestContext } from '../http/context.js';
 import { AppError, conflict } from '../http/errors.js';
@@ -79,10 +80,12 @@ const storeNotFound = () => new AppError(404, 'STORE_NOT_FOUND', '문의를 받�
 const messageNotFound = () => new AppError(404, 'MESSAGE_NOT_FOUND', '문의를 찾을 수 없습니다.');
 
 /**
- * 문의를 받을 수 있는 매장(홈페이지 공개·운영 중·시험 사업체 아님·이용 제한 아님).
- * 공용 체험(Demo) 계정은 반대로 Demo 매장에만 문의하고, 보호가 켜지면 Demo 매장은 Demo 계정 문의만 받는다(demo.ts: 실제 매장·실제 고객과 섞이지 않게)
+ * 문의를 받을 수 있는 매장(홈페이지 공개·운영 중·이용 제한 아님).
+ * - 실제 회원은 실제 쪽 매장에만, 시험용 계정(시험·심사용 쪽 사람)은 시험·심사용 매장 중 '지정 매장'에만 보낸다.
+ *   지정 매장은 심사 시드가 그 계정의 첫 문의를 남긴 매장이다(muse-seed·retail-review-seed).
+ * - 공용 체험(Demo) 계정은 Demo 매장에만 문의하고, 보호가 켜지면 Demo 매장은 Demo 계정 문의만 받는다(demo.ts).
  */
-async function openStore(db: Db, where: { slug: string } | { orgId: string }, demoViewer = false) {
+async function openStore(db: Db, where: { slug: string } | { orgId: string }, sender: { userId: string; sandbox: boolean; demo: boolean }) {
   const [store] = await db
     .select({ orgId: storeSites.orgId, name: organizations.name, demo: organizations.demo })
     .from(storeSites)
@@ -92,15 +95,37 @@ async function openStore(db: Db, where: { slug: string } | { orgId: string }, de
         'slug' in where ? eq(storeSites.slug, where.slug) : eq(storeSites.orgId, where.orgId),
         eq(storeSites.enabled, true),
         eq(organizations.status, 'active'),
-        demoViewer ? eq(organizations.demo, true) : eq(organizations.sandbox, false),
+        sender.demo ? eq(organizations.demo, true) : eq(organizations.sandbox, sender.sandbox),
       ),
     );
   if (!store || (await storeServiceLimited(db, store.orgId))) throw storeNotFound();
   // 보호가 켜진 공용 체험 매장(공개 시범매장)은 Demo 계정의 문의만 받는다. 일반 회원 문의는 체험자 여럿에게 보일 수 없어 받지 않는다
-  if (demoEnabled() && !demoViewer && store.demo) {
+  if (demoEnabled() && !sender.demo && store.demo) {
     throw new AppError(403, 'DEMO_STORE', '공용 체험 매장이라 체험 계정으로만 문의할 수 있습니다.', '실제 매장에 문의하려면 매장 찾기에서 다른 매장을 고르세요.');
   }
+  if (sender.sandbox && !sender.demo) {
+    const [designated] = await db
+      .select({ id: storeMessages.id })
+      .from(storeMessages)
+      .where(and(eq(storeMessages.orgId, store.orgId), eq(storeMessages.userId, sender.userId)))
+      .limit(1);
+    if (!designated) throw storeNotFound();
+  }
   return { orgId: store.orgId, name: store.name };
+}
+
+/**
+ * 시험·심사용 계정이 찾고 문의할 수 있는 지정 매장(시드가 그 계정의 첫 문의를 남긴 시험·심사용 매장).
+ * 실제 회원·공용 체험 계정·비회원이면 null(공개 기준 그대로). 매장 찾기·상품 찾기 도구가 같은 범위를 쓴다.
+ */
+export async function designatedStores(db: Db, userId: string | undefined): Promise<{ sandboxStores: string[] } | undefined> {
+  if (!userId || !(await viewerSandbox(db, userId)) || (await isDemoUser(db, userId))) return undefined;
+  const rows = await db
+    .selectDistinct({ orgId: storeMessages.orgId })
+    .from(storeMessages)
+    .innerJoin(organizations, eq(organizations.id, storeMessages.orgId))
+    .where(and(eq(storeMessages.userId, userId), eq(organizations.sandbox, true)));
+  return { sandboxStores: rows.map((r) => r.orgId) };
 }
 
 /** 새 문의 또는 내 문의에 이어 쓰기. 닫힌 문의에 이어 쓰면 다시 열린다 */
@@ -137,7 +162,7 @@ export async function sendStoreMessage(db: Db, userId: string, input: SendStoreM
   const text = body!;
   const names = (v.items ?? []).map((i) => i.name).join(' ');
   if (hasSensitiveNumber(text) || (v.productName && hasSensitiveNumber(v.productName)) || hasSensitiveNumber(names)) throw sensitive();
-  const store = await openStore(db, thread ? { orgId: thread.orgId } : { slug: v.storeSlug! }, await isDemoUser(db, userId));
+  const store = await openStore(db, thread ? { orgId: thread.orgId } : { slug: v.storeSlug! }, { userId, sandbox: await viewerSandbox(db, userId), demo: await isDemoUser(db, userId) });
   return db.transaction(async (tx) => {
     // 같은 회원의 동시 요청이 한도를 넘지 않게 회원 단위로 잠근다
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`store-message:${userId}`}))`);
@@ -386,9 +411,9 @@ export function storeMessageRoutes(app: FastifyInstance, ctx: RequestContext) {
   // 고객(로그인한 회원 누구나): 내 문의 보기·이어 쓰기. 새 문의는 매장 홈페이지·AI 대화에서
   /** 홈페이지 '이 매장에 문의하기'로 왔을 때: 문의를 받는 매장인지와 이름(새 문의 작성 화면 제목) */
   app.get('/api/me/store-messages/store', async (request) => {
-    const actor = await requireActor(ctx, request);
+    const { userId } = await requireActor(ctx, request);
     const { slug } = z.object({ slug: z.string().regex(/^[a-z0-9-]{3,40}$/) }).parse(request.query);
-    const store = await openStore(ctx.db, { slug }, await isDemoUser(ctx.db, actor.userId));
+    const store = await openStore(ctx.db, { slug }, { userId, sandbox: await viewerSandbox(ctx.db, userId), demo: await isDemoUser(ctx.db, userId) });
     return { slug, name: store.name };
   });
   app.get('/api/me/store-messages', async (request) => ({ items: await listMyStoreMessages(ctx.db, (await requireActor(ctx, request)).userId) }));
