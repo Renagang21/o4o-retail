@@ -103,11 +103,15 @@
 1. 대표자 결정: 6장 위험 확인, PlayMCP 심사 결과 수령, ChatGPT 재신청 방식 확인.
 2. 제출 묶음 20개 판 준비(개발): `chatgpt-plugin-17` → 20개 기준(설명·추천 질문·심사 사례에 PC 사례, `mcp.json` 에 `pc:use`), PlayMCP 제출 문서 20개 기준.
 3. 방침 문구 수정·게시(대표자).
-4. 배포(병합·배포 세션): Cloud Run o4o-retail·retailtok 두 서비스에 `MCP_TOOLSET=unified`. 재배포 없이 환경변수만으로 바뀐다.
+4. 배포(병합·배포 세션): `MCP_TOOLSET=unified` 는 서비스마다 따로 켠다. retailtok 만 켜면 retailtok `/mcp`(PlayMCP)만 20개가 되고 o4o-retail(ChatGPT 55·일반 62·`/mcp/play` 17)은 그대로다. 코드 재배포는 필요 없다.
+   - **주의(2026-12-25 확인)**: `deploy.yml`·`deploy-retailtok.yml` 은 배포마다 `--set-env-vars` 로 환경변수 전체를 다시 쓴다. 콘솔이나 `gcloud run services update --update-env-vars` 로만 넣은 `MCP_TOOLSET`(그리고 `DEMO_PROTECT`)은 **다음 배포 때 말없이 지워져 17개로 돌아간다**. 그래서 배포 워크플로가 저장소 변수를 읽어 넣는다(#233): retailtok 은 `RETAILTOK_MCP_TOOLSET=unified`·`RETAILTOK_DEMO_PROTECT=on`·`RETAILTOK_DEMO_BASE_UNTIL`(ISO 시각, 공용 Demo 기본 자료 보호), o4o-retail 은 `MCP_TOOLSET=unified`. 변수가 비면 지금과 같고, 다른 값이면 배포가 멈춘다. **retailtok 만 전환하는 안에서는 o4o-retail 의 `MCP_TOOLSET` 을 비워 둔다**(넣으면 o4o-retail 의 ChatGPT 55·일반 62·`/mcp/play` 17 도 모두 20개가 된다). `DEMO_MAIL_ALLOW` 는 넘기지 않는다: 비면 Demo 계정 앞 메일을 보내지 않는 것이 안전한 기본이고(개인정보를 받지 않는 원칙), 운영자 주소 목록을 저장소 변수로 둘 이유가 아직 없다. 필요해지면 같은 방식으로 더한다(값은 쉼표 대신 공백 구분, 배포 명령의 구분자가 쉼표라서). **전환**: 저장소 변수를 넣고 배포(또는 같은 값을 `--update-env-vars` 로 바로 넣고 변수도 함께 넣기). **원복**: 변수를 지우고 배포(또는 `--remove-env-vars MCP_TOOLSET` 과 함께 변수 지우기).
+   - 전환 판에서 `BETTER_AUTH_SECRET` 을 바꾸지 않는다. JWKS 비밀키가 이 값으로 암호화돼 DB 에 있어, 바꾸면 기존 토큰 확인이 실패한다.
 5. 운영 확인: `/api/public/ai-connect` 의 `chatgptTools` 20개, `o4o-retail.co.kr/mcp`·`/mcp/play`·`retailtok.co.kr/mcp` tools/list 20개로 같음, 심사 계정으로 사례 호출, 매장 계정 첫 업무 'PC 연결'이 ChatGPT 예시로 보임.
 6. 심사 제출(심사 담당): ChatGPT 재신청·PlayMCP 변경 심사.
 7. 정리 PR(7장).
 
 ## 9. 되돌리기
 - `MCP_TOOLSET` 을 지우면 다음 요청부터 지금 운영 그대로(ChatGPT 55·일반 62·PlayMCP 17).
+- retailtok 격리 검증(`test/retailtok-switch20.test.ts`, 같은 DB·같은 비밀값으로 ① 지금 → ② 전환 → ③ 원복 세 판): 20개 중 기존 17개 정의는 해시까지 같고 PC 3개만 더해진다. OAuth resource·인가 서버 메타데이터·401 안내도 세 판 모두 같다. 전환 전 카카오 콘솔 Scope(`pc:use` 없음)로 받은 토큰과 새로 고침 토큰은 ②·③에서 그대로 쓰이고, ②에서는 PC 3개만 `SCOPE_REQUIRED` 다. 로그인 없는 공개 도구도 그대로다. `pc:use` 를 더해 다시 동의하면 경영자는 정상 PC 경로, 소비자는 `FORBIDDEN` 이다. ③ 원복 뒤에는 17개로 돌아가고, 전환 중 받은 토큰도 17개 업무에 쓰인다.
+- PlayMCP 사용자가 PC 3개를 쓰려면 카카오 콘솔 Scope 에 `pc:use` 를 더하고 사용자가 다시 연결해야 한다(변경 심사 자료에 적는다). 더하지 않으면 PC 3개만 동의 안내로 막히고 나머지 17개는 그대로다.
 - 20개로 새로 연결한 ChatGPT 사용자의 토큰 범위는 그대로 쓸 수 있다(되돌린 뒤 legacy 에서 쓰는 `ledger:read`·`content:read` 가 없으면 다시 연결 안내).
