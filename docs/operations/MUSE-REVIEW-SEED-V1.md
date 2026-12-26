@@ -1,6 +1,6 @@
 # Muse 심사 전용 계정·합성 시험 자료 준비 (V1)
 
-> 작성 2026-12-22, 개발 1. 2026-12-22 개발 2 보완: 심사용 문의 격리(1장)와 O4O Retail 시험 자료(4장).
+> 작성 2026-12-22, 개발 1. 2026-12-22 개발 2 보완: 심사용 문의 격리(1장)와 O4O Retail 시험 자료(4장). 2026-12-26 개발 1: 운영 작업 정의 `retailtok-muse-seed`(3장).
 > 코드: `apps/api/src/scripts/muse-seed.ts`·`retail-review-seed.ts`, `modules/store-messages.ts`. 시험: `muse-seed.test.ts`·`review-inquiry-isolation.test.ts`·`retail-review-seed.test.ts`.
 > 도구 설명서(영문)는 `docs/reference/MUSE-MCP-20-TOOLS.md`(별도 PR)를 따른다. 이 문서는 계정·자료 준비만 다룬다.
 
@@ -110,11 +110,14 @@ npx tsx src/scripts/review-seed.ts --isolation-check
 
 ## 3. 실제 운영(retailtok) 계정 생성: 조건과 가능 여부
 
+실행 순서(조건이 갖춰진 뒤 병합·배포 세션): 미리 보기 `gcloud run jobs execute retailtok-muse-seed --region asia-northeast3 --wait` → 만들기 `--args <정의된 인수>,--apply` → 점검 `--check`. 정리는 `--cleanup` 인수로 미리 보기 → `--apply`. 이메일·비밀번호는 저장소 비밀값·Secret Manager 에만 두고 문서·로그에 적지 않는다.
+
 **지금 운영에서는 만들지 않는다.** 아래 조건이 갖춰지면 만들 수 있다.
 
 | 조건 | 상태 | 담당 |
 | --- | --- | --- |
-| 이 PR 병합·retailtok 배포(시드 스크립트만, 서버 동작 변경 없음) | 미병합 | 병합·배포 세션 |
+| 시드 스크립트 main 반영 | 완료(`muse-seed.ts`) | — |
+| 운영 작업 정의 `retailtok-muse-seed`(deploy-retailtok, 저장소 비밀값 `RETAILTOK_MUSE_EMAILS` 가 있을 때만 정의, 실행 안 함, 비밀번호는 Secret `muse-seed-password`) | 정의 단계 추가(2026-12-26, RT-REVIEW-1226-R3). 병합·배포 전 | 병합·배포 세션 |
 | 운영 DB 에 시험·심사용 격리(마이그레이션 0034) | 운영 적용분(스크립트가 실행 전에 확인) | — |
 | Muse 전용 이메일 2개(경영자·소비자). 기존 카카오·OpenAI 심사 계정과 다른 주소, 대표자가 받을 수 있는 메일함 | 미정 | 대표자 |
 | 비밀번호 비밀값(`MUSE_SEED_PASSWORD`, Secret Manager) 새로 만들기 | 없음 | 대표자 승인 |
