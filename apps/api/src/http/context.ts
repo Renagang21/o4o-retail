@@ -13,6 +13,7 @@ import { AppError, forbidden, unauthorized } from './errors.js';
 import { permissions, type Permission } from './permissions.js';
 import { allowedWhenLimited, storeServiceLimited, subscriptionRequired } from './service-gate.js';
 import { assertDemoAllowed, demoEnabled, demoVirtualMatch } from '../demo.js';
+import { pcVirtualOnly, realPcBlocked, reviewVirtualMatch } from '../review-virtual-pc.js';
 import { ADMIN_ABSOLUTE_SECONDS, type AdminAuth } from '../admin-auth.js';
 
 export interface Actor {
@@ -31,6 +32,8 @@ export interface OrgScope {
   serviceLimited?: boolean;
   /** 공용 체험 가상 처리(demoVirtualMatch). 이 범위로는 그 도구의 가상 처리기만 부른다(실제 업무 함수 금지) */
   demoVirtual?: true;
+  /** 가상 처리기가 읽을 자료: 공용 Demo(demo-pc-data) 또는 심사용 지정 쌍(review-pc-data, review-virtual-pc.ts) */
+  virtualPc?: 'demo' | 'review';
 }
 
 export interface RequestContext {
@@ -207,10 +210,17 @@ export async function resolveOrgScope(
   }
 
   // 공용 체험(Demo) 보호: 화면·외부 AI 가 함께 지나는 곳에서 막는다(꺼져 있으면 아무것도 하지 않음)
-  const virtual = opts.demoVirtual === true && (await demoVirtualMatch(db, { orgDemo: row.demo, userId: actor.userId, permission }));
-  if (!virtual) await assertDemoAllowed(db, { orgDemo: row.demo, userId: actor.userId, permission });
+  const demoVirtual = opts.demoVirtual === true && (await demoVirtualMatch(db, { orgDemo: row.demo, userId: actor.userId, permission }));
+  if (!demoVirtual) await assertDemoAllowed(db, { orgDemo: row.demo, userId: actor.userId, permission });
+  // 심사용 지정 쌍 가상 PC(review-virtual-pc.ts): 맞으면 가상 처리기로, 아니면 retailtok sandbox 매장의 실제 PC 경로는 막는다
+  const reviewVirtual =
+    !demoVirtual && opts.demoVirtual === true && (await reviewVirtualMatch(db, { orgId: row.orgId, orgSandbox: row.sandbox, userId: actor.userId, role: row.role, permission }));
+  if (!demoVirtual && !reviewVirtual && (permission === 'pc.use' || permission === 'pc.manage') && realPcBlocked(row)) throw pcVirtualOnly();
   const scope: OrgScope = { actor, org: { id: row.orgId, kind: row.kind, name: row.name, sandbox: row.sandbox, demo: row.demo && demoEnabled() }, role: row.role };
-  if (virtual) scope.demoVirtual = true;
+  if (demoVirtual || reviewVirtual) {
+    scope.demoVirtual = true;
+    scope.virtualPc = reviewVirtual ? 'review' : 'demo';
+  }
   if (row.kind === 'store' && (await storeServiceLimited(db, row.orgId))) {
     scope.serviceLimited = true;
     if (!allowedWhenLimited(permission)) throw subscriptionRequired();

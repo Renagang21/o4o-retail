@@ -149,6 +149,11 @@ const schema = z.object({
    * 비우면 결제(토스)가 설정된 경우에만 켠다. 결제를 받을 수 없을 때 매장 업무가 막히지 않게 하기 위함이다.
    */
   SUBSCRIPTION_ENFORCEMENT: z.enum(['on', 'off']).optional(),
+  /**
+   * 심사용 지정 쌍 가상 PC(review-virtual-pc.ts, retailtok 전용): "경영자 사용자 ID:매장 사업체 ID".
+   * 비우면 가상 처리 꺼짐(중지). 비워도 retailtok 의 시험·심사용 매장은 실제 PC 를 쓸 수 없다.
+   */
+  REVIEW_VIRTUAL_PC: z.string().max(80).optional(),
   /** 공용 체험(Demo) 계정·매장 보호(demo.ts). 기본 꺼짐. 켜도 운영자가 지정한 계정·매장에만 적용한다 */
   DEMO_PROTECT: z.enum(['on', 'off']).default('off'),
   /** Demo 계정 앞으로 가는 메일 가운데 보내도 되는 지정 운영자 주소(쉼표로 구분). 비우면 Demo 계정에는 메일을 보내지 않는다 */

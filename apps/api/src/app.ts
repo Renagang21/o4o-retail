@@ -31,6 +31,7 @@ import { originCheck } from './http/origin.js';
 import { appOrigins, retailtokOrigin, siteInfo } from './http/spaces.js';
 import { configureServiceGate, configureSubscriptionOffered } from './http/service-gate.js';
 import { configureDemo } from './demo.js';
+import { configureReviewPc } from './review-virtual-pc.js';
 import { ADMIN_ABSOLUTE_SECONDS, ADMIN_AUTH_BASE_PATH, ADMIN_IDLE_SECONDS, createAdminAuth, type GoogleOverride } from './admin-auth.js';
 import { adminRefreshCookies, requireAdminWork } from './http/context.js';
 import { serveWebApp } from './http/static.js';
@@ -93,6 +94,7 @@ export async function buildApp(
   // 매장 구독 제한: 비우면 결제를 받을 수 있을 때만 켠다
   const retailtokService = env.APP_SERVICE === 'retailtok';
   configureDemo({ on: env.DEMO_PROTECT === 'on', mailAllow: env.DEMO_MAIL_ALLOW });
+  configureReviewPc({ service: env.APP_SERVICE, pair: env.REVIEW_VIRTUAL_PC });
   configureServiceGate(db, !retailtokService && (env.SUBSCRIPTION_ENFORCEMENT ?? (toss ? 'on' : 'off')) === 'on');
   configureSubscriptionOffered(db, !retailtokService);
   configureServiceName(env.APP_SERVICE);
