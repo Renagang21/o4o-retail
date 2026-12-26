@@ -360,10 +360,18 @@ async function siteProducts(db: Db, orgId: string, pageNo = 1) {
 }
 
 /** PlayMCP에는 검색을 허용한 공개 홈페이지 제목과 링크만 반환한다. */
-export async function publicDirectory(db: Db, origin: string, filter: { query: string } | { slug: string }) {
+/**
+ * 공개로 보는 매장의 범위. 기본은 실제 쪽(시험 아님) 매장.
+ * 시험·심사용 계정이면 그 계정의 지정 매장(sandboxStores, store-messages 의 designatedStores)만 본다:
+ * 그 계정이 문의할 수 있는 매장과 찾는 매장이 같아야 '찾기 → 문의' 가 이어진다. 실제 회원·비회원 결과는 그대로.
+ */
+const visibleSite = (view?: { sandboxStores: string[] }) =>
+  view ? and(eq(organizations.sandbox, true), view.sandboxStores.length ? inArray(storeSites.orgId, view.sandboxStores) : sql`false`) : eq(organizations.sandbox, false);
+
+export async function publicDirectory(db: Db, origin: string, filter: { query: string } | { slug: string }, view?: { sandboxStores: string[] }) {
   const sites = await db.select({ slug: storeSites.slug, title: storeSites.title, orgId: storeSites.orgId })
     .from(storeSites).innerJoin(organizations, eq(organizations.id, storeSites.orgId))
-    .where(and(eq(storeSites.enabled, true), eq(organizations.status, 'active'), eq(organizations.sandbox, false),
+    .where(and(eq(storeSites.enabled, true), eq(organizations.status, 'active'), visibleSite(view),
       'slug' in filter ? eq(storeSites.slug, filter.slug) : sql`strpos(lower(${storeSites.title}), lower(${filter.query})) > 0`))
     .orderBy(storeSites.slug).limit(12);
   const result = [];
@@ -377,11 +385,11 @@ export async function publicDirectory(db: Db, origin: string, filter: { query: s
 /** '상품'·'전체'처럼 상품 이름이 아닌 말로 찾으면 거르지 않고 공개 상품을 보여 준다(AI 가 "어떤 상품이 있어?"를 그대로 넘김) */
 const ALL_PRODUCTS_WORDS = new Set(['상품', '제품', '전체', '전체 상품', '모든 상품', '상품 목록', '목록', '판매 상품', '취급 상품', '물건', '*', 'all', 'products', 'product']);
 
-export async function publicProductSearch(db: Db, origin: string, slug: string, query: string) {
+export async function publicProductSearch(db: Db, origin: string, slug: string, query: string, view?: { sandboxStores: string[] }) {
   const words = ALL_PRODUCTS_WORDS.has(query.trim().toLowerCase()) ? '' : query.trim();
   const [site] = await db.select({ orgId: storeSites.orgId, published: storeSites.published })
     .from(storeSites).innerJoin(organizations, eq(organizations.id, storeSites.orgId))
-    .where(and(eq(storeSites.slug, slug), eq(storeSites.enabled, true), eq(organizations.status, 'active'), eq(organizations.sandbox, false)));
+    .where(and(eq(storeSites.slug, slug), eq(storeSites.enabled, true), eq(organizations.status, 'active'), visibleSite(view)));
   const page = site?.published?.pages.find(p => /\{\{\s*block:products\s*\}\}/.test(p.html));
   if (!site || !page || await storeServiceLimited(db, site.orgId)) return [];
   // 상품이 많아도 빠지지 않게 DB 에서 이름으로 찾는다(이름순 최대 12개, 결과 모양은 그대로)

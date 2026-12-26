@@ -2,12 +2,13 @@ import { aiRestrictedRule } from '@o4o-retail/shared';
 import { z } from 'zod';
 import { AppError } from '../../http/errors.js';
 import { publicDirectory, publicProductSearch } from '../../modules/public-pages.js';
-import { listMyStoreMessages, MESSAGE_MAX_CHARS, sendStoreMessage, storeMessageKinds } from '../../modules/store-messages.js';
+import { designatedStores, listMyStoreMessages, MESSAGE_MAX_CHARS, sendStoreMessage, storeMessageKinds } from '../../modules/store-messages.js';
 import { accountTool, CREATE, READ, SERVICE_NAME } from '../define.js';
 
 /*
  * 사업체 없이 쓰는 공통 도구(공통 묶음 17개 중 5개). 모든 외부 AI 채널이 같은 정의를 쓴다.
  * - 공개 조회 3: 로그인 없이(공개 홈페이지에 낸 정보만). PlayMCP 는 지연 인증으로 토큰 없이도 부른다.
+ *   시험·심사용 계정으로 부르면 그 계정의 지정 매장만 찾는다(designatedStores, 찾기와 문의 범위를 같게).
  * - 소비자 문의 2: 로그인 회원 본인 것만. 매장 쪽 문의 도구는 tools/messages.ts.
  */
 const query = z.string().trim().min(1).max(80);
@@ -28,7 +29,7 @@ export const accountTools = [
     input: { query },
     hints: publicHints('매장 찾기'),
     output: { fields: { stores: '매장(title·slug·url) 최대 12곳', notice: '안내' } },
-    handle: async ({ db, publicOrigin }, { query }) => ({ stores: await publicDirectory(db, publicOrigin, { query }), notice: NOTICE }),
+    handle: async ({ db, publicOrigin, actor }, { query }) => ({ stores: await publicDirectory(db, publicOrigin, { query }, await designatedStores(db, actor?.userId)), notice: NOTICE }),
   }),
   accountTool({
     name: 'get_store_homepage',
@@ -37,7 +38,7 @@ export const accountTools = [
     input: { slug },
     hints: publicHints('매장 홈페이지 확인'),
     output: { fields: { stores: '그 매장(title·slug·url). 없으면 빈 목록', notice: '안내' } },
-    handle: async ({ db, publicOrigin }, { slug }) => ({ stores: await publicDirectory(db, publicOrigin, { slug }), notice: NOTICE }),
+    handle: async ({ db, publicOrigin, actor }, { slug }) => ({ stores: await publicDirectory(db, publicOrigin, { slug }, await designatedStores(db, actor?.userId)), notice: NOTICE }),
   }),
   accountTool({
     name: 'search_public_products',
@@ -46,9 +47,9 @@ export const accountTools = [
     input: { slug, query },
     hints: publicHints('매장 상품 찾기'),
     output: { fields: { products: '상품(name·url) 최대 12개', notice: '안내' } },
-    handle: async ({ db, publicOrigin, aiChannel }, { slug, query }) => ({
+    handle: async ({ db, publicOrigin, aiChannel, actor }, { slug, query }) => ({
       // 외부 AI 채널별 상품 제한(주류·성인용품 등)은 회원 도구와 같게 적용한다
-      products: (await publicProductSearch(db, publicOrigin, slug, query)).filter((p) => !aiRestrictedRule(aiChannel, { name: p.name })),
+      products: (await publicProductSearch(db, publicOrigin, slug, query, await designatedStores(db, actor?.userId))).filter((p) => !aiRestrictedRule(aiChannel, { name: p.name })),
       notice: NOTICE,
     }),
   }),

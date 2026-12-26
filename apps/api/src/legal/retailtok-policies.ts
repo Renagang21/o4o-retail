@@ -434,3 +434,16 @@ Contact: threelifezone3@nate.com
 
 Website: https://retailtok.co.kr
 `;
+
+/*
+ * 개인정보처리방침 2판 후보에 넣을 문단(o4o-management #45 통합 확인 ④: 공통 20개 전환 전 매장 PC 전달 범위 고지).
+ * 위 1판 원문은 운영 DB 1판과 같은 원본이라 고치지 않는다. 2판은 관리자 '약관' 화면에서 1판을 복사해
+ * 제8조 7항 뒤에 RETAILTOK_PRIVACY_PC_ITEM(8항)을 넣고 기존 8항을 9항으로, English Summary 의 외부 AI 문단 뒤에 RETAILTOK_PRIVACY_PC_EN 을 넣고,
+ * 고객센터 이메일 두 줄만 새 주소로 바꿔 게시한다(시험: test/retailtok-contact-correction.test.ts).
+ * 사실 근거: mcp/tools/pc-common.ts aiResult(전달 범위·가림), retention.ts pcResults 30일, 동의 화면 pc:use 별도 체크.
+ */
+export const RETAILTOK_PRIVACY_PC_ITEM =
+  "8. 회원이 외부 AI 서비스를 연결할 때 '매장 PC 사용'을 따로 허용한 경우에만, 회원이 요청한 매장 PC 업무의 결과가 해당 외부 AI 서비스에 전달됩니다. 전달 범위는 엑셀·CSV 파일 이름과 수정일(최근 20개), 읽은 표(머리글과 최대 100행), 실행 중인 프로그램·창 이름, 창 안의 단추·입력칸 이름(비밀번호 칸 제외), 연 웹 주소와 처리 결과입니다. 표 안의 전화번호·이메일·주민등록번호·카드번호 모양은 가리고 보내며, 파일 원본·경로, 다른 형식의 파일 이름, 입력한 글자 본문(길이만 전달)은 보내지 않습니다. 고객 이름·주소처럼 형태로 알아볼 수 없는 개인정보는 가리지 못하므로 그런 정보가 든 파일은 외부 AI 로 읽지 마십시오. 매장 PC 업무 결과는 서버에 요청일로부터 30일 보관한 뒤 삭제합니다.";
+
+export const RETAILTOK_PRIVACY_PC_EN =
+  "Store PC tasks are available to an external AI only when the user separately allows 'Store PC' while connecting. Only the reduced result of a task the user requests is sent: spreadsheet file names and modified dates (latest 20), table contents (header and up to 100 rows) with phone, email, resident and card number patterns masked, running program and window names, button and field names inside a window (password fields excluded), opened web addresses, and the task outcome. File originals, folder paths, other file names and typed text are not sent. Task results are kept on our server for 30 days.";
