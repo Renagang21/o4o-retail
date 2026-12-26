@@ -1,6 +1,6 @@
 # Muse 심사 전용 계정·합성 시험 자료 준비 (V1)
 
-> 작성 2026-12-22, 개발 1. 2026-12-22 개발 2 보완: 심사용 문의 격리(1장)와 O4O Retail 시험 자료(4장). 2026-12-26 개발 1: 운영 작업 정의 `retailtok-muse-seed`(3장).
+> 작성 2026-12-22, 개발 1. 2026-12-22 개발 2 보완: 심사용 문의 격리(1장)와 O4O Retail 시험 자료(4장). 2026-12-26 개발 1: 운영 작업 정의 `retailtok-muse-seed`(3장). 2026-12-27 개발 2: 3장 제약 정정, Muse 가상 PC 자료·영문 시연 절차(5장).
 > 코드: `apps/api/src/scripts/muse-seed.ts`·`retail-review-seed.ts`, `modules/store-messages.ts`. 시험: `muse-seed.test.ts`·`review-inquiry-isolation.test.ts`·`retail-review-seed.test.ts`.
 > 도구 설명서(영문)는 `docs/reference/MUSE-MCP-20-TOOLS.md`(별도 PR)를 따른다. 이 문서는 계정·자료 준비만 다룬다.
 
@@ -117,6 +117,7 @@ npx tsx src/scripts/review-seed.ts --isolation-check
 | 조건 | 상태 | 담당 |
 | --- | --- | --- |
 | 시드 스크립트 main 반영 | 완료(`muse-seed.ts`) | — |
+| 운영 계정·자료 생성 | 완료(2026-12-26, LOCAL-05: 심사 계정 2, 사업체 2, 상품 4, notSandbox 0, 격리 total 0). 다시 만들지 않는다 | 대표자·병합·배포 세션 |
 | 운영 작업 정의 `retailtok-muse-seed`(deploy-retailtok, 저장소 비밀값 `RETAILTOK_MUSE_EMAILS` 가 있을 때만 정의, 실행 안 함, 비밀번호는 Secret `muse-seed-password`) | 정의 단계 추가(2026-12-26, RT-REVIEW-1226-R3). 병합·배포 전 | 병합·배포 세션 |
 | 운영 DB 에 시험·심사용 격리(마이그레이션 0034) | 운영 적용분(스크립트가 실행 전에 확인) | — |
 | Muse 전용 이메일 2개(경영자·소비자). 기존 카카오·OpenAI 심사 계정과 다른 주소, 대표자가 받을 수 있는 메일함 | 미정 | 대표자 |
@@ -126,9 +127,9 @@ npx tsx src/scripts/review-seed.ts --isolation-check
 
 ### 남는 제약
 
-- **공개 도구 3개는 Muse 매장을 찾지 못한다.** `find_stores`·`get_store_homepage`·`search_public_products` 가 그렇다. Muse 매장이 시험·심사용이라 공개 목록에서 빠지기 때문이다. 공개 도구는 실제 공개 매장(예: 카카오 시범매장)을 읽기만 하게 된다. `list_my_store_messages`·`send_store_message` 는 Muse 소비자의 지정 매장(Muse 매장)으로 동작한다(위 1장). 공개 도구도 Muse 매장으로 시험해야 한다면 공개 매장으로 따로 만들어야 하고, 그러면 실제 회원에게도 보인다. 이 부분은 대표자 결정이 필요하다.
+- **공개 도구 3개는 로그인한 Muse 소비자에게 지정 Muse 매장을 찾아 준다**(`find_stores`·`get_store_homepage`·`search_public_products`, #234 `designatedStores`). Muse 가 쓰는 `/mcp` 는 모든 호출에 로그인이 필요하므로 20개를 Muse 매장 하나로 시연할 수 있다. 실제 회원·비회원 검색에는 나오지 않는다(`review-inquiry-isolation.test.ts`).
 - **운영 `https://retailtok.co.kr/mcp` 는 지금 공통 17개다.** PC 도구 3개(`get_pc_connection`·`request_pc_task`·`get_pc_task`)는 20개 전환(`MCP_TOOLSET=unified`, 별도 승인) 전에는 운영에서 시험할 수 없다.
-- **심사용 지정 PC 는 없다.** 실제 Windows PC 에 연결 프로그램을 설치하고 Muse 경영자 계정으로 연결해야 한다. 실제 PC 시험은 통합 운영 검증 때 한다.
+- **심사용 실제 PC 는 없다.** Muse 경영자에게는 가상 PC(5장, 합성 자료, 읽기 두 업무만)를 쓰는 안을 격리 개발 중이다(WO-RT-MUSE-VPC-01). 분기는 개발 1팀, 자료는 개발 2팀이며 운영 반영은 별도 승인이다. 실제 PC 시험은 통합 운영 검증 때 한다.
 - **Muse 실제 연결**(클라이언트 등록·로그인·토큰)은 확인하지 않았다.
 
 ## 4. O4O Retail 심사 시험 자료 (`retail-review-seed`, #45 12/22 결정, 개발 2)
@@ -175,3 +176,25 @@ npx tsx src/scripts/retail-review-seed.ts --service o4o-retail --cleanup --owner
   - 정리: 실제 자료 지문(사업체·문의·진열·회원 수, 실제 매장 문의 본문)이 정리 전후로 같다.
   - 같은 이메일로 다시 만들면 같은 건수로 복원된다.
 - **운영 생성은 하지 않았다.** 조건은 3장과 같다(이 PR·#212 병합과 배포, 대표자가 정한 전용 이메일 2개, 새 비밀값 `RETAIL_REVIEW_SEED_PASSWORD`, 운영 DB 백업 뒤 병합·배포 세션 실행). O4O Retail 일반 연결의 MCP 는 지금 기존 도구 구성(legacy)이라 소비자 문의 도구가 없다. MCP 로 소비자 문의를 시험하려면 공통 20개 전환(`MCP_TOOLSET=unified`)이 필요하고, 이것은 별도 결정이다.
+
+## 5. Muse 가상 PC 자료와 영문 시연 절차 (WO-RT-MUSE-VPC-01, 개발 2, 격리 개발)
+
+- 자료: `apps/api/src/review-pc-data.ts`(`REVIEW_PC`·`REVIEW_PC_NOTICE`·`reviewPcResult`, 이름·모양은 1팀과의 약속, 내용은 2팀). 공용 Demo 자료(`demo-pc-data.ts`)와 결과 모양은 같지만 따로 둔다.
+  - 폴더는 `입고` 하나, 파일은 `입고예정.csv`·`거래처단가.csv` 두 개다.
+  - 품목은 Muse 시드 상품 4종(현미 누룽지 200g, 보리차 1L, 대나무 칫솔 2입, 건전지 AA 4입)이고, 단가는 Muse 시범 공급자 공급가와 같다.
+  - 표시는 `virtual: true`, '심사용 가상 PC (실제 PC 아님)'이다. 결과는 기존 `aiResult`를 거쳐 연락처가 가려진다.
+- 범위: `files.list`·`excel.read`만 된다. 창·웹 업무, 절차, 다른 폴더·파일은 오류 모양을 낸다. 실제 기기·작업 큐는 쓰지 않는다.
+- 누구에게 쓰는지는 개발 1팀 `review-virtual-pc.ts`가 정한다. 서버 설정 `REVIEW_VIRTUAL_PC`(경영자·매장 쌍) + retailtok + 양쪽 sandbox + 활성 owner + `pc.use`·`pc:use`가 모두 맞을 때만이고, 그 밖의 retailtok sandbox 매장은 실기로 보내지 않는다(`PC_VIRTUAL_ONLY`). 자료에는 판정이 없다.
+- 시험: `apps/api/test/review-pc-data.test.ts`(시드 상품 대조, 공용 Demo와 분리, 지원 범위, `aiResult`, 실제 연결 프로그램 결과 모양).
+
+### 영문 시연 절차(Store PC 부분, 20개 전환 뒤)
+
+| # | Ask the AI (owner account, "Store PC use" allowed on the consent screen) | Tools | Expected result |
+| --- | --- | --- | --- |
+| P1 | "Check my store PC." | get_pc_connection | A **virtual review PC** ("심사용 가상 PC (실제 PC 아님)", `virtual: true`) with one folder `입고` and two tasks: file list and spreadsheet read. |
+| P2 | "List the files in the 입고 folder." | request_pc_task (files.list) | `입고예정.csv` and `거래처단가.csv`. Status `completed`, `virtual: true`. |
+| P3 | "Read 입고예정.csv and summarize items and quantities." | request_pc_task (excel.read) | 4 items, all products of the review store: brown rice crisps 12, barley tea 24, bamboo toothbrush 10, AA batteries 12 (58 in total). The contact column is masked. |
+| P4 | "Show that result again." | get_pc_task | The same result for the same request; other accounts cannot see it. |
+
+- Limits: synthetic files only. Window, web, procedure and any other tasks are refused (`DEMO_PC_UNSUPPORTED`). No real device, file or task queue is touched.
+- Without the "Store PC use" consent, the three PC tools return `SCOPE_REQUIRED` and all other tools keep working.
