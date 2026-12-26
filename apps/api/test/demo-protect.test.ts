@@ -1,6 +1,6 @@
 import { ORG_HEADER } from '@o4o-retail/shared';
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEMO_BLOCKED, demoBlockedEmails, designateDemo, isDemoOrg, isDemoUser } from '../src/demo.js';
 import { mailOutbox, storeMessages, storeSites, subscriptions } from '../src/db/schema/index.js';
@@ -73,6 +73,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // 지정 전 일반 계정 문의는 격리 점검이 잡아야 하는 섞인 자료다. 이 파일 밖의 격리 점검 시험에 남지 않게 지운다
+  if (earlyThread) await t?.db.delete(storeMessages).where(eq(storeMessages.id, earlyThread));
   await t?.app.close();
 });
 
@@ -195,6 +197,7 @@ describe('문의·답변', () => {
 });
 
 describe('지정 전 일반 계정 문의(통합 검증 A)', () => {
+
   it('Demo 매장 목록·답변·처리에서 보이지 않는다(웹·MCP 같은 함수)', async () => {
     const box = await owner.request('GET', '/api/org/store-messages', { org: demoStore });
     expect(JSON.stringify(box.body)).not.toContain('합성 지정 전 일반 문의');
@@ -256,5 +259,21 @@ describe('꺼짐(DEMO_PROTECT=off) 회귀', () => {
     } finally {
       await off.app.close();
     }
+  });
+});
+
+describe('격리 점검(--isolation-check)과 Demo', () => {
+  it('Demo 계정끼리의 문의는 섞인 자료로 세지 않고, 지정 전 일반 계정 문의만 잡는다', async () => {
+    const { checkIsolation } = await import('../src/scripts/review-seed.js');
+    const demoThreads = await t.db.execute<{ n: number }>(sql`select count(*)::int as n from store_messages where org_id = ${demoStore} and id <> ${earlyThread}`);
+    expect(demoThreads.rows[0]!.n).toBeGreaterThan(0);
+    const before = (await checkIsolation(t.db)).leaks.storeMessagesFromReal;
+    await t.db.delete(storeMessages).where(eq(storeMessages.id, earlyThread));
+    const after = (await checkIsolation(t.db)).leaks.storeMessagesFromReal;
+    expect(before - after).toBe(1);
+    // Demo 문의가 남아 있어도 이 매장 몫으로는 0건
+    const left = await t.db.execute<{ n: number }>(sql`select count(*)::int as n from store_messages where org_id = ${demoStore}`);
+    expect(left.rows[0]!.n).toBeGreaterThan(0);
+    expect(after).toBe(0);
   });
 });
