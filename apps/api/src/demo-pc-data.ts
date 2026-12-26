@@ -48,7 +48,7 @@ export const DEMO_PC_PRICES = [
   { name: '건전지 AA 4입', supplyPriceWon: 2600 },
 ] as const;
 
-type Table = { header: string[]; rows: (string | number)[][] };
+export type Table = { header: string[]; rows: (string | number)[][] };
 
 const kstDate = (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
 
@@ -81,38 +81,75 @@ export function demoPcResult(
   input: { folder?: string; file?: string; maxRows?: number; extension?: string },
   now = new Date(),
 ): Record<string, unknown> | DemoPcError {
-  if (kind !== 'files.list' && kind !== 'excel.read') {
-    return { error: { code: 'DEMO_PC_UNSUPPORTED', message: '가상 PC 체험에서는 파일 목록(files.list)과 엑셀·CSV 읽기(excel.read)만 할 수 있습니다.' } };
-  }
-  if (input.folder !== DEMO_PC_FOLDER) {
-    return { error: { code: 'PC_FOLDER_UNKNOWN', message: `가상 PC 에는 '${DEMO_PC_FOLDER}' 폴더만 있습니다.` } };
-  }
-  const all = files(now);
-  if (kind === 'files.list') {
-    const ext = input.extension?.toLowerCase();
-    const list = Object.entries(all)
-      .filter(([name]) => !ext || name.toLowerCase().endsWith(`.${ext}`))
-      .map(([name, f]) => ({ name, modifiedAt: f.modifiedAt }));
-    return { folder: DEMO_PC_FOLDER, files: list, total: list.length };
-  }
-  const f = input.file ? all[input.file] : undefined;
-  if (!f) return { error: { code: 'PC_FILE_NOT_FOUND', message: `가상 PC 의 '${DEMO_PC_FOLDER}' 폴더에 그 파일이 없습니다: ${Object.keys(all).join(', ')}` } };
-  const max = Math.min(input.maxRows ?? 500, 2000);
-  // 실제 연결 프로그램은 CSV 칸을 모두 글자로 읽는다(papaparse). 같은 모양으로 낸다
-  return {
-    file: input.file,
-    modifiedAt: f.modifiedAt,
-    header: [...f.table.header],
-    rows: f.table.rows.slice(0, max).map((r) => r.map(String)),
-    totalRows: f.table.rows.length,
-    truncated: f.table.rows.length > max,
+  return publicResult(kind, input, now);
+}
+
+/**
+ * 가상 PC 자료 묶음(o4o-management #45 WO-RT-MUSE-VPC-01). 가상 처리기(개발 1팀)는 누구에게 어떤 묶음을 쓸지만 정하고,
+ * 자료·결과 모양은 묶음이 낸다. 묶음마다 PC 표시·안내·예시·결과 함수가 있고, 읽기 두 업무(files.list·excel.read)만 된다.
+ */
+export interface VirtualPcSet {
+  key: 'public-demo' | 'muse-review';
+  pc: { name: string; platform: 'virtual'; online: true; agentVersion: 'virtual'; folders: readonly string[]; virtual: true };
+  notice: string;
+  examples: readonly string[];
+  result(kind: string, input: { folder?: string; file?: string; maxRows?: number; extension?: string }, now?: Date): Record<string, unknown> | DemoPcError;
+}
+
+/**
+ * 표 자료로 결과 함수를 만든다(공용 Demo·Muse 묶음이 같은 규칙을 쓴다).
+ * 연결 프로그램 결과와 같은 모양이고, 그 밖의 업무·폴더·파일은 오류 모양을 돌려준다(부르는 쪽이 거절로 바꾸고 실제 실행으로 넘기지 않는다).
+ */
+export function virtualPcResultFrom(folder: string, filesAt: (now: Date) => Record<string, { modifiedAt: string; table: Table }>) {
+  return (kind: string, input: { folder?: string; file?: string; maxRows?: number; extension?: string }, now = new Date()): Record<string, unknown> | DemoPcError => {
+    if (kind !== 'files.list' && kind !== 'excel.read') {
+      return { error: { code: 'DEMO_PC_UNSUPPORTED', message: '가상 PC 체험에서는 파일 목록(files.list)과 엑셀·CSV 읽기(excel.read)만 할 수 있습니다.' } };
+    }
+    if (input.folder !== folder) {
+      return { error: { code: 'PC_FOLDER_UNKNOWN', message: `가상 PC 에는 '${folder}' 폴더만 있습니다.` } };
+    }
+    const all = filesAt(now);
+    if (kind === 'files.list') {
+      const ext = input.extension?.toLowerCase();
+      const list = Object.entries(all)
+        .filter(([name]) => !ext || name.toLowerCase().endsWith(`.${ext}`))
+        .map(([name, f]) => ({ name, modifiedAt: f.modifiedAt }));
+      return { folder, files: list, total: list.length };
+    }
+    const f = input.file ? all[input.file] : undefined;
+    if (!f) return { error: { code: 'PC_FILE_NOT_FOUND', message: `가상 PC 의 '${folder}' 폴더에 그 파일이 없습니다: ${Object.keys(all).join(', ')}` } };
+    const max = Math.min(input.maxRows ?? 500, 2000);
+    // 실제 연결 프로그램은 CSV 칸을 모두 글자로 읽는다(papaparse). 같은 모양으로 낸다
+    return {
+      file: input.file,
+      modifiedAt: f.modifiedAt,
+      header: [...f.table.header],
+      rows: f.table.rows.slice(0, max).map((r) => r.map(String)),
+      totalRows: f.table.rows.length,
+      truncated: f.table.rows.length > max,
+    };
   };
 }
+
+/** 표 자료를 CSV 글로(안내·시험용) */
+export function tableCsv(table: Table): string {
+  const cell = (v: string | number) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+  return [table.header, ...table.rows].map((r) => r.map(cell).join(',')).join('\n');
+}
+
+const publicResult = virtualPcResultFrom(DEMO_PC_FOLDER, files);
+
+/** 공용 Demo 묶음: 기존 DEMO_PC·DEMO_PC_NOTICE·demoPcResult 와 같은 값·동작 */
+export const PUBLIC_DEMO_PC_SET: VirtualPcSet = {
+  key: 'public-demo',
+  pc: DEMO_PC,
+  notice: DEMO_PC_NOTICE,
+  examples: DEMO_PC_EXAMPLES,
+  result: (kind, input, now) => demoPcResult(kind, input, now),
+};
 
 /** 체험자가 실제와 같은 형식의 파일을 직접 만들어 보고 싶을 때 보여 줄 CSV 글(내려받기·업로드 기능 없음, 안내·시험용) */
 export function demoPcCsv(file: string, now = new Date()): string | null {
   const f = files(now)[file];
-  if (!f) return null;
-  const cell = (v: string | number) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
-  return [f.table.header, ...f.table.rows].map((r) => r.map(cell).join(',')).join('\n');
+  return f ? tableCsv(f.table) : null;
 }
