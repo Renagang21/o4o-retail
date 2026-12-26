@@ -31,8 +31,15 @@ export function configureReviewPc(c: { service: string; pair?: string }) {
   config.pair = parseReviewPcPair(c.pair);
 }
 
-/** 이 사업체에서 실제 PC 경로를 막는가: retailtok 의 sandbox 사업체(설정 유무와 관계없이) */
-export const realPcBlocked = (org: { sandbox?: boolean | null }) => config.service === 'retailtok' && org.sandbox === true;
+/**
+ * 이 사업체에서 실제 PC 경로를 막는가(retailtok 만): sandbox 사업체(설정 유무와 관계없이), 또는 설정에 지정된 매장 ID
+ * (그 매장의 sandbox 표시가 꺼져도 실기로 넘기지 않는다. 가상 처리는 sandbox 가 아니면 하지 않으므로 그때는 막히기만 한다)
+ */
+export const realPcBlocked = (org: { id?: string; orgId?: string; sandbox?: boolean | null }) => {
+  if (config.service !== 'retailtok') return false;
+  const id = (org.id ?? org.orgId)?.toLowerCase();
+  return org.sandbox === true || (!!config.pair && !!id && id === config.pair.orgId);
+};
 export const pcVirtualOnly = () =>
   new AppError(
     403,

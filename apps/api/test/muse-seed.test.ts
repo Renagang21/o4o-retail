@@ -78,7 +78,7 @@ describe('Muse 심사 전용 자료', () => {
     expect((await t.db.execute(sql`select 1 from auth_user where email in (${`x-${tag}@example.test`}, ${`y-${tag}@example.test`}, ${`z-${tag}@example.test`})`)).rows).toHaveLength(0);
   });
 
-  it('경영자는 로그인해 진열 상품·발주·소식 초안·고객 문의를 보고, PC 연결 코드를 만들 수 있다', async () => {
+  it('경영자는 로그인해 진열 상품·발주·소식 초안·고객 문의를 보고, 실제 PC 연결 코드는 만들 수 없다(retailtok 시험·심사용 매장)', async () => {
     const owner = await login(muse.owner);
     const org = seeded.orgs.store;
     expect((await owner.request('GET', '/api/org/listings', { org })).status).toBe(200);
@@ -86,10 +86,10 @@ describe('Muse 심사 전용 자료', () => {
     expect(orders).toContain(`${MUSE_PREFIX} 보내지 않은 발주 초안`);
     expect(orders).toContain(`${MUSE_PREFIX} 보낸 발주`);
     expect((await owner.request('GET', '/api/org/store-messages', { org })).body.items).toHaveLength(MUSE_COUNTS.messages);
-    // pc.use: 연결 코드 발급(값은 출력하지 않는다)
+    // retailtok 시험·심사용 매장은 실제 PC 를 쓰지 않는다(o4o-management #45 WO-RT-MUSE-VPC-01, review-virtual-pc.ts)
     const code = await owner.request('POST', '/api/org/pc/pairing-codes', { org });
-    expect(code.status).toBe(200);
-    expect(typeof code.body.code).toBe('string');
+    expect(code.status).toBe(403);
+    expect(code.body.code ?? code.body.error?.code).toBe('PC_VIRTUAL_ONLY');
   });
 
   it('소비자는 사업체 없이 자기 문의(답변·방문 예약 포함)만 본다', async () => {
@@ -102,7 +102,7 @@ describe('Muse 심사 전용 자료', () => {
     expect(memberships).toHaveLength(0);
   });
 
-  it('MCP(공통 20개, resource JWT)로 경영자 업무·소비자 문의·PC 지정을 확인한다', async () => {
+  it('MCP(공통 20개, resource JWT)로 경영자 업무·소비자 문의를 확인하고, 실제 PC 로는 넘어가지 않는다', async () => {
     const owner = await login(muse.owner);
     const consumer = await login(muse.consumer);
     const ai = mcpClient(t);
@@ -122,16 +122,10 @@ describe('Muse 심사 전용 자료', () => {
     expect(listings.data.items).toHaveLength(MUSE_COUNTS.listings);
     expect((await call(ownerToken, 'list_customer_messages', { orgId: seeded.orgs.store })).ok).toBe(true);
     expect((await call(consumerToken, 'list_my_store_messages')).data.items).toHaveLength(MUSE_COUNTS.messages);
-    // 지정 PC 없음 → 연결 안내. 가짜 PC 프로그램으로 연결하면(실제 PC 아님) 지정 PC 가 된다
-    const before = await call(ownerToken, 'get_pc_connection', { orgId: seeded.orgs.store });
-    expect(before.data.designated).toBeNull();
-    const code = await owner.request('POST', '/api/org/pc/pairing-codes', { org: seeded.orgs.store });
-    const pair = await t.app.inject({ method: 'POST', url: '/api/pc-agent/pair', payload: { code: code.body.code, name: 'Muse 시험용 가상 PC', platform: 'windows', agentVersion: '0.4.0' } });
-    expect(pair.statusCode).toBe(200);
-    const after = await call(ownerToken, 'get_pc_connection', { orgId: seeded.orgs.store });
-    expect(after.data.designated).toMatchObject({ name: 'Muse 시험용 가상 PC' });
-    // 가상 PC 는 정리한다(Muse 매장을 지울 때 함께 지워지지만, 여기서 바로 연결을 끊는다)
-    await t.db.execute(sql`delete from pc_devices where org_id = ${seeded.orgs.store}`);
+    // 가상 PC 지정 쌍(REVIEW_VIRTUAL_PC)이 없으면 PC 도구는 실기로 넘어가지 않고 막힌다. 지정 쌍 가상 처리는 review-virtual-pc.test.ts
+    const pc = await ai.rpc(ownerToken, 'tools/call', { name: 'get_pc_connection', arguments: { orgId: seeded.orgs.store } });
+    expect((pc.body.result as { structuredContent?: { error?: { code?: string } } }).structuredContent?.error?.code).toBe('PC_VIRTUAL_ONLY');
+    expect((await t.db.execute(sql`select 1 from pc_devices where org_id = ${seeded.orgs.store}`)).rows).toHaveLength(0);
   });
 
   it('다른 심사·실제 쪽과 서로 보이지 않는다', async () => {

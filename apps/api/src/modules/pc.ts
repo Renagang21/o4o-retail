@@ -649,7 +649,7 @@ async function authAgent(db: Db, request: FastifyRequest) {
     .innerJoin(organizations, eq(organizations.id, memberships.orgId))
     .where(and(eq(memberships.orgId, device.orgId), eq(memberships.userId, device.userId), eq(memberships.status, 'active')));
   // retailtok 시험·심사용 매장은 실제 PC 를 쓰지 않는다(review-virtual-pc.ts). 이미 연결된 PC 가 있어도 받지 않는다
-  if (ok && realPcBlocked(ok)) throw pcVirtualOnly();
+  if (ok && realPcBlocked({ id: device.orgId, sandbox: ok.sandbox })) throw pcVirtualOnly();
   const allowed = ok && ok.orgStatus === 'active' && hasPermission(ok.kind, ok.role, 'pc.use');
   if (!allowed) throw new AppError(403, 'PC_ACCESS_ENDED', '이 PC 를 연결한 사람의 사업체 권한이 없어 PC 연결을 쓸 수 없습니다.', '사업체 경영자에게 문의하세요.');
   return device;
@@ -852,7 +852,7 @@ export function pcRoutes(app: FastifyInstance, ctx: RequestContext, release: PcA
         .innerJoin(organizations, eq(organizations.id, memberships.orgId))
         .where(and(eq(memberships.orgId, grant.orgId), eq(memberships.userId, grant.userId), eq(memberships.status, 'active'), eq(organizations.status, 'active')));
       if (!member) throw new AppError(403, 'PC_ACCESS_ENDED', '연결 코드를 만든 사람의 사업체 권한이 없습니다.');
-      if (realPcBlocked(member)) throw pcVirtualOnly();
+      if (realPcBlocked({ id: grant.orgId, sandbox: member.sandbox })) throw pcVirtualOnly();
       const secret = randomBytes(32).toString('base64url');
       const [device] = await tx
         .insert(pcDevices)

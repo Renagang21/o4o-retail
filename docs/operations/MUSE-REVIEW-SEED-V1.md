@@ -103,7 +103,7 @@ npx tsx src/scripts/review-seed.ts --isolation-check
 - 문의 격리: 실제 회원·다른 시험 계정은 Muse 매장에 보낼 수 없고, Muse 소비자는 카카오 시범매장에 보낼 수 없다. Muse 소비자는 지정 매장 문의에 이어 쓸 수 있다.
 - 경영자는 업무 화면 API 를 쓰고, PC 연결 코드를 받는다.
 - 소비자는 본인 문의만 본다.
-- MCP(공통 20개, `/mcp` resource JWT)에서 `workspace`·`list_listings`·`list_customer_messages`·`list_my_store_messages`·`get_pc_connection` 이 동작한다. 가상 PC 프로그램으로 연결하면 지정 PC 가 된다(실제 PC 아님).
+- MCP(공통 20개, `/mcp` resource JWT)에서 `workspace`·`list_listings`·`list_customer_messages`·`list_my_store_messages`·`get_pc_connection` 이 동작한다. retailtok 시험·심사용 매장은 실제 PC 를 연결·사용할 수 없고(`PC_VIRTUAL_ONLY`), 서버 설정 `REVIEW_VIRTUAL_PC`(경영자 ID:매장 ID)로 지정한 쌍만 PC 3개가 가상 처리된다(WO-RT-MUSE-VPC-01, `review-virtual-pc.ts`, 격리 검증만·운영 설정 없음).
 - 서로의 매장 자료에 접근하지 못한다. 공개 찾기에 Muse 매장이 나오지 않는다. 실제 회원은 Muse 매장에 문의하지 못한다.
 - OpenAI 정리 대상에 Muse 자료가 들어가지 않는다. 섞인 자료 수가 늘지 않는다.
 - 정리하면 Muse 자료만 지워지고 카카오 시범매장은 남는다. 실제·다른 시험 계정 이메일을 넘겨도 탈퇴되지 않고 로그인된다.
